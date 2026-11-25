@@ -28,7 +28,7 @@ import { SupportService } from './support.service.js';
  * module binds (SPEC-002 BR-002-24). The admin's routes (close a request, open a grant, the account
  * administration) are the next part.
  *
- * The indexes of `supportRequests` are built by migration 0012-support-requests-indexes (AR-29), and
+ * The indexes of `supportRequests` are built by migration 0013-support-requests-indexes (AR-29), and
  * the SUPPORT_MAIL_JOB_ENABLED flag switches the outbox worker off (AR-04).
  */
 @Module({

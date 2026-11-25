@@ -9,12 +9,14 @@ import {
   AuctionFile,
   StoredPhase,
 } from '../schemas/auction.schema.js';
+import { roundsFromPhaseDates } from '../domain/rounds.js';
+import { toStoredRound } from '../auction.mapper.js';
 import { fetchAndScrapeDetails } from './details-scraper.js';
 import { JobExecutionService } from '../../common/services/job-execution.service.js';
 import { RunMode } from '../../common/job-execution.js';
 import schedulerConfig, { SchedulerConfig } from '../../config/scheduler.config.js';
 import { StorageService } from '../../storage/storage.service.js';
-import { serverOperators } from '../../common/mongo/query-safety.js';
+import { unfulfilledWithDetailsFilter } from '../utils/job-queries.js';
 import { Clock } from '../../common/clock/clock.js';
 import { BRASILIA_TIME_ZONE } from '../../common/clock/brasilia-time.js';
 import { InJobContext, runInJobContext } from '../../common/observability/job-context.js';
@@ -135,12 +137,7 @@ export class AuctionDetailsScraper implements OnModuleInit {
   private async scrapeAuctionDetails() {
     try {
       // Find auctions where fulfilled = false or doesn't exist, and have a detailsUrl
-      const auctionsToScrape = await this.auctionModel
-        .find({
-          detailsUrl: serverOperators({ $exists: true, $ne: null }),
-          $or: serverOperators([{ fulfilled: { $exists: false } }, { fulfilled: false }]),
-        })
-        .lean();
+      const auctionsToScrape = await this.auctionModel.find(unfulfilledWithDetailsFilter()).lean();
 
       this.logger.log(`Found ${auctionsToScrape.length} unfulfilled auctions to scrape`);
 
@@ -280,6 +277,14 @@ export class AuctionDetailsScraper implements OnModuleInit {
         updatedPhases[lastPhaseIndex] = updatedLastPhase;
         updateData.phases = updatedPhases;
         updateData.currentPhase = updatedLastPhase;
+        // SPEC-004 BR-004-13, BR-004-16: until the collection of part 3 replaces this scraper, the
+        // dates it finds are also written as the property's rounds (what the active predicate
+        // reads), and the page counts as collected.
+        updateData.rounds = roundsFromPhaseDates(
+          lastPhase.modality,
+          details.phaseDetails.phaseDates ?? [],
+        ).map(toStoredRound);
+        updateData.detailsCollectedAt = this.clock.now();
         this.logger.debug(
           `Scraped phase details for auction ${auction.code}: ${details.phaseDetails.paymentMethods?.length || 0} payment methods, ${details.phaseDetails.expenseRules?.length || 0} expense rules, ${details.phaseDetails.phaseDates?.length || 0} phase dates`,
         );

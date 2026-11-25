@@ -1,4 +1,4 @@
-// SPEC-009 (#9) BR-009-06, BR-009-07, AR-29: 0012-support-requests-indexes against a recording fake of
+// SPEC-009 (#9) BR-009-06, BR-009-07, AR-29: 0013-support-requests-indexes against a recording fake of
 // the driver (TS-04: the expectations are the exact index specs). That they equal the schema's is
 // support/schemas/support-indexes.spec.ts; the run against MongoDB is
 // test/integration/support-requests-indexes-migration.spec.ts.
@@ -7,7 +7,7 @@ import type { mongo } from 'mongoose';
 import {
   createSupportRequestsIndexes,
   supportRequestsIndexes,
-} from './0012-support-requests-indexes.migration.js';
+} from './0013-support-requests-indexes.migration.js';
 
 function fakeDb() {
   const createIndexes = vi.fn((indexes: mongo.IndexDescription[]) =>
@@ -47,7 +47,7 @@ describe('createSupportRequestsIndexes', () => {
   it('is a registered migration that logs index names only', async () => {
     const { db } = fakeDb();
 
-    expect(supportRequestsIndexes.id).toBe('0012-support-requests-indexes');
+    expect(supportRequestsIndexes.id).toBe('0013-support-requests-indexes');
     await expect(supportRequestsIndexes.up(db)).resolves.toBeUndefined();
   });
 });
