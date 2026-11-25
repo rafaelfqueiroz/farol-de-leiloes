@@ -114,7 +114,7 @@ describe('support requests through the API (SPEC-009 BR-009-03..BR-009-12)', () 
       SUPPORT_MAIL_JOB_ENABLED: 'false',
     });
     const { moduleRef } = harness;
-    // Indexes as a deploy builds them (migration 0012 / 0005): the unique protocol, one open grant per request.
+    // Indexes as a deploy builds them (migration 0013 / 0005): the unique protocol, one open grant per request.
     await moduleRef.get<Connection>(getConnectionToken()).syncIndexes();
     users = moduleRef.get(getModelToken(UserEntity.name));
     requests = moduleRef.get(getModelToken(SupportRequestEntity.name));

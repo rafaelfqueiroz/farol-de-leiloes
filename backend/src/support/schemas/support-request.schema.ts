@@ -87,7 +87,7 @@ export type SupportRequestDocument = HydratedDocument<SupportRequestEntity>;
 
 export const SupportRequestSchema = SchemaFactory.createForClass(SupportRequestEntity);
 
-// AR-27 / AR-29: built in production by migration 0012-support-requests-indexes, whose unit spec holds
+// AR-27 / AR-29: built in production by migration 0013-support-requests-indexes, whose unit spec holds
 // them equal to these.
 // BR-009-06: the protocol is unique across the platform, whatever races.
 SupportRequestSchema.index({ protocol: 1 }, { unique: true });

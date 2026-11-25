@@ -30,11 +30,11 @@ export async function createAccountStatusEventsIndexes(
 }
 
 export const accountStatusEventsIndexes: Migration = {
-  id: '0013-account-status-events-indexes',
+  id: '0014-account-status-events-indexes',
   description: 'accountStatusEvents: the account history, newest first (SPEC-009)',
   async up(db) {
     const created = await createAccountStatusEventsIndexes(db);
     // Index names only: no document content reaches the log (SC-15).
-    new Logger('Migrations').log(`0013-account-status-events-indexes ${JSON.stringify(created)}`);
+    new Logger('Migrations').log(`0014-account-status-events-indexes ${JSON.stringify(created)}`);
   },
 };

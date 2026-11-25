@@ -1,12 +1,12 @@
-// SPEC-009 (#9) BR-009-17, AR-29: 0013-account-status-events-indexes against a real MongoDB, on a
+// SPEC-009 (#9) BR-009-17, AR-29: 0014-account-status-events-indexes against a real MongoDB, on a
 // database no Mongoose model has touched (so nothing but the migration builds an index). Running twice
 // changes nothing.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createConnection, type Connection, type mongo } from 'mongoose';
-import { createAccountStatusEventsIndexes } from '../../src/migrations/0013-account-status-events-indexes.migration.js';
+import { createAccountStatusEventsIndexes } from '../../src/migrations/0014-account-status-events-indexes.migration.js';
 import { useTestDatabase } from '../support/test-database.js';
 
-describe('0013-account-status-events-indexes (integration)', () => {
+describe('0014-account-status-events-indexes (integration)', () => {
   const testDb = useTestDatabase();
   let connection: Connection;
   let db: mongo.Db;

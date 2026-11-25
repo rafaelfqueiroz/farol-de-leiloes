@@ -3,7 +3,7 @@
 // the schema refuses updates at run time (test/integration/account-status-events.spec.ts proves it on
 // MongoDB); this source-level check fails the build before such code exists:
 //   1. only src/admin-accounts/ names the model or the collection: no other file imports its schema or
-//      repository, injects its model or spells 'accountStatusEvents' (the schema, migration 0013 and
+//      repository, injects its model or spells 'accountStatusEvents' (the schema, migration 0014 and
 //      the retained-models declaration aside, which name it without reading or writing it);
 //   2. the repository exposes `append` and `historyOf`, and nothing else;
 //   3. inside src/admin-accounts/ no call to an update, replace, delete, bulk or save method on
@@ -47,7 +47,7 @@ const UNDER_MONGOOSE = new Set(['collection', 'db']);
 const NAME_ALLOWED = [
   'admin-accounts/schemas/account-status-event.schema.ts',
   REPOSITORY,
-  'migrations/0013-account-status-events-indexes.migration.ts',
+  'migrations/0014-account-status-events-indexes.migration.ts',
   'privacy/registry/retained-models.ts',
 ];
 /** The model class, the schema and the collection name as a string (a word, not part of a longer name). */
@@ -92,7 +92,7 @@ describe('AR-30: the account status history is insert-only', () => {
     expect(files).toEqual(expect.arrayContaining([REPOSITORY]));
   });
 
-  it('no file outside the schema, the repository, migration 0013 and the retained declaration names the model or the collection', () => {
+  it('no file outside the schema, the repository, migration 0014 and the retained declaration names the model or the collection', () => {
     const offenders = files
       .filter((file) => !NAME_ALLOWED.includes(file))
       .filter((file) => {

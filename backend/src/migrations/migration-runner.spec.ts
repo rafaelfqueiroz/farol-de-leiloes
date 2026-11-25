@@ -169,8 +169,9 @@ describe('assertMigrationOrder', () => {
       '0009-privacy-rights-indexes',
       '0010-retention-legal-indexes',
       '0011-erase-legacy-profile-fields',
-      '0012-support-requests-indexes',
-      '0013-account-status-events-indexes',
+      '0012-auction-import-model',
+      '0013-support-requests-indexes',
+      '0014-account-status-events-indexes',
     ]);
   });
 });

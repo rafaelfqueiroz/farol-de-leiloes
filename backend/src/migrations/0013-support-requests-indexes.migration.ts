@@ -42,12 +42,12 @@ export async function createSupportRequestsIndexes(
 }
 
 export const supportRequestsIndexes: Migration = {
-  id: '0012-support-requests-indexes',
+  id: '0013-support-requests-indexes',
   description:
     'supportRequests: unique protocol, the requester list, the status queue and the outbox scan (SPEC-009)',
   async up(db) {
     const created = await createSupportRequestsIndexes(db);
     // Index names only: no document content reaches the log (SC-15).
-    new Logger('Migrations').log(`0012-support-requests-indexes ${JSON.stringify(created)}`);
+    new Logger('Migrations').log(`0013-support-requests-indexes ${JSON.stringify(created)}`);
   },
 };

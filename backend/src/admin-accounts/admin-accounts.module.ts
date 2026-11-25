@@ -24,7 +24,7 @@ import {
  * SPEC-009 BR-009-13..BR-009-21 (#9): account administration. The admin searches accounts, opens an
  * account record and deactivates or reactivates an account; every search and view is logged
  * (AdminAccessModule's AccountLookupLogger) and every status change is recorded in the insert-only
- * `accountStatusEvents` (indexes built by migration 0013-account-status-events-indexes, AR-29).
+ * `accountStatusEvents` (indexes built by migration 0014-account-status-events-indexes, AR-29).
  *
  * ACCOUNT_OFFICES_SOURCE is SPEC-011's seam (the names of the offices an account belongs to); until it
  * binds its own, the default knows no office. It is bound HERE and not in AccessModule: it names

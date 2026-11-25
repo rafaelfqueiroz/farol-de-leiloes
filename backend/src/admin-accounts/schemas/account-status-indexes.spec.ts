@@ -1,8 +1,8 @@
-// SPEC-009 (#9) AR-27 / AR-29: the index migration 0013 builds in production is exactly the one the
+// SPEC-009 (#9) AR-27 / AR-29: the index migration 0014 builds in production is exactly the one the
 // schema declares, so autoIndex (where it runs) and the migration never disagree.
 import { describe, expect, it } from 'vitest';
 import type { Schema } from 'mongoose';
-import { ACCOUNT_STATUS_EVENTS_INDEXES } from '../../migrations/0013-account-status-events-indexes.migration.js';
+import { ACCOUNT_STATUS_EVENTS_INDEXES } from '../../migrations/0014-account-status-events-indexes.migration.js';
 import { AccountStatusEventSchema } from './account-status-event.schema.js';
 
 describe('the indexes mirror the schema (no drift)', () => {

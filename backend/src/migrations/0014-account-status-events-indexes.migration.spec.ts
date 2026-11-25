@@ -1,4 +1,4 @@
-// SPEC-009 (#9) BR-009-17, AR-29: 0013-account-status-events-indexes against a recording fake of the
+// SPEC-009 (#9) BR-009-17, AR-29: 0014-account-status-events-indexes against a recording fake of the
 // driver (TS-04: the expectation is the exact index spec). That it equals the schema's is
 // admin-accounts/schemas/account-status-indexes.spec.ts; the run against MongoDB is
 // test/integration/account-status-events-indexes-migration.spec.ts.
@@ -7,7 +7,7 @@ import type { mongo } from 'mongoose';
 import {
   accountStatusEventsIndexes,
   createAccountStatusEventsIndexes,
-} from './0013-account-status-events-indexes.migration.js';
+} from './0014-account-status-events-indexes.migration.js';
 
 function fakeDb() {
   const createIndexes = vi.fn((indexes: mongo.IndexDescription[]) =>
@@ -39,7 +39,7 @@ describe('createAccountStatusEventsIndexes', () => {
   it('is a registered migration that logs index names only', async () => {
     const { db } = fakeDb();
 
-    expect(accountStatusEventsIndexes.id).toBe('0013-account-status-events-indexes');
+    expect(accountStatusEventsIndexes.id).toBe('0014-account-status-events-indexes');
     await expect(accountStatusEventsIndexes.up(db)).resolves.toBeUndefined();
   });
 });

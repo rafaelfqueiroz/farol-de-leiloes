@@ -31,7 +31,7 @@ import { SupportService } from './support.service.js';
  * (`SupportAdminController`: the queue, one request, close, open a grant); the account administration
  * is its own module (`admin-accounts/`).
  *
- * The indexes of `supportRequests` are built by migration 0012-support-requests-indexes (AR-29), and
+ * The indexes of `supportRequests` are built by migration 0013-support-requests-indexes (AR-29), and
  * the SUPPORT_MAIL_JOB_ENABLED flag switches the outbox worker off (AR-04).
  */
 @Module({

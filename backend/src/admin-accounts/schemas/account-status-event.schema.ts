@@ -43,7 +43,7 @@ export type AccountStatusEventDocument = HydratedDocument<AccountStatusEventEnti
 export const AccountStatusEventSchema = SchemaFactory.createForClass(AccountStatusEventEntity);
 
 // AR-27: "the history of this account, newest first". Built in production by migration
-// 0013-account-status-events-indexes (AR-29), whose unit spec holds them equal.
+// 0014-account-status-events-indexes (AR-29), whose unit spec holds them equal.
 AccountStatusEventSchema.index({ userId: 1, at: -1 });
 
 /** AR-30: the operations that would edit or delete an entry. All refused. */
