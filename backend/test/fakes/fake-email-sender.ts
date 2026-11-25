@@ -13,6 +13,7 @@ interface EmailPort {
   sendSupportConfirmationEmail(...args: Args<'sendSupportConfirmationEmail'>): Promise<void>;
   sendSupportNoticeEmail(...args: Args<'sendSupportNoticeEmail'>): Promise<void>;
   sendPaymentFailedEmail(...args: Args<'sendPaymentFailedEmail'>): Promise<void>;
+  sendImportAlertEmail(...args: Args<'sendImportAlertEmail'>): Promise<void>;
 }
 
 interface Deferred {
@@ -44,8 +45,11 @@ export class FakeEmailSender implements EmailPort {
   /** SPEC-009 BR-009-10: the notices delivered to the support mailbox. */
   readonly supportNotices: Array<Args<'sendSupportNoticeEmail'>[0]> = [];
   readonly paymentFailedEmails: Array<{ email: string; name: string | undefined }> = [];
+  readonly importAlertEmails: Array<{ email: string; alert: Args<'sendImportAlertEmail'>[1] }> = [];
   /** Makes the sends to these addresses fail, as an unreachable mail server would. */
   readonly failFor = new Set<string>();
+  /** Makes every import alert send fail (the mail server is down). */
+  failAll = false;
   /** Makes every support email (confirmation and notice) fail, as an SMTP server that is down would. */
   supportMailDown = false;
   private heldSupportSends: Array<Deferred> = [];
@@ -91,6 +95,11 @@ export class FakeEmailSender implements EmailPort {
   async sendPaymentFailedEmail(...[email, name]: Args<'sendPaymentFailedEmail'>): Promise<void> {
     if (this.failFor.has(email)) throw new Error('mail server unreachable');
     this.paymentFailedEmails.push({ email, name });
+  }
+
+  async sendImportAlertEmail(...[email, alert]: Args<'sendImportAlertEmail'>): Promise<void> {
+    if (this.failAll || this.failFor.has(email)) throw new Error('mail server unreachable');
+    this.importAlertEmails.push({ email, alert });
   }
 
   async sendSupportConfirmationEmail(
