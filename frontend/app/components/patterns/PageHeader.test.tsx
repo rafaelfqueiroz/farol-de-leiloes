@@ -25,6 +25,13 @@ describe('PageHeader', () => {
     },
   );
 
+  it('puts the state beside the title, outside the heading (SPEC-009 frames)', () => {
+    renderWithProviders(<PageHeader title="Conta Ficticia" titleAdornment={<span>Ativa</span>} />);
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveAccessibleName('Conta Ficticia');
+    expect(screen.getByText('Ativa')).toBeVisible();
+  });
+
   it('renders exactly one h1 and nothing optional when only a title is given', () => {
     renderWithProviders(<PageHeader title="Favoritos" />);
 

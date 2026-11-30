@@ -1,0 +1,74 @@
+// SPEC-009 BR-009-13..BR-009-21: the BFF paths and answers of account administration, validated
+// where they enter the screens (AR-36). SC-15: names, emails, phones, reasons and search terms are
+// rendered as text, never logged, never put in a page address, never reported.
+import { z } from 'zod';
+import { singleLine } from '@/lib/forms/support-request-form';
+
+/** AR-35: the product's list page size. */
+export const PAGE_SIZE = 20;
+
+const record = (id: string) => `/api/admin/accounts/${encodeURIComponent(id)}`;
+
+export const ACCOUNTS_API = {
+  search: (terms: string, page: number) =>
+    `/api/admin/accounts?${new URLSearchParams({ q: terms, page: String(page), pageSize: String(PAGE_SIZE) })}`,
+  record,
+  deactivate: (id: string) => `${record(id)}/deactivate`,
+  reactivate: (id: string) => `${record(id)}/reactivate`,
+} as const;
+
+/** BR-009-13: no search of fewer than 3 characters, none of more than 100. */
+export const SEARCH_LENGTH = { min: 3, max: 100 } as const;
+/** BR-009-15, BR-009-17: the reason of a deactivation, and the optional note of a reactivation. */
+export const REASON_LENGTH = { min: 3, max: 500 } as const;
+export const NOTE_MAX = 500;
+
+/** The length the API will measure for the search terms (it normalises them first). */
+export function searchTermsLength(typed: string): number {
+  return singleLine(typed.normalize('NFKC')).length;
+}
+
+export const ACCOUNT_STATUSES = ['active', 'deactivated', 'closed'] as const;
+export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
+
+export const accountSummarySchema = z.object({
+  id: z.string(),
+  name: z.string().nullable(),
+  email: z.string().nullable(),
+  status: z.enum(ACCOUNT_STATUSES),
+  createdAt: z.string(),
+});
+export type AccountSummary = z.infer<typeof accountSummarySchema>;
+
+export const accountsPageSchema = z.object({
+  items: z.array(accountSummarySchema),
+  total: z.number(),
+});
+
+export const PERSONAS = ['searcher', 'advisor', 'investor', 'self_advised'] as const;
+export const SUBSCRIPTION_STATUSES = [
+  'PENDING',
+  'ACTIVE',
+  'PAST_DUE',
+  'CANCELING',
+  'LAPSED',
+] as const;
+
+export const historyEntrySchema = z.object({
+  action: z.enum(['deactivated', 'reactivated']),
+  adminName: z.string().nullable(),
+  reason: z.string(),
+  at: z.string(),
+});
+export type HistoryEntry = z.infer<typeof historyEntrySchema>;
+
+export const accountRecordSchema = accountSummarySchema.extend({
+  phone: z.string().nullable(),
+  signInMethods: z.array(z.enum(['password', 'google'])),
+  emailConfirmed: z.boolean(),
+  personas: z.array(z.string()),
+  offices: z.array(z.object({ id: z.string(), name: z.string() })),
+  plan: z.object({ code: z.string(), status: z.string() }).nullable(),
+  history: z.array(historyEntrySchema),
+});
+export type AccountRecord = z.infer<typeof accountRecordSchema>;

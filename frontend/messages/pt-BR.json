@@ -1426,5 +1426,159 @@
     "title": "Sua conta foi encerrada",
     "text": "Você saiu de todos os aparelhos. Apagamos seus dados pessoais em até 30 dias, exceto o que a lei manda guardar. Não enviaremos mais nenhum aviso.",
     "action": "Voltar ao início"
+  },
+  "requireAdmin": {
+    "title": "Acesso restrito",
+    "text": "Esta página é só para administradores.",
+    "home": "Voltar ao início"
+  },
+  "adminAccounts": {
+    "title": "Contas",
+    "summary": "Encontre uma conta para ver seus dados cadastrais e, se preciso, desativá-la ou reativá-la.",
+    "search": {
+      "label": "Buscar por nome ou e-mail",
+      "help": "Digite pelo menos 3 caracteres. Cada busca fica registrada.",
+      "tooShort": "Digite pelo menos 3 caracteres.",
+      "tooLong": "Use no máximo 100 caracteres.",
+      "submit": "Buscar",
+      "busy": "Buscando…"
+    },
+    "initial": {
+      "title": "Busque uma conta",
+      "text": "Digite parte do nome ou do e-mail. Nada é listado até você buscar."
+    },
+    "results": {
+      "region": "Resultados da busca",
+      "title": "Resultados para “{terms}”",
+      "count": "{shown} de {total, plural, one {# conta} other {# contas}}",
+      "caption": "Contas encontradas",
+      "columns": {
+        "name": "Nome",
+        "email": "E-mail",
+        "createdAt": "Criada em",
+        "status": "Status",
+        "action": "Ação"
+      },
+      "open": "Abrir conta",
+      "openLabel": "Abrir a conta de {name}",
+      "createdOn": "Criada em <date></date>",
+      "range": "{from} a {to} de {total, plural, one {# conta} other {# contas}}",
+      "loading": "Buscando contas",
+      "failed": {
+        "title": "Não conseguimos buscar as contas",
+        "text": "Tente de novo em instantes."
+      },
+      "empty": {
+        "title": "Nenhuma conta encontrada para “{terms}”",
+        "text": "Confira a grafia. A busca olha o nome e o e-mail, em qualquer parte do texto."
+      }
+    },
+    "status": {
+      "active": "Ativa",
+      "deactivated": "Desativada",
+      "closed": "Encerrada"
+    },
+    "record": {
+      "back": "Voltar para a busca",
+      "pageTitle": "Conta",
+      "loading": "Carregando a conta",
+      "notFound": {
+        "title": "Conta não encontrada",
+        "text": "O endereço não existe ou foi digitado errado."
+      },
+      "failed": {
+        "title": "Não conseguimos carregar a conta"
+      },
+      "deactivate": "Desativar conta",
+      "reactivate": "Reativar conta",
+      "ownReason": "Você não pode desativar a conta com a qual está conectado.",
+      "ownSummary": "{email} · esta é a sua conta",
+      "closedReason": "Conta encerrada pelo titular: não há o que desativar nem reativar aqui.",
+      "deactivated": {
+        "title": "Conta desativada",
+        "text": "A pessoa não consegue entrar nem receber avisos. Nada foi apagado e as assinaturas continuam como estavam."
+      },
+      "closed": {
+        "title": "Conta encerrada pelo titular",
+        "text": "O encerramento e a exclusão dos dados seguem as regras de privacidade. Esta tela só mostra o registro."
+      },
+      "privacy": "<strong>Dados dos clientes nunca aparecem aqui.</strong> Esta tela mostra só o cadastro da conta. Clientes, jornadas, favoritos, filtros, lembretes e simulações ficam fora, e só se abrem com a permissão da pessoa numa solicitação de suporte. Cada busca e cada conta aberta fica registrada.",
+      "dataTitle": "Dados da conta",
+      "dataDescription": "Somente leitura. Nome, e-mail, perfis, escritórios e plano mudam só pelos fluxos próprios.",
+      "name": "Nome",
+      "email": "E-mail",
+      "phone": "Telefone",
+      "createdAt": "Criada em",
+      "signInMethods": "Formas de entrar",
+      "emailConfirmed": "E-mail confirmado",
+      "status": "Status",
+      "personasLabel": "Perfis (personas)",
+      "offices": "Escritórios",
+      "plan": "Plano e assinatura",
+      "methods": {
+        "password": "E-mail e senha",
+        "google": "Google"
+      },
+      "personas": {
+        "searcher": "Buscador",
+        "advisor": "Assessor",
+        "investor": "Investidor",
+        "self_advised": "Autoassessorado"
+      },
+      "none": "Nenhum",
+      "noPlan": "Sem plano",
+      "planValue": "{name} · {status}",
+      "subscription": {
+        "PENDING": "Pagamento em confirmação",
+        "ACTIVE": "Assinatura ativa",
+        "PAST_DUE": "Pagamento pendente",
+        "CANCELING": "Cancelamento agendado",
+        "LAPSED": "Assinatura vencida"
+      }
+    },
+    "history": {
+      "title": "Histórico de desativações e reativações",
+      "description": "Mais recente primeiro. Horário de Brasília.",
+      "empty": "Esta conta nunca foi desativada.",
+      "deactivated": "Desativada",
+      "reactivated": "Reativada",
+      "by": "por <strong>{name}</strong>",
+      "unknownAdmin": "administrador não identificado",
+      "reason": "Motivo:",
+      "note": "Observação:"
+    },
+    "deactivate": {
+      "title": "Desativar a conta de {name}?",
+      "lead": "Você vai desativar esta conta:",
+      "consequences": {
+        "signIn": "A pessoa não consegue entrar por nenhum método, e as sessões abertas são recusadas na próxima requisição.",
+        "notices": "Ela deixa de receber avisos, e os lembretes pendentes não são enviados.",
+        "kept": "Nada é apagado: dados, escritórios e histórico ficam como estão. A assinatura não é cancelada.",
+        "reversible": "Dá para reativar depois. O e-mail continua dela e não serve para outra conta."
+      },
+      "field": "Motivo (obrigatório)",
+      "help": "De 3 a 500 caracteres. Fica no histórico da conta. Não escreva dados pessoais: o motivo continua guardado mesmo que a conta seja excluída.",
+      "invalid": "Informe o motivo, de 3 a 500 caracteres.",
+      "confirm": "Desativar conta",
+      "busy": "Desativando…",
+      "failedTitle": "Não foi possível desativar a conta",
+      "failedText": "Nada foi alterado. Tente de novo.",
+      "done": "Conta desativada. O histórico foi atualizado."
+    },
+    "reactivate": {
+      "title": "Reativar a conta de {name}?",
+      "consequences": {
+        "signIn": "A pessoa volta a entrar, e os vínculos com escritórios voltam como estavam.",
+        "reminders": "Lembretes que venceram durante a desativação não são enviados com atraso."
+      },
+      "field": "Observação (opcional)",
+      "help": "Até 500 caracteres. Fica no histórico da conta.",
+      "invalid": "A observação pode ter no máximo 500 caracteres.",
+      "confirm": "Reativar conta",
+      "busy": "Reativando…",
+      "failedTitle": "Não foi possível reativar a conta",
+      "failedText": "Nada foi alterado. Tente de novo.",
+      "done": "Conta reativada. O histórico foi atualizado."
+    }
   }
 }
