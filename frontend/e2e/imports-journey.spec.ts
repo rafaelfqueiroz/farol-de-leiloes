@@ -52,6 +52,9 @@ test.describe('BR-004-28: the admin reads the Import Runs', () => {
       ? page.getByRole('list', { name: CAPTION }).getByRole('listitem', { name: /^Importação de/ })
       : page.getByRole('table', { name: CAPTION }).getByRole('rowheader');
     await expect(entries).toHaveCount(20);
+    // BR-003-23: the cards name the zone in one line; the table does in its column header
+    const zone = page.getByText('Horário de Brasília.', { exact: true });
+    await expect(zone).toBeVisible({ visible: phone() });
     await expect(entries.first()).toContainText(phone() ? 'Em andamento' : '23/11/2026');
     // BR-004-31: a holiday on a Sunday says so (the calendar), a plain Sunday does not
     await expect(page.getByText(phone() ? 'domingo · feriado' : 'dom · feriado')).toBeVisible();

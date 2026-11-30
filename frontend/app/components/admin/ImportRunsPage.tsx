@@ -68,7 +68,10 @@ function Clock({ value, day }: { value: string; day: string }) {
   return <DateText value={value} zoneMarker={false} timeOnly={sameDay} withTime={!sameDay} />;
 }
 
-/** Start and end as Brasília times; the column header says the zone (DS-29, BR-003-23). */
+/**
+ * Start and end as Brasília times. The zone is said once for all of them (DS-29, BR-003-23): by
+ * the column header in the table, by the line above the cards.
+ */
 function Span({ run, card = false }: { run: ImportRun; card?: boolean }) {
   const t = useTranslations('adminImports');
   const day = run.brasiliaDate;
@@ -147,9 +150,6 @@ function RunCard({ run, reasons }: { run: ImportRun; reasons: RunReasons | null 
         sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}
       >
         <Span run={run} card />
-        <Box component="span" sx={visuallyHidden}>
-          {t('zoneSr')}
-        </Box>
       </Typography>
       {applied || read ? (
         <Box
@@ -195,6 +195,7 @@ function RunCard({ run, reasons }: { run: ImportRun; reasons: RunReasons | null 
  */
 export default function ImportRunsPage() {
   const t = useTranslations('adminImports');
+  const tCommon = useTranslations('common');
   const tErrors = useTranslations('errors');
   const errorMessage = useApiErrorMessage();
   const dayName = useDayName();
@@ -302,6 +303,7 @@ export default function ImportRunsPage() {
   const table = (more: {
     rows: readonly ImportRun[];
     footer?: ReactNode;
+    cardsHeader?: ReactNode;
     cardsFooter?: ReactNode;
     loading?: { label: string; rows: number; cards: number };
   }) => (
@@ -364,7 +366,16 @@ export default function ImportRunsPage() {
           onChange={setPage}
         />
       ) : null;
-    body = table({ rows: list.items, footer: pager(true), cardsFooter: pager(false) });
+    body = table({
+      rows: list.items,
+      footer: pager(true),
+      cardsHeader: (
+        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+          {tCommon('brasiliaTimeNote')}
+        </Typography>
+      ),
+      cardsFooter: pager(false),
+    });
   }
 
   return (

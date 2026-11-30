@@ -212,7 +212,7 @@ export default function SupportQueuePage() {
               {t('heading')}
             </Typography>
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              {t('zone')}
+              {tCommon('brasiliaTimeNote')}
             </Typography>
           </Box>
           <Box>

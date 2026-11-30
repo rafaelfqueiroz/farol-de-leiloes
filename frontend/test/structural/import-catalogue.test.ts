@@ -62,6 +62,24 @@ describe('Import Run failure codes (BR-004-27, SC-15)', () => {
     expect(Object.values(texts).filter((text) => technical.test(text))).toEqual([]);
   });
 
+  // The admin acts on these sentences. "Nothing changed" is said only where the day cannot have
+  // applied anything: `endOfDay` gives these codes only when no list of the day began to be applied
+  // (import-schedule.ts). A failed or interrupted apply writes in chunks, the unavailability sweep
+  // included, and a block can end a day on which an earlier attempt had already written.
+  it('claims that nothing changed only where the code guarantees it for the whole day', () => {
+    const claims = /nada foi|nenhum (imóvel )?foi|continua valendo|não foi alterad|ficaram como/i;
+
+    expect(
+      Object.keys(texts)
+        .filter((key) => claims.test(texts[key] as string))
+        .sort(),
+    ).toEqual(['LIST_UNREACHABLE', 'NO_ATTEMPT', 'NO_NEW_LIST']);
+  });
+
+  it('says that a failed apply may have left the catalogue incomplete', () => {
+    expect(texts.APPLY_FAILED).toContain('pode ter ficado incompleta');
+  });
+
   it('reads every code as itself and anything else as the fallback', () => {
     const keysOf = (code: string) =>
       reasonsOf(

@@ -51,6 +51,8 @@ export interface DataTableProps<Row> {
   rowDetail?: (row: Row) => ReactNode | null;
   /** `wide` only: what closes the table inside its frame, such as its pagination. */
   footer?: ReactNode;
+  /** `wide` only: what the cards need said once, above them, that the table says in its header. */
+  cardsHeader?: ReactNode;
   /** `wide` only: the same below the cards. */
   cardsFooter?: ReactNode;
   /** `wide` only: skeletons shaped like the list, under the real headings (DS-19). */
@@ -207,6 +209,7 @@ function WideTable<Row>({
   wide,
   rowDetail,
   footer,
+  cardsHeader,
   cardsFooter,
   loading,
 }: DataTableProps<Row> & { wide: NonNullable<DataTableProps<Row>['wide']> }) {
@@ -392,6 +395,7 @@ function WideTable<Row>({
       </Box>
 
       <Box sx={(theme) => ({ [roomy(theme)]: { display: 'none' }, minWidth: 0 })}>
+        {cardsHeader ? <Box sx={{ mb: 1.5 }}>{cardsHeader}</Box> : null}
         {loading ? (
           <Stack spacing={1.5} aria-hidden>
             {Array.from({ length: loading.cards }, (_, index) => (

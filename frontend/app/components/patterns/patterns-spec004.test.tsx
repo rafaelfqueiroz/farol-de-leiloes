@@ -70,6 +70,18 @@ describe('DataTable, wide (DS-13)', () => {
     },
   );
 
+  it('shows what heads the cards with the cards, outside the table', () => {
+    renderWithProviders(table({ cardsHeader: <p>cabeçalho dos cartões</p> }));
+
+    const head = screen.getByText('cabeçalho dos cartões');
+    const list = screen.getByRole('list', { name: 'Dias' });
+    expect(head).toBeVisible();
+    expect(head.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      screen.getByRole('region', { name: 'Lista de dias', hidden: true }),
+    ).not.toContainElement(head);
+  });
+
   it('needs no detail and no footers', () => {
     renderWithProviders(table({ rowDetail: undefined, footer: undefined, cardsFooter: undefined }));
 

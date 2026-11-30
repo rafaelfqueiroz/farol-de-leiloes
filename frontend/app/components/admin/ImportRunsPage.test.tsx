@@ -118,7 +118,7 @@ describe('the list of Import Runs', () => {
     ]);
     const item = await card('17/11/2026');
     expect(item).toHaveTextContent('terça-feira');
-    expect(item).toHaveTextContent('06:03–09:21 (horário de Brasília)');
+    expect(item).toHaveTextContent('06:03–09:21');
     for (const fact of [
       'Lista gerada em17/11/2026',
       'Linhas31.498',
@@ -154,6 +154,21 @@ describe('the list of Import Runs', () => {
     expect(await card('23/11/2026')).toHaveTextContent('Início 06:02, em andamento');
     expect(cellsOf('23/11/2026')[1]).toBe('06:02–…em andamento');
     expect(await card('23/11/2026')).not.toHaveTextContent('06:40');
+  });
+
+  it('BR-003-23, DS-29: names the zone once, in one visible line above the cards, and in no card', async () => {
+    page();
+    const list = await cards();
+
+    // exactly one, so a screen reader hears it once; the table says it in its column header
+    const line = screen.getByText('Horário de Brasília.');
+    expect(line).toBeVisible();
+    expect(line.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(list).not.toContainElement(line);
+    expect(list).not.toHaveTextContent(/horário de Brasília/i);
+    expect(
+      screen.getByRole('region', { name: /Lista de importações/, hidden: true }),
+    ).not.toContainElement(line);
   });
 
   it('BR-004-31: says feriado on a national holiday, short in the table', async () => {
@@ -231,7 +246,7 @@ describe('the list of Import Runs', () => {
         .getAllByRole('listitem')
         .map((reason) => reason.textContent),
     ).toEqual([
-      'Download da lista: a Caixa bloqueou o acesso, e a importação não tentou de novo no mesmo dia. Nada foi alterado.',
+      'Download da lista: a Caixa bloqueou o acesso, e a importação não tentou de novo no mesmo dia.',
       'A Caixa pediu verificação contra acesso automatizado.',
     ]);
     expect(await axe(baseElement)).toHaveNoViolations();
@@ -345,6 +360,8 @@ describe('the states of the list (DS-19)', () => {
       const { baseElement } = page(scheme);
 
       expect(screen.getByRole('status')).toHaveTextContent('Carregando importações');
+      // no time is on screen yet
+      expect(screen.queryByText('Horário de Brasília.')).not.toBeInTheDocument();
       expect(screen.getByRole('heading', { level: 1, name: 'Importações' })).toBeVisible();
       expect(within(table()).getAllByRole('columnheader', { hidden: true })).toHaveLength(9);
       expect(screen.queryByRole('list', { name: CAPTION })).not.toBeInTheDocument();

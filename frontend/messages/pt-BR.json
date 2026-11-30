@@ -238,7 +238,8 @@
     "yes": "Sim",
     "no": "Não",
     "notInformed": "Não informado",
-    "retryAgain": "Tentar de novo"
+    "retryAgain": "Tentar de novo",
+    "brasiliaTimeNote": "Horário de Brasília."
   },
   "meta": {
     "title": "Farol dos Leilões",
@@ -1598,7 +1599,6 @@
       "title": "Solicitações de suporte",
       "summary": "Veja as solicitações, abra o acesso aos dados quando a pessoa permitiu e encerre as que foram resolvidas. As respostas vão por e-mail, fora do produto.",
       "heading": "Solicitações",
-      "zone": "Horário de Brasília.",
       "filter": {
         "label": "Filtrar por status",
         "open": "Abertas",
@@ -1781,7 +1781,6 @@
     "spanOpen": "<start></start>–…",
     "inProgressSr": "em andamento",
     "cardSpanOpen": "Início <start></start>, em andamento",
-    "zoneSr": " (horário de Brasília)",
     "triple": "{new} / {changed} / {unavailable}",
     "pair": "{collected} / {failed}",
     "card": {
@@ -1803,13 +1802,13 @@
       "hideLabel": "Ocultar motivos da importação de {date}"
     },
     "reasonText": {
-      "LIST_BLOCKED": "Download da lista: a Caixa bloqueou o acesso, e a importação não tentou de novo no mesmo dia. Nada foi alterado.",
+      "LIST_BLOCKED": "Download da lista: a Caixa bloqueou o acesso, e a importação não tentou de novo no mesmo dia.",
       "LIST_UNREACHABLE": "Não foi possível obter a lista da Caixa durante o dia. Nada foi alterado.",
       "NO_ATTEMPT": "Nenhuma tentativa foi feita até o horário limite: o sistema estava parado ou a importação estava desligada. Nada foi alterado.",
-      "APPLY_FAILED": "Uma lista nova foi validada, mas não pôde ser aplicada ao catálogo. Nenhum imóvel foi marcado como indisponível.",
+      "APPLY_FAILED": "Uma lista nova foi validada, mas a aplicação ao catálogo não terminou. A atualização do catálogo pode ter ficado incompleta.",
       "NO_NEW_LIST": "Sem lista nova até o horário limite do dia. A última lista aplicada continua valendo.",
       "APPLY_INTERRUPTED": "A aplicação da lista foi interrompida antes de terminar.",
-      "SweepAbortedError": "A lista marcaria imóveis demais como indisponíveis. Nenhum foi marcado.",
+      "SweepAbortedError": "A lista marcaria imóveis demais como indisponíveis, e essa tentativa parou antes de marcar qualquer um.",
       "UNKNOWN_ERROR": "Erro interno durante a importação.",
       "UNRECOGNISED_LAYOUT": "Lista rejeitada: o formato do arquivo não foi reconhecido. Essa lista não foi aplicada.",
       "MISSING_COLUMNS": "Lista rejeitada: faltam colunas esperadas. Essa lista não foi aplicada.",
