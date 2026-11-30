@@ -31,6 +31,23 @@ describe('StatusBadge', () => {
     },
   );
 
+  it.each(['light', 'dark'] as const)(
+    'takes the info and warning tones with the caller’s label, and passes axe (%s)',
+    async (scheme) => {
+      const { container } = renderWithProviders(
+        <>
+          <StatusBadge status="info" label="Aberta" />
+          <StatusBadge status="warning" label="Retirado" />
+        </>,
+        { scheme },
+      );
+
+      expect(screen.getByText('Aberta')).toBeVisible();
+      expect(screen.getByText('Retirado')).toBeVisible();
+      expect(await axe(container)).toHaveNoViolations();
+    },
+  );
+
   it('shows a label from the catalogue in place of the shared one', () => {
     renderWithProviders(<StatusBadge status="neutral" label="Não confirmado" />);
 

@@ -130,6 +130,15 @@
       },
       "table": "Tabela do documento",
       "tableOf": "Tabela: {heading}"
+    },
+    "pager": {
+      "label": "Paginação",
+      "previous": "Página anterior",
+      "next": "Próxima página",
+      "page": "Página {page} de {pages}"
+    },
+    "countedTextField": {
+      "counter": "{count} de {max}"
     }
   },
   "errors": {
@@ -223,7 +232,8 @@
     "search": "Buscar",
     "yes": "Sim",
     "no": "Não",
-    "notInformed": "Não informado"
+    "notInformed": "Não informado",
+    "retryAgain": "Tentar de novo"
   },
   "meta": {
     "title": "Farol dos Leilões",

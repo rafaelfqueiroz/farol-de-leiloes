@@ -47,6 +47,8 @@ export interface ConfirmDialogProps {
    * focus is (the dialog traps it); the dialog stays open for another try or for the safe action.
    */
   error?: string | null;
+  /** A short statement above `error` ("Não foi possível desativar a conta"). */
+  errorTitle?: string;
   /** What the confirm button says while busy ("Cancelando…"); required with `busy`. */
   busyLabel?: string;
   /**
@@ -80,6 +82,7 @@ export default function ConfirmDialog({
   busy = false,
   busyLabel,
   error = null,
+  errorTitle,
   controls,
   acknowledge,
   confirmDisabled = false,
@@ -122,7 +125,7 @@ export default function ConfirmDialog({
         {controls ? <Box sx={{ mt: 2 }}>{controls}</Box> : null}
         {error ? (
           <Box sx={{ mt: 2 }}>
-            <InlineAlert severity="error" role="alert">
+            <InlineAlert severity="error" role="alert" title={errorTitle}>
               {error}
             </InlineAlert>
           </Box>
