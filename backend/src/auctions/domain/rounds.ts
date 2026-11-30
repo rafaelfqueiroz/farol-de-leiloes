@@ -12,9 +12,29 @@ import { PhaseModality } from './modality.js';
  */
 export interface Round {
   label: string;
-  /** Reais; null when the page gave none. */
+  /** Reais, as the detail page stated it; null when the page gave none. */
   minimumPrice: Decimal | null;
   date: Date | null;
+  /**
+   * BR-004-06, DL-004-01: the daily list's price for this round, when its figure CHANGED while this
+   * round was current and differs from what the page stated. It is this round's price (never
+   * another's) until the page agrees, the list changes again or the rounds are dropped. Absent:
+   * none. The page's `minimumPrice` is kept beside it.
+   */
+  listPrice?: Decimal;
+}
+
+/** A round's price: the list's later figure for it, else the page's. Every reader asks this. */
+export function roundPrice(round: Round): Decimal | null {
+  return round.listPrice ?? round.minimumPrice;
+}
+
+/**
+ * What a round holds as `listPrice` once the list's figure changed to `price` while it was
+ * current: nothing when the page already states that price.
+ */
+export function listPriceFor(round: Round, price: Decimal): Decimal | null {
+  return round.minimumPrice?.eq(price) ? null : price;
 }
 
 /**
@@ -36,17 +56,25 @@ function endOf(round: Round): number {
   return round.date === null ? Number.POSITIVE_INFINITY : round.date.getTime();
 }
 
+/** The price shown while `current` is the current round (null: none is). */
+export function priceWhileCurrent(
+  current: Round | null,
+  listPrice: Decimal | null,
+): Decimal | null {
+  return (current === null ? null : roundPrice(current)) ?? listPrice;
+}
+
 /**
- * BR-004-13: the current round's minimum price. When the round gave none, or no round was
- * collected yet, the list's own price (`listPrice`, the daily list's "Preço") stands: it is the
- * price Caixa published for the round running when the list was made.
+ * BR-004-13: the current round's minimum price (`roundPrice`). When the round has none, or no
+ * round was collected yet, the list's own price (`listPrice`, the daily list's "Preço") stands: it
+ * is the price Caixa published for the round running when the list was made.
  */
 export function currentMinimumPrice(
   rounds: readonly Round[],
   listPrice: Decimal | null,
   now: Date,
 ): Decimal | null {
-  return currentRound(rounds, now)?.minimumPrice ?? listPrice;
+  return priceWhileCurrent(currentRound(rounds, now), listPrice);
 }
 
 /**
@@ -121,7 +149,9 @@ export function roundsFromPhaseDates(
  *    with the page's price for it when it states one. Not when the stored label cannot be trusted:
  *    a LONE round with no price is what migration 0012 made of one legacy date, labelled "1º" for
  *    want of a number, and a stored date out of order (the 1st not before the 2nd) is the same
- *    guess or stale. Those are dropped, and the page's numbered date stands.
+ *    guess or stale. Those are dropped, and the page's numbered date stands;
+ *  - a round keeps the list's later price (`listPrice`) unless the price it now holds agrees with
+ *    it: a page still showing the old figure does not undo the list's (DL-004-01).
  * A page that dates nothing makes no rounds: the caller keeps the stored ones as they are.
  */
 export function keepKnownRounds(
@@ -130,10 +160,14 @@ export function keepKnownRounds(
   prices: RoundPrices = NO_PRICES,
 ): Round[] {
   const storedAs = (label: string) => stored.find((candidate) => candidate.label === label);
+  const withListPrice = (round: Round, listPrice: Decimal | undefined): Round => {
+    if (listPrice === undefined || round.minimumPrice?.eq(listPrice)) return round;
+    return { ...round, listPrice };
+  };
   const merged = next.map((round) => {
-    if (round.minimumPrice !== null) return round;
-    const known = storedAs(round.label)?.minimumPrice ?? null;
-    return known === null ? round : { ...round, minimumPrice: known };
+    const before = storedAs(round.label);
+    const minimumPrice = round.minimumPrice ?? before?.minimumPrice ?? null;
+    return withListPrice({ ...round, minimumPrice }, before?.listPrice);
   });
   const undated = (ordinal: 1 | 2): Round | null => {
     if (merged.some((round) => round.label === SFI_LABELS[ordinal])) return null;
@@ -142,9 +176,10 @@ export function keepKnownRounds(
     if (known?.date == null || other?.date == null) return null;
     if (stored.length === 1 && known.minimumPrice === null) return null;
     const inOrder = ordinal === 1 ? known.date < other.date : known.date > other.date;
-    return inOrder
-      ? { ...known, minimumPrice: sfiPrice(ordinal, prices) ?? known.minimumPrice }
-      : null;
+    if (!inOrder) return null;
+    const { listPrice, ...page } = known;
+    const minimumPrice = sfiPrice(ordinal, prices) ?? page.minimumPrice;
+    return withListPrice({ ...page, minimumPrice }, listPrice);
   };
   const first = undated(1);
   const second = undated(2);

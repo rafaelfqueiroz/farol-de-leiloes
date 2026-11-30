@@ -602,10 +602,11 @@ describe('the detail collection (integration)', () => {
       });
       expect(tuesday?.updateCompletedAt).not.toBeNull();
       const after = await stored(h, '0002');
-      // Everything the page gave is as it was...
+      // Everything the page gave is as it was (the list's new price sits beside the page's)...
       expect(after?.paymentMethods).toEqual(before?.paymentMethods);
       expect(after?.description).toBe(before?.description);
-      expect(after?.rounds).toEqual(before?.rounds);
+      expect(after?.rounds).toMatchObject(before?.rounds ?? []);
+      expect(after?.rounds).toHaveLength(1);
       expect(after?.photos).toEqual(before?.photos);
       expect(after?.detailsCollectedAt).toEqual(before?.detailsCollectedAt);
       // ... and the property waits: one failure, back at midnight Brasília, no DETAILS entries.

@@ -35,6 +35,7 @@ const STORED: StoredListState = {
   propertyType: 'Casa',
   modality: PhaseModality.SFI_AUCTION,
   minimumPrice: d('150000.0'),
+  currentRound: null,
   phaseCount: 1,
   detailsCollected: false,
   staleRounds: false,
@@ -328,5 +329,60 @@ describe('a property to collect again (BR-004-09, BR-004-19)', () => {
     expect(update(diffListRow(STORED, { ...ROW, minimumPrice: d('1') })).refreshDetails).toBe(
       false,
     );
+  });
+});
+
+describe('a price change with a collected round current (BR-004-06, DL-004-01, DL-004-07)', () => {
+  const second = { label: '2º Leilão', date: null, minimumPrice: d('120000') };
+  const collected: StoredListState = { ...STORED, currentRound: second };
+  const entryValues = (diff: RowUpdate) => diff.entries.map((e) => [e.oldValue, e.newValue]);
+
+  it('makes the new figure that round’s price, and compares with what was shown', () => {
+    const diff = update(diffListRow(collected, { ...ROW, minimumPrice: d('110000') }));
+
+    expect(diff.price).toEqual({
+      value: d('110000'),
+      round: { label: '2º Leilão', listPrice: d('110000') },
+    });
+    expect(entryValues(diff)).toEqual([['120000.00', '110000.00']]);
+  });
+
+  it('records no entry, and holds no override, when the list catches up with the round', () => {
+    const diff = update(diffListRow(collected, { ...ROW, minimumPrice: d('120000') }));
+
+    expect(diff.entries).toEqual([]);
+    expect(diff.changed).toBe(true);
+    expect(diff.price).toEqual({
+      value: d('120000'),
+      round: { label: '2º Leilão', listPrice: null },
+    });
+  });
+
+  it('compares with an override already held', () => {
+    const state = { ...STORED, currentRound: { ...second, listPrice: d('100000') } };
+
+    const diff = update(diffListRow(state, { ...ROW, minimumPrice: d('90000') }));
+
+    expect(entryValues(diff)).toEqual([['100000.00', '90000.00']]);
+  });
+
+  it('leaves an unchanged figure alone, however different the round’s price (DL-004-07)', () => {
+    expect(diffListRow(collected, ROW)).toEqual({ kind: 'unchanged' });
+  });
+
+  it('gives no round a price when the rounds are about to be dropped', () => {
+    const returned = { ...collected, available: false };
+
+    const diff = update(diffListRow(returned, { ...ROW, minimumPrice: d('110000') }));
+
+    expect(diff.price).toEqual({ value: d('110000') });
+  });
+
+  it('compares a modality change with what was shown too', () => {
+    const row = { ...ROW, modality: PhaseModality.DIRECT_ONLINE_SALES, minimumPrice: d('120000') };
+
+    const diff = update(diffListRow(collected, row));
+
+    expect(diff.entries.map((e) => e.type)).toEqual(['MODALITY_OR_ROUND_CHANGED']);
   });
 });

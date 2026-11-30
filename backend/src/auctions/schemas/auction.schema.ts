@@ -64,6 +64,8 @@ export interface StoredRound {
   minimumPrice: Types.Decimal128 | null;
   /** The instant the round ends; null = open-ended. */
   date: Date | null;
+  /** The daily list's later price for this round (`Round.listPrice`); absent: none. */
+  listPrice?: Types.Decimal128;
 }
 
 const RoundSchema = new MongooseSchema<StoredRound>(
@@ -71,6 +73,8 @@ const RoundSchema = new MongooseSchema<StoredRound>(
     label: { type: String, required: true },
     minimumPrice: { type: MongooseSchema.Types.Decimal128, default: null },
     date: { type: Date, default: null },
+    // No default: absent is "none" (expand-only, no migration).
+    listPrice: { type: MongooseSchema.Types.Decimal128 },
   },
   { _id: false },
 );

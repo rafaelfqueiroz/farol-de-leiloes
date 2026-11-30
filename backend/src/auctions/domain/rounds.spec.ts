@@ -9,6 +9,8 @@ import {
   discountPercent,
   type Round,
   keepKnownRounds,
+  listPriceFor,
+  roundPrice,
   roundsFromPhaseDates,
 } from './rounds.js';
 
@@ -259,5 +261,55 @@ describe('keepKnownRounds: an SFI auction the page does not date (BR-004-15)', (
     expect(keepKnownRounds([round('Licitação', '2026-03-12T00:00:00Z')], [one, two])).toHaveLength(
       1,
     );
+  });
+});
+
+describe('the list’s later price of a round (BR-004-06, DL-004-01)', () => {
+  const collected = round('1º Leilão', '2026-03-10T13:00:00Z', '100');
+  const overridden = { ...collected, listPrice: d('90') };
+
+  it('is the price of that round, over the page’s, and of no other', () => {
+    const next = round('2º Leilão', '2026-03-16T13:00:00Z', '80');
+
+    expect(roundPrice(collected)).toEqual(d('100'));
+    expect(roundPrice(overridden)).toEqual(d('90'));
+    expect(currentMinimumPrice([overridden, next], d('1'), NOW)).toEqual(d('80'));
+    expect(
+      currentMinimumPrice([overridden, next], d('1'), new Date('2026-03-10T12:00:00Z')),
+    ).toEqual(d('90'));
+  });
+
+  it('is held only when the page states another figure, or none', () => {
+    expect(listPriceFor(collected, d('90'))).toEqual(d('90'));
+    expect(listPriceFor(collected, d('100.00'))).toBeNull();
+    expect(listPriceFor({ ...collected, minimumPrice: null }, d('90'))).toEqual(d('90'));
+  });
+
+  it('survives a page still showing the old price, or another, or none', () => {
+    for (const page of ['100', '95', null]) {
+      const next = [round('1º Leilão', '2026-03-10T13:00:00Z', page)];
+
+      const [merged] = keepKnownRounds(next, [overridden]);
+
+      expect(merged?.listPrice).toEqual(d('90'));
+      expect(merged?.minimumPrice?.toString()).toBe(page ?? '100');
+    }
+  });
+
+  it('ends when the page agrees, with no override left', () => {
+    const next = [round('1º Leilão', '2026-03-10T13:00:00Z', '90.00')];
+
+    expect(keepKnownRounds(next, [overridden])).toEqual(next);
+  });
+
+  it('stays with a round the page does not date, until the price stated for it agrees', () => {
+    const two = round('2º Leilão', '2026-03-16T13:00:00Z', '80');
+    const none = { first: null, second: null, single: null };
+
+    expect(keepKnownRounds([two], [overridden, two])[0]).toEqual(overridden);
+    expect(keepKnownRounds([two], [overridden, two], { ...none, first: d('90') })[0]).toEqual({
+      ...collected,
+      minimumPrice: d('90'),
+    });
   });
 });

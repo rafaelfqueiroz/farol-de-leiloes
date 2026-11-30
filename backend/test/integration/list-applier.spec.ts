@@ -379,7 +379,10 @@ describe('ListApplier (integration)', () => {
       });
 
       const raw = await kit.auctionModel.collection.findOne({ code: 'P1' });
-      expect(raw?.['rounds']).toEqual(rounds);
+      // The page's round is as it was; the list's new figure is that round's price beside it.
+      expect(raw?.['rounds']).toEqual([
+        { ...rounds[0], listPrice: Types.Decimal128.fromString('140000') },
+      ]);
       expect(raw?.['occupancy']).toBe('OCCUPIED');
       expect(raw?.['detailsCollectedAt']).toEqual(START);
       expect(raw?.['propertyType']).toBe('Residência'); // the page's value over the list's fallback

@@ -160,3 +160,17 @@ describe('clockChanges', () => {
     });
   });
 });
+
+describe('clockChanges with the list’s later price of a round (BR-004-26)', () => {
+  it('compares the prices that were and are shown', () => {
+    const [first, second] = SFI as [Round, Round];
+    const rounds: Round[] = [
+      { ...first, listPrice: d('140000') },
+      { ...second, listPrice: d('110000') },
+    ];
+
+    const outcome = clockChanges('100', { recordedLabel: first.label, rounds }, AT_FIRST_END);
+
+    expect(outcome.entries[1]).toMatchObject({ oldValue: '140000.00', newValue: '110000.00' });
+  });
+});

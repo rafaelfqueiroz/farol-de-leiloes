@@ -214,3 +214,14 @@ describe('rounds (BR-004-25, BR-004-26)', () => {
     ).toEqual([]);
   });
 });
+
+describe('a collection under the list’s later price (DL-004-01)', () => {
+  const held = [{ ...round('Licitação', D2, '100000.00'), listPrice: d('90000') }];
+
+  it('records nothing while the override stands, nor when the page agrees with it', () => {
+    const agreed = [round('Licitação', D2, '90000.00')];
+
+    expect(diff(stored({ rounds: held }), collected({ rounds: held }))).toEqual([]);
+    expect(diff(stored({ rounds: held }), collected({ rounds: agreed }))).toEqual([]);
+  });
+});

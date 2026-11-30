@@ -5,7 +5,7 @@
 // property. Pure (AR-05): "now" is an argument (AR-24).
 import { toMoneyString } from '../../common/money/money.js';
 import { type ChangeDraft, type ChangeType, isRelevantChange } from './change-types.js';
-import { currentRound, type Round } from './rounds.js';
+import { currentRound, roundPrice, type Round } from './rounds.js';
 
 /** The label recorded on a property for "no round is current" (every date passed). */
 export const NO_CURRENT_ROUND = null;
@@ -66,8 +66,10 @@ export function clockChanges(code: string, check: ClockCheck, now: Date): ClockO
   }
 
   const entries = [entry(code, 'MODALITY_OR_ROUND_CHANGED', 'currentRound', recordedLabel, label)];
-  const previous = rounds.find((round) => round.label === recordedLabel)?.minimumPrice ?? null;
-  const next = current.minimumPrice;
+  // `roundPrice`: what was and is shown, the list's later figure for a round included.
+  const recorded = rounds.find((round) => round.label === recordedLabel);
+  const previous = recorded === undefined ? null : roundPrice(recorded);
+  const next = roundPrice(current);
   if (previous !== null && next !== null && !previous.eq(next)) {
     const type: ChangeType = next.lt(previous) ? 'PRICE_DROPPED' : 'PRICE_RAISED';
     entries.push(

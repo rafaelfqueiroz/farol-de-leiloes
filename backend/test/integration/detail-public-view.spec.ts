@@ -10,6 +10,8 @@ import { toAuction } from '../../src/auctions/auction.mapper.js';
 import { Decimal } from '../../src/common/money/money.js';
 import { brasiliaInstant } from '../../src/auctions/domain/import-schedule.js';
 import { AuctionResponseDto } from '../../src/auctions/dto/auction-response.dto.js';
+import { toListRows } from '../../src/auctions/importer/list-rows.js';
+import { normalizeRows, parseCaixaList } from '../../src/auctions/importer/parser.js';
 import type { AuctionRecord } from '../../src/auctions/interfaces/auction.interface.js';
 import { detailPage } from '../support/detail-pages.js';
 import {
@@ -141,6 +143,163 @@ describe('the public view after the detail collection (integration)', () => {
       expect(await rounds()).toEqual([
         { label: '2º Leilão', price: '120500.50', date: '2026-12-09T13:00:00.000Z' },
       ]);
+    });
+  });
+
+  // BR-004-06, DL-004-01: the daily list is authoritative for price. A change of its figure is the
+  // price of the round current when that list is applied; DL-004-07: only that round, and an
+  // unchanged figure never overrides what the page said of a round.
+  describe('a list price change after the rounds were collected', () => {
+    const NEXT_DAY_AFTER_FIRST = '2026-12-01'; // the day after the 1st auction of FIRST_DATE
+    const bidding = (price: string): ListedProperty => ({
+      code: CODE,
+      modality: MODALITY.bidding,
+      price,
+    });
+    const biddingPage = (singlePrice: string) =>
+      detailPage({
+        openBiddingDate: '30/12/2026 - 10h00',
+        singlePrice,
+        photos: [],
+        edital: null,
+        matricula: null,
+      });
+    const NOT_COLLECTED = { SCRAPER_ENABLED: 'false' };
+
+    async function storedPrices() {
+      const doc = await stored(h, CODE);
+      return (doc?.rounds ?? []).map((round) => [
+        money(round.minimumPrice),
+        money((round as { listPrice?: { toString(): string } }).listPrice),
+      ]);
+    }
+    const priceEntries = async () =>
+      (await entriesOf(h, CODE))
+        .filter((entry) => entry.field === 'currentMinimumPrice')
+        .map((entry) => [entry.source, entry.type, entry.oldValue, entry.newValue]);
+
+    async function collectedAt100000() {
+      h.caixa.serveDetailPage(pageUrl(CODE), biddingPage('100.000,00'));
+      await runDay(h, MON, csvList(MON, [bidding('100.000,00')]), { env: DAILY });
+    }
+
+    it('shows the new price and discount at once, while the page budget goes to a new property', async () => {
+      await collectedAt100000();
+      expect(await view()).toMatchObject({
+        currentMinimumPrice: '100000.00',
+        discountPercent: '50.00',
+      });
+      h.caixa.serveDetailPage(pageUrl('0002'), biddingPage('100.000,00'));
+
+      const run = await runDay(
+        h,
+        TUE,
+        csvList(TUE, [bidding('90.000,00'), { code: '0002', modality: MODALITY.bidding }]),
+        { env: { ENRICHMENT_DAILY_PAGES: '1' } },
+      );
+
+      expect(run?.collection).toMatchObject({ collected: 1, pages: 1 });
+      expect(await view()).toMatchObject({
+        currentMinimumPrice: '90000.00',
+        discountPercent: '55.00',
+      });
+      // The collected price is kept beside the list's.
+      expect(await storedPrices()).toEqual([['100000.00', '90000.00']]);
+      expect(await priceEntries()).toEqual([['LIST', 'PRICE_DROPPED', '100000.00', '90000.00']]);
+    });
+
+    it('is not reverted by a page that still shows the old price, and ends when the page agrees', async () => {
+      await collectedAt100000();
+
+      // The same day's pass reads the page again: it still says 100 000.
+      await runDay(h, TUE, csvList(TUE, [bidding('90.000,00')]), { env: DAILY });
+
+      expect(await view()).toMatchObject({ currentMinimumPrice: '90000.00' });
+      expect(await storedPrices()).toEqual([['100000.00', '90000.00']]);
+
+      h.caixa.serveDetailPage(pageUrl(CODE), biddingPage('90.000,00'));
+      await runDay(h, '2026-11-25', csvList('2026-11-25', [bidding('90.000,00')]), { env: DAILY });
+
+      expect(await view()).toMatchObject({ currentMinimumPrice: '90000.00' });
+      expect(await storedPrices()).toEqual([['90000.00', null]]);
+      // Told once, by the list: neither collection added or reverted it.
+      expect(await priceEntries()).toEqual([['LIST', 'PRICE_DROPPED', '100000.00', '90000.00']]);
+    });
+
+    it('never reaches the next round, and the clock compares with the price that was shown', async () => {
+      h.caixa.serveDetailPage(pageUrl(CODE), sfiPage([FIRST_DATE, SECOND_DATE]));
+      await runDay(h, MON, csvList(MON, [sfi()]));
+      await runDay(h, TUE, csvList(TUE, [sfi('140.000,00')]), { env: NOT_COLLECTED });
+      expect(await view()).toMatchObject({ currentMinimumPrice: '140000.00' });
+
+      // 10h00 of the 1st auction: the 2nd round's own price, with no import.
+      h.clock.set(brasiliaInstant('2026-11-30', HH(10)));
+      expect(await view()).toMatchObject({ currentMinimumPrice: '120500.50' });
+
+      await runDay(h, NEXT_DAY_AFTER_FIRST, csvList(NEXT_DAY_AFTER_FIRST, [sfi('140.000,00')]), {
+        env: NOT_COLLECTED,
+      });
+
+      expect(await view()).toMatchObject({ currentMinimumPrice: '120500.50' });
+      expect(await priceEntries()).toEqual([
+        ['LIST', 'PRICE_DROPPED', '150000.00', '140000.00'],
+        ['CLOCK', 'PRICE_DROPPED', '140000.00', '120500.50'],
+      ]);
+    });
+
+    it('records one drop when the list moves to the 2nd price as the round does', async () => {
+      h.caixa.serveDetailPage(pageUrl(CODE), sfiPage([FIRST_DATE, SECOND_DATE]));
+      await runDay(h, MON, csvList(MON, [sfi()]));
+
+      await runDay(h, NEXT_DAY_AFTER_FIRST, csvList(NEXT_DAY_AFTER_FIRST, [sfi('120.500,50')]), {
+        env: NOT_COLLECTED,
+      });
+
+      expect(await view()).toMatchObject({ currentMinimumPrice: '120500.50' });
+      expect(await priceEntries()).toEqual([['CLOCK', 'PRICE_DROPPED', '150000.00', '120500.50']]);
+    });
+
+    it.each([
+      ['the modality changes', [{ code: CODE, modality: MODALITY.direct, price: '95.000,00' }]],
+      ['the property leaves the list and returns', null],
+    ])('is dropped with the rounds when %s', async (_, changed) => {
+      const other = { code: '0002', modality: MODALITY.bidding };
+      const others = [other, { ...other, code: '0003' }, { ...other, code: '0004' }];
+      const all = [...others, { ...other, code: '0005' }];
+      h.caixa.serveDetailPage(pageUrl(CODE), biddingPage('100.000,00'));
+      await runDay(h, MON, csvList(MON, [bidding('100.000,00'), ...all]), { env: DAILY });
+      await runDay(h, TUE, csvList(TUE, [bidding('90.000,00'), ...all]), { env: NOT_COLLECTED });
+      expect(await storedPrices()).toEqual([['100000.00', '90000.00']]);
+
+      let day = '2026-11-25';
+      let rows: ListedProperty[] = [...(changed ?? []), ...all];
+      if (changed === null) {
+        await runDay(h, day, csvList(day, all), { env: NOT_COLLECTED });
+        day = '2026-11-26';
+        rows = [bidding('95.000,00'), ...all];
+      }
+      await runDay(h, day, csvList(day, rows), { env: NOT_COLLECTED });
+
+      expect((await stored(h, CODE))?.rounds).toBeUndefined();
+      expect(await view()).toMatchObject({ currentMinimumPrice: '95000.00' });
+    });
+
+    it('ends the same when the same list is applied again', async () => {
+      await collectedAt100000();
+      const list = csvList(TUE, [bidding('90.000,00')]);
+      const run = await runDay(h, TUE, list, { env: NOT_COLLECTED });
+      const before = await stored(h, CODE);
+
+      await h.kit.applier.apply({
+        runId: run?.id ?? '',
+        rows: toListRows(normalizeRows(parseCaixaList(list).rows)).rows,
+        minRowRatio: 0,
+      });
+
+      const after = await stored(h, CODE);
+      expect(after?.rounds).toEqual(before?.rounds);
+      expect(await view()).toMatchObject({ currentMinimumPrice: '90000.00' });
+      expect(await priceEntries()).toEqual([['LIST', 'PRICE_DROPPED', '100000.00', '90000.00']]);
     });
   });
 });

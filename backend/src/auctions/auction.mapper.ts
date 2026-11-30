@@ -42,20 +42,26 @@ export function toStoredPhase(phase: Phase): StoredPhase {
 
 /** A stored round in code: its price as a Decimal (AR-17); an absent date is open-ended. */
 export function fromStoredRound(stored: StoredRound): Round {
-  return {
+  const round: Round = {
     label: stored.label,
     minimumPrice: fromDecimal128OrNull(stored.minimumPrice),
     date: stored.date ?? null,
   };
+  const listPrice = fromDecimal128OrNull(stored.listPrice);
+  if (listPrice !== null) round.listPrice = listPrice;
+  return round;
 }
 
 /** AR-17: a round as written, its price as Decimal128. */
 export function toStoredRound(round: Round): StoredRound {
-  return {
+  const stored: StoredRound = {
     label: round.label,
     minimumPrice: toDecimal128OrNull(round.minimumPrice),
     date: round.date,
   };
+  const listPrice = toDecimal128OrNull(round.listPrice);
+  if (listPrice !== null) stored.listPrice = listPrice;
+  return stored;
 }
 
 /**

@@ -3,7 +3,13 @@
 import { describe, expect, it } from 'vitest';
 import { Types } from 'mongoose';
 import { Decimal } from '../common/money/money.js';
-import { fromStoredPhase, toAuction, toStoredPhase } from './auction.mapper.js';
+import {
+  fromStoredPhase,
+  fromStoredRound,
+  toAuction,
+  toStoredPhase,
+  toStoredRound,
+} from './auction.mapper.js';
 import { PaymentMethod, PhaseModality } from './schemas/auction.schema.js';
 
 const d128 = (value: string) => Types.Decimal128.fromString(value);
@@ -227,5 +233,19 @@ describe('toStoredPhase', () => {
     const stored = toStoredPhase(phase);
     expect(stored).toEqual({ ...phase, minimumPrice: d128('120000.5') });
     expect(fromStoredPhase(stored)).toEqual(phase);
+  });
+});
+
+describe('a stored round (AR-17)', () => {
+  const date = new Date('2026-03-10T13:00:00Z');
+  const base = { label: 'Licitação', date, minimumPrice: new Decimal('100.00') };
+
+  it('keeps the list’s later price as Decimal128, and no field when there is none', () => {
+    const stored = toStoredRound({ ...base, listPrice: new Decimal('90.5') });
+
+    expect(stored.listPrice?.toString()).toBe('90.5');
+    expect(fromStoredRound(stored).listPrice).toEqual(new Decimal('90.5'));
+    expect(toStoredRound(base)).not.toHaveProperty('listPrice');
+    expect(fromStoredRound(toStoredRound(base))).not.toHaveProperty('listPrice');
   });
 });
