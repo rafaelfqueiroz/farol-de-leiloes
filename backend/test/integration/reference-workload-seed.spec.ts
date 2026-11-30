@@ -6,7 +6,9 @@ import { createConnection, type Connection } from 'mongoose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SEED_ACCOUNTS } from '../../scripts/reference-workload/accounts.js';
 import { FIXTURE_AUCTIONS } from '../../scripts/reference-workload/catalog.js';
+import { SEED_IMPORT_RUNS } from '../../scripts/reference-workload/import-runs.js';
 import { seedReferenceWorkload } from '../../scripts/reference-workload/seed.js';
+import { IMPORT_FAILURE_REASONS } from '../../src/auctions/domain/import-failure-reasons.js';
 import { toAuction } from '../../src/auctions/auction.mapper.js';
 import type { AuctionRecord } from '../../src/auctions/interfaces/auction.interface.js';
 import { useTestDatabase } from '../support/test-database.js';
@@ -85,8 +87,31 @@ describe('BR-003-08: seedReferenceWorkload', () => {
     }
   });
 
+  it('SPEC-004: seeds Import Runs of every result, more than one page of them', async () => {
+    const stored = await connection.collection('importruns').find().toArray();
+    expect(stored.length).toBeGreaterThan(20);
+    expect([...new Set(stored.map((run) => String(run.outcome)))].sort()).toEqual([
+      'FAILED',
+      'NO_NEW_LIST',
+      'NO_UPDATE',
+      'REJECTED_LIST',
+      'SUCCESS',
+    ]);
+    // one in progress (applied, update not complete) and one with its collection blocked
+    expect(
+      stored.filter((run) => run.outcome === 'SUCCESS' && run.updateCompletedAt === null),
+    ).toHaveLength(1);
+    expect(stored.filter((run) => run.detailCollection?.blocked === true)).toHaveLength(1);
+    for (const run of stored) {
+      for (const code of run.failureReasons) expect(IMPORT_FAILURE_REASONS).toContain(code);
+    }
+  });
+
   it('is idempotent: a second run leaves the same counts', async () => {
     await seedReferenceWorkload(options);
+    expect(await connection.collection('importruns').countDocuments()).toBe(
+      SEED_IMPORT_RUNS.length,
+    );
     expect(await connection.collection('auctions').countDocuments()).toBe(301);
     expect(await connection.collection('users').countDocuments()).toBe(3);
     expect(await connection.collection('consents').countDocuments()).toBe(6);

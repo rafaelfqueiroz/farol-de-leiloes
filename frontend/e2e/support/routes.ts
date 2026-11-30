@@ -163,5 +163,7 @@ export const ROUTES: readonly AppRoute[] = [
     as: 'admin',
     heading: 'Solicitações de suporte',
   },
+  // SPEC-004 BR-004-28: the seeded Import Runs, so the table and the cards are checked populated
+  { name: 'admin imports', path: '/admin/imports', as: 'admin', heading: 'Importações' },
   { name: 'admin refused', path: '/admin/accounts', as: 'investor', heading: 'Acesso restrito' },
 ];

@@ -97,6 +97,8 @@ services:
       # Caixa importer and scraper are inert fakes; the switches stay off as a second guard.
       IMPORT_ENABLED: 'false'
       SCRAPER_ENABLED: 'false'
+      # SPEC-004 BR-004-31: the holidays of the seeded Import Runs' month (/admin/imports).
+      NATIONAL_HOLIDAYS: '2026-11-02,2026-11-15,2026-11-20'
       REMINDERS_ENABLED: 'false'
       SUBSCRIPTIONS_RECONCILE_ENABLED: 'false'
       # SPEC-010: no purge or export worker runs in the stack (AR-04); the specs drive the routes.
