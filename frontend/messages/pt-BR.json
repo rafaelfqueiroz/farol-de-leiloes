@@ -1467,7 +1467,7 @@
         "action": "Ação"
       },
       "open": "Abrir conta",
-      "openLabel": "Abrir a conta de {name}",
+      "openLabel": "Abrir conta de {name}",
       "createdOn": "Criada em <date></date>",
       "range": "{from} a {to} de {total, plural, one {# conta} other {# contas}}",
       "loading": "Buscando contas",
