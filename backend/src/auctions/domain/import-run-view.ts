@@ -42,3 +42,17 @@ export function isRunBlocked(run: {
     (run.progress.blocked !== null || run.failureReasons.includes(LIST_BLOCKED))
   );
 }
+
+/**
+ * BR-004-23, BR-004-27: when the run ended, for the admins' view. An applied run ends with its
+ * daily update, after the detail collection pass: `finishedAt` of a SUCCESS run is only when the
+ * list was applied, so it has no end until the update completes. Any other outcome ends when the
+ * day was decided (`finishedAt`; null while RUNNING).
+ */
+export function runEndedAt(run: {
+  outcome: string;
+  finishedAt: Date | null;
+  updateCompletedAt: Date | null;
+}): Date | null {
+  return run.outcome === 'SUCCESS' ? run.updateCompletedAt : run.finishedAt;
+}

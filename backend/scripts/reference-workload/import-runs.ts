@@ -63,7 +63,11 @@ function applied(
   [collected, failed]: [number, number],
   over: Partial<SeedImportRun> = {},
 ): SeedImportRun {
+  // as the importer stores it: `finishedAt` is the apply, minutes after the start; the run ends
+  // when the update completes, after the collection pass (BR-004-23)
+  const appliedAt = new Date(at(day, start).getTime() + 8 * 60_000);
   return ended(day, start, end, 'SUCCESS', {
+    finishedAt: appliedAt,
     listGeneratedAt: dayOf(day),
     listRows: rows,
     counts: { new: added, changed, unavailable, active },

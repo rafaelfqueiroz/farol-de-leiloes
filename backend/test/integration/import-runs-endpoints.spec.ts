@@ -246,9 +246,27 @@ describe('the Import Run endpoints (integration, SPEC-004 BR-004-24, BR-004-28)'
         ),
       ).toEqual([
         ['RUNNING', true, true],
-        ['SUCCESS', true, false],
+        ['SUCCESS', true, true],
         ['SUCCESS', false, false],
       ]);
+    });
+
+    it('BR-004-23, BR-004-27: a successful run ends when its daily update completes, hours after the list was applied', async () => {
+      const run = await service.ensure('2026-11-23');
+      await service.acquireLease(run.id, 'w');
+      await service.markSuccess(run.id, 'w', { new: 1, changed: 0, unavailable: 0, active: 1 });
+      const ended = async () =>
+        (await asAdmin(http().get('/api/admin/import-runs')).expect(200)).body.items[0].endedAt;
+      expect(await ended()).toBeNull();
+
+      clock.advance(3 * HOUR); // the detail collection pass
+      await service.completeUpdate(run.id);
+
+      expect(await ended()).toBe(new Date(NOW.getTime() + 3 * HOUR).toISOString());
+      // what is stored keeps its meaning: the list was applied at NOW
+      const stored = await service.findByDate('2026-11-23');
+      expect(stored?.finishedAt).toEqual(NOW);
+      expect(stored?.updateCompletedAt).toEqual(new Date(NOW.getTime() + 3 * HOUR));
     });
 
     it('BR-004-20, BR-004-27: a block on the list download shows as blocked, closed or not, and the stored run is left as it was', async () => {

@@ -1,6 +1,11 @@
 // SPEC-004 BR-004-27, BR-004-28: the two things the admins' view says that a run does not store.
 import { describe, expect, it } from 'vitest';
-import { isNationalHolidayRun, isRunBlocked, isRunInProgress } from './import-run-view.js';
+import {
+  isNationalHolidayRun,
+  isRunBlocked,
+  isRunInProgress,
+  runEndedAt,
+} from './import-run-view.js';
 
 const DONE = new Date('2026-11-23T12:00:00.000Z');
 
@@ -79,5 +84,37 @@ describe('isRunBlocked (BR-004-20, BR-004-27)', () => {
     expect(isRunBlocked(run('SUCCESS', { progress: 'HTTP_403', codes: ['LIST_BLOCKED'] }))).toBe(
       false,
     );
+  });
+});
+
+describe('runEndedAt (BR-004-23, BR-004-27)', () => {
+  const APPLIED = new Date('2026-11-23T09:09:00.000Z');
+  const COMPLETED = new Date('2026-11-23T11:47:00.000Z');
+
+  it('is when the daily update completed, not when the list was applied', () => {
+    expect(
+      runEndedAt({ outcome: 'SUCCESS', finishedAt: APPLIED, updateCompletedAt: COMPLETED }),
+    ).toEqual(COMPLETED);
+  });
+
+  it('is nothing yet while the collection pass of an applied list has not ended', () => {
+    expect(
+      runEndedAt({ outcome: 'SUCCESS', finishedAt: APPLIED, updateCompletedAt: null }),
+    ).toBeNull();
+  });
+
+  it.each(['FAILED', 'REJECTED_LIST', 'NO_NEW_LIST', 'NO_UPDATE'] as const)(
+    'is when a %s day was decided',
+    (outcome) => {
+      expect(runEndedAt({ outcome, finishedAt: APPLIED, updateCompletedAt: null })).toEqual(
+        APPLIED,
+      );
+    },
+  );
+
+  it('is nothing for a run not decided yet', () => {
+    expect(
+      runEndedAt({ outcome: 'RUNNING', finishedAt: null, updateCompletedAt: null }),
+    ).toBeNull();
   });
 });

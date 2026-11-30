@@ -2,7 +2,12 @@
 // BR-004-27, BR-004-28). Dates, counts and CODES only: no list row, no message, no address, no
 // person (SC-15). The frontend turns the codes into pt-BR text (AR-39).
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { isNationalHolidayRun, isRunBlocked, isRunInProgress } from '../domain/import-run-view.js';
+import {
+  isNationalHolidayRun,
+  isRunBlocked,
+  isRunInProgress,
+  runEndedAt,
+} from '../domain/import-run-view.js';
 import { IMPORT_OUTCOMES, type ImportOutcome, type ImportRunRecord } from './import-run.js';
 import type { NonBusinessReason } from './import-run.js';
 
@@ -21,7 +26,8 @@ export class ImportRunResponseDto {
     type: String,
     format: 'date-time',
     nullable: true,
-    description: 'UTC instant the run ended; null while it is still RUNNING',
+    description:
+      'UTC instant the run ended; null while `inProgress`. SUCCESS: when the daily update completed, after the detail collection pass (BR-004-23), not when the list was applied; otherwise when the day was decided',
   })
   endedAt: Date | null;
 
@@ -120,7 +126,7 @@ export class ImportRunResponseDto {
   constructor(record: ImportRunRecord, inHolidayCalendar: boolean) {
     this.brasiliaDate = record.brasiliaDate;
     this.startedAt = record.startedAt;
-    this.endedAt = record.finishedAt;
+    this.endedAt = runEndedAt(record);
     this.outcome = record.outcome;
     this.listGeneratedOn = record.listGeneratedAt;
     this.rowCount = record.listRows;

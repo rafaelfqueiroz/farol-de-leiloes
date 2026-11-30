@@ -56,6 +56,11 @@ test.describe('BR-004-28: the admin reads the Import Runs', () => {
     const zone = page.getByText('Horário de Brasília.', { exact: true });
     await expect(zone).toBeVisible({ visible: phone() });
     await expect(entries.first()).toContainText(phone() ? 'Em andamento' : '23/11/2026');
+    // BR-004-23, BR-004-27: a successful run ends when its collection pass did, not at the apply
+    const collected = phone()
+      ? page.getByRole('listitem', { name: 'Importação de 17/11/2026' })
+      : page.getByRole('row').filter({ hasText: '17/11/2026ter' });
+    await expect(collected).toContainText('06:03–09:21');
     // BR-004-31: a holiday on a Sunday says so (the calendar), a plain Sunday does not
     await expect(page.getByText(phone() ? 'domingo · feriado' : 'dom · feriado')).toBeVisible();
 
