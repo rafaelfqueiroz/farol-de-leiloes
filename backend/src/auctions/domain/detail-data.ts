@@ -17,6 +17,16 @@ export interface ExpenseRule {
 /** BR-004-15: unknown is `null` wherever it is stored, never a third value. */
 export type Occupancy = 'OCCUPIED' | 'UNOCCUPIED';
 
+/**
+ * One sale date a page states, with the auction number it gives it. The number is kept with the
+ * date, never inferred from the position: a page can state only the 2nd auction's date.
+ */
+export interface PhaseDate {
+  /** "Data do 1º Leilão" / "2º Leilão"; null for a date the page does not number. */
+  ordinal: 1 | 2 | null;
+  date: Date;
+}
+
 /** The minimum sale prices a page states, by round (reais, AR-17); null = the page gives none. */
 export interface RoundPrices {
   /** "Valor mínimo de venda 1º Leilão". */
@@ -39,8 +49,8 @@ export interface DetailPage {
   propertyType: string | null;
   /** `Situação`: Ocupado / Desocupado; anything else, or no line, is null. */
   occupancy: Occupancy | null;
-  /** Round end dates, read as Brasília local time (BR-004-12), in the order the page lists them. */
-  phaseDates: Date[];
+  /** Round end dates, read as Brasília local time (BR-004-12), the 1st auction's before the 2nd's. */
+  phaseDates: PhaseDate[];
   prices: RoundPrices;
   /** The "formas de pagamento" the page lists; null when it has no such section. */
   paymentMethods: PaymentMethod[] | null;

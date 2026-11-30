@@ -6,7 +6,7 @@ import { JPEG_BYTES, PDF_BYTES } from './file-bytes.js';
 
 export interface PageSpec {
   /** `Data do 1º Leilão` / `Data do 2º Leilão` (SFI), written as Caixa does: DD/MM/YYYY - HHhMM. */
-  sfiDates?: [string, string?];
+  sfiDates?: [string | undefined, string?];
   /** `Data da Licitação Aberta` (open bidding). */
   openBiddingDate?: string;
   /** Written "R$ 192.622,00". */

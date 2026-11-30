@@ -3,6 +3,8 @@ import { scrapeAuctionDetails, type ScrapeResult } from './details-scraper.js';
 import { readCaixaFixture } from '../../../test/support/fixtures.js';
 import { PaymentMethod } from '../domain/detail-data.js';
 import { Decimal } from '../../common/money/money.js';
+import { PhaseModality } from '../domain/modality.js';
+import { currentMinimumPrice, roundsFromPhaseDates } from '../domain/rounds.js';
 
 // AR-23 / TS-11: Caixa's pages show Brasília wall-clock time, so every date is asserted as the UTC
 // instant it means (Brasília is UTC-3 since 2019, no daylight saving), whatever zone the test
@@ -24,8 +26,8 @@ describe('Details Scraper', () => {
     it('extracts phase dates for 1st and 2nd auction as Brasília local time', () => {
       // "03/03/2026 - 10h00" and "09/03/2026 - 10h00" in Brasília = 13:00 UTC.
       expect(read('sfi-auction.html').phaseDates).toEqual([
-        new Date('2026-03-03T13:00:00.000Z'),
-        new Date('2026-03-09T13:00:00.000Z'),
+        { ordinal: 1, date: new Date('2026-03-03T13:00:00.000Z') },
+        { ordinal: 2, date: new Date('2026-03-09T13:00:00.000Z') },
       ]);
     });
 
@@ -114,7 +116,9 @@ describe('Details Scraper', () => {
       const page = read('open-bidding.html');
 
       // "29/01/2026 - 10h00" in Brasília = 13:00 UTC.
-      expect(page.phaseDates).toEqual([new Date('2026-01-29T13:00:00.000Z')]);
+      expect(page.phaseDates).toEqual([
+        { ordinal: null, date: new Date('2026-01-29T13:00:00.000Z') },
+      ]);
       expect(page.prices).toEqual({
         first: null,
         second: null,
@@ -126,7 +130,9 @@ describe('Details Scraper', () => {
   describe('Online Sales', () => {
     it('extracts end date from strLista in carregaContador()', () => {
       // Fixture strLista contains: "30/01/2026 18:00:00", 18:00 in Brasília = 21:00 UTC.
-      expect(read('online-sales.html').phaseDates).toEqual([new Date('2026-01-30T21:00:00.000Z')]);
+      expect(read('online-sales.html').phaseDates).toEqual([
+        { ordinal: null, date: new Date('2026-01-30T21:00:00.000Z') },
+      ]);
     });
   });
 
@@ -285,7 +291,9 @@ describe('Details Scraper', () => {
         ).phaseDates;
       expect(countdown('30/02/2026 18:00:00')).toEqual([]);
       expect(countdown('30/01/2026 18:00:61')).toEqual([]);
-      expect(countdown('30/01/2026 18:00:59')).toEqual([new Date('2026-01-30T21:00:59.000Z')]);
+      expect(countdown('30/01/2026 18:00:59')).toEqual([
+        { ordinal: null, date: new Date('2026-01-30T21:00:59.000Z') },
+      ]);
     });
 
     it('reads a 2nd-round date on its own when the 1st is missing', () => {
@@ -293,7 +301,7 @@ describe('Details Scraper', () => {
         scrapeAuctionDetails(bare('<span>Data do 2º Leilão - 09/03/2026 - 10h00</span>')),
       );
 
-      expect(page.phaseDates).toEqual([new Date('2026-03-09T13:00:00.000Z')]);
+      expect(page.phaseDates).toEqual([{ ordinal: 2, date: new Date('2026-03-09T13:00:00.000Z') }]);
     });
 
     it('falls back to the preview image when there is no gallery, and drops one off the site', () => {
@@ -393,5 +401,30 @@ describe('Details Scraper', () => {
         ).description,
       ).toBeNull();
     });
+  });
+});
+
+describe('a page that dates only the 2nd auction (BR-004-13, BR-004-15)', () => {
+  // The real SFI fixture without its "1º Leilão" date line, as Caixa can publish it.
+  const html = readCaixaFixture('sfi-auction.html').replace(
+    /<span><i class="fa fa-gavel"><\/i> Data do 1º Leilão - [^<]*<\/span><br>/,
+    '',
+  );
+
+  it('makes the 2nd round, whose price is the current one, never a 1st round', () => {
+    const page = pageOf(scrapeAuctionDetails(html));
+    const rounds = roundsFromPhaseDates(PhaseModality.SFI_AUCTION, page.phaseDates, page.prices);
+
+    expect(html).not.toContain('Data do 1º Leilão');
+    expect(rounds).toEqual([
+      {
+        label: '2º Leilão',
+        minimumPrice: new Decimal('170201.84'),
+        date: new Date('2026-03-09T13:00:00.000Z'),
+      },
+    ]);
+    expect(
+      currentMinimumPrice(rounds, new Decimal('192622'), new Date('2026-03-01T12:00:00Z')),
+    ).toEqual(new Decimal('170201.84'));
   });
 });

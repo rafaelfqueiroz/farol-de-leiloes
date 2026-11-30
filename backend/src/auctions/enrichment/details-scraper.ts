@@ -13,6 +13,7 @@ import {
   type ExpenseRule,
   type Occupancy,
   PaymentMethod,
+  type PhaseDate,
   type RoundPrices,
 } from '../domain/detail-data.js';
 import { parseCaixaMoney } from '../importer/parser.js';
@@ -345,16 +346,17 @@ function realBrasiliaInstant(clock: {
  * 2. Open bidding: "Data da Licitação Aberta - DD/MM/YYYY - HHhMM"
  * 3. Online sale: the countdown's `strLista: "1@@" + "DD/MM/YYYY HH:MM:SS"`
  * 4. Direct online sale: no end date (an empty list)
+ * Only layout 1 numbers its dates; the number travels with the date (BR-004-13).
  */
-function extractPhaseDates(html: string): Date[] {
-  const dates: Date[] = [];
-  for (const ordinal of ['1º', '2º']) {
+function extractPhaseDates(html: string): PhaseDate[] {
+  const dates: PhaseDate[] = [];
+  for (const ordinal of [1, 2] as const) {
     const written = new RegExp(
-      `Data do ${ordinal} Leilão\\s*-\\s*(\\d{2}/\\d{2}/\\d{4}\\s*-\\s*\\d{1,2}h\\d{2})`,
+      `Data do ${ordinal}º Leilão\\s*-\\s*(\\d{2}/\\d{2}/\\d{4}\\s*-\\s*\\d{1,2}h\\d{2})`,
       'i',
     ).exec(html)?.[1];
     const date = written === undefined ? null : parseBrazilianDate(written);
-    if (date !== null) dates.push(date);
+    if (date !== null) dates.push({ ordinal, date });
   }
   if (dates.length > 0) return dates;
 
@@ -363,7 +365,7 @@ function extractPhaseDates(html: string): Date[] {
   )?.[1];
   if (open !== undefined) {
     const date = parseBrazilianDate(open);
-    return date === null ? [] : [date];
+    return date === null ? [] : [{ ordinal: null, date }];
   }
 
   // Direct online sales have an empty date string, so nothing matches.
@@ -380,7 +382,7 @@ function extractPhaseDates(html: string): Date[] {
       number,
     ];
     const date = realBrasiliaInstant({ year, month, day, hours, minutes, seconds });
-    if (date !== null) dates.push(date);
+    if (date !== null) dates.push({ ordinal: null, date });
   }
   return dates;
 }

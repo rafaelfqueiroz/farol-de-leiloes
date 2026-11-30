@@ -8,7 +8,7 @@ import {
   currentRound,
   discountPercent,
   type Round,
-  keepKnownPrices,
+  keepKnownRounds,
   roundsFromPhaseDates,
 } from './rounds.js';
 
@@ -90,23 +90,42 @@ describe('discountPercent (BR-004-14)', () => {
   });
 });
 
-describe('roundsFromPhaseDates', () => {
-  const first = new Date('2026-03-10T13:00:00Z');
-  const second = new Date('2026-03-16T13:00:00Z');
+const first = new Date('2026-03-10T13:00:00Z');
+const second = new Date('2026-03-16T13:00:00Z');
+const numbered = (ordinal: 1 | 2, date: Date) => ({ ordinal, date });
+const unnumbered = (date: Date) => ({ ordinal: null, date });
+const bothDates = [numbered(1, first), numbered(2, second)];
 
+describe('roundsFromPhaseDates', () => {
   it('makes a 1st and 2nd round of an SFI auction, and none when no date was found', () => {
-    expect(roundsFromPhaseDates(PhaseModality.SFI_AUCTION, [first, second])).toEqual([
+    expect(roundsFromPhaseDates(PhaseModality.SFI_AUCTION, bothDates)).toEqual([
       { label: '1º Leilão', minimumPrice: null, date: first },
       { label: '2º Leilão', minimumPrice: null, date: second },
     ]);
     expect(roundsFromPhaseDates(PhaseModality.SFI_AUCTION, [])).toEqual([]);
   });
 
-  it('makes one dated round of open bidding and of an online sale, none without a date', () => {
-    expect(roundsFromPhaseDates(PhaseModality.OPEN_BIDDING, [first, second])).toEqual([
-      { label: 'Licitação', minimumPrice: null, date: first },
+  it('labels and prices a round by the number of its date, never by its position', () => {
+    const prices = { first: d('150000'), second: d('120500.50'), single: null };
+
+    expect(roundsFromPhaseDates(PhaseModality.SFI_AUCTION, [numbered(2, second)], prices)).toEqual([
+      { label: '2º Leilão', minimumPrice: d('120500.50'), date: second },
     ]);
-    expect(roundsFromPhaseDates(PhaseModality.ONLINE_SALES, [first])).toEqual([
+    // The 1st auction's price alone never makes a round: without its date it is not open-ended.
+    expect(roundsFromPhaseDates(PhaseModality.SFI_AUCTION, [numbered(1, first)], prices)).toEqual([
+      { label: '1º Leilão', minimumPrice: d('150000'), date: first },
+    ]);
+    // A date the page does not number says nothing about which auction it is (BR-004-15).
+    expect(roundsFromPhaseDates(PhaseModality.SFI_AUCTION, [unnumbered(second)], prices)).toEqual(
+      [],
+    );
+  });
+
+  it('makes one dated round of open bidding and of an online sale, none without a date', () => {
+    expect(
+      roundsFromPhaseDates(PhaseModality.OPEN_BIDDING, [unnumbered(first), unnumbered(second)]),
+    ).toEqual([{ label: 'Licitação', minimumPrice: null, date: first }]);
+    expect(roundsFromPhaseDates(PhaseModality.ONLINE_SALES, [unnumbered(first)])).toEqual([
       { label: 'Venda Online', minimumPrice: null, date: first },
     ]);
     expect(roundsFromPhaseDates(PhaseModality.OPEN_BIDDING, [])).toEqual([]);
@@ -121,24 +140,19 @@ describe('roundsFromPhaseDates', () => {
 });
 
 describe('roundsFromPhaseDates with the prices a page states (BR-004-11, BR-004-13)', () => {
-  const first = new Date('2026-03-10T13:00:00Z');
-  const second = new Date('2026-03-16T13:00:00Z');
-  const third = new Date('2026-03-20T13:00:00Z');
   const prices = { first: d('192622.00'), second: d('170201.84'), single: null };
 
-  it('gives each SFI round its own price, and never more than two rounds', () => {
-    expect(roundsFromPhaseDates(PhaseModality.SFI_AUCTION, [first, second, third], prices)).toEqual(
-      [
-        { label: '1º Leilão', minimumPrice: d('192622.00'), date: first },
-        { label: '2º Leilão', minimumPrice: d('170201.84'), date: second },
-      ],
-    );
+  it('gives each SFI round its own price', () => {
+    expect(roundsFromPhaseDates(PhaseModality.SFI_AUCTION, bothDates, prices)).toEqual([
+      { label: '1º Leilão', minimumPrice: d('192622.00'), date: first },
+      { label: '2º Leilão', minimumPrice: d('170201.84'), date: second },
+    ]);
   });
 
   it('takes the 1st round price from the single price when the page has no 1st-round price', () => {
     const singleOnly = { first: null, second: null, single: d('100.00') };
 
-    expect(roundsFromPhaseDates(PhaseModality.SFI_AUCTION, [first, second], singleOnly)).toEqual([
+    expect(roundsFromPhaseDates(PhaseModality.SFI_AUCTION, bothDates, singleOnly)).toEqual([
       { label: '1º Leilão', minimumPrice: d('100.00'), date: first },
       { label: '2º Leilão', minimumPrice: null, date: second },
     ]);
@@ -147,12 +161,13 @@ describe('roundsFromPhaseDates with the prices a page states (BR-004-11, BR-004-
   it('gives the single price to the one round of the other modalities, the 1st as a fallback', () => {
     const single = { first: null, second: null, single: d('89575.84') };
     const firstOnly = { first: d('50.00'), second: null, single: null };
+    const dated = [unnumbered(first)];
 
     expect(
-      roundsFromPhaseDates(PhaseModality.OPEN_BIDDING, [first], single)[0]?.minimumPrice,
+      roundsFromPhaseDates(PhaseModality.OPEN_BIDDING, dated, single)[0]?.minimumPrice,
     ).toEqual(d('89575.84'));
     expect(
-      roundsFromPhaseDates(PhaseModality.ONLINE_SALES, [first], firstOnly)[0]?.minimumPrice,
+      roundsFromPhaseDates(PhaseModality.ONLINE_SALES, dated, firstOnly)[0]?.minimumPrice,
     ).toEqual(d('50.00'));
     expect(roundsFromPhaseDates(PhaseModality.DIRECT_ONLINE_SALES, [], single)).toEqual([
       { label: 'Venda Direta', minimumPrice: d('89575.84'), date: null },
@@ -163,14 +178,14 @@ describe('roundsFromPhaseDates with the prices a page states (BR-004-11, BR-004-
   });
 });
 
-describe('keepKnownPrices (BR-004-15)', () => {
+describe('keepKnownRounds (BR-004-15)', () => {
   const stored = [
     round('1º Leilão', '2026-03-10T13:00:00Z', '100'),
     round('2º Leilão', '2026-03-16T13:00:00Z', '80'),
   ];
 
   it('keeps the stored price of a round the page gives dates for but no price', () => {
-    const merged = keepKnownPrices(
+    const merged = keepKnownRounds(
       [round('1º Leilão', '2026-03-11T13:00:00Z'), round('2º Leilão', '2026-03-16T13:00:00Z')],
       stored,
     );
@@ -183,17 +198,66 @@ describe('keepKnownPrices (BR-004-15)', () => {
   });
 
   it('takes the page price when it states one, even a different one', () => {
-    const merged = keepKnownPrices([round('1º Leilão', '2026-03-10T13:00:00Z', '90')], stored);
+    const merged = keepKnownRounds([round('1º Leilão', '2026-03-10T13:00:00Z', '90')], stored);
 
     expect(merged[0]?.minimumPrice?.toString()).toBe('90');
   });
 
   it('leaves unknown what was never known, and a round that was not stored', () => {
-    const merged = keepKnownPrices(
+    const merged = keepKnownRounds(
       [round('1º Leilão', '2026-03-10T13:00:00Z'), round('Licitação', '2026-03-10T13:00:00Z')],
       [round('1º Leilão', '2026-03-10T13:00:00Z')],
     );
 
     expect(merged.map((r) => r.minimumPrice)).toEqual([null, null]);
+  });
+});
+
+describe('keepKnownRounds: an SFI auction the page does not date (BR-004-15)', () => {
+  const one = round('1º Leilão', '2026-03-10T13:00:00Z', '100');
+  const two = round('2º Leilão', '2026-03-16T13:00:00Z', '80');
+  const none = { first: null, second: null, single: null };
+
+  it('keeps the stored 1st or 2nd round the page left out, in order', () => {
+    expect(keepKnownRounds([two], [one, two])).toEqual([one, two]);
+    expect(keepKnownRounds([one], [one, two])).toEqual([one, two]);
+  });
+
+  it('takes the price the page states for the auction it did not date', () => {
+    const merged = keepKnownRounds([two], [one, two], { ...none, first: d('95') });
+
+    expect(merged.map((r) => r.minimumPrice?.toString())).toEqual(['95', '80']);
+    expect(
+      keepKnownRounds([one], [one, two], { ...none, second: d('70') })[1]?.minimumPrice,
+    ).toEqual(d('70'));
+  });
+
+  it('drops a stored round whose date does not fit the order: a label guessed from a position', () => {
+    // What the backfill made of a second-only page: the 2nd auction's date stored as the 1st.
+    const guessed = round('1º Leilão', '2026-03-16T13:00:00Z');
+
+    expect(keepKnownRounds([two], [guessed])).toEqual([two]);
+    // A stored 2nd that is not after the page's 1st is stale the same way.
+    expect(keepKnownRounds([one], [round('2º Leilão', '2026-03-10T13:00:00Z')])).toEqual([one]);
+  });
+
+  it('drops a lone unpriced round (one backfilled date), even when the page moved the date', () => {
+    const guessed = round('1º Leilão', '2026-03-12T13:00:00Z');
+
+    expect(keepKnownRounds([two], [guessed])).toEqual([two]);
+    // Two backfilled dates were never ambiguous: the 1st is kept without a price.
+    const first = round('1º Leilão', '2026-03-10T13:00:00Z');
+    expect(keepKnownRounds([two], [first, round('2º Leilão', '2026-03-16T13:00:00Z')])).toEqual([
+      first,
+      two,
+    ]);
+  });
+
+  it('adds nothing without a stored date, or to a page that made no SFI round', () => {
+    expect(keepKnownRounds([two], [round('1º Leilão', null, '100')])).toEqual([two]);
+    expect(keepKnownRounds([], [one, two])).toEqual([]);
+    expect(keepKnownRounds([round('Licitação', '2026-03-12T00:00:00Z')], [one, two])).toHaveLength(
+      1,
+    );
   });
 });

@@ -32,6 +32,10 @@ const page = (overrides: Partial<DetailPage> = {}): DetailPage => ({
   editalPublishedAt: null,
   ...overrides,
 });
+const sfi = (first: Date, second: Date) => [
+  { ordinal: 1 as const, date: first },
+  { ordinal: 2 as const, date: second },
+];
 const noCopies = (): PropertyCopies => ({
   newVersions: [],
   checked: [],
@@ -86,7 +90,7 @@ describe('DetailApplier', () => {
       runId: 'run-1',
       stored: aStoredProperty('0001', { modality: PhaseModality.SFI_AUCTION }),
       page: page({
-        phaseDates: [D1, D2],
+        phaseDates: sfi(D1, D2),
         prices: { first: new Decimal('100.00'), second: new Decimal('80.00'), single: null },
         propertyType: 'Sobrado',
         occupancy: 'UNOCCUPIED',
@@ -117,7 +121,7 @@ describe('DetailApplier', () => {
     await applier.apply({
       runId: 'run-1',
       stored: aStoredProperty('0001', { modality: PhaseModality.OPEN_BIDDING }),
-      page: page({ phaseDates: [new Date('2026-01-01T13:00:00.000Z')] }),
+      page: page({ phaseDates: [{ ordinal: null, date: new Date('2026-01-01T13:00:00.000Z') }] }),
       copies: noCopies(),
       now: NOW,
     });
@@ -131,7 +135,7 @@ describe('DetailApplier', () => {
     await applier.apply({
       runId: 'r',
       stored: aStoredProperty('0001'),
-      page: page({ phaseDates: [D1] }),
+      page: page({ phaseDates: [{ ordinal: null, date: D1 }] }),
       copies: noCopies(),
       now: NOW,
     });
@@ -244,7 +248,7 @@ describe('DetailApplier', () => {
         detailsCollectedAt: new Date('2026-11-23T12:00:00Z'),
       }),
       page: page({
-        phaseDates: [first.date, second.date],
+        phaseDates: sfi(first.date, second.date),
         prices: { first: first.minimumPrice, second: second.minimumPrice, single: null },
       }),
       copies: noCopies(),

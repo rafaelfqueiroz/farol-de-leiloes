@@ -1,7 +1,7 @@
 // SPEC-004 BR-004-13, BR-004-14: the sale rounds of a property, its current round and discount.
 // Pure (AR-05): "now" is an argument (AR-24), money is a Decimal (AR-17).
 import { Decimal } from '../../common/money/money.js';
-import type { RoundPrices } from './detail-data.js';
+import type { PhaseDate, RoundPrices } from './detail-data.js';
 import { PhaseModality } from './modality.js';
 
 /**
@@ -67,54 +67,86 @@ export function discountPercent(
 
 const NO_PRICES: RoundPrices = { first: null, second: null, single: null };
 
+const SFI_LABELS = { 1: '1º Leilão', 2: '2º Leilão' } as const;
+
+/** The price a page states for an SFI auction: the 1st's can be written as the single price. */
+function sfiPrice(ordinal: 1 | 2, prices: RoundPrices): Decimal | null {
+  return ordinal === 1 ? (prices.first ?? prices.single) : prices.second;
+}
+
 /**
  * The rounds a detail page's dates and prices make, by modality (BR-004-13). An SFI auction has a
- * 1st and a 2nd round, each with the price the page states for it; open bidding and online sale one
- * dated round each, with the page's single price; a direct online sale has no end date, so one
- * open-ended round. No dates for a modality that needs them is unknown: no rounds (BR-004-15).
+ * 1st and a 2nd round, each made from the date the page NUMBERS so, with the price the page states
+ * for that number: a page with only the 2nd date makes only the 2nd round, and a date without a
+ * number makes none (which auction it is would be a guess, BR-004-15). Open bidding and online sale
+ * have one dated round each, with the page's single price; a direct online sale has no end date,
+ * so one open-ended round. A round without a date is made ONLY there: no date for a modality that
+ * needs one is unknown, never open-ended.
  *
- *   roundsFromPhaseDates(SFI_AUCTION, [d1, d2], { first: 192622, second: 170201.84, single: null })
- *     -> [{ '1º Leilão', 192622, d1 }, { '2º Leilão', 170201.84, d2 }]
+ *   roundsFromPhaseDates(SFI_AUCTION, [{ ordinal: 2, date: d2 }], { first: 150, second: 120, single: null })
+ *     -> [{ '2º Leilão', 120, d2 }]
  */
 export function roundsFromPhaseDates(
   modality: PhaseModality,
-  dates: readonly Date[],
+  dates: readonly PhaseDate[],
   prices: RoundPrices = NO_PRICES,
 ): Round[] {
+  const single = (label: string): Round[] =>
+    dates.slice(0, 1).map(({ date }) => ({
+      label,
+      minimumPrice: prices.single ?? prices.first,
+      date,
+    }));
   switch (modality) {
     case PhaseModality.SFI_AUCTION:
-      return dates.slice(0, 2).map((date, index) => ({
-        label: `${index + 1}º Leilão`,
-        minimumPrice: index === 0 ? (prices.first ?? prices.single) : prices.second,
-        date,
-      }));
+      return dates.flatMap(({ ordinal, date }) =>
+        ordinal === null
+          ? []
+          : [{ label: SFI_LABELS[ordinal], minimumPrice: sfiPrice(ordinal, prices), date }],
+      );
     case PhaseModality.OPEN_BIDDING:
-      return dates.slice(0, 1).map((date) => ({
-        label: 'Licitação',
-        minimumPrice: prices.single ?? prices.first,
-        date,
-      }));
+      return single('Licitação');
     case PhaseModality.ONLINE_SALES:
-      return dates.slice(0, 1).map((date) => ({
-        label: 'Venda Online',
-        minimumPrice: prices.single ?? prices.first,
-        date,
-      }));
+      return single('Venda Online');
     case PhaseModality.DIRECT_ONLINE_SALES:
       return [{ label: 'Venda Direta', minimumPrice: prices.single ?? prices.first, date: null }];
   }
 }
 
 /**
- * BR-004-15: unknown never replaces known. A page that gives a round's date but not its price
- * (or a layout this reader missed) must not wipe the price already stored for that round: the
- * rounds `next` read are kept, each with the stored price of the round of the same label when the
- * page stated none.
+ * BR-004-15: unknown never replaces known. `next` is what a page made, `stored` what the property
+ * holds:
+ *  - a round whose price the page does not state keeps the stored price of the same label;
+ *  - an SFI auction the page does not DATE (it lists only the other one) keeps its stored date,
+ *    with the page's price for it when it states one. Not when the stored label cannot be trusted:
+ *    a LONE round with no price is what migration 0012 made of one legacy date, labelled "1º" for
+ *    want of a number, and a stored date out of order (the 1st not before the 2nd) is the same
+ *    guess or stale. Those are dropped, and the page's numbered date stands.
+ * A page that dates nothing makes no rounds: the caller keeps the stored ones as they are.
  */
-export function keepKnownPrices(next: readonly Round[], stored: readonly Round[]): Round[] {
-  return next.map((round) => {
+export function keepKnownRounds(
+  next: readonly Round[],
+  stored: readonly Round[],
+  prices: RoundPrices = NO_PRICES,
+): Round[] {
+  const storedAs = (label: string) => stored.find((candidate) => candidate.label === label);
+  const merged = next.map((round) => {
     if (round.minimumPrice !== null) return round;
-    const known = stored.find((candidate) => candidate.label === round.label)?.minimumPrice ?? null;
+    const known = storedAs(round.label)?.minimumPrice ?? null;
     return known === null ? round : { ...round, minimumPrice: known };
   });
+  const undated = (ordinal: 1 | 2): Round | null => {
+    if (merged.some((round) => round.label === SFI_LABELS[ordinal])) return null;
+    const known = storedAs(SFI_LABELS[ordinal]);
+    const other = merged.find((round) => round.label === SFI_LABELS[ordinal === 1 ? 2 : 1]);
+    if (known?.date == null || other?.date == null) return null;
+    if (stored.length === 1 && known.minimumPrice === null) return null;
+    const inOrder = ordinal === 1 ? known.date < other.date : known.date > other.date;
+    return inOrder
+      ? { ...known, minimumPrice: sfiPrice(ordinal, prices) ?? known.minimumPrice }
+      : null;
+  };
+  const first = undated(1);
+  const second = undated(2);
+  return [...(first ? [first] : []), ...merged, ...(second ? [second] : [])];
 }

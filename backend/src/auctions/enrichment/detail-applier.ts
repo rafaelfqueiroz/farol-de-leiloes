@@ -4,7 +4,7 @@ import type { ChangeDraft } from '../domain/change-types.js';
 import type { DetailPage } from '../domain/detail-data.js';
 import { clockChanges } from '../domain/clock-changes.js';
 import { diffDetails } from '../domain/detail-diff.js';
-import { currentRound, keepKnownPrices, roundsFromPhaseDates } from '../domain/rounds.js';
+import { currentRound, keepKnownRounds, roundsFromPhaseDates } from '../domain/rounds.js';
 import {
   type CollectionWrite,
   EnrichmentRepository,
@@ -46,9 +46,10 @@ export class DetailApplier {
     const rounds =
       stored.modality === null
         ? []
-        : keepKnownPrices(
+        : keepKnownRounds(
             roundsFromPhaseDates(stored.modality, page.phaseDates, page.prices),
             stored.rounds,
+            page.prices,
           );
 
     // BR-004-13, BR-004-26: the collection moves the recorded round (below). If the clock had not
@@ -83,7 +84,8 @@ export class DetailApplier {
     if (rounds.length > 0) {
       write.rounds = rounds;
       write.currentRoundLabel = currentRound(rounds, now)?.label ?? null;
-      write.phaseDates = page.phaseDates;
+      // The mirrored dates are the rounds' (an undated auction kept from the store included).
+      write.phaseDates = rounds.flatMap((round) => (round.date === null ? [] : [round.date]));
     } else if (clock.label !== undefined) {
       write.currentRoundLabel = clock.label; // the rounds stay as stored: the move still counts
     }
