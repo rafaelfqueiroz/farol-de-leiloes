@@ -56,6 +56,7 @@ export interface CollectionWrite {
   expenseRules?: ExpenseRule[];
   /** The round end dates, mirrored into the last phase for readers of `phases` (the public API). */
   phaseDates?: Date[];
+  // `paymentMethods`, `expenseRules` and `phaseDates` are each mirrored into the phase on their own.
   /** The phases the write was computed against: the mirror applies only if it is still that many. */
   phaseCount: number;
   photos?: AuctionFile[];
@@ -248,29 +249,31 @@ export class EnrichmentRepository {
       )
       .exec();
 
-    if (write.phaseDates !== undefined && write.phaseCount > 0) {
-      const dates = write.phaseDates;
-      const mirror: Record<string, unknown> = {
-        'currentPhase.phaseDates': dates,
-        [`phases.${write.phaseCount - 1}.phaseDates`]: dates,
-      };
-      if (write.paymentMethods !== undefined) {
-        mirror['currentPhase.paymentMethods'] = write.paymentMethods;
-        mirror[`phases.${write.phaseCount - 1}.paymentMethods`] = write.paymentMethods;
-      }
-      if (write.expenseRules !== undefined) {
-        mirror['currentPhase.expenseRules'] = write.expenseRules;
-        mirror[`phases.${write.phaseCount - 1}.expenseRules`] = write.expenseRules;
-      }
-      // Guarded by the phase count that was read: the list apply may have appended a phase since.
-      await this.model
-        .updateOne(
-          { code: { $eq: code }, phases: serverOperators({ $size: write.phaseCount }) },
-          { $set: mirror },
-          { timestamps: false },
-        )
-        .exec();
+    await this.mirrorIntoPhase(code, write);
+  }
+
+  /**
+   * The legacy mirror: the public API reads these from the last phase and from `currentPhase`.
+   * Each field the page stated is mirrored ON ITS OWN (a page without dates still says how to
+   * pay, BR-004-11), and a field it did not state is left as it is (BR-004-15).
+   */
+  private async mirrorIntoPhase(code: string, write: CollectionWrite): Promise<void> {
+    const { phaseCount, phaseDates, paymentMethods, expenseRules } = write;
+    const mirror: Record<string, unknown> = {};
+    for (const [field, value] of Object.entries({ phaseDates, paymentMethods, expenseRules })) {
+      if (value === undefined) continue;
+      mirror[`currentPhase.${field}`] = value;
+      mirror[`phases.${phaseCount - 1}.${field}`] = value;
     }
+    if (phaseCount === 0 || Object.keys(mirror).length === 0) return;
+    // Guarded by the phase count that was read: the list apply may have appended a phase since.
+    await this.model
+      .updateOne(
+        { code: { $eq: code }, phases: serverOperators({ $size: phaseCount }) },
+        { $set: mirror },
+        { timestamps: false },
+      )
+      .exec();
   }
 
   /**

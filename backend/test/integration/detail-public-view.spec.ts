@@ -302,4 +302,63 @@ describe('the public view after the detail collection (integration)', () => {
       expect(await priceEntries()).toEqual([['LIST', 'PRICE_DROPPED', '100000.00', '90000.00']]);
     });
   });
+
+  describe('a page without auction dates (BR-004-11, BR-004-15)', () => {
+    const noDates = (methods: ('own' | 'fgts' | 'financing')[] | null) =>
+      detailPage({ methods, photos: [], edital: null, matricula: null });
+    const rules = [{ type: 'Condomínio', description: 'Sob responsabilidade do comprador.' }];
+
+    /** The phase the API shows as current, and the last of its history. */
+    async function phases() {
+      const answered = await view();
+      return [answered.currentPhase, answered.phases.at(-1)];
+    }
+
+    it('shows the payment methods and expense rules it states, only the dates unknown', async () => {
+      h.caixa.serveDetailPage(pageUrl(CODE), noDates(['own', 'fgts', 'financing']));
+
+      await runDay(h, MON, csvList(MON, [sfi()]));
+
+      expect((await view()).fulfilled).toBe(true);
+      for (const phase of await phases()) {
+        expect(phase?.paymentMethods).toEqual(['OWN_RESOURCES', 'FGTS', 'FINANCING']);
+        expect(phase?.expenseRules).toEqual(rules);
+        expect(phase?.phaseDates).toEqual([]); // the list's phase: no date known
+      }
+      expect(await rounds()).toEqual([]);
+    });
+
+    it('keeps the known dates, and what it does not state, while updating what it does', async () => {
+      h.caixa.serveDetailPage(
+        pageUrl(CODE),
+        detailPage({
+          sfiDates: [FIRST_DATE, SECOND_DATE],
+          methods: ['own'],
+          photos: [],
+          edital: null,
+          matricula: null,
+        }),
+      );
+      await runDay(h, MON, csvList(MON, [sfi()]), { env: DAILY });
+      const dates = [new Date('2026-11-30T13:00:00.000Z'), new Date('2026-12-09T13:00:00.000Z')];
+
+      h.caixa.serveDetailPage(pageUrl(CODE), noDates(['own', 'financing']));
+      await runDay(h, TUE, csvList(TUE, [sfi()]), { env: DAILY });
+
+      for (const phase of await phases()) {
+        expect(phase?.phaseDates).toEqual(dates);
+        expect(phase?.paymentMethods).toEqual(['OWN_RESOURCES', 'FINANCING']);
+      }
+
+      // A page with no payment section at all wipes nothing.
+      h.caixa.serveDetailPage(pageUrl(CODE), noDates(null));
+      await runDay(h, '2026-11-25', csvList('2026-11-25', [sfi()]), { env: DAILY });
+
+      for (const phase of await phases()) {
+        expect(phase?.phaseDates).toEqual(dates);
+        expect(phase?.paymentMethods).toEqual(['OWN_RESOURCES', 'FINANCING']);
+        expect(phase?.expenseRules).toEqual(rules);
+      }
+    });
+  });
 });
