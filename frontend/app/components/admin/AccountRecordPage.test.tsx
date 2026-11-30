@@ -188,6 +188,39 @@ describe('BR-009-13, BR-009-21: the record', () => {
     );
   });
 
+  it.each(['light', 'dark'] as const)(
+    'BR-010-15: a text removed with the deleted account says so, unlike a reactivation with no note (%s)',
+    async (scheme) => {
+      bff.routes[RECORD] = {
+        body: record({
+          name: null,
+          email: null,
+          phone: null,
+          status: 'closed',
+          plan: null,
+          history: [
+            { ...HISTORY[1], at: '2026-11-12T12:00:00.000Z' },
+            { ...HISTORY[0], reason: null },
+            { ...HISTORY[1], reason: null },
+          ],
+        }),
+      };
+      const { baseElement } = page(scheme);
+
+      const history = await screen.findByRole('region', {
+        name: 'Histórico de desativações e reativações',
+      });
+      const [emptyNote, removedReason, removedNote] = within(history).getAllByRole('listitem');
+      expect(removedReason).toHaveTextContent('Motivo removido quando a conta foi excluída.');
+      expect(removedReason).toHaveTextContent('por Admin Ficticio');
+      expect(removedReason).toHaveTextContent('10/11/2026 14:05');
+      expect(removedNote).toHaveTextContent('Observação removida quando a conta foi excluída.');
+      expect(emptyNote).toHaveTextContent('Reativada');
+      expect(emptyNote).not.toHaveTextContent(/removid|Observação/);
+      expect(await axe(baseElement)).toHaveNoViolations();
+    },
+  );
+
   it('a closed account has no action, only the reason why', async () => {
     bff.routes[RECORD] = { body: record({ status: 'closed' }) };
     page();
@@ -271,7 +304,7 @@ async function openDialog(name: 'Desativar conta' | 'Reativar conta') {
 
 describe('BR-009-15: deactivating (DS-27)', () => {
   it.each(['light', 'dark'] as const)(
-    'names the account, says what changes, asks the reason and warns it is kept (%s)',
+    'names the account, says what changes and asks the reason (%s)',
     async (scheme) => {
       const user = userEvent.setup();
       page(scheme);
@@ -284,9 +317,10 @@ describe('BR-009-15: deactivating (DS-27)', () => {
       expect(dialog).toHaveTextContent('joana.ficticia@example.test');
       expect(dialog).toHaveTextContent('A assinatura não é cancelada.');
       const reason = within(dialog).getByRole('textbox', { name: 'Motivo (obrigatório)' });
-      // SC-15: the reason outlives the account's purge
+      // BR-010-15: no warning that the reason outlives the account: the purge removes it
+      // the help and then the counter, nothing between them
       expect(reason).toHaveAccessibleDescription(
-        /Não escreva dados pessoais: o motivo continua guardado/,
+        /^De 3 a 500 caracteres\. Fica no histórico da conta\.\s*0 de 500$/,
       );
       expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toHaveFocus();
       expect(await axe(dialog)).toHaveNoViolations();

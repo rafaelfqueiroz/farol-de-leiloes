@@ -11,14 +11,14 @@
 Account deactivation and reactivation (SPEC-009) write more than one document and must not stop half way:
 
 - the account's status;
-- the entry in the account's status history, which is insert-only and is the record of who did it and why;
+- the entry in the account's status history, which is insert-only and is the record of who did it and when, and the reason an admin wrote, kept apart so that the account's purge can delete it (SPEC-010 BR-010-15);
 - a write on the acting admin's own account, which makes two admins deactivating each other conflict, so that account administration never ends with no active admin (BR-009-19).
 
 MongoDB runs a multi-document transaction only on a replica set or a sharded cluster.
 
 ## Options
 
-- **A transaction.** The three writes commit together or not at all, and the conflict between two admins is detected by the database. It needs a replica set wherever deactivation runs.
+- **A transaction.** The writes commit together or not at all, and the conflict between two admins is detected by the database. It needs a replica set wherever deactivation runs.
 - **No transaction, with ordered conditional writes and a repair path.** Works on a standalone server. A crash between writes leaves a status with no history entry, or an entry for a change that did not happen in an insert-only collection. The mutual-deactivation case needs a separate lock with an expiry, and each of these needs its own repair and tests.
 
 ## Decision

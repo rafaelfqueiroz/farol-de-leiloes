@@ -368,7 +368,8 @@ SPEC-010 (privacy and data subject rights: the public legal documents and the fo
 
 SPEC-009 (support and account administration: the public `/support` with its FAQ, contact and request form, "Minhas solicitações", `/admin/accounts`, `/admin/support` and the sign-in of a deactivated account; owner-approved on issue #9): <https://claude.ai/artifact/TdNXke3v1hE9ihRBja3gMp>. New parts added to the system first (DS-17): `DataTable`, `Pager`, `CountedTextField`, `ExplainedCheckbox`, `PlainText`, `Toast`, the `info` and `warning` tones of `StatusBadge`, the `ruled` `KeyFactsGrid`, the `PageHeader` title adornment, the `ConfirmDialog` error title and a filled segmented `ToggleButton` (`color="primary"`); the account history is a feature component of admin accounts. Deviations the build made, listed in the PR:
 
-- Copy. Spec ids ("SPEC-010", "BR-009-11") are not user copy and were left out. The deactivation reason's help adds "Não escreva dados pessoais: o motivo continua guardado mesmo que a conta seja excluída." (the reason outlives the purge).
+- Copy. Spec ids ("SPEC-010", "BR-009-11") are not user copy and were left out.
+- A state the frames do not draw: a history entry whose text was removed with the deleted account (BR-010-15) shows, in secondary text, "Motivo removido quando a conta foi excluída." or "Observação removida quando a conta foi excluída."; a reactivation with no note still shows no line.
 - Times with no zone stated by the frame state it (BR-003-23): "Horário de Brasília." under the admin queue's heading, and "(horário de Brasília)" after the account's creation time.
 - Existing patterns keep their look where the frame drew another: `ConfirmDialog` has an outlined "Cancelar" and its error under the consequences; fields have the theme's label in the outline and no red asterisk; the navigation keeps its "Suporte" icon.
 - `PlainText` uses Inter (§5), not the monospace the frame's mock-up rendered.

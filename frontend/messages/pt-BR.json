@@ -1552,7 +1552,9 @@
       "by": "por <strong>{name}</strong>",
       "unknownAdmin": "administrador não identificado",
       "reason": "Motivo:",
-      "note": "Observação:"
+      "note": "Observação:",
+      "reasonRemoved": "Motivo removido quando a conta foi excluída.",
+      "noteRemoved": "Observação removida quando a conta foi excluída."
     },
     "deactivate": {
       "title": "Desativar a conta de {name}?",
@@ -1564,7 +1566,7 @@
         "reversible": "Dá para reativar depois. O e-mail continua dela e não serve para outra conta."
       },
       "field": "Motivo (obrigatório)",
-      "help": "De 3 a 500 caracteres. Fica no histórico da conta. Não escreva dados pessoais: o motivo continua guardado mesmo que a conta seja excluída.",
+      "help": "De 3 a 500 caracteres. Fica no histórico da conta.",
       "invalid": "Informe o motivo, de 3 a 500 caracteres.",
       "confirm": "Desativar conta",
       "busy": "Desativando…",
