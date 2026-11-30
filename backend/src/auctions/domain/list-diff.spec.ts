@@ -35,7 +35,7 @@ const STORED: StoredListState = {
   propertyType: 'Casa',
   modality: PhaseModality.SFI_AUCTION,
   minimumPrice: d('150000.0'),
-  currentRound: null,
+  listRound: null,
   phaseCount: 1,
   detailsCollected: false,
   staleRounds: false,
@@ -332,12 +332,12 @@ describe('a property to collect again (BR-004-09, BR-004-19)', () => {
   });
 });
 
-describe('a price change with a collected round current (BR-004-06, DL-004-01, DL-004-07)', () => {
+describe('a price change with a collected round for the list (BR-004-06, DL-004-01, DL-004-07)', () => {
   const second = { label: '2º Leilão', date: null, minimumPrice: d('120000') };
-  const collected: StoredListState = { ...STORED, currentRound: second };
+  const collected: StoredListState = { ...STORED, listRound: second };
   const entryValues = (diff: RowUpdate) => diff.entries.map((e) => [e.oldValue, e.newValue]);
 
-  it('makes the new figure that round’s price, and compares with what was shown', () => {
+  it('makes the new figure that round’s price, and compares with what that round showed', () => {
     const diff = update(diffListRow(collected, { ...ROW, minimumPrice: d('110000') }));
 
     expect(diff.price).toEqual({
@@ -359,7 +359,7 @@ describe('a price change with a collected round current (BR-004-06, DL-004-01, D
   });
 
   it('compares with an override already held', () => {
-    const state = { ...STORED, currentRound: { ...second, listPrice: d('100000') } };
+    const state = { ...STORED, listRound: { ...second, listPrice: d('100000') } };
 
     const diff = update(diffListRow(state, { ...ROW, minimumPrice: d('90000') }));
 

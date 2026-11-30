@@ -10,6 +10,7 @@ import {
   type Round,
   keepKnownRounds,
   listPriceFor,
+  roundOfList,
   roundPrice,
   roundsFromPhaseDates,
 } from './rounds.js';
@@ -313,5 +314,17 @@ describe('the list’s later price of a round (BR-004-06, DL-004-01)', () => {
       ...collected,
       minimumPrice: d('90'),
     });
+  });
+});
+
+describe('roundOfList (BR-004-07)', () => {
+  const first = round('1º Leilão', '2026-03-10T13:00:00Z', '100'); // 10h00 Brasília
+  const second = round('2º Leilão', '2026-03-16T13:00:00Z', '80');
+
+  it('is the round current at 00h00 Brasília of the list’s day, whenever it is applied', () => {
+    expect(roundOfList([first, second], '2026-03-10')).toBe(first);
+    expect(roundOfList([first, second], '2026-03-11')).toBe(second);
+    expect(roundOfList([first, second], '2026-03-17')).toBeNull();
+    expect(roundOfList([], '2026-03-10')).toBeNull();
   });
 });

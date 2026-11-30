@@ -24,6 +24,9 @@ import { AuctionEntity, type AuctionDocument } from '../../src/auctions/schemas/
 import { Clock } from '../../src/common/clock/clock.js';
 import { Decimal } from '../../src/common/money/money.js';
 
+/** The generation day of a list a spec applies directly (the day of its clock). */
+export const LIST_DAY = '2026-03-02';
+
 /** The models a SPEC-004 integration spec registers with `MongooseModule.forFeature`. */
 export const IMPORT_MODELS = [AuctionEntity, ImportRunEntity, PropertyChangeEntity] as const;
 

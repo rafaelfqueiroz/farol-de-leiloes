@@ -303,13 +303,14 @@ export class ImportOrchestrator {
     // A valid verdict has a generation date (validateList rejects a list without one).
     const generatedOn = facts.generatedOn ?? brasiliaToday(this.clock);
     this.fence(await this.runs.beginApply(id, owner, { generatedOn, rows: facts.usableCodeCount }));
-    await this.apply(run, owner, list);
+    await this.apply(run, owner, list, generatedOn);
   }
 
   private async apply(
     run: ImportRunRecord,
     owner: string,
     list: ReturnType<typeof parseCaixaList>,
+    generatedOn: string,
   ): Promise<void> {
     await this.assertHeld(run.id, owner); // a stalled worker must not start a long write
     let counts: ImportCounts;
@@ -323,6 +324,7 @@ export class ImportOrchestrator {
       );
       counts = await this.applier.apply({
         runId: run.id,
+        generatedOn,
         rows,
         minRowRatio: this.business.import.minRowRatio,
       });

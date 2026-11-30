@@ -12,7 +12,7 @@ import type {
   StoredListState,
 } from '../domain/list-diff.js';
 import type { PhaseModality } from '../domain/modality.js';
-import { currentRound } from '../domain/rounds.js';
+import { roundOfList } from '../domain/rounds.js';
 import { AuctionEntity, AuctionDocument, type StoredRound } from '../schemas/auction.schema.js';
 import { activeAuctionFilter } from '../utils/auction-filters.js';
 
@@ -33,8 +33,15 @@ export interface ChunkWrites {
 export class ListApplierRepository {
   constructor(@InjectModel(AuctionEntity.name) private readonly model: Model<AuctionDocument>) {}
 
-  /** The stored state the diff needs, by code. A code not stored is absent from the map. */
-  async findStates(codes: readonly string[], now: Date): Promise<Map<string, StoredListState>> {
+  /**
+   * The stored state the diff needs, by code. A code not stored is absent from the map. `now`
+   * judges stale rounds; `generatedOn` (the list's day) says which round its price is for.
+   */
+  async findStates(
+    codes: readonly string[],
+    now: Date,
+    generatedOn: string,
+  ): Promise<Map<string, StoredListState>> {
     const docs = await this.model
       .find({ code: serverOperators({ $in: [...codes] }) })
       .select(
@@ -55,7 +62,7 @@ export class ListApplierRepository {
           available: doc.available ?? true,
           modality: phase?.modality ?? null,
           minimumPrice: phase?.minimumPrice ?? null,
-          currentRound: currentRound((doc.rounds ?? []).map(fromStoredRound), now),
+          listRound: roundOfList((doc.rounds ?? []).map(fromStoredRound), generatedOn),
           phaseCount: doc.phases?.length ?? 0,
           detailsCollected: doc.detailsCollectedAt != null,
           staleRounds: roundsAreStale(doc.rounds, now),
@@ -275,7 +282,7 @@ function updateOps(
     });
   } else if (diff.price) {
     const price = toDecimal128OrNull(diff.price.value);
-    // The collected round current now takes the list's figure in the SAME update as the stored
+    // The collected round the list is for takes the list's figure in the SAME update as the stored
     // list price (BR-004-07: a replay finds both or neither). Guarded by the round being there:
     // if it is not, nothing is written and the next list sees the difference again.
     const { round } = diff.price;

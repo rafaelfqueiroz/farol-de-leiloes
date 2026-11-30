@@ -29,7 +29,7 @@ import { AuctionEntity, AuctionSchema } from '../../src/auctions/schemas/auction
 import { Decimal } from '../../src/common/money/money.js';
 import { applyMongooseDefaults } from '../../src/common/mongo/query-safety.js';
 import { DAY, FakeClock, HOUR } from '../fakes/fake-clock.js';
-import { aRow, type ImportKit, importKit } from '../support/list-applier.js';
+import { aRow, type ImportKit, importKit, LIST_DAY } from '../support/list-applier.js';
 import { useTestDatabase } from '../support/test-database.js';
 
 const START = new Date('2026-03-02T15:00:00.000Z');
@@ -103,7 +103,7 @@ describe('ListApplier, the review cases (integration)', () => {
       const run = newRun();
 
       await expect(
-        kit.applier.apply({ runId: run, rows: codes(30), minRowRatio: 0.8 }),
+        kit.applier.apply({ runId: run, rows: codes(30), generatedOn: LIST_DAY, minRowRatio: 0.8 }),
       ).rejects.toBeInstanceOf(SweepAbortedError);
 
       expect(await unavailable()).toBe(0);
@@ -120,6 +120,7 @@ describe('ListApplier, the review cases (integration)', () => {
       const counts = await kit.applier.apply({
         runId: newRun(),
         rows: codes(80),
+        generatedOn: LIST_DAY,
         minRowRatio: 0.8,
       });
 
@@ -129,7 +130,12 @@ describe('ListApplier, the review cases (integration)', () => {
       await kit.auctionModel.deleteMany({});
       await seedLegacy(100);
       await expect(
-        kit.applier.apply({ runId: newRun(), rows: codes(79), minRowRatio: 0.8 }),
+        kit.applier.apply({
+          runId: newRun(),
+          rows: codes(79),
+          generatedOn: LIST_DAY,
+          minRowRatio: 0.8,
+        }),
       ).rejects.toBeInstanceOf(SweepAbortedError);
       expect(await unavailable()).toBe(0);
     });
@@ -143,14 +149,24 @@ describe('ListApplier, the review cases (integration)', () => {
 
       // 10 listed new properties would make 20 available if counted after; 9 of 10 legacy are absent.
       await expect(
-        kit.applier.apply({ runId: newRun(), rows: codes(1, 100), minRowRatio: 0.8 }),
+        kit.applier.apply({
+          runId: newRun(),
+          rows: codes(1, 100),
+          generatedOn: LIST_DAY,
+          minRowRatio: 0.8,
+        }),
       ).rejects.toBeInstanceOf(SweepAbortedError);
     });
   });
 
   describe('unknown is not a change (BR-004-15)', () => {
     it('a list that leaves price, appraisal, description, address and link empty changes nothing', async () => {
-      await kit.applier.apply({ runId: newRun(), rows: [aRow('P1')], minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: [aRow('P1')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
       const before = await raw('P1');
       clock.advance(DAY);
       const run = newRun();
@@ -167,6 +183,7 @@ describe('ListApplier, the review cases (integration)', () => {
             propertyType: null,
           }),
         ],
+        generatedOn: LIST_DAY,
         minRowRatio: 0,
       });
 
@@ -202,16 +219,23 @@ describe('ListApplier, the review cases (integration)', () => {
       await kit.applier.apply({
         runId: newRun(),
         rows: [aRow('P1'), online('P2', '100')],
+        generatedOn: LIST_DAY,
         minRowRatio: 0,
       });
       await collected('P2');
-      await kit.applier.apply({ runId: newRun(), rows: [aRow('P1')], minRowRatio: 0 }); // P2 leaves
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: [aRow('P1')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      }); // P2 leaves
       expect((await raw('P2'))?.['available']).toBe(false);
       clock.advance(30 * DAY);
 
       await kit.applier.apply({
         runId: newRun(),
         rows: [aRow('P1'), online('P2', '100')],
+        generatedOn: LIST_DAY,
         minRowRatio: 0,
       });
 
@@ -224,7 +248,12 @@ describe('ListApplier, the review cases (integration)', () => {
     });
 
     it('a modality change drops the rounds of the old modality and queues the collection', async () => {
-      await kit.applier.apply({ runId: newRun(), rows: [aRow('P1')], minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: [aRow('P1')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
       await collected('P1', [
         { label: '2º Leilão', minimumPrice: null, date: new Date('2099-01-01T00:00:00Z') },
       ]);
@@ -232,6 +261,7 @@ describe('ListApplier, the review cases (integration)', () => {
       await kit.applier.apply({
         runId: newRun(),
         rows: [aRow('P1', { modality: PhaseModality.DIRECT_ONLINE_SALES })],
+        generatedOn: LIST_DAY,
         minRowRatio: 0,
       });
 
@@ -265,7 +295,12 @@ describe('ListApplier, the review cases (integration)', () => {
     }
 
     it('a modality transition that lands without the rest of the chunk still resets the old rounds, and the retry ends the same', async () => {
-      await kit.applier.apply({ runId: newRun(), rows: [aRow('P1')], minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: [aRow('P1')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
       await collected('P1', [
         { label: '2º Leilão', minimumPrice: null, date: new Date('2099-01-01T00:00:00Z') },
       ]);
@@ -273,9 +308,9 @@ describe('ListApplier, the review cases (integration)', () => {
       const rows = [aRow('P1', { modality: PhaseModality.DIRECT_ONLINE_SALES })];
       const dying = new ListApplier(new PartialWrite(kit.auctionModel), kit.changes, clock);
 
-      await expect(dying.apply({ runId: newRun(), rows, minRowRatio: 0 })).rejects.toThrow(
-        'part of it landed',
-      );
+      await expect(
+        dying.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 }),
+      ).rejects.toThrow('part of it landed');
 
       // The transition is committed ...
       const half = await raw('P1');
@@ -288,7 +323,7 @@ describe('ListApplier, the review cases (integration)', () => {
 
       // The retry sees a matching modality, and changes nothing more.
       clock.advance(DAY);
-      await kit.applier.apply({ runId: newRun(), rows, minRowRatio: 0 });
+      await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
       const after = await raw('P1');
       expect((after?.['currentPhase'] as { modality: string }).modality).toBe(
         PhaseModality.DIRECT_ONLINE_SALES,
@@ -302,23 +337,29 @@ describe('ListApplier, the review cases (integration)', () => {
       await kit.applier.apply({
         runId: newRun(),
         rows: [aRow('P1'), aRow('P2')],
+        generatedOn: LIST_DAY,
         minRowRatio: 0,
       });
       await collected('P2', [
         { label: '2º Leilão', minimumPrice: null, date: new Date('2099-01-01T00:00:00Z') },
       ]);
       clock.advance(DAY);
-      await kit.applier.apply({ runId: newRun(), rows: [aRow('P1')], minRowRatio: 0 }); // P2 leaves
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: [aRow('P1')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      }); // P2 leaves
       clock.advance(DAY);
       const rows = [aRow('P1'), aRow('P2', { modality: PhaseModality.DIRECT_ONLINE_SALES })];
       const dying = new ListApplier(new PartialWrite(kit.auctionModel), kit.changes, clock);
-      await expect(dying.apply({ runId: newRun(), rows, minRowRatio: 0 })).rejects.toThrow(
-        'part of it landed',
-      );
+      await expect(
+        dying.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 }),
+      ).rejects.toThrow('part of it landed');
       expect(await raw('P2')).toMatchObject({ available: false, fulfilled: false });
 
       clock.advance(DAY);
-      await kit.applier.apply({ runId: newRun(), rows, minRowRatio: 0 });
+      await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
 
       const p2 = await raw('P2');
       expect(p2).toMatchObject({ available: true, fulfilled: false, detailsCollectedAt: null });
@@ -332,13 +373,23 @@ describe('ListApplier, the review cases (integration)', () => {
     });
 
     it('a property still on the list whose every date has passed is collected again, silently', async () => {
-      await kit.applier.apply({ runId: newRun(), rows: [aRow('P1')], minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: [aRow('P1')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
       await collected('P1');
       const before = await raw('P1');
       clock.advance(DAY);
       const run = newRun();
 
-      const counts = await kit.applier.apply({ runId: run, rows: [aRow('P1')], minRowRatio: 0 });
+      const counts = await kit.applier.apply({
+        runId: run,
+        rows: [aRow('P1')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
 
       expect(counts.changed).toBe(0); // a refresh is not a change
       expect(await entries(run)).toEqual([]);
@@ -349,13 +400,23 @@ describe('ListApplier, the review cases (integration)', () => {
     });
 
     it('leaves a property with a date still ahead, or an open-ended round, alone', async () => {
-      await kit.applier.apply({ runId: newRun(), rows: [aRow('P1'), aRow('P2')], minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: [aRow('P1'), aRow('P2')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
       await collected('P1', [
         { label: 'x', minimumPrice: null, date: new Date('2099-01-01T00:00:00Z') },
       ]);
       await collected('P2', [{ label: 'Venda Direta', minimumPrice: null, date: null }]);
 
-      await kit.applier.apply({ runId: newRun(), rows: [aRow('P1'), aRow('P2')], minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: [aRow('P1'), aRow('P2')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
 
       for (const code of ['P1', 'P2']) {
         expect(await raw(code)).toMatchObject({ fulfilled: true, detailsCollectedAt: START });
@@ -366,7 +427,12 @@ describe('ListApplier, the review cases (integration)', () => {
 
   describe('the order of the sweep (DL-004-04)', () => {
     it('writes the BECAME_UNAVAILABLE entries before any available:false flag', async () => {
-      await kit.applier.apply({ runId: newRun(), rows: codes(10), minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: codes(10),
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
       clock.advance(DAY);
       // A change-entry writer that dies exactly when the sweep's entries arrive.
       class DyingChanges extends PropertyChangeService {
@@ -384,7 +450,7 @@ describe('ListApplier, the review cases (integration)', () => {
       );
 
       await expect(
-        applier.apply({ runId: newRun(), rows: codes(6), minRowRatio: 0 }),
+        applier.apply({ runId: newRun(), rows: codes(6), generatedOn: LIST_DAY, minRowRatio: 0 }),
       ).rejects.toThrow('the process died');
 
       // A flag written before its entry would show here: nothing was hidden.
@@ -393,7 +459,12 @@ describe('ListApplier, the review cases (integration)', () => {
 
     it('markUnavailable never hides a property the run stamped (the lastSeenRunId guard)', async () => {
       const run = newRun();
-      await kit.applier.apply({ runId: run, rows: codes(3), minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: run,
+        rows: codes(3),
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
 
       await kit.properties.markUnavailable(new Types.ObjectId(run), ['L000', 'L001'], clock.now());
 
@@ -407,13 +478,19 @@ describe('ListApplier, the review cases (integration)', () => {
 
   describe('a duplicate code of an existing property (BR-004-05)', () => {
     it('is applied once, as its last row says, with one entry that matches the stored state', async () => {
-      await kit.applier.apply({ runId: newRun(), rows: [online('P2', '100000')], minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: [online('P2', '100000')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
       clock.advance(DAY);
       const run = newRun();
 
       await kit.applier.apply({
         runId: run,
         rows: [online('P2', '95000'), online('P2', '80000')],
+        generatedOn: LIST_DAY,
         minRowRatio: 0,
       });
 
@@ -441,7 +518,12 @@ describe('ListApplier, the review cases (integration)', () => {
     };
 
     it('a modality guard that matches nothing still stamps the property: no false BECAME_UNAVAILABLE', async () => {
-      await kit.applier.apply({ runId: newRun(), rows: [aRow('P1')], minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: [aRow('P1')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
       const { repository, applier } = racing();
       // Someone else already moved the modality after this attempt read it.
       repository.before = () =>
@@ -454,6 +536,7 @@ describe('ListApplier, the review cases (integration)', () => {
       await applier.apply({
         runId: run,
         rows: [aRow('P1', { modality: PhaseModality.ONLINE_SALES })],
+        generatedOn: LIST_DAY,
         minRowRatio: 0.5,
       });
 
@@ -465,7 +548,12 @@ describe('ListApplier, the review cases (integration)', () => {
     });
 
     it('a price write after the scraper rewrote the phases updates only the current phase', async () => {
-      await kit.applier.apply({ runId: newRun(), rows: [aRow('P1')], minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: [aRow('P1')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
       const { repository, applier } = racing();
       // The scraper rewrote `phases` wholesale: two entries now, not the one that was read.
       repository.before = () =>
@@ -484,6 +572,7 @@ describe('ListApplier, the review cases (integration)', () => {
       await applier.apply({
         runId: newRun(),
         rows: [aRow('P1', { minimumPrice: d('120000') })],
+        generatedOn: LIST_DAY,
         minRowRatio: 0,
       });
 
@@ -498,14 +587,29 @@ describe('ListApplier, the review cases (integration)', () => {
 
     it('RETURNED and BECAME_UNAVAILABLE of one run, one property: a retry with another list keeps both', async () => {
       const run = newRun();
-      await kit.applier.apply({ runId: newRun(), rows: [aRow('P1'), aRow('P2')], minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: [aRow('P1'), aRow('P2')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
       clock.advance(DAY);
       // Attempt 1 of the day: a list without P2 hides it...
-      await kit.applier.apply({ runId: run, rows: [aRow('P1')], minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: run,
+        rows: [aRow('P1')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
       expect((await raw('P2'))?.['available']).toBe(false);
 
       // ...attempt 2 of the same day, another list, has it back.
-      await kit.applier.apply({ runId: run, rows: [aRow('P1'), aRow('P2')], minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: run,
+        rows: [aRow('P1'), aRow('P2')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
 
       expect((await raw('P2'))?.['available']).toBe(true);
       expect(await entries(run)).toEqual([
@@ -534,6 +638,7 @@ describe('ListApplier, the review cases (integration)', () => {
       await kit.applier.apply({
         runId: newRun(),
         rows: [aRow('P1'), online('P3', '90000'), online('P4', '80000')],
+        generatedOn: LIST_DAY,
         minRowRatio: 0,
       });
       const first = await kit.changes.findSince(null);
@@ -545,7 +650,13 @@ describe('ListApplier, the review cases (integration)', () => {
       // Chunk 1 (P1, P3) is applied; chunk 2 (P4, P5) dies AFTER its entries were written (entries
       // go first), so the failed run already left the three entries a consumer is to read.
       await expect(
-        dying.apply({ runId: run, rows: rowsB(), chunkSize: 2, minRowRatio: 0 }),
+        dying.apply({
+          runId: run,
+          rows: rowsB(),
+          chunkSize: 2,
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        }),
       ).rejects.toThrow();
       const afterFailure = await kit.changes.findSince(first.cursor);
       expect(afterFailure.items.map((e) => `${e.propertyCode} ${e.type}`).sort()).toEqual([
@@ -557,7 +668,13 @@ describe('ListApplier, the review cases (integration)', () => {
       // The retry the next hour applies the rest and writes none of them again: nothing is
       // delivered twice, and nothing the failed run wrote is lost.
       clock.advance(HOUR);
-      await kit.applier.apply({ runId: run, rows: rowsB(), chunkSize: 2, minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: run,
+        rows: rowsB(),
+        chunkSize: 2,
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
       const afterRetry = await kit.changes.findSince(afterFailure.cursor);
       expect(afterRetry.items).toEqual([]);
       expect(await entries(run)).toHaveLength(3);
@@ -572,12 +689,14 @@ describe('ListApplier, the review cases (integration)', () => {
       await kit.applier.apply({
         runId: newRun(),
         rows: [aRow('P1'), online('P2', '100')],
+        generatedOn: LIST_DAY,
         minRowRatio: 0,
       });
       clock.advance(DAY);
       await kit.applier.apply({
         runId: newRun(),
         rows: [aRow('P1', { minimumPrice: d('160000') }), online('P2', '100')],
+        generatedOn: LIST_DAY,
         minRowRatio: 0,
       });
 
@@ -595,7 +714,12 @@ describe('ListApplier, the review cases (integration)', () => {
     });
 
     it('pages by the cursor, ties on the same instant broken by id, none repeated or skipped', async () => {
-      await kit.applier.apply({ runId: newRun(), rows: codes(5), minRowRatio: 0 }); // one instant, five entries
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: codes(5),
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      }); // one instant, five entries
 
       const seen: string[] = [];
       let cursor = null as Awaited<ReturnType<typeof kit.changes.findSince>>['cursor'];
@@ -636,12 +760,22 @@ describe('ListApplier, the review cases (integration)', () => {
       const { repository, applier } = dying();
       repository.dyingApplyChunk = true;
       await expect(
-        applier.apply({ runId: newRun(), rows: [aRow('P1'), aRow('P2')], minRowRatio: 0 }),
+        applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1'), aRow('P2')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        }),
       ).rejects.toThrow('the process died');
       expect(await kit.auctionModel.countDocuments()).toBe(0);
       clock.advance(DAY);
 
-      await kit.applier.apply({ runId: newRun(), rows: [aRow('P1'), aRow('P2')], minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: [aRow('P1'), aRow('P2')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
 
       expect(await history('P1')).toEqual(['NEW null>true']);
       expect(await history('P2')).toEqual(['NEW null>true']);
@@ -649,35 +783,70 @@ describe('ListApplier, the review cases (integration)', () => {
     });
 
     it('BECAME_UNAVAILABLE: a sweep that died after its entries is replayed the next day with one entry', async () => {
-      await kit.applier.apply({ runId: newRun(), rows: [aRow('P1'), aRow('P2')], minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: [aRow('P1'), aRow('P2')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
       clock.advance(DAY);
       const { repository, applier } = dying();
       repository.dyingMarkUnavailable = true;
       await expect(
-        applier.apply({ runId: newRun(), rows: [aRow('P1')], minRowRatio: 0 }),
+        applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        }),
       ).rejects.toThrow('the process died');
       expect((await raw('P2'))?.['available']).toBe(true);
       clock.advance(DAY);
 
-      await kit.applier.apply({ runId: newRun(), rows: [aRow('P1')], minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: [aRow('P1')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
 
       expect(await history('P2')).toEqual(['NEW null>true', 'BECAME_UNAVAILABLE true>false']);
       expect((await raw('P2'))?.['available']).toBe(false);
     });
 
     it('RETURNED: a property back on the list whose write died is replayed the next day with one entry', async () => {
-      await kit.applier.apply({ runId: newRun(), rows: [aRow('P1'), aRow('P2')], minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: [aRow('P1'), aRow('P2')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
       clock.advance(DAY);
-      await kit.applier.apply({ runId: newRun(), rows: [aRow('P1')], minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: [aRow('P1')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
       clock.advance(DAY);
       const { repository, applier } = dying();
       repository.dyingApplyChunk = true;
       await expect(
-        applier.apply({ runId: newRun(), rows: [aRow('P1'), aRow('P2')], minRowRatio: 0 }),
+        applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1'), aRow('P2')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        }),
       ).rejects.toThrow('the process died');
       clock.advance(DAY);
 
-      await kit.applier.apply({ runId: newRun(), rows: [aRow('P1'), aRow('P2')], minRowRatio: 0 });
+      await kit.applier.apply({
+        runId: newRun(),
+        rows: [aRow('P1'), aRow('P2')],
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+      });
 
       expect(await history('P2')).toEqual([
         'NEW null>true',
@@ -688,10 +857,15 @@ describe('ListApplier, the review cases (integration)', () => {
 
     it('a second, genuine, disappearance after a return is recorded: the entries between are not a repeat', async () => {
       const rows = [aRow('P1'), aRow('P2')];
-      await kit.applier.apply({ runId: newRun(), rows, minRowRatio: 0 });
+      await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
       for (const list of [[aRow('P1')], rows, [aRow('P1')]]) {
         clock.advance(DAY);
-        await kit.applier.apply({ runId: newRun(), rows: list, minRowRatio: 0 });
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: list,
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
       }
 
       expect(await history('P2')).toEqual([

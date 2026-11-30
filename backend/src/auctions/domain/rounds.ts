@@ -2,6 +2,7 @@
 // Pure (AR-05): "now" is an argument (AR-24), money is a Decimal (AR-17).
 import { Decimal } from '../../common/money/money.js';
 import type { PhaseDate, RoundPrices } from './detail-data.js';
+import { brasiliaInstant } from './import-schedule.js';
 import { PhaseModality } from './modality.js';
 
 /**
@@ -16,12 +17,22 @@ export interface Round {
   minimumPrice: Decimal | null;
   date: Date | null;
   /**
-   * BR-004-06, DL-004-01: the daily list's price for this round, when its figure CHANGED while this
-   * round was current and differs from what the page stated. It is this round's price (never
+   * BR-004-06, DL-004-01: the daily list's price for this round, when its figure CHANGED in a list
+   * of this round (`roundOfList`) and differs from what the page stated. It is this round's price (never
    * another's) until the page agrees, the list changes again or the rounds are dropped. Absent:
    * none. The page's `minimumPrice` is kept beside it.
    */
   listPrice?: Decimal;
+}
+
+/**
+ * BR-004-07: the round a list's price is for: the one current at 00h00 Brasília of the list's
+ * generation day (`YYYY-MM-DD`). It is fixed by the list, never by when the list is applied, so a
+ * retry of the same list, hours or days later, prices the same round and reads the same old value:
+ * a list made on the day a round ends (at 10h00, say) is still that round's.
+ */
+export function roundOfList(rounds: readonly Round[], generatedOn: string): Round | null {
+  return currentRound(rounds, brasiliaInstant(generatedOn, 0));
 }
 
 /** A round's price: the list's later figure for it, else the page's. Every reader asks this. */
@@ -30,8 +41,8 @@ export function roundPrice(round: Round): Decimal | null {
 }
 
 /**
- * What a round holds as `listPrice` once the list's figure changed to `price` while it was
- * current: nothing when the page already states that price.
+ * What a round holds as `listPrice` once the list's figure changed to `price` for it
+ * (`roundOfList`): nothing when the page already states that price.
  */
 export function listPriceFor(round: Round, price: Decimal): Decimal | null {
   return round.minimumPrice?.eq(price) ? null : price;

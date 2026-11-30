@@ -5,7 +5,7 @@
 // hand. Regressions of the owner's review of PR #191.
 //
 // Calendar (Brasília): 2026-11-23 Monday ... 2026-11-27 Friday.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toAuction } from '../../src/auctions/auction.mapper.js';
 import { Decimal } from '../../src/common/money/money.js';
 import { brasiliaInstant } from '../../src/auctions/domain/import-schedule.js';
@@ -65,6 +65,10 @@ describe('the public view after the detail collection (integration)', () => {
 
   afterAll(async () => {
     await h.moduleRef.close();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   beforeEach(async () => {
@@ -288,6 +292,89 @@ describe('the public view after the detail collection (integration)', () => {
       expect(await view()).toMatchObject({ currentMinimumPrice: '95000.00' });
     });
 
+    // BR-004-07: which round a list's price is for is fixed by the list (the round current at
+    // 00h00 Brasília of its generation day), never by when it happens to be applied.
+    describe('and the list is retried across the end of the 1st round', () => {
+      const SWITCH = '2026-11-30'; // the 1st auction ends at 10h00 of this day
+      const AFTER_SWITCH = '2026-12-01';
+      const listOfSwitchDay = () => csvList(SWITCH, [sfi('140.000,00')]);
+
+      async function collectedBothRounds() {
+        h.caixa.serveDetailPage(pageUrl(CODE), sfiPage([FIRST_DATE, SECOND_DATE]));
+        await runDay(h, MON, csvList(MON, [sfi()]));
+      }
+      const apply = (day: string, csv: string, minutes = HH(9)) =>
+        runDay(h, day, csv, { env: NOT_COLLECTED, minutes });
+      /** The next apply dies after its change entries and before any property write. */
+      const dieBeforeTheNextWrite = () =>
+        vi
+          .spyOn(h.kit.properties, 'applyChunk')
+          .mockRejectedValueOnce(new Error('connection lost'));
+      /** The 1st round holds the list's figure, the 2nd its own price, which is shown. */
+      async function expectTheFirstRoundPriced() {
+        expect(await storedPrices()).toEqual([
+          ['150000.00', '140000.00'],
+          ['120500.50', null],
+        ]);
+        expect(await view()).toMatchObject({ currentMinimumPrice: '120500.50' });
+      }
+      const LIST_DROP = ['LIST', 'PRICE_DROPPED', '150000.00', '140000.00'];
+      const CLOCK_DROP = ['CLOCK', 'PRICE_DROPPED', '140000.00', '120500.50'];
+
+      it('prices the 1st round when it is applied uninterrupted', async () => {
+        await collectedBothRounds();
+
+        await apply(SWITCH, listOfSwitchDay());
+        await apply(AFTER_SWITCH, csvList(AFTER_SWITCH, [sfi('140.000,00')]));
+
+        await expectTheFirstRoundPriced();
+        expect(await priceEntries()).toEqual([LIST_DROP, CLOCK_DROP]);
+      });
+
+      it('prices the same round when retried the same day after the round ended', async () => {
+        await collectedBothRounds();
+        dieBeforeTheNextWrite();
+        await apply(SWITCH, listOfSwitchDay());
+        expect(await storedPrices()).toEqual([
+          ['150000.00', null],
+          ['120500.50', null],
+        ]);
+
+        const run = await apply(SWITCH, listOfSwitchDay(), HH(10, 30));
+
+        expect(run?.outcome).toBe('SUCCESS');
+        await expectTheFirstRoundPriced();
+        // Told once. The clock's drop of this run shares the entry's key (run, field, type).
+        expect(await priceEntries()).toEqual([LIST_DROP]);
+      });
+
+      it('prices the same round when the same list is applied the next day', async () => {
+        await collectedBothRounds();
+        dieBeforeTheNextWrite();
+        await apply(SWITCH, listOfSwitchDay());
+
+        const run = await apply(AFTER_SWITCH, listOfSwitchDay());
+
+        expect(run?.outcome).toBe('SUCCESS');
+        await expectTheFirstRoundPriced();
+        // As uninterrupted: the retry records no second list entry.
+        expect(await priceEntries()).toEqual([LIST_DROP, CLOCK_DROP]);
+      });
+
+      it('prices the 2nd round with a list generated after the switch', async () => {
+        await collectedBothRounds();
+
+        await apply(AFTER_SWITCH, csvList(AFTER_SWITCH, [sfi('118.000,00')]));
+
+        expect(await storedPrices()).toEqual([
+          ['150000.00', null],
+          ['120500.50', '118000.00'],
+        ]);
+        expect(await view()).toMatchObject({ currentMinimumPrice: '118000.00' });
+        expect(await priceEntries()).toEqual([['LIST', 'PRICE_DROPPED', '120500.50', '118000.00']]);
+      });
+    });
+
     it('ends the same when the same list is applied again', async () => {
       await collectedAt100000();
       const list = csvList(TUE, [bidding('90.000,00')]);
@@ -296,6 +383,7 @@ describe('the public view after the detail collection (integration)', () => {
 
       await h.kit.applier.apply({
         runId: run?.id ?? '',
+        generatedOn: TUE,
         rows: toListRows(normalizeRows(parseCaixaList(list).rows)).rows,
         minRowRatio: 0,
       });
