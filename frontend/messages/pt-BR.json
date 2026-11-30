@@ -1580,5 +1580,140 @@
       "failedText": "Nada foi alterado. Tente de novo.",
       "done": "Conta reativada. O histórico foi atualizado."
     }
+  },
+  "adminSupport": {
+    "queue": {
+      "title": "Solicitações de suporte",
+      "summary": "Veja as solicitações, abra o acesso aos dados quando a pessoa permitiu e encerre as que foram resolvidas. As respostas vão por e-mail, fora do produto.",
+      "heading": "Solicitações",
+      "zone": "Horário de Brasília.",
+      "filter": {
+        "label": "Filtrar por status",
+        "open": "Abertas",
+        "closed": "Encerradas",
+        "all": "Todas"
+      },
+      "caption": "Solicitações de suporte",
+      "columns": {
+        "protocol": "Protocolo",
+        "requester": "Solicitante",
+        "subject": "Assunto",
+        "createdAt": "Aberta em",
+        "status": "Status",
+        "access": "Acesso aos dados"
+      },
+      "card": "Solicitação {protocol}",
+      "requester": "{name} · {email}",
+      "range": "{from} a {to} de {total, plural, one {# solicitação} other {# solicitações}}",
+      "loading": "Carregando solicitações",
+      "failed": {
+        "title": "Não conseguimos carregar as solicitações",
+        "text": "Tente de novo em instantes."
+      },
+      "empty": {
+        "open": {
+          "title": "Nenhuma solicitação aberta",
+          "text": "Quando alguém abrir uma, ela aparece aqui. Veja também as encerradas."
+        },
+        "closed": {
+          "title": "Nenhuma solicitação encerrada",
+          "text": "Veja também as abertas."
+        },
+        "all": {
+          "title": "Nenhuma solicitação",
+          "text": "Quando alguém abrir uma, ela aparece aqui."
+        }
+      },
+      "seeAll": "Ver todas"
+    },
+    "request": {
+      "back": "Voltar para a lista",
+      "pageTitle": "Solicitação",
+      "loading": "Carregando a solicitação",
+      "notFound": {
+        "title": "Solicitação não encontrada",
+        "text": "O protocolo não existe ou foi digitado errado."
+      },
+      "failed": {
+        "title": "Não conseguimos carregar a solicitação"
+      },
+      "openedAt": "Aberta em <date></date>",
+      "message": "Mensagem",
+      "subject": "Assunto",
+      "plainNote": "Texto exibido exatamente como foi escrito: nada é interpretado como formatação ou código.",
+      "requester": "Solicitante",
+      "name": "Nome",
+      "email": "E-mail",
+      "replyNote": "A resposta é enviada por e-mail, fora do produto."
+    },
+    "access": {
+      "title": "Acesso aos dados",
+      "openButton": "Abrir acesso aos dados",
+      "allowed": "A pessoa permitiu que a equipe veja os dados do produto necessários para resolver esta solicitação.",
+      "facts": {
+        "readOnly": "Somente leitura: nada pode ser alterado.",
+        "limit": "Vale por 7 dias, no máximo, ou até a solicitação ser encerrada ou a permissão retirada.",
+        "logged": "Cada leitura fica registrada com o seu nome."
+      },
+      "notGiven": "O solicitante não marcou a permissão ao abrir a solicitação. Sem ela, não há como abrir acesso aos dados.",
+      "closed": {
+        "title": "Solicitação encerrada",
+        "textBy": "Encerrada por {name} em <date></date>. Qualquer acesso aos dados terminou junto.",
+        "text": "Encerrada em <date></date>. Qualquer acesso aos dados terminou junto."
+      },
+      "withdrawn": {
+        "title": "Permissão retirada",
+        "text": "O solicitante retirou a permissão em <date></date>. Qualquer acesso que estivesse aberto terminou na hora."
+      },
+      "own": {
+        "title": "Acesso aberto por você",
+        "text": "Válido até <date></date> (7 dias). Termina antes se a pessoa retirar a permissão ou se você encerrar a solicitação."
+      },
+      "other": {
+        "title": "Acesso aberto por {name}",
+        "unknown": "outro administrador",
+        "text": "Aberto em <opened></opened>, válido até <expires></expires>. Só um acesso pode estar aberto por solicitação."
+      },
+      "blocked": {
+        "closed": "A solicitação está encerrada.",
+        "notGiven": "A pessoa não permitiu o acesso aos dados.",
+        "withdrawn": "A pessoa retirou a permissão.",
+        "other": "Outro administrador já abriu um acesso.",
+        "own": "O acesso já está aberto."
+      }
+    },
+    "dialogSummary": "{subject} · {name}",
+    "open": {
+      "title": "Abrir acesso aos dados de {name}?",
+      "consequences": {
+        "readOnly": "Somente leitura, e só o necessário para resolver esta solicitação.",
+        "limit": "Vale por 7 dias, no máximo. Termina antes se a pessoa retirar a permissão ou se a solicitação for encerrada.",
+        "logged": "Cada leitura fica registrada com o seu nome e o horário."
+      },
+      "confirm": "Abrir acesso",
+      "busy": "Abrindo…",
+      "failedTitle": "Não foi possível abrir o acesso",
+      "failedText": "Nada foi alterado. Tente de novo.",
+      "refused": "O acesso não pode ser aberto agora: confira a situação atual da solicitação.",
+      "done": "Acesso aberto até {date}."
+    },
+    "end": {
+      "title": "Encerrar",
+      "text": "Encerre quando a resposta já foi dada por e-mail. Isso termina qualquer acesso aos dados ligado a ela.",
+      "button": "Encerrar solicitação",
+      "done": "Esta solicitação já foi encerrada e não pode ser reaberta."
+    },
+    "close": {
+      "title": "Encerrar a solicitação {protocol}?",
+      "consequences": {
+        "access": "Qualquer acesso aos dados aberto para ela termina agora, na hora.",
+        "final": "Não dá para reabrir. Se a pessoa precisar de novo, ela abre outra solicitação.",
+        "noMail": "Nenhum e-mail é enviado por este botão. A resposta continua sendo por e-mail, fora do produto."
+      },
+      "confirm": "Encerrar solicitação",
+      "busy": "Encerrando…",
+      "failedTitle": "Não foi possível encerrar",
+      "failedText": "Nada foi alterado. Tente de novo."
+    }
   }
 }
