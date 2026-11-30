@@ -433,6 +433,7 @@ describe('AppShell — navigation by role', () => {
         'Contas',
         'Solicitações de suporte',
         'Cupons',
+        'Importações',
       ],
     ],
     [
@@ -449,6 +450,7 @@ describe('AppShell — navigation by role', () => {
         'Contas',
         'Solicitações de suporte',
         'Cupons',
+        'Importações',
       ],
     ],
   ] as const)(

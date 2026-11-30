@@ -1,6 +1,8 @@
 import type { SvgIconComponent } from '@mui/icons-material';
 import Apartment from '@mui/icons-material/Apartment';
 import ApartmentOutlined from '@mui/icons-material/ApartmentOutlined';
+import CloudDownload from '@mui/icons-material/CloudDownload';
+import CloudDownloadOutlined from '@mui/icons-material/CloudDownloadOutlined';
 import ConfirmationNumber from '@mui/icons-material/ConfirmationNumber';
 import ConfirmationNumberOutlined from '@mui/icons-material/ConfirmationNumberOutlined';
 import Favorite from '@mui/icons-material/Favorite';
@@ -210,6 +212,16 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         CurrentIcon: ConfirmationNumber,
         requires: { admin: true },
         match: { paths: ['/admin/coupons'] },
+      },
+      {
+        // SPEC-004 BR-004-28: the daily Caixa Import Runs
+        id: 'imports',
+        labelKey: 'imports',
+        href: '/admin/imports',
+        Icon: CloudDownloadOutlined,
+        CurrentIcon: CloudDownload,
+        requires: { admin: true },
+        match: { paths: ['/admin/imports'] },
       },
     ],
   },
