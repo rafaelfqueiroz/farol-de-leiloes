@@ -13,7 +13,8 @@
 //
 // The texts of the entries (`accountStatusReasons`, BR-010-15) live apart so the history stays
 // insert-only: their repository adds, reads and, for the purge only, deletes them. It names no event,
-// so that delete cannot reach the history.
+// so that delete cannot reach the history. And AR-31: nothing is deleted inline, so the only caller of
+// that delete is the personal-data provider the purge job runs.
 //
 // A source check of the application's own code; the control that also holds against a bug it cannot
 // see is the database role of the API user (insert and find only on this collection; insert, find and
@@ -27,6 +28,9 @@ const SRC = join(import.meta.dirname, '..', '..', 'src');
 const MODULE_DIR = `admin-accounts${sep}`;
 const REPOSITORY = 'admin-accounts/account-status-events.repository.ts';
 const REASONS_REPOSITORY = 'admin-accounts/account-status-reasons.repository.ts';
+const REASONS_PROVIDER = 'admin-accounts/account-status-reasons.personal-data.ts';
+/** A file that can reach the texts' repository: it is in the module, or it imports it from outside. */
+const REACHES_REASONS = /account-status-reasons\.repository|\bAccountStatusReasonsRepository\b/;
 
 const MUTATING_METHODS = new Set([
   'updateOne',
@@ -54,7 +58,7 @@ const NAME_ALLOWED = [
   REPOSITORY,
   'admin-accounts/schemas/account-status-reason.schema.ts',
   REASONS_REPOSITORY,
-  'admin-accounts/account-status-reasons.personal-data.ts', // names its model for the registry
+  REASONS_PROVIDER, // names its model for the registry
   'migrations/0014-account-status-events-indexes.migration.ts',
   'privacy/registry/retained-models.ts',
 ];
@@ -91,6 +95,19 @@ function mutationsIn(file: string, source: string): string[] {
     ts.forEachChild(node, visit);
   };
   visit(syntax);
+  return found;
+}
+
+/** Whether the source names `member` in code: a call, a destructuring or `repo['member']`. */
+function names(file: string, source: string, member: string): boolean {
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if ((ts.isIdentifier(node) || ts.isStringLiteralLike(node)) && node.text === member) {
+      found = true;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parse(file, source));
   return found;
 }
 
@@ -158,6 +175,29 @@ describe('AR-30: the account status history is insert-only', () => {
       'admin-accounts/account-status-reasons.repository.ts .deleteMany',
       'admin-accounts/account-status.service.ts a Connection parameter',
     ]);
+  });
+
+  it('AR-31: only the purge’s personal-data provider calls the delete of the texts', () => {
+    const callers = files
+      .filter((file) => file !== REASONS_REPOSITORY) // where it is declared
+      .filter((file) => {
+        const source = readFileSync(join(SRC, file), 'utf8');
+        const reaches = file.startsWith('admin-accounts/') || REACHES_REASONS.test(source);
+        return reaches && names(file, source, 'purgeAccountByJob');
+      });
+
+    expect(callers).toEqual([REASONS_PROVIDER]);
+  });
+
+  it('can fail: a call, a destructuring and a bracket access all count as naming the delete', () => {
+    for (const bad of [
+      'this.reasons.purgeAccountByJob(id);',
+      'const { purgeAccountByJob } = this.reasons;',
+      "this.reasons['purgeAccountByJob'](id);",
+    ]) {
+      expect(names('bad.ts', bad, 'purgeAccountByJob'), bad).toBe(true);
+    }
+    expect(names('ok.ts', '// purgeAccountByJob', 'purgeAccountByJob')).toBe(false);
   });
 
   it('can fail: it flags an update, a bulk write and a collection access', () => {

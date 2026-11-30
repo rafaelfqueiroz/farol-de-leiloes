@@ -2,7 +2,10 @@
 // with hand-written providers (TS-03).
 import { describe, expect, it } from 'vitest';
 import type { AccessContext } from '../../access/access-context.js';
-import type { PersonalDataProvider } from './personal-data-provider.js';
+import type {
+  PersonalDataProvider,
+  PurgeOnlyPersonalDataProvider,
+} from './personal-data-provider.js';
 import { PersonalDataRegistry } from './personal-data-registry.js';
 
 const ctx = { accountId: 'account-1' } as unknown as AccessContext;
@@ -81,6 +84,23 @@ describe('registering a provider', () => {
         purge: () => Promise.resolve({ deleted: 0 }),
       }),
     ).toThrow('must say why it is not exported');
+  });
+
+  it('SC-27: the types refuse a provider that both collects and says it is not exported', () => {
+    // Checked by `npm run typecheck`: an unused @ts-expect-error fails it.
+    const exported: PersonalDataProvider = provider('both');
+    const purgeOnly: PurgeOnlyPersonalDataProvider = {
+      name: 'texts',
+      models: [],
+      notExported: 'not in the export',
+      purge: () => Promise.resolve({ deleted: 0 }),
+    };
+    // @ts-expect-error a provider with `collect` cannot carry `notExported`
+    const first: PersonalDataProvider = { ...exported, notExported: 'why' };
+    // @ts-expect-error a purge-only provider cannot carry `collect`
+    const second: PurgeOnlyPersonalDataProvider = { ...purgeOnly, collect: exported.collect };
+
+    expect([first.name, second.name]).toEqual(['both', 'texts']);
   });
 
   it('lets a provider with no model register (the retained acceptances are only exported)', () => {

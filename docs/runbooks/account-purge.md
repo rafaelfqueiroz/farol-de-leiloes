@@ -34,7 +34,7 @@ The job runs on its schedule only. For an immediate run, restart the backend con
 
 ### Check a purge
 
-For an id the owner gives you (not a name): `db.users.findOne({ _id: ObjectId("<id>") })` shows `status: 'closed'`, `closedAt`, `purgedAt`, an `@removed.invalid` email and none of name, phone, googleId, password, providers. `db.dataExports.countDocuments({ userId: ObjectId("<id>") })` is 0 and no `private/exports/` file remains for it.
+For an id the owner gives you (not a name): `db.users.findOne({ _id: ObjectId("<id>") })` shows `status: 'closed'`, `closedAt`, `purgedAt`, an `@removed.invalid` email and none of name, phone, googleId, password, providers. `db.dataExports.countDocuments({ userId: ObjectId("<id>") })` is 0 and no `private/exports/` file remains for it. `db.accountStatusReasons.countDocuments({ userId: ObjectId("<id>") })` is 0 (the free text admins wrote about it; the `accountStatusEvents` entries stay, by design).
 
 ### An export is stuck or failed
 
