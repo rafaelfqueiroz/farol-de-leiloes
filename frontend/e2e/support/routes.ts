@@ -135,7 +135,19 @@ export const ROUTES: readonly AppRoute[] = [
     heading: 'Sua conta foi encerrada',
   },
   { name: 'reminders', path: '/reminders', as: 'investor', heading: 'Meus Lembretes' },
+  // SPEC-009: /support is public; a visitor, a confirmed account and an unconfirmed one each get
+  // their own card, so each is checked. The admin screens about one record need an id that exists
+  // only once something happens: support-journey.spec.ts checks them.
+  { name: 'support (visitor)', path: '/support', as: 'public', heading: 'Suporte' },
   { name: 'support', path: '/support', as: 'investor', heading: 'Suporte' },
+  { name: 'support (unverified)', path: '/support', as: 'unverified', heading: 'Suporte' },
+  {
+    name: 'login (deactivated account)',
+    path: '/login?error=ACCOUNT_DEACTIVATED',
+    as: 'public',
+    heading: 'Entrar',
+    landsOn: '/login',
+  },
   // A verified account is sent to /, so this one is the seeded unverified account.
   {
     name: 'verify-email (signed in, unverified)',
@@ -144,4 +156,12 @@ export const ROUTES: readonly AppRoute[] = [
     heading: 'Verifique seu e-mail',
   },
   { name: 'admin coupons', path: '/admin/coupons', as: 'admin', heading: 'Gerenciar Cupons' },
+  { name: 'admin accounts', path: '/admin/accounts', as: 'admin', heading: 'Contas' },
+  {
+    name: 'admin support',
+    path: '/admin/support',
+    as: 'admin',
+    heading: 'Solicitações de suporte',
+  },
+  { name: 'admin refused', path: '/admin/accounts', as: 'investor', heading: 'Acesso restrito' },
 ];
