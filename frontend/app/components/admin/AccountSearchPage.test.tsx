@@ -199,3 +199,36 @@ describe('BR-009-13: the results', () => {
     expect(screen.getByRole('heading', { name: 'Busque uma conta' })).toBeVisible();
   });
 });
+
+describe('SC-33 finding 4: one admin’s search is not shown to another', () => {
+  it('drops the results and the terms when the account changes without a reload', async () => {
+    const view = () => (
+      <main>
+        <AccountSearchPage />
+      </main>
+    );
+    const { rerender } = render(view());
+    await search('joana');
+    await cards();
+
+    env.auth = { user: { _id: 'admin-2' } };
+    rerender(view());
+
+    expect(field()).toHaveValue('');
+    expect(screen.queryByRole('list', { name: 'Contas encontradas' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Busque uma conta' })).toBeVisible();
+  });
+});
+
+describe('SC-33 finding 6: a search under way is not sent twice (BR-009-14)', () => {
+  it('ignores a second submit, which would be a second logged search', async () => {
+    bff.routes[SEARCH('joana')] = () => new Promise(() => undefined);
+    page();
+    const user = await search('joana');
+
+    await user.click(screen.getByRole('button', { name: 'Buscando…' }));
+    await user.type(field(), '{Enter}');
+
+    expect(bff.calls).toHaveLength(1);
+  });
+});

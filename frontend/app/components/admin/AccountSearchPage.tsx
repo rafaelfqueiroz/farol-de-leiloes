@@ -201,9 +201,14 @@ function Results({
  * that is sent is logged by the API. The terms stay out of the page address (SC-15).
  */
 export default function AccountSearchPage() {
-  const t = useTranslations('adminAccounts');
   const { user } = useAuth();
   const adminId = user?._id ?? '';
+  // what one admin typed and found is never on screen for another (SC-15)
+  return <Search key={adminId} adminId={adminId} />;
+}
+
+function Search({ adminId }: { adminId: string }) {
+  const t = useTranslations('adminAccounts');
   const [submitted, setSubmitted] = useState<Submitted>(() => lastSearchOf(adminId));
   const [typed, setTyped] = useState(() => lastSearchOf(adminId)?.terms ?? '');
   const [error, setError] = useState<string | null>(null);
@@ -218,6 +223,8 @@ export default function AccountSearchPage() {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    // the busy button still submits: a second search would be a second log entry (BR-009-14)
+    if (submitted !== null && state.name === 'loading') return;
     const terms = typed.trim();
     const length = searchTermsLength(terms);
     if (length < SEARCH_LENGTH.min) return setError(t('search.tooShort'));
