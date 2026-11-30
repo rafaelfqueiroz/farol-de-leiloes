@@ -27,6 +27,11 @@ export class SweepAbortedError extends Error {
 export interface ApplyInput {
   /** The Import Run this apply belongs to (hex ObjectId): the stamp and the key of the entries. */
   runId: string;
+  /**
+   * The list's generation day (`YYYY-MM-DD`, Brasília; a validated list has one): what says which
+   * sale round its prices are for (BR-004-07, `roundOfList`).
+   */
+  generatedOn: string;
   /** The validated list's rows (BR-004-04): nothing is applied before the list passed. */
   rows: readonly ListRow[];
   /**
@@ -85,7 +90,8 @@ export class ListApplier {
 
     let skipped = 0;
     for (let at = 0; at < rows.length; at += chunkSize) {
-      skipped += await this.applyChunk(input.runId, runId, rows.slice(at, at + chunkSize), now);
+      const chunk = rows.slice(at, at + chunkSize);
+      skipped += await this.applyChunk(input, runId, chunk, now);
     }
     if (skipped > 0) {
       // Counts only (SC-15): rows whose modality is unknown cannot be stored as new.
@@ -111,7 +117,7 @@ export class ListApplier {
 
   /** Returns how many rows were skipped (not storable). */
   private async applyChunk(
-    runKey: string,
+    { runId: runKey, generatedOn }: ApplyInput,
     runId: Types.ObjectId,
     rows: readonly ListRow[],
     now: Date,
@@ -119,6 +125,7 @@ export class ListApplier {
     const states = await this.properties.findStates(
       rows.map((row) => row.code),
       now,
+      generatedOn,
     );
     const diffs = new Map<string, Exclude<RowDiff, { kind: 'skip' }>>();
     const entries: ChangeDraft[] = [];
