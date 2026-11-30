@@ -219,6 +219,9 @@ export const theme = createTheme({
             {
               props: { color: 'primary' },
               style: {
+                // the other segments are choices, not disabled text
+                color: theme.vars.palette.text.primary,
+                borderColor: theme.vars.palette.border.control,
                 '&.Mui-selected, &.Mui-selected:hover': {
                   backgroundColor: theme.vars.palette.primary.main,
                   color: theme.vars.palette.primary.contrastText,

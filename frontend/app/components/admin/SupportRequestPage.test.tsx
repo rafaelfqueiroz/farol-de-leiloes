@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBff, refusal, requestRow } from '@/app/components/support/support-test-support';
@@ -279,6 +279,28 @@ describe('BR-009-12: closing', () => {
 
     expect(await screen.findByText('Solicitação encerrada')).toBeVisible();
     expect(posts().map((call) => call.path)).toEqual([`/api/admin/support-requests/${ID}/close`]);
+  });
+
+  it('drops the "access open until" notice once the request is closed', async () => {
+    const { user, dialog } = await openDialog(openButton);
+    bff.routes[DETAIL] = { body: detail({ grant: GRANT_ANSWER }) };
+    await user.click(within(dialog).getByRole('button', { name: 'Abrir acesso' }));
+    expect(await screen.findByText('Acesso aberto até 30/11/2026 14:05.')).toBeVisible();
+    bff.routes[DETAIL] = {
+      body: detail({ status: 'closed', closedAt: '2026-11-25T14:00:00.000Z' }),
+    };
+
+    await user.click(await screen.findByRole('button', { name: 'Encerrar solicitação' }));
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Encerrar solicitação',
+      }),
+    );
+
+    expect(await screen.findByText('Solicitação encerrada')).toBeVisible();
+    await waitFor(() =>
+      expect(screen.queryByText('Acesso aberto até 30/11/2026 14:05.')).not.toBeInTheDocument(),
+    );
   });
 
   it('keeps the dialog when it fails', async () => {

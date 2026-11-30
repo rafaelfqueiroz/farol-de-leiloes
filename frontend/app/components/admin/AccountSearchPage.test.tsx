@@ -117,7 +117,7 @@ describe('BR-009-13: the results', () => {
       expect(first).toHaveTextContent('Criada em 05/03/2026');
       expect(first).toHaveTextContent('Ativa');
       expect(
-        within(first).getByRole('link', { name: 'Abrir a conta de Joana Ficticia' }),
+        within(first).getByRole('link', { name: 'Abrir conta de Joana Ficticia' }),
       ).toHaveAttribute('href', '/admin/accounts/64b7f0000000000000000a01');
       expect(within(list).getByRole('listitem', { name: 'Joana Souza' })).toHaveTextContent(
         'Desativada',

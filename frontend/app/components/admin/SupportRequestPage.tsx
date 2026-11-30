@@ -187,6 +187,7 @@ function Request({ request, reload }: { request: AdminDetail; reload: () => Prom
     try {
       if (name === 'close') {
         await apiJson(ADMIN_SUPPORT_API.close(request.id), { method: 'POST' });
+        setToast(null); // "Acesso aberto até …" is no longer true
       } else {
         const grant = openedGrantSchema.parse(
           await apiJson<unknown>(ADMIN_SUPPORT_API.grant(request.id), { method: 'POST' }),

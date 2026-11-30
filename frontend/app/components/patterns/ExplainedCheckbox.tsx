@@ -64,7 +64,11 @@ export default function ExplainedCheckbox({
           <Typography component="label" htmlFor={id} variant="subtitle2" sx={{ display: 'block' }}>
             {label}
           </Typography>
-          <Typography id={noteId} variant="caption" sx={{ color: 'text.secondary' }}>
+          <Typography
+            id={noteId}
+            variant="caption"
+            sx={{ display: 'block', color: 'text.secondary' }}
+          >
             {note}
           </Typography>
         </Box>

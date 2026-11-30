@@ -101,6 +101,10 @@ export default function RequestSent({ request, accountEmail, onAnother }: Reques
           <Typography variant="h3" component="p" sx={{ fontVariantNumeric: 'tabular-nums' }}>
             {request.protocol}
           </Typography>
+          {/* always there, so what it comes to say is announced; empty it takes no room */}
+          <Typography role="status" variant="caption" component="p">
+            {copy === 'copied' ? t('copied') : copy === 'failed' ? t('copyFailed') : null}
+          </Typography>
         </Box>
         <Button
           variant="outlined"
@@ -110,9 +114,6 @@ export default function RequestSent({ request, accountEmail, onAnother }: Reques
         >
           {t('copy')}
         </Button>
-        <Typography role="status" variant="caption" sx={{ flexBasis: '100%' }}>
-          {copy === 'copied' ? t('copied') : copy === 'failed' ? t('copyFailed') : null}
-        </Typography>
       </Box>
       <Box sx={{ p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1 }}>
         <Typography variant="subtitle2" component="p">

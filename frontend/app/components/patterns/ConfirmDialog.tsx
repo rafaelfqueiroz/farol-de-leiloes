@@ -112,11 +112,15 @@ export default function ConfirmDialog({
           {consequences && consequences.length > 0 ? (
             <List disablePadding sx={{ mt: 1 }}>
               {consequences.map(({ icon: Icon, text }) => (
-                <ListItem key={text} disableGutters sx={{ alignItems: 'flex-start' }}>
+                <ListItem key={text} disableGutters sx={{ alignItems: 'flex-start', py: 0.5 }}>
                   <ListItemIcon sx={(theme) => ({ minWidth: theme.spacing(4), mt: 0.5 })}>
                     <Icon aria-hidden fontSize="small" />
                   </ListItemIcon>
-                  <ListItemText primary={text} slotProps={{ primary: { variant: 'body2' } }} />
+                  <ListItemText
+                    primary={text}
+                    slotProps={{ primary: { variant: 'body2' } }}
+                    sx={{ my: 0 }}
+                  />
                 </ListItem>
               ))}
             </List>
