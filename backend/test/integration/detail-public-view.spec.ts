@@ -143,6 +143,10 @@ describe('the public view after the detail collection (integration)', () => {
       expect(await rounds()).toEqual([
         { label: '2º Leilão', price: '120500.50', date: '2026-12-09T13:00:00.000Z' },
       ]);
+      // The correction is told once, as a change of rounds.
+      expect(
+        (await entriesOf(h, CODE, 'DETAILS')).map((e) => [e.type, e.field, e.oldValue, e.newValue]),
+      ).toEqual([['MODALITY_OR_ROUND_CHANGED', 'rounds', '1º Leilão', '2º Leilão']]);
     });
   });
 
