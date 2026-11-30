@@ -18,15 +18,19 @@ function fakeDb() {
 }
 
 describe('createAccountStatusEventsIndexes', () => {
-  it('creates the history index, account first and newest first', async () => {
+  it('creates the history index, account first and newest first, and the two of the texts', async () => {
     const { db, collection, createIndexes } = fakeDb();
 
     await expect(createAccountStatusEventsIndexes(db)).resolves.toEqual({
       accountStatusEvents: ['userId_at'],
+      accountStatusReasons: ['eventId', 'userId'],
     });
 
-    expect(collection.mock.calls).toEqual([['accountStatusEvents']]);
-    expect(createIndexes).toHaveBeenCalledWith([{ key: { userId: 1, at: -1 } }]);
+    expect(collection.mock.calls).toEqual([['accountStatusEvents'], ['accountStatusReasons']]);
+    expect(createIndexes.mock.calls).toEqual([
+      [[{ key: { userId: 1, at: -1 } }]],
+      [[{ key: { eventId: 1 }, unique: true }, { key: { userId: 1 } }]],
+    ]);
   });
 
   it('fails the run when the driver refuses an index (the deploy stops, DV-34)', async () => {

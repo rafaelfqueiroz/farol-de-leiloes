@@ -9,11 +9,15 @@
 //   3. inside src/admin-accounts/ no call to an update, replace, delete, bulk or save method on
 //      anything, and none that goes below Mongoose (`.collection`, `.db`, an injected connection to
 //      reach the collection by name), except the transaction the status change opens (`connection
-//      .transaction`, which touches no collection by itself).
+//      .transaction`, which touches no collection by itself) and ONE delete, of `accountStatusReasons`.
+//
+// The texts of the entries (`accountStatusReasons`, BR-010-15) live apart so the history stays
+// insert-only: their repository adds, reads and, for the purge only, deletes them. It names no event,
+// so that delete cannot reach the history.
 //
 // A source check of the application's own code; the control that also holds against a bug it cannot
-// see is the database role of the API user (insert and find only on this collection), an owner action
-// like the admin access log's (SECURITY.md SC-09).
+// see is the database role of the API user (insert and find only on this collection; insert, find and
+// remove on the texts), an owner action like the admin access log's (SECURITY.md SC-09).
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'fs';
 import { join, sep } from 'path';
@@ -22,6 +26,7 @@ import * as ts from 'typescript';
 const SRC = join(import.meta.dirname, '..', '..', 'src');
 const MODULE_DIR = `admin-accounts${sep}`;
 const REPOSITORY = 'admin-accounts/account-status-events.repository.ts';
+const REASONS_REPOSITORY = 'admin-accounts/account-status-reasons.repository.ts';
 
 const MUTATING_METHODS = new Set([
   'updateOne',
@@ -47,11 +52,15 @@ const UNDER_MONGOOSE = new Set(['collection', 'db']);
 const NAME_ALLOWED = [
   'admin-accounts/schemas/account-status-event.schema.ts',
   REPOSITORY,
+  'admin-accounts/schemas/account-status-reason.schema.ts',
+  REASONS_REPOSITORY,
+  'admin-accounts/account-status-reasons.personal-data.ts', // names its model for the registry
   'migrations/0014-account-status-events-indexes.migration.ts',
   'privacy/registry/retained-models.ts',
 ];
-/** The model class, the schema and the collection name as a string (a word, not part of a longer name). */
-const NAMED = /\bAccountStatusEvent(Entity|Schema)\b|['"`]accountStatusEvents['"`]/;
+/** The model classes, the schemas and the collection names as strings (words, not parts of a longer name). */
+const NAMED =
+  /\bAccountStatus(Event|Reason)(Entity|Schema)\b|['"`]accountStatus(Events|Reasons)['"`]/;
 
 function sourceFiles(): string[] {
   return (readdirSync(SRC, { recursive: true }) as string[])
@@ -104,8 +113,8 @@ describe('AR-30: the account status history is insert-only', () => {
     expect(offenders).toEqual(['admin-accounts/admin-accounts.module.ts']);
   });
 
-  it('the repository exposes `append` and `historyOf` and nothing else', () => {
-    const syntax = parse(REPOSITORY, readFileSync(join(SRC, REPOSITORY), 'utf8'));
+  function publicMethodsOf(file: string): string[] {
+    const syntax = parse(file, readFileSync(join(SRC, file), 'utf8'));
     const publicMethods: string[] = [];
     syntax.forEachChild(function visit(node) {
       if (ts.isClassDeclaration(node)) {
@@ -123,18 +132,30 @@ describe('AR-30: the account status history is insert-only', () => {
       }
       ts.forEachChild(node, visit);
     });
+    return publicMethods.sort();
+  }
 
-    expect(publicMethods.sort()).toEqual(['append', 'historyOf']);
+  it('the repository exposes `append` and `historyOf` and nothing else', () => {
+    expect(publicMethodsOf(REPOSITORY)).toEqual(['append', 'historyOf']);
   });
 
-  it('nothing in src/admin-accounts/ updates, replaces, deletes, bulk-writes or saves, or goes below Mongoose', () => {
+  it('the texts’ repository adds, reads and purges, and knows nothing of the history', () => {
+    expect(publicMethodsOf(REASONS_REPOSITORY)).toEqual(['add', 'purgeAccountByJob', 'textsOf']);
+    expect(readFileSync(join(SRC, REASONS_REPOSITORY), 'utf8')).not.toMatch(
+      /AccountStatusEvent(Entity|Schema|Document)|account-status-event(\.schema|s\.repository)/,
+    );
+  });
+
+  it('nothing in src/admin-accounts/ updates, replaces, deletes, bulk-writes or saves, or goes below Mongoose, but the purge of the texts', () => {
     const offenders = files
       .filter((file) => file.startsWith(MODULE_DIR.split(sep).join('/')))
       .flatMap((file) => mutationsIn(file, readFileSync(join(SRC, file), 'utf8')));
 
     // The status service injects the connection to open the transaction (a Connection parameter) and
-    // nothing else; every other mutating call is absent.
-    expect(offenders.map((offender) => offender.replace(/:\d+ /, ' '))).toEqual([
+    // the texts’ repository deletes an account’s texts for the purge; every other mutating call is
+    // absent.
+    expect(offenders.map((offender) => offender.replace(/:\d+ /, ' ')).sort()).toEqual([
+      'admin-accounts/account-status-reasons.repository.ts .deleteMany',
       'admin-accounts/account-status.service.ts a Connection parameter',
     ]);
   });

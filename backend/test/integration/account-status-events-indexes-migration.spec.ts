@@ -11,10 +11,8 @@ describe('0014-account-status-events-indexes (integration)', () => {
   let connection: Connection;
   let db: mongo.Db;
 
-  const indexNames = async () =>
-    (await db.collection('accountStatusEvents').indexes())
-      .map((index) => index.name as string)
-      .sort();
+  const indexNames = async (name = 'accountStatusEvents') =>
+    (await db.collection(name).indexes()).map((index) => index.name as string).sort();
 
   beforeAll(async () => {
     connection = await createConnection(testDb.uri).asPromise();
@@ -32,11 +30,21 @@ describe('0014-account-status-events-indexes (integration)', () => {
     expect(await indexNames()).toEqual(['_id_', 'userId_1_at_-1']);
   });
 
+  it('creates the two indexes of the reasons, one text per entry (BR-010-15)', async () => {
+    await createAccountStatusEventsIndexes(db);
+
+    expect(await indexNames('accountStatusReasons')).toEqual(['_id_', 'eventId_1', 'userId_1']);
+    const byEvent = (await db.collection('accountStatusReasons').indexes()).find(
+      (index) => index.name === 'eventId_1',
+    );
+    expect(byEvent?.unique).toBe(true);
+  });
+
   it('is idempotent (AR-29): running it again changes nothing', async () => {
-    const before = await indexNames();
+    const before = [await indexNames(), await indexNames('accountStatusReasons')];
 
     await createAccountStatusEventsIndexes(db);
 
-    expect(await indexNames()).toEqual(before);
+    expect([await indexNames(), await indexNames('accountStatusReasons')]).toEqual(before);
   });
 });

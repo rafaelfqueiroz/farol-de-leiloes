@@ -2,6 +2,7 @@
 // model. It exposes `append` and the read of one account's history, and nothing else: no update, no
 // delete (held by test/structural/account-status-events-append-only.spec.ts). `append` takes the
 // transaction session of the status change, so an entry exists if and only if the change committed.
+// The text of an entry is not here: AccountStatusReasonsRepository (the purge deletes it).
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type ClientSession, type Model, Types } from 'mongoose';
@@ -17,15 +18,17 @@ export interface NewAccountStatusEvent {
   readonly userId: string;
   readonly action: StatusAction;
   readonly adminUserId: string;
-  readonly reason: string;
+  /** Whether a reason or a note is stored with this entry. */
+  readonly hasReason: boolean;
   readonly at: Date;
 }
 
 /** An entry as the service reads it: plain values, ids as hex strings (AR-09). */
 export interface StoredAccountStatusEvent {
+  readonly id: string;
   readonly action: StatusAction;
   readonly adminUserId: string;
-  readonly reason: string;
+  readonly hasReason: boolean;
   readonly at: Date;
 }
 
@@ -39,20 +42,26 @@ export class AccountStatusEventsRepository {
     private readonly events: Model<AccountStatusEventDocument>,
   ) {}
 
-  /** Inserts one entry, within the status change's transaction when `session` is given. */
-  async append(entry: NewAccountStatusEvent, session?: ClientSession): Promise<void> {
+  /**
+   * Inserts one entry, within the status change's transaction when `session` is given; answers its id,
+   * which the entry's text is stored under.
+   */
+  async append(entry: NewAccountStatusEvent, session?: ClientSession): Promise<string> {
+    const id = new Types.ObjectId();
     await this.events.create(
       [
         {
+          _id: id,
           userId: new Types.ObjectId(entry.userId),
           action: entry.action,
           adminUserId: new Types.ObjectId(entry.adminUserId),
-          reason: entry.reason,
+          hasReason: entry.hasReason,
           at: entry.at,
         },
       ],
       session ? { session } : {},
     );
+    return id.toHexString();
   }
 
   /** The account's history, newest first, at most HISTORY_LIMIT entries. */
@@ -65,9 +74,10 @@ export class AccountStatusEventsRepository {
       .lean()
       .exec();
     return rows.map((row) => ({
+      id: row._id.toHexString(),
       action: row.action,
       adminUserId: row.adminUserId.toHexString(),
-      reason: row.reason ?? '',
+      hasReason: row.hasReason,
       at: row.at,
     }));
   }

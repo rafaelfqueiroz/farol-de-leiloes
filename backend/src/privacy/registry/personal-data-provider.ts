@@ -48,3 +48,18 @@ export interface PersonalDataProvider {
    */
   purge(userId: string): Promise<{ deleted: number }>;
 }
+
+/**
+ * A provider whose records the purge deletes but the export and the "my data" view do not hold: it
+ * has no `collect`, and says why in `notExported`. A decision made in the open (SC-27), never a
+ * section silently missing.
+ */
+export interface PurgeOnlyPersonalDataProvider extends Pick<
+  PersonalDataProvider,
+  'name' | 'models' | 'purge'
+> {
+  /** Why these records are not in the export; never empty. */
+  readonly notExported: string;
+}
+
+export type RegisteredPersonalDataProvider = PersonalDataProvider | PurgeOnlyPersonalDataProvider;

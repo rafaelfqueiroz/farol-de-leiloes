@@ -5,16 +5,16 @@ import { STATUS_ACTIONS, type StatusAction } from '../domain/account-status-chan
 
 /**
  * SPEC-009 BR-009-16, BR-009-17: the history of an account's deactivations and reactivations, with the
- * admin, the time and the reason. INSERT-ONLY (AR-30): a history that can be edited is no history.
+ * admin and the time. INSERT-ONLY (AR-30): a history that can be edited is no history.
  * The repository exposes `append` and reads only, the update/delete query middleware below throws,
  * and test/structural/account-status-events-append-only.spec.ts fails on any update or delete call
  * against the model.
  *
- * Personal data (SC-25): `userId` and `adminUserId` are ids, and `reason` is FREE TEXT an admin typed
- * about a person. It is kept on purpose: "the history of its changes all stays" (BR-009-16) and the
- * period is the lawyer's (BR-010-23, Q-21), so the model is RETAINED (privacy/registry/retained-models.ts)
- * and inventoried in SECURITY.md §9. Nothing writes a name, an address or a phone into it by itself
- * and the admin's screen asks for a reason, not for personal details.
+ * No free text here (question Q7 of #9): the reason or note an admin typed is in
+ * `accountStatusReasons` (account-status-reason.schema.ts), which the purge of the account deletes,
+ * while this entry stays: "the history of its changes all stays" (BR-009-16) and the period is the
+ * lawyer's (BR-010-23, Q-21), so the model is RETAINED (privacy/registry/retained-models.ts) and
+ * inventoried in SECURITY.md §9. Ids, an action, a flag and an instant only (SC-25).
  */
 @Schema({ collection: 'accountStatusEvents', timestamps: true })
 export class AccountStatusEventEntity {
@@ -29,9 +29,12 @@ export class AccountStatusEventEntity {
   @Prop({ required: true, type: MongooseSchema.Types.ObjectId })
   adminUserId!: Types.ObjectId;
 
-  /** BR-009-15: the reason, required for a deactivation; BR-009-17: an optional note for a reactivation. */
-  @Prop({ type: String, default: '' })
-  reason!: string;
+  /**
+   * Whether a text was written: a reason (BR-009-15, required for a deactivation) or a note
+   * (BR-009-17, optional for a reactivation). True with no stored text means the purge removed it.
+   */
+  @Prop({ required: true, type: Boolean })
+  hasReason!: boolean;
 
   /** When the change was made, from the injected Clock (AR-24). */
   @Prop({ required: true, type: Date })

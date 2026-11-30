@@ -11,6 +11,7 @@ import type {
   AccountStatusEventsRepository,
   StoredAccountStatusEvent,
 } from './account-status-events.repository.js';
+import type { AccountStatusReasonsRepository } from './account-status-reasons.repository.js';
 import { AdminAccountsService } from './admin-accounts.service.js';
 import type { AccountOfficesSource } from './ports/account-offices.source.js';
 
@@ -37,6 +38,8 @@ class World {
   account: AccountRecordFacts | null = ACCOUNT;
   plan: { code: string; status: 'ACTIVE' } | null = { code: 'advisor_5', status: 'ACTIVE' };
   logDown = false;
+  /** The texts still stored, by entry id; a purge empties it. */
+  texts = new Map([['e1', 'Motivo']]);
   /** What was logged and what was read, in order. */
   readonly steps: string[] = [];
 
@@ -77,14 +80,20 @@ class FakeLookups implements Pick<AccountLookupLogger, 'logSearch' | 'logView'> 
 }
 
 const events: StoredAccountStatusEvent[] = [
-  { action: 'reactivated', adminUserId: OTHER_ADMIN, reason: '', at: AT },
-  { action: 'deactivated', adminUserId: ADMIN, reason: 'Motivo', at: AT },
+  { id: 'e2', action: 'reactivated', adminUserId: OTHER_ADMIN, hasReason: false, at: AT },
+  { id: 'e1', action: 'deactivated', adminUserId: ADMIN, hasReason: true, at: AT },
 ];
 
 function build() {
   const world = new World();
   const history: Pick<AccountStatusEventsRepository, 'historyOf'> = {
     historyOf: () => Promise.resolve(events),
+  };
+  const reasons: Pick<AccountStatusReasonsRepository, 'textsOf'> = {
+    textsOf: (accountId, eventIds) => {
+      world.steps.push(`texts of ${accountId} for ${eventIds.join(',')}`);
+      return Promise.resolve(world.texts);
+    },
   };
   const contexts: Pick<AccessContextFactory, 'forAccount'> = {
     forAccount: () => Promise.resolve({ personas: ['searcher'] } as unknown as AccessContext),
@@ -105,6 +114,7 @@ function build() {
     contexts as Deps[3],
     subscriptions as Deps[4],
     offices,
+    reasons as Deps[6],
   );
   return { service, world };
 }
@@ -144,6 +154,7 @@ describe('record (BR-009-13, BR-009-14, BR-009-17)', () => {
 
     expect(world.steps).toEqual([
       `log view by ${ADMIN} of ${TARGET}`,
+      `texts of ${TARGET} for e2,e1`,
       `plan of ${TARGET} in office-1`,
     ]);
     expect(JSON.parse(JSON.stringify(record))).toEqual({
@@ -175,6 +186,18 @@ describe('record (BR-009-13, BR-009-14, BR-009-17)', () => {
         },
       ],
     });
+  });
+
+  it('BR-010-15: an entry whose text was removed says reason null; an entry with none stays empty', async () => {
+    const { service, world } = build();
+    world.texts = new Map();
+
+    const record = await service.record(admin, TARGET);
+
+    expect(record.history.map((entry) => [entry.action, entry.reason])).toEqual([
+      ['reactivated', ''],
+      ['deactivated', null],
+    ]);
   });
 
   it('has no plan when there is none', async () => {

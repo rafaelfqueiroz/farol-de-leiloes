@@ -18,6 +18,7 @@ import {
 } from '../../src/admin-access/schemas/admin-access-log.schema.js';
 import { SupportGrantService } from '../../src/admin-access/support-grant.service.js';
 import { AccountStatusEventsRepository } from '../../src/admin-accounts/account-status-events.repository.js';
+import { AccountStatusReasonsRepository } from '../../src/admin-accounts/account-status-reasons.repository.js';
 import { AdminAccountsModule } from '../../src/admin-accounts/admin-accounts.module.js';
 import {
   ACCOUNT_OFFICES_SOURCE,
@@ -77,7 +78,7 @@ interface RecordBody {
     action: string;
     adminId: string;
     adminName: string | null;
-    reason: string;
+    reason: string | null;
     at: string;
   }>;
 }
@@ -111,8 +112,20 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
     request(server())[method](path);
   const me = (account: Account) => get(account, '/api/auth/me');
   const stored = (id: string) => users.findById(id).lean().exec();
-  const eventsOf = (id: string) =>
-    events.find({ userId: id }).sort({ at: 1, _id: 1 }).lean().exec();
+  /** The stored entries, oldest first, each with the stored text of its reason or note ('' for none). */
+  const eventsOf = async (id: string) => {
+    const entries = await events.find({ userId: id }).sort({ at: 1, _id: 1 }).lean().exec();
+    const texts = await textsOf(id);
+    return entries.map((entry) => ({
+      ...entry,
+      reason: texts.find((text) => String(text['eventId']) === String(entry._id))?.['text'] ?? '',
+    }));
+  };
+  const textsOf = async (id: string) =>
+    (await connection.db
+      ?.collection('accountStatusReasons')
+      .find({ userId: new Types.ObjectId(id) })
+      .toArray()) ?? [];
   const clearLogs = () => connection.db?.collection('adminAccessLogs').deleteMany({});
 
   async function register(
@@ -1100,7 +1113,7 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
       ).expect(200);
 
       const [entry] = await eventsOf(target.id);
-      expect(entry?.reason.startsWith('Primeira linha segunda linha ')).toBe(true);
+      expect(String(entry?.reason).startsWith('Primeira linha segunda linha ')).toBe(true);
       expect(entry?.reason).not.toMatch(/[\r\n]/);
     });
 
@@ -1138,7 +1151,11 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
 
       await reactivate(boss, target.id).expect(200);
 
-      expect((await eventsOf(target.id))[1]).toMatchObject({ action: 'reactivated', reason: '' });
+      expect((await eventsOf(target.id))[1]).toMatchObject({
+        action: 'reactivated',
+        hasReason: false,
+      });
+      expect(await textsOf(target.id)).toHaveLength(1); // the deactivation's only
       await me(target).expect(401); // the session of before is dead for good
       const fresh = await signIn(target.email).expect(200);
       await request(server())
@@ -1453,9 +1470,45 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
 
       expect(await stored(target.id)).toEqual(before); // status AND credential version
       expect(await eventsOf(target.id)).toEqual([]);
+      expect(await textsOf(target.id)).toEqual([]);
       await me(target).expect(200);
       await deactivate(boss, target.id).expect(200);
     });
+
+    it.each([
+      ['before the reason is written', false],
+      ['after the reason is written, before the commit', true],
+    ])(
+      'atomic: a failure %s leaves no status, entry or reason (BR-009-15, BR-009-17)',
+      async (_when, writesFirst) => {
+        const boss = await admin();
+        const target = await register('atomica-motivo');
+        const before = await stored(target.id);
+        const repository = harness.moduleRef.get(AccountStatusReasonsRepository);
+        const original = repository.add.bind(repository);
+        const fail = () =>
+          vi.spyOn(repository, 'add').mockImplementationOnce(async (reason, session) => {
+            if (writesFirst) await original(reason, session);
+            throw new Error('the database is down');
+          });
+
+        fail();
+        await deactivate(boss, target.id).expect(500);
+
+        expect(await stored(target.id)).toEqual(before);
+        expect(await eventsOf(target.id)).toEqual([]);
+        expect(await textsOf(target.id)).toEqual([]);
+
+        await deactivate(boss, target.id, 'Primeiro motivo').expect(200);
+        const deactivated = await stored(target.id);
+        fail();
+        await reactivate(boss, target.id, { note: 'Nota que nao fica' }).expect(500);
+
+        expect(await stored(target.id)).toEqual(deactivated);
+        expect((await eventsOf(target.id)).map((e) => e.action)).toEqual(['deactivated']);
+        expect((await textsOf(target.id)).map((t) => t['text'])).toEqual(['Primeiro motivo']);
+      },
+    );
   });
 
   describe('security review of #192', () => {

@@ -34,3 +34,13 @@ export function allowedChange(status: string): StatusAction | null {
 export function fitsStatus(action: StatusAction, status: string): boolean {
   return allowedChange(status) === action;
 }
+
+/**
+ * What a history entry shows as its reason or note (BR-009-17, SPEC-010 BR-010-15): the stored text;
+ * empty when none was written; null when one was written and is gone, which only the purge of the
+ * account does.
+ */
+export function shownReason(hasReason: boolean, text: string | undefined): string | null {
+  if (!hasReason) return '';
+  return text ?? null;
+}

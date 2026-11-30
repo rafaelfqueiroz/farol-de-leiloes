@@ -4,9 +4,12 @@
 //
 // A change is ONE transaction: the conditional update of the account's status (which also moves its
 // credential version, so every older session is dead for good: SC-03, DL-001-02), a write on the ACTING
-// admin's own account (they must still be an active admin when it commits, BR-009-19) and the insert of
-// the history entry. They commit together or not at all, so a status never changes without its entry
-// and an entry never exists for a change that did not happen. The conditional update decides a race: of
+// admin's own account (they must still be an active admin when it commits, BR-009-19), the insert of
+// the history entry and, when there is one, of its reason or note. They commit together or not at all,
+// so a status never changes without its entry and an entry or a text never exists for a change that did
+// not happen. This also means no text can appear after a purge: only a CLOSED account is purged, a
+// closed account matches neither conditional update, and a closure that races a change either commits
+// first (the change is refused) or after it (the purge, later still, sees the committed text). The conditional update decides a race: of
 // two admins deactivating the same account exactly one matches; the other's transaction ends in
 // ACCOUNT_STATE_CONFLICT with nothing written. Two transactions that touch the same account at once
 // conflict in MongoDB (a transient write conflict) and the driver retries the loser, which then meets
@@ -32,6 +35,7 @@ import { logSafeError } from '../common/errors/log-safe-error.js';
 import { RemindersService } from '../reminders/reminders.service.js';
 import { UsersService } from '../users/users.service.js';
 import { AccountStatusEventsRepository } from './account-status-events.repository.js';
+import { AccountStatusReasonsRepository } from './account-status-reasons.repository.js';
 import { isOwnAccount, type StatusAction } from './domain/account-status-change.js';
 
 /** What a change answers: the account and the status it has now. */
@@ -53,6 +57,7 @@ export class AccountStatusService {
     private readonly reminders: RemindersService,
     private readonly grants: SupportGrantService,
     private readonly clock: Clock, // AR-24
+    private readonly reasons: AccountStatusReasonsRepository,
   ) {}
 
   /**
@@ -139,10 +144,15 @@ export class AccountStatusService {
       if (!(await this.users.recordAdminAction(admin.accountId, { session }))) {
         throw new DomainError('FORBIDDEN');
       }
-      await this.events.append(
-        { userId: accountId, action, adminUserId: admin.accountId, reason, at },
+      const hasReason = reason !== '';
+      const eventId = await this.events.append(
+        { userId: accountId, action, adminUserId: admin.accountId, hasReason, at },
         session,
       );
+      // An empty note stores no text at all.
+      if (hasReason) {
+        await this.reasons.add({ eventId, userId: accountId, text: reason }, session);
+      }
     });
     // SC-15: the action only; the account and the admin are in the history, not in the log.
     this.logger.log(`Account ${action} by an admin`);
