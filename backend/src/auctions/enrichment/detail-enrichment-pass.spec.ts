@@ -1,7 +1,7 @@
 // SPEC-004 BR-004-18..21: the pass over fakes (TS-07): an in-memory repository, a Caixa fake, fake
 // time. The same behaviour against MongoDB, through the orchestrator, is in
 // test/integration/detail-collection.spec.ts.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeCaixaAccess } from '../../../test/fakes/fake-caixa-access.js';
 import { FakeClock } from '../../../test/fakes/fake-clock.js';
 import { FakeCopyStorage } from '../../../test/fakes/fake-copy-storage.js';
@@ -83,7 +83,7 @@ function setup(env: Record<string, string> = {}, codes: string[] = ['0001', '000
       20_000,
       1, // no database here: nothing is in flight between two timers
     );
-  return { repository, caixa, run, saved, sleeper };
+  return { repository, caixa, run, saved, sleeper, clock, pass };
 }
 
 describe('DetailEnrichmentPass', () => {
@@ -495,5 +495,76 @@ describe('DetailEnrichmentPass', () => {
       expect(caixa.requests).toHaveLength(2);
       expect(result).toMatchObject({ collected: 0, failed: 2, blocked: false, pages: 2 });
     });
+  });
+});
+
+// SC-24, BR-004-18: the pause is between the requests Caixa RECEIVES. The prerequisites of a send
+// (the lease check, the persisted count) take as long as the database takes.
+describe('spacing at the send boundary (BR-004-18, SC-24)', () => {
+  /** A pass of two workers whose progress writes are slow as `delays` says (ms, by write). */
+  function slowWrites(delays: Record<number, number>) {
+    const env = setup({ ENRICHMENT_CONCURRENCY: '2', ENRICHMENT_MIN_PAUSE_MS: '5000' }, [
+      '0001',
+      '0002',
+    ]);
+    const sentAt: number[] = [];
+    const serve = env.caixa.fetchDetailPage.bind(env.caixa);
+    vi.spyOn(env.caixa, 'fetchDetailPage').mockImplementation((url) => {
+      sentAt.push(env.clock.now().getTime() - START.getTime());
+      return serve(url);
+    });
+    let writes = 0;
+    const run = () =>
+      env.sleeper.drive(
+        env.pass.run({
+          importRunId: '0123456789abcdef01234567',
+          brasiliaDate: '2026-11-24',
+          previous: ZERO,
+          assertHeld: () => Promise.resolve(),
+          saveProgress: async () => {
+            const delay = delays[++writes];
+            if (delay !== undefined) await env.sleeper.sleep(delay);
+          },
+        }),
+        20_000,
+        1,
+      );
+    return { ...env, run, sentAt };
+  }
+
+  it('keeps the actual sends the pause apart when the first write takes 10 s, and logs those', async () => {
+    const { run, sentAt } = slowWrites({ 1: 10_000 });
+    const capture = captureAllLogOutput();
+    try {
+      await run();
+    } finally {
+      capture.restore();
+    }
+
+    expect(sentAt).toEqual([10_000, 15_000]);
+    const logged = [...capture.text().matchAll(/collection\.request .* startMs=(\d+)/g)].map(
+      (line) => Number(line[1]),
+    );
+    expect(logged).toEqual(sentAt);
+  });
+
+  it('sends nothing for a request whose prerequisites were running when Caixa refused', async () => {
+    // Write 1 is the first request's count; write 2 the second's, still running at the refusal.
+    const { run, caixa, clock, sleeper, sentAt } = slowWrites({ 2: 3000 });
+    caixa.serveDetailPage(urlOf('0001'), new CaixaBlockedError('HTTP_429'));
+    const refusedAfter = 6000; // past the second request's admission (5000), before its write ends
+    const serve = vi.mocked(caixa.fetchDetailPage).getMockImplementation();
+    vi.mocked(caixa.fetchDetailPage).mockImplementation(async (url) => {
+      const answer = serve?.(url) as Promise<string>;
+      answer.catch(() => undefined);
+      await sleeper.sleep(refusedAfter);
+      return answer;
+    });
+
+    const result = await run();
+
+    expect(clock.now().getTime() - START.getTime()).toBeGreaterThanOrEqual(refusedAfter);
+    expect(sentAt).toEqual([0]);
+    expect(result).toEqual({ collected: 0, failed: 0, blocked: true, pages: 1, requests: 1 });
   });
 });

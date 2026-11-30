@@ -46,7 +46,7 @@ interface PassContext {
  *   queue    `selectEnrichmentBatch`: new or returned first, then changed today, then the oldest
  *            refreshes (BR-004-19), at most the pages the day has left (counted across passes);
  *   rate     every request - page, photo, document - passes ONE `RateGate`: at most
- *            ENRICHMENT_CONCURRENCY in flight, ENRICHMENT_MIN_PAUSE_MS between starts (BR-004-18,
+ *            ENRICHMENT_CONCURRENCY in flight, ENRICHMENT_MIN_PAUSE_MS between sends (BR-004-18,
  *            SC-24); each request leaves one structured line in the log, so the rate can be checked
  *            from it (docs/runbooks/caixa-import.md);
  *   lease    the run's lease is checked before EVERY request (`assertHeld`): a stalled worker stops
@@ -253,49 +253,81 @@ export class DetailEnrichmentPass extends EnrichmentPass {
   }
 
   /**
-   * A request to Caixa: behind the gate, and one line in the log. Once admitted, in this order:
-   * (1) a pass that was stopped meanwhile (a block, the failures in a row, the request cap) sends
-   * nothing: a worker waiting at the gate or admitted late must not ask Caixa again after a
-   * refusal (SC-24); (2) the lease is checked; (3) the request is COUNTED and persisted BEFORE it is
-   * sent, so a lease lost right after cannot let the day exceed its budget; (4) it is sent.
+   * A request to Caixa: behind the gate, and one line in the log. In this order, under the gate's
+   * start lock, so that the pause holds between what is actually SENT (SC-24):
+   * (1) the pause since the last send is waited out; (2) a pass that was stopped meanwhile (a
+   * block, the failures in a row, the request cap) goes no further; (3) the lease is checked; (4)
+   * the request is COUNTED and persisted before it is sent, so a lease lost right after cannot let
+   * the day exceed its budget; (5) with no await in between, the stop is checked AGAIN (a worker
+   * waiting on the database must not ask Caixa after a refusal) and the request is sent. One that
+   * was counted and then not sent is taken back off the count.
    */
-  private request<T>(
+  private async request<T>(
     context: PassContext,
     kind: 'page' | 'file',
     code: string,
     send: () => Promise<T>,
   ): Promise<T> {
-    return this.gate.run(async ({ startedAt }) => {
-      if (context.stopped) throw new PassStoppedSignal();
-      await context.input.assertHeld(); // before EVERY request: a stalled worker never asks Caixa
-      if (context.totals.requests >= this.business.enrichment.dailyRequests) {
-        this.stop(context, 'OUT_OF_REQUESTS');
-        throw new PassStoppedSignal();
+    let counted = false;
+    const count = (by: 1 | -1) => {
+      context.totals.requests += by;
+      if (kind === 'page') context.totals.pages += by;
+      counted = by === 1;
+    };
+    try {
+      return await this.gate.run({
+        prepare: async () => {
+          if (context.stopped) throw new PassStoppedSignal();
+          await context.input.assertHeld(); // before EVERY request: a stalled worker never asks Caixa
+          if (context.totals.requests >= this.business.enrichment.dailyRequests) {
+            this.stop(context, 'OUT_OF_REQUESTS');
+            throw new PassStoppedSignal();
+          }
+          count(1);
+          await this.save(context);
+        },
+        send: ({ startedAt }) => {
+          if (context.stopped) throw new PassStoppedSignal();
+          // The call is made here and now; a synchronous throw of it is a request that failed.
+          return this.logged(context, kind, code, startedAt, (async () => send())());
+        },
+      });
+    } catch (error) {
+      if (error instanceof PassStoppedSignal && counted) {
+        count(-1);
+        await this.save(context);
       }
-      context.totals.requests++;
-      if (kind === 'page') context.totals.pages++;
-      await this.save(context);
+      throw error;
+    }
+  }
 
-      let outcome = 'OK';
-      try {
-        const answer = await send();
-        context.consecutiveFailures = 0; // the way to Caixa works
-        return answer;
-      } catch (error) {
-        outcome = requestOutcome(error);
-        // Only a failure of the way itself counts toward the stop: not a block (that has its own
-        // rule), not a lease lost, not a missing file. A timeout of a photo counts as much as one
-        // of a page.
-        if (isBrokenWay(error)) this.countFailureInARow(context);
-        throw error;
-      } finally {
-        // Offsets from the pass start, ms: starts at least the pause apart, in flight at most the
-        // configured concurrency. No URL, no content (SC-15).
-        this.logger.log(
-          `collection.request kind=${kind} code=${code} outcome=${outcome} startMs=${startedAt.getTime() - context.startedAtMs} endMs=${this.clock.now().getTime() - context.startedAtMs}`,
-        );
-      }
-    });
+  /** Follows a request already sent to its end: the failures in a row and its log line. */
+  private async logged<T>(
+    context: PassContext,
+    kind: 'page' | 'file',
+    code: string,
+    startedAt: Date,
+    sent: Promise<T>,
+  ): Promise<T> {
+    let outcome = 'OK';
+    try {
+      const answer = await sent;
+      context.consecutiveFailures = 0; // the way to Caixa works
+      return answer;
+    } catch (error) {
+      outcome = requestOutcome(error);
+      // Only a failure of the way itself counts toward the stop: not a block (that has its own
+      // rule), not a lease lost, not a missing file. A timeout of a photo counts as much as one
+      // of a page.
+      if (isBrokenWay(error)) this.countFailureInARow(context);
+      throw error;
+    } finally {
+      // Offsets from the pass start, ms: sends at least the pause apart, in flight at most the
+      // configured concurrency. No URL, no content (SC-15).
+      this.logger.log(
+        `collection.request kind=${kind} code=${code} outcome=${outcome} startMs=${startedAt.getTime() - context.startedAtMs} endMs=${this.clock.now().getTime() - context.startedAtMs}`,
+      );
+    }
   }
 
   /** Persists the day's totals, writes in the order they were asked for. */

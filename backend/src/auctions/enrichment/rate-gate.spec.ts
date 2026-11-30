@@ -20,10 +20,12 @@ function request(
   log: { start: number; end: number }[],
   durationMs: number,
 ) {
-  return env.gate.run(async ({ startedAt }) => {
-    const start = startedAt.getTime() - START.getTime();
-    await env.sleeper.sleep(durationMs);
-    log.push({ start, end: env.clock.now().getTime() - START.getTime() });
+  return env.gate.run({
+    send: async ({ startedAt }) => {
+      const start = startedAt.getTime() - START.getTime();
+      await env.sleeper.sleep(durationMs);
+      log.push({ start, end: env.clock.now().getTime() - START.getTime() });
+    },
   });
 }
 
@@ -100,7 +102,7 @@ describe('RateGate', () => {
 
   it('frees the slot when a request fails, so the next one is not stuck', async () => {
     const env = setup(1, 1000);
-    const failed = env.gate.run(() => Promise.reject(new Error('boom')));
+    const failed = env.gate.run({ send: () => Promise.reject(new Error('boom')) });
     const log: { start: number; end: number }[] = [];
 
     const outcome = await env.sleeper.drive(Promise.allSettled([failed, request(env, log, 10)]));
@@ -113,7 +115,7 @@ describe('RateGate', () => {
   it('returns what the request returns', async () => {
     const env = setup(1, 1000);
 
-    await expect(env.gate.run(() => Promise.resolve(42))).resolves.toBe(42);
+    await expect(env.gate.run({ send: () => Promise.resolve(42) })).resolves.toBe(42);
   });
 
   it('waits again when a sleep returns early (a timer that fires before the pause is over)', async () => {
@@ -130,12 +132,70 @@ describe('RateGate', () => {
     const starts: number[] = [];
 
     for (let i = 0; i < 2; i++) {
-      await gate.run(({ startedAt }) => {
-        starts.push(startedAt.getTime() - START.getTime());
-        return Promise.resolve();
+      await gate.run({
+        send: ({ startedAt }) => {
+          starts.push(startedAt.getTime() - START.getTime());
+          return Promise.resolve();
+        },
       });
     }
 
     expect(starts).toEqual([0, 1000]);
+  });
+
+  /** A request whose prerequisites take `prepareMs`; records the offset of its send. */
+  const prepared = (env: ReturnType<typeof setup>, sends: number[], prepareMs: number) =>
+    env.gate.run({
+      prepare: () => env.sleeper.sleep(prepareMs),
+      send: () => {
+        sends.push(env.clock.now().getTime() - START.getTime());
+        return Promise.resolve();
+      },
+    });
+
+  it('measures the pause between sends, however long the prerequisites of a send take', async () => {
+    const env = setup(2, 5000);
+    const sends: number[] = [];
+
+    await env.sleeper.drive(
+      Promise.all([prepared(env, sends, 10_000), prepared(env, sends, 1), prepared(env, sends, 1)]),
+    );
+
+    expect(sends).toEqual([10_000, 15_001, 20_002]);
+  });
+
+  it('sends the next request while one is still in flight, up to the concurrency', async () => {
+    const env = setup(2, 1000);
+    const log: { start: number; end: number }[] = [];
+
+    await env.sleeper.drive(Promise.all([request(env, log, 60_000), request(env, log, 10)]));
+
+    expect(log.map((entry) => entry.start)).toEqual([1000, 0]);
+  });
+
+  it('counts no pause for a request that failed to prepare, or was refused at the send', async () => {
+    const env = setup(1, 1000);
+    const log: { start: number; end: number }[] = [];
+    const sends: number[] = [];
+    const unprepared = env.gate.run({
+      prepare: () => Promise.reject(new Error('lease lost')),
+      send: () => {
+        sends.push(-1);
+        return Promise.resolve();
+      },
+    });
+    const refused = env.gate.run({
+      send: () => {
+        throw new Error('stopped');
+      },
+    });
+
+    const outcome = await env.sleeper.drive(
+      Promise.allSettled([unprepared, refused, request(env, log, 10)]),
+    );
+
+    expect(outcome.map((result) => result.status)).toEqual(['rejected', 'rejected', 'fulfilled']);
+    expect(sends).toEqual([]);
+    expect(log).toEqual([{ start: 0, end: 10 }]);
   });
 });
