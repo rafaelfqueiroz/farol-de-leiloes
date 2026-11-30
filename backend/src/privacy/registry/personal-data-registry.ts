@@ -31,7 +31,7 @@ export class PersonalDataRegistry {
     if (this.registered.some((existing) => existing.name === provider.name)) {
       throw new Error(`Personal data provider "${provider.name}" is already registered`);
     }
-    if ('notExported' in provider && provider.notExported.trim() === '') {
+    if (provider.notExported !== undefined && provider.notExported.trim() === '') {
       throw new Error(`Personal data provider "${provider.name}" must say why it is not exported`);
     }
     for (const model of provider.models) {
@@ -66,7 +66,7 @@ export class PersonalDataRegistry {
   async collect(ctx: AccessContext, options?: CollectOptions): Promise<Record<string, unknown>> {
     const collected: Record<string, unknown> = {};
     for (const provider of this.registered) {
-      if ('notExported' in provider) continue;
+      if (provider.notExported !== undefined) continue;
       collected[provider.name] = await provider.collect(ctx, options);
     }
     return collected;

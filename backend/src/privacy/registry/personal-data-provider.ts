@@ -47,6 +47,9 @@ export interface PersonalDataProvider {
    * provider whose records the purge must keep answers 0 without touching them.
    */
   purge(userId: string): Promise<{ deleted: number }>;
+
+  /** Only a purge-only provider says why it is not exported; one that collects is exported. */
+  readonly notExported?: never;
 }
 
 /**
@@ -60,6 +63,8 @@ export interface PurgeOnlyPersonalDataProvider extends Pick<
 > {
   /** Why these records are not in the export; never empty. */
   readonly notExported: string;
+  /** Never both: a provider that collects is not kept out of the export. */
+  readonly collect?: never;
 }
 
 export type RegisteredPersonalDataProvider = PersonalDataProvider | PurgeOnlyPersonalDataProvider;
