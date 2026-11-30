@@ -251,6 +251,37 @@ describe('the Import Run endpoints (integration, SPEC-004 BR-004-24, BR-004-28)'
       ]);
     });
 
+    it('BR-004-20, BR-004-27: a block on the list download shows as blocked, closed or not, and the stored run is left as it was', async () => {
+      // closed by the block, as the importer does it (one write)
+      const closed = await service.ensure('2026-11-20');
+      await service.acquireLease(closed.id, 'w');
+      await service.finalizeBlocked(closed.id, 'w', {
+        reason: 'CHALLENGE_PAGE',
+        code: 'LIST_BLOCKED',
+      });
+      await service.releaseLease(closed.id, 'w');
+      // recorded on a run whose day was not closed yet: no code on it
+      await service.ensure('2026-11-23');
+      await runs.updateOne({ brasiliaDate: '2026-11-23' }, { 'progress.blocked': 'HTTP_403' });
+      await aRun('2026-11-19', 'FAILED');
+
+      const response = await asAdmin(http().get('/api/admin/import-runs')).expect(200);
+
+      expect(response.body.items).toMatchObject([
+        { brasiliaDate: '2026-11-23', outcome: 'RUNNING', blocked: true, failureReasons: [] },
+        {
+          brasiliaDate: '2026-11-20',
+          outcome: 'FAILED',
+          blocked: true,
+          failureReasons: ['CHALLENGE_PAGE', 'LIST_BLOCKED'],
+        },
+        { brasiliaDate: '2026-11-19', outcome: 'FAILED', blocked: false },
+      ]);
+      // a view only: the collection flag the alerts read is untouched (BR-004-29)
+      const stored = await service.findByDate('2026-11-20');
+      expect(stored?.collection.blocked).toBe(false);
+    });
+
     it('BR-004-31: says a no-update day was a national holiday, a weekend one included', async () => {
       await aRun('2026-11-14', 'NO_UPDATE'); // recorded HOLIDAY by the fixture
       await runs.updateOne({ brasiliaDate: '2026-11-14' }, { nonBusinessReason: 'WEEKEND' });

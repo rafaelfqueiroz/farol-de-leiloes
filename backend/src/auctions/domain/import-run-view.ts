@@ -1,5 +1,6 @@
 // SPEC-004 BR-004-27, BR-004-28: what the admins' view says about a run beyond what it stores.
 // Pure (AR-05): the calendar's answer arrives as an argument.
+import { LIST_BLOCKED } from './import-schedule.js';
 
 /**
  * BR-004-23: a run is in progress while undecided, and also once its list is applied and the daily
@@ -19,4 +20,25 @@ export function isNationalHolidayRun(
   inHolidayCalendar: boolean,
 ): boolean {
   return run.outcome === 'NO_UPDATE' && (run.nonBusinessReason === 'HOLIDAY' || inHolidayCalendar);
+}
+
+/**
+ * BR-004-20, BR-004-27: whether Caixa blocked the run, at either of the two places it can: the
+ * detail collection of an applied list (the stored flag), or the list download, which ends the day
+ * and is recorded as the block on the run's progress and the `LIST_BLOCKED` code. A recorded block
+ * counts even before the day was closed with its code. For the admins' view only: the alerts and
+ * the schedule read the stored fields.
+ */
+export function isRunBlocked(run: {
+  outcome: string;
+  collection: { blocked: boolean };
+  progress: { blocked: string | null };
+  failureReasons: readonly string[];
+}): boolean {
+  if (run.collection.blocked) return true;
+  // an applied list was not blocked on its way in
+  return (
+    run.outcome !== 'SUCCESS' &&
+    (run.progress.blocked !== null || run.failureReasons.includes(LIST_BLOCKED))
+  );
 }

@@ -198,6 +198,45 @@ describe('the list of Import Runs', () => {
     expect(row('18/11/2026')).toHaveTextContent('Bloqueado');
   });
 
+  it('BR-004-20: marks a block on the list download, and explains that one, in the card and the table', async () => {
+    bff.routes[LIST(1)] = {
+      body: pageOf([
+        emptyDay('2026-11-12', {
+          outcome: 'FAILED',
+          blocked: true,
+          failureReasons: ['CHALLENGE_PAGE', 'LIST_BLOCKED'],
+        }),
+      ]),
+    };
+    const user = userEvent.setup();
+    const { baseElement } = page();
+    const item = await card('12/11/2026');
+    const detail = row('12/11/2026').nextElementSibling as HTMLElement;
+
+    expect(within(item).getByText('Bloqueado')).toBeVisible();
+    expect(within(item).getByText('Falhou')).toBeVisible();
+    expect(cellsOf('12/11/2026').at(-1)).toBe('Bloqueado');
+    for (const place of [item, detail]) {
+      expect(place).toHaveTextContent(
+        'Download da lista: a Caixa bloqueou o acesso, e a importação não tentou de novo no mesmo dia.',
+      );
+      expect(place.textContent?.match(/Download da lista/g)).toHaveLength(1);
+      expect(place).not.toHaveTextContent('A lista foi aplicada');
+      expect(place).not.toHaveTextContent('Coleta interrompida');
+    }
+
+    await user.click(within(item).getByRole('button', { name: /^Ver motivos/ }));
+    expect(
+      within(item)
+        .getAllByRole('listitem')
+        .map((reason) => reason.textContent),
+    ).toEqual([
+      'Download da lista: a Caixa bloqueou o acesso, e a importação não tentou de novo no mesmo dia. Nada foi alterado.',
+      'A Caixa pediu verificação contra acesso automatizado.',
+    ]);
+    expect(await axe(baseElement)).toHaveNoViolations();
+  });
+
   it('BR-004-03: a no-update day is no failure: it tells no reason', async () => {
     page();
 

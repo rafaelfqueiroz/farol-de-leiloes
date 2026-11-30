@@ -1,6 +1,6 @@
 // SPEC-004 BR-004-27, BR-004-28: the two things the admins' view says that a run does not store.
 import { describe, expect, it } from 'vitest';
-import { isNationalHolidayRun, isRunInProgress } from './import-run-view.js';
+import { isNationalHolidayRun, isRunBlocked, isRunInProgress } from './import-run-view.js';
 
 const DONE = new Date('2026-11-23T12:00:00.000Z');
 
@@ -37,5 +37,47 @@ describe('isNationalHolidayRun (BR-004-03, BR-004-31)', () => {
   it('is said of a no-update day only', () => {
     expect(isNationalHolidayRun(run('SUCCESS', null), true)).toBe(false);
     expect(isNationalHolidayRun(run('FAILED', null), true)).toBe(false);
+  });
+});
+
+describe('isRunBlocked (BR-004-20, BR-004-27)', () => {
+  const run = (
+    outcome: string,
+    over: { collection?: boolean; progress?: string | null; codes?: string[] } = {},
+  ) => ({
+    outcome,
+    collection: { blocked: over.collection ?? false },
+    progress: { blocked: over.progress ?? null },
+    failureReasons: over.codes ?? [],
+  });
+
+  it('is a blocked detail collection of an applied list', () => {
+    expect(isRunBlocked(run('SUCCESS', { collection: true }))).toBe(true);
+    expect(isRunBlocked(run('SUCCESS'))).toBe(false);
+  });
+
+  it('is a block on the list download, which ends the day', () => {
+    expect(
+      isRunBlocked(run('FAILED', { progress: 'HTTP_403', codes: ['HTTP_403', 'LIST_BLOCKED'] })),
+    ).toBe(true);
+  });
+
+  it('is a block recorded on a run the day was not closed for yet', () => {
+    expect(isRunBlocked(run('RUNNING', { progress: 'CHALLENGE_PAGE' }))).toBe(true);
+  });
+
+  it('is the code alone, on a row that carries no progress of the block', () => {
+    expect(isRunBlocked(run('FAILED', { codes: ['LIST_BLOCKED'] }))).toBe(true);
+  });
+
+  it('is not any other failure', () => {
+    expect(isRunBlocked(run('FAILED', { codes: ['TIMEOUT', 'LIST_UNREACHABLE'] }))).toBe(false);
+    expect(isRunBlocked(run('RUNNING'))).toBe(false);
+  });
+
+  it('says nothing of the list download once a list was applied', () => {
+    expect(isRunBlocked(run('SUCCESS', { progress: 'HTTP_403', codes: ['LIST_BLOCKED'] }))).toBe(
+      false,
+    );
   });
 });

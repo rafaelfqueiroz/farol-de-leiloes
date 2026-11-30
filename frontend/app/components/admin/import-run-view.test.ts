@@ -44,6 +44,26 @@ describe('reasonsOf', () => {
     });
   });
 
+  it('says a block on the list download first, never the detail collection’s sentence', () => {
+    expect(
+      reasonsOf(
+        run({
+          outcome: 'FAILED',
+          blocked: true,
+          failureReasons: ['CHALLENGE_PAGE', 'LIST_BLOCKED'],
+        }),
+        key,
+      ),
+    ).toEqual({ severity: 'error', keys: ['LIST_BLOCKED', 'CHALLENGE_PAGE'] });
+  });
+
+  it('says the list was blocked before the run carries the code', () => {
+    expect(reasonsOf(run({ outcome: 'RUNNING', inProgress: true, blocked: true }), key)).toEqual({
+      severity: 'warning',
+      keys: ['LIST_BLOCKED'],
+    });
+  });
+
   it('says the codes of a successful day are the earlier attempts', () => {
     expect(reasonsOf(run({ failureReasons: ['TIMEOUT'] }), key)).toEqual({
       severity: 'warning',

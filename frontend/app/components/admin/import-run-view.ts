@@ -48,8 +48,10 @@ export interface RunReasons {
 
 /**
  * "Motivos da falha" of a run, or null when it has none to tell. A NO_UPDATE day is no failure
- * (BR-004-03). A blocked collection is not among the run's codes: the `blocked` flag says it. A
- * code the catalogue does not know reads as `UNKNOWN`, and a sentence is said once.
+ * (BR-004-03). `blocked` is read with the outcome (BR-004-20): on an applied list (SUCCESS) the
+ * detail collection was blocked, which no code of the run says; otherwise the list download was,
+ * which is said first, with or without its code yet. A code the catalogue does not know reads as
+ * `UNKNOWN`, and a sentence is said once.
  */
 export function reasonsOf(
   run: Pick<ImportRun, 'outcome' | 'inProgress' | 'blocked' | 'failureReasons'>,
@@ -58,7 +60,7 @@ export function reasonsOf(
   if (run.outcome === 'NO_UPDATE') return null;
   const severity = run.inProgress || run.outcome === 'SUCCESS' ? 'warning' : 'error';
   const keys: ReasonKey[] = [];
-  if (run.blocked) keys.push('COLLECTION_BLOCKED');
+  if (run.blocked) keys.push(run.outcome === 'SUCCESS' ? 'COLLECTION_BLOCKED' : 'LIST_BLOCKED');
   // a day that ended well says first that these are the attempts before the one that worked
   if (run.outcome === 'SUCCESS' && run.failureReasons.length > 0) keys.push('EARLIER_ATTEMPTS');
   for (const code of run.failureReasons) {
