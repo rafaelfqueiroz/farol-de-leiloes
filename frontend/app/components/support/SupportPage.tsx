@@ -60,7 +60,12 @@ export default function SupportPage() {
         <Faq email={email} openFirst={!loading && !user && !sessionLookupFailed} />
         <Stack spacing={2} sx={{ minWidth: 0 }}>
           <ContactCard state={contact.state} retry={contact.retry} />
-          <RequestForm email={email} onSent={() => setSentCount((count) => count + 1)} />
+          {/* the draft, the ticked permission and the confirmation belong to one account */}
+          <RequestForm
+            key={user?._id ?? 'guest'}
+            email={email}
+            onSent={() => setSentCount((count) => count + 1)}
+          />
         </Stack>
       </Box>
       {/* a new request reads the list again, from its first page */}

@@ -494,3 +494,42 @@ describe('BR-009-06, BR-009-07: a stored request', () => {
     expect(consent()).not.toBeChecked();
   });
 });
+
+describe('the form belongs to one account (SC-33 finding 1, BR-009-08)', () => {
+  const other = { ...account, _id: 'u2', email: 'outra.conta@example.test' };
+  const view = () => (
+    <main>
+      <SupportPage />
+    </main>
+  );
+
+  it('keeps neither the text nor the ticked permission of the account before', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(view());
+    await enter(user, subjectField(), 'Texto da conta A');
+    await enter(user, messageField(), MESSAGE);
+    await user.click(consent());
+
+    env.auth = authAs({ user: other });
+    rerender(view());
+
+    expect(subjectField()).toHaveValue('');
+    expect(messageField()).toHaveValue('');
+    expect(consent()).not.toBeChecked();
+  });
+
+  it('does not show the confirmation of the account before', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(view());
+    await enter(user, subjectField(), 'Texto da conta A');
+    await enter(user, messageField(), MESSAGE);
+    await user.click(submitButton());
+    await screen.findByRole('region', { name: 'Solicitação enviada' });
+
+    env.auth = authAs({ user: other });
+    rerender(view());
+
+    expect(screen.queryByRole('region', { name: 'Solicitação enviada' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Texto da conta A')).not.toBeInTheDocument();
+  });
+});
