@@ -234,13 +234,15 @@ describe('keepKnownRounds: an SFI auction the page does not date (BR-004-15)', (
     ).toEqual(d('70'));
   });
 
-  it('drops a stored round whose date does not fit the order: a label guessed from a position', () => {
-    // What the backfill made of a second-only page: the 2nd auction's date stored as the 1st.
-    const guessed = round('1º Leilão', '2026-03-16T13:00:00Z');
+  it('drops a stored round whose date does not fit the order: stale, or a guessed label', () => {
+    // The 2nd auction's date stored as the 1st, with a price.
+    const guessed = round('1º Leilão', '2026-03-16T13:00:00Z', '100');
 
     expect(keepKnownRounds([two], [guessed])).toEqual([two]);
     // A stored 2nd that is not after the page's 1st is stale the same way.
-    expect(keepKnownRounds([one], [round('2º Leilão', '2026-03-10T13:00:00Z')])).toEqual([one]);
+    expect(keepKnownRounds([one], [round('2º Leilão', '2026-03-10T13:00:00Z', '80')])).toEqual([
+      one,
+    ]);
   });
 
   it('drops a lone unpriced round (one backfilled date), even when the page moved the date', () => {

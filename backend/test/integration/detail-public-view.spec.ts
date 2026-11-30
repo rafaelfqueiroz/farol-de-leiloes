@@ -311,7 +311,7 @@ describe('the public view after the detail collection (integration)', () => {
     /** The phase the API shows as current, and the last of its history. */
     async function phases() {
       const answered = await view();
-      return [answered.currentPhase, answered.phases.at(-1)];
+      return [answered.currentPhase, answered.phases[answered.phases.length - 1]];
     }
 
     it('shows the payment methods and expense rules it states, only the dates unknown', async () => {
