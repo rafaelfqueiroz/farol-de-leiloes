@@ -706,45 +706,179 @@
     "create": "Criar Lembrete"
   },
   "support": {
-    "featureName": "Suporte",
+    "meta": {
+      "title": "Suporte e perguntas frequentes · Farol dos Leilões",
+      "description": "Perguntas frequentes sobre os leilões de imóveis da Caixa e como falar com o suporte do Farol dos Leilões."
+    },
     "title": "Suporte",
-    "intro": "Encontre respostas para as perguntas mais frequentes ou envie uma solicitação para nossa equipe.",
+    "intro": "Encontre respostas às perguntas mais comuns ou fale com a nossa equipe.",
+    "myRequestsLink": "Minhas solicitações",
     "faqHeading": "Perguntas frequentes",
     "faq": {
-      "howAuctionsWork": {
-        "question": "Como funciona o leilão de imóveis da Caixa?",
-        "answer": "Os leilões de imóveis da Caixa Econômica Federal são realizados para venda de imóveis retomados. Você pode participar fazendo lances online durante o período de licitação. Os imóveis podem ser adquiridos com recursos próprios, FGTS ou financiamento."
+      "saleTypes": {
+        "question": "Como funciona cada modalidade de venda da Caixa?",
+        "intro": "A Caixa vende seus imóveis de formas diferentes. As regras, os prazos e os documentos de cada oferta estão no edital dela, e o edital sempre vale mais do que este resumo.",
+        "directSale": "<strong>Venda Direta Online:</strong> a Caixa oferece o imóvel sem leilão. Você envia uma proposta pelo site da Caixa no prazo da oferta.",
+        "sfi": "<strong>Leilão SFI:</strong> imóveis retomados de financiamentos com garantia do próprio imóvel. Há uma ou duas datas de leilão, e o valor mínimo pode mudar entre elas.",
+        "openBid": "<strong>Licitação Aberta:</strong> a Caixa recebe propostas até uma data e abre todas de uma vez, conforme o edital.",
+        "onlineSale": "<strong>Venda Online:</strong> a venda acontece pela internet, em período definido, direto no site da Caixa.",
+        "outro": "Em todas, quem compra é você, diretamente com a Caixa."
+      },
+      "noBids": {
+        "question": "O Farol dos Leilões dá lances ou paga a Caixa por mim?",
+        "answer": "Não. A plataforma ajuda você a buscar, comparar e acompanhar imóveis. Ela não dá lances, não envia propostas e não faz pagamentos para a Caixa em nome de ninguém. Lances, propostas e pagamentos são feitos por você, nos canais da Caixa."
+      },
+      "personas": {
+        "question": "O que cada perfil pode fazer?",
+        "searcher": "<strong>Buscador:</strong> pesquisa imóveis, guarda favoritos e filtros e cria lembretes.",
+        "advisor": "<strong>Assessor:</strong> trabalha em um escritório e acompanha a jornada de aquisição dos investidores que o escritório atende.",
+        "investor": "<strong>Investidor:</strong> é atendido por um escritório e acompanha a própria jornada de aquisição.",
+        "selfAdvised": "<strong>Autoassessorado:</strong> conduz a própria jornada de aquisição, sem escritório.",
+        "outro": "Uma conta pode ter mais de um perfil."
       },
       "plans": {
-        "question": "Quais são os planos disponíveis?",
-        "answer": "Oferecemos o plano Gratuito com acesso básico à busca, o plano Standard com acesso a favoritos, lembretes e filtros salvos, e o plano Premium com todos os recursos incluindo busca por IA e alertas prioritários."
-      },
-      "reminders": {
-        "question": "Como configuro lembretes para leilões?",
-        "answer": "Acesse a página de detalhes do imóvel desejado e clique em \"Criar Lembrete\". Você pode escolher ser notificado por e-mail. É necessário ter o plano Standard ou superior."
-      },
-      "aiSearch": {
-        "question": "Como funciona a busca por IA?",
-        "answer": "Nossa busca inteligente permite que você descreva o imóvel desejado em linguagem natural. Por exemplo: \"apartamento 2 quartos em São Paulo até 200 mil\". O sistema interpreta sua busca e encontra os melhores resultados."
-      },
-      "cancel": {
-        "question": "Posso cancelar minha assinatura a qualquer momento?",
-        "answer": "Sim, você pode cancelar sua assinatura a qualquer momento através da página de Perfil. O acesso aos recursos premium continuará até o fim do período já pago."
+        "question": "Onde vejo os planos disponíveis?",
+        "answer": "Os planos e as condições de cada um ficam na página de planos, que é a única fonte dessas informações. <link>Ver planos</link>."
       },
       "contact": {
-        "question": "Como entro em contato com o suporte?",
-        "answer": "Você pode enviar uma solicitação através do formulário abaixo. Nossa equipe responderá no e-mail cadastrado em sua conta."
+        "question": "Como falo com o suporte?",
+        "answer": "Com uma conta confirmada, abra uma solicitação no formulário desta página. Você recebe um número de protocolo e uma confirmação por e-mail. Se não consegue entrar na conta, escreva para <strong>{email}</strong>.",
+        "noChat": "A equipe responde por e-mail, fora do produto. Não há chat."
+      },
+      "privacy": {
+        "question": "Como exerço meus direitos de privacidade?",
+        "answer": "Quem tem conta vê o que aceitou, pede a exportação dos dados e a exclusão da conta em <link>Privacidade e dados</link>. Sem acesso à conta, escreva para <strong>{email}</strong>."
       }
     },
+    "contact": {
+      "title": "Contato por e-mail",
+      "text": "Use este endereço se não conseguir entrar na conta. Quem tem conta confirmada deve preferir o formulário: ele gera um protocolo para acompanhar o pedido.",
+      "loading": "Carregando o e-mail de suporte",
+      "failed": "Não foi possível carregar o e-mail de suporte.",
+      "fallback": "o e-mail de suporte"
+    },
     "form": {
-      "heading": "Enviar solicitação",
-      "description": "Descreva seu problema ou dúvida e nossa equipe entrará em contato pelo e-mail da sua conta.",
+      "heading": "Abrir uma solicitação",
+      "visitor": {
+        "text": "Para abrir uma solicitação, entre na sua conta. Assim a equipe sabe quem você é e responde pelo e-mail da conta.",
+        "signIn": "Entrar",
+        "register": "Criar conta",
+        "noAccess": "Sem acesso à conta? Escreva para {email}."
+      },
+      "unconfirmed": {
+        "title": "Confirme seu e-mail para abrir uma solicitação",
+        "text": "Enviamos um link de confirmação para {email}. Abra o link e volte a esta página.",
+        "resend": "Reenviar e-mail de confirmação",
+        "resending": "Reenviando…",
+        "resent": "Enviamos um novo link para {email}.",
+        "hint": "Não achou? Olhe também a caixa de spam. Se o e-mail estiver errado, fale com a gente em {email}."
+      },
+      "checking": "Verificando sua conta",
+      "sessionError": {
+        "title": "Não conseguimos verificar sua conta",
+        "text": "Tente de novo. Enquanto isso, você pode escrever para {email}."
+      },
       "subject": "Assunto",
+      "subjectHelp": "De 3 a 200 caracteres.",
       "message": "Mensagem",
+      "messageHelp": "De 10 a 5.000 caracteres. Texto simples: nada é formatado.",
+      "errors": {
+        "summary": "Corrija os campos marcados para enviar.",
+        "subject": "O assunto precisa ter de 3 a 200 caracteres.",
+        "messageShort": "A mensagem precisa ter de 10 a 5.000 caracteres.",
+        "messageLong": "A mensagem pode ter no máximo 5.000 caracteres. Tire {count, plural, one {# caractere} other {# caracteres}}."
+      },
+      "consent": {
+        "label": "Permitir que a equipe de suporte veja meus dados no produto",
+        "note": "Opcional. Sem marcar, a equipe só vê o que você escrever neste formulário.",
+        "title": "O que isso permite, em palavras simples",
+        "readOnly": "A equipe só pode olhar, nunca alterar nada.",
+        "necessary": "Só vê o que for necessário para resolver esta solicitação.",
+        "whileOpen": "Só enquanto a solicitação estiver aberta, por no máximo 7 dias.",
+        "logged": "Cada consulta fica registrada.",
+        "withdraw": "Você pode retirar a permissão quando quiser, em “Minhas solicitações”, e o acesso acaba na hora."
+      },
       "submit": "Enviar solicitação",
       "submitting": "Enviando…",
-      "success": "Solicitação registrada. Seu protocolo é {protocol}. Enviamos a confirmação para o e-mail da sua conta.",
-      "successPending": "Solicitação registrada. Seu protocolo é {protocol}. A confirmação será enviada para o e-mail da sua conta em instantes."
+      "retry": "Tentar enviar de novo",
+      "wait": "Aguarde para enviar de novo",
+      "how": "A equipe responde por e-mail, para o endereço da sua conta. Não há chat nem resposta dentro do produto.",
+      "sendFailed": {
+        "title": "Não foi possível enviar agora",
+        "text": "Nada foi perdido: seus textos continuam aqui. Tente de novo em instantes."
+      },
+      "throttled": {
+        "title": "Muitas solicitações em pouco tempo",
+        "text": "Aguarde alguns minutos e tente novamente. Seus textos foram mantidos."
+      }
+    },
+    "sent": {
+      "heading": "Solicitação enviada",
+      "title": "Solicitação enviada",
+      "text": "Enviamos uma confirmação para {email}. Ela costuma chegar em poucos minutos; veja também a caixa de spam.",
+      "pendingHeading": "Solicitação registrada",
+      "pendingTitle": "Recebemos sua solicitação, mas o e-mail de confirmação ainda não saiu",
+      "pendingText": "Vamos tentar de novo sozinhos, e você não precisa reenviar nada. O protocolo abaixo já vale: guarde-o.",
+      "protocolLabel": "Número do protocolo",
+      "copy": "Copiar protocolo",
+      "copied": "Protocolo copiado.",
+      "copyFailed": "Não foi possível copiar. Selecione o número e copie.",
+      "copyTitle": "Cópia da sua mensagem",
+      "subject": "Assunto",
+      "message": "Mensagem",
+      "access": "Acesso da equipe aos seus dados",
+      "allowed": "Permitido. Você pode retirar a permissão a qualquer momento em “Minhas solicitações”.",
+      "notAllowed": "Não permitido. A equipe só vê o que você escreveu neste formulário.",
+      "seeMine": "Ver minhas solicitações",
+      "another": "Abrir outra solicitação"
+    },
+    "requests": {
+      "title": "Minhas solicitações",
+      "description": "Só você vê esta lista. Horário de Brasília.",
+      "columns": {
+        "protocol": "Protocolo",
+        "subject": "Assunto",
+        "createdAt": "Aberta em",
+        "status": "Status",
+        "access": "Acesso aos dados",
+        "action": "Ação"
+      },
+      "card": "Solicitação {protocol}",
+      "withdraw": "Retirar permissão",
+      "withdrawLabel": "Retirar permissão da solicitação {protocol}",
+      "none": "—",
+      "nothing": "Nada a retirar",
+      "range": "{from} a {to} de {total, plural, one {# solicitação} other {# solicitações}}",
+      "loading": "Carregando suas solicitações",
+      "failed": {
+        "title": "Não conseguimos carregar suas solicitações",
+        "text": "Tente de novo em instantes."
+      },
+      "empty": {
+        "title": "Você ainda não abriu nenhuma solicitação",
+        "text": "Quando abrir uma, ela aparece aqui com o protocolo, o status e a permissão de acesso aos seus dados.",
+        "action": "Abrir uma solicitação"
+      },
+      "dialog": {
+        "title": "Retirar a permissão de acesso aos seus dados?",
+        "text": "A equipe de suporte perde o acesso aos seus dados <strong>agora, na hora</strong>. Nada que ela já tenha visto é desfeito, mas ela não vê mais nada.",
+        "stays": "A solicitação continua aberta e a resposta continua chegando por e-mail.",
+        "again": "Para permitir o acesso de novo, abra uma nova solicitação.",
+        "confirm": "Retirar permissão",
+        "busy": "Retirando…",
+        "failedTitle": "Não foi possível retirar a permissão",
+        "failedText": "Nada foi alterado. Tente de novo; se continuar, escreva para {email}."
+      },
+      "withdrawn": "Permissão retirada. A equipe não tem mais acesso aos seus dados."
+    },
+    "status": {
+      "open": "Aberta",
+      "closed": "Encerrada"
+    },
+    "dataAccess": {
+      "allowed": "Permitido",
+      "not_given": "Não permitido",
+      "withdrawn": "Retirado"
     }
   },
   "plans": {

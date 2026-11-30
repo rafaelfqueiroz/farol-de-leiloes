@@ -65,14 +65,35 @@ export function onTermsAcceptanceRequired(listener: TermsRequiredListener): () =
   };
 }
 
-/** The `code` of an error answer's JSON body, or null for anything else. */
-async function errorCodeOf(response: Response): Promise<string | null> {
+type AccountDeactivatedListener = () => void;
+const accountDeactivatedListeners = new Set<AccountDeactivatedListener>();
+
+/**
+ * Subscribes to "the session was refused because the account was deactivated" (SPEC-009
+ * BR-009-20): a 401 UNAUTHENTICATED whose context says so, made under the current session. These
+ * listeners replace the "session ended" ones for that answer, so the person is told why instead of
+ * being sent to an unexplained sign-in. Returns the unsubscribe function.
+ */
+export function onAccountDeactivated(listener: AccountDeactivatedListener): () => void {
+  accountDeactivatedListeners.add(listener);
+  return () => {
+    accountDeactivatedListeners.delete(listener);
+  };
+}
+
+/** The `code` and `context.reason` of an error answer's JSON body, each null when absent. */
+async function errorOf(response: Response): Promise<{ code: unknown; reason: unknown }> {
   try {
     const body: unknown = await response.clone().json();
-    const code = typeof body === 'object' && body !== null ? Reflect.get(body, 'code') : null;
-    return typeof code === 'string' ? code : null;
+    if (typeof body !== 'object' || body === null) return { code: null, reason: null };
+    const context: unknown = Reflect.get(body, 'context');
+    return {
+      code: Reflect.get(body, 'code'),
+      reason:
+        typeof context === 'object' && context !== null ? Reflect.get(context, 'reason') : null,
+    };
   } catch {
-    return null;
+    return { code: null, reason: null };
   }
 }
 
@@ -95,10 +116,16 @@ export async function apiFetch(
       : {}),
   });
   if (response.status === 401 || response.status === 403) {
-    const code = await errorCodeOf(response);
+    const { code, reason } = await errorOf(response);
     if (currentAuthGeneration() === generation) {
       if (response.status === 401 && code === 'UNAUTHENTICATED') {
-        for (const listener of [...sessionEndedListeners]) listener();
+        const deactivated =
+          reason === 'ACCOUNT_DEACTIVATED' && accountDeactivatedListeners.size > 0;
+        for (const listener of [
+          ...(deactivated ? accountDeactivatedListeners : sessionEndedListeners),
+        ]) {
+          listener();
+        }
       }
       if (response.status === 403 && code === 'TERMS_ACCEPTANCE_REQUIRED') {
         for (const listener of [...termsRequiredListeners]) listener();

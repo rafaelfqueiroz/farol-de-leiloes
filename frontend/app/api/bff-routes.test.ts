@@ -49,6 +49,17 @@ import { POST as createReminder } from './reminders/route';
 import { DELETE as deleteSavedFilter } from './saved-filters/[id]/route';
 import { POST as createSavedFilter } from './saved-filters/route';
 import { POST as sendSupport } from './support/route';
+import { GET as supportContact } from './support/contact/route';
+import { GET as myRequests } from './support/mine/route';
+import { POST as withdrawAccess } from './support/mine/[id]/withdraw-data-access/route';
+import { GET as searchAccounts } from './admin/accounts/route';
+import { GET as accountRecord } from './admin/accounts/[id]/route';
+import { POST as deactivateAccount } from './admin/accounts/[id]/deactivate/route';
+import { POST as reactivateAccount } from './admin/accounts/[id]/reactivate/route';
+import { GET as supportQueue } from './admin/support-requests/route';
+import { GET as supportDetail } from './admin/support-requests/[id]/route';
+import { POST as closeRequest } from './admin/support-requests/[id]/close/route';
+import { POST as openAccess } from './admin/support-requests/[id]/grant/route';
 import { PLAIN_SESSION_COOKIE } from '@/lib/session-cookie';
 import { sameSite, sessionCookie } from '@/test/bff-requests';
 
@@ -120,6 +131,8 @@ const signedInRoute = (
   params?: Record<string, string>,
 ): RouteCase => ({ ...publicRoute(method, url, handler, params), auth: true });
 
+const RECORD = '64b7f0000000000000000a01';
+
 const routes: RouteCase[] = [
   publicRoute('GET', '/api/auctions/1444400000001', auctionByCode, { code: '1444400000001' }),
   publicRoute('POST', '/api/auth/login', login),
@@ -168,6 +181,28 @@ const routes: RouteCase[] = [
   signedInRoute('POST', '/api/saved-filters', createSavedFilter),
   signedInRoute('DELETE', '/api/saved-filters/f1', deleteSavedFilter, { id: 'f1' }),
   signedInRoute('POST', '/api/support', sendSupport),
+  // SPEC-009: the support address is public; everything else needs a session
+  publicRoute('GET', '/api/support/contact', supportContact),
+  signedInRoute('GET', '/api/support/mine', myRequests),
+  signedInRoute('POST', `/api/support/mine/${RECORD}/withdraw-data-access`, withdrawAccess, {
+    id: RECORD,
+  }),
+  signedInRoute('GET', '/api/admin/accounts', searchAccounts),
+  signedInRoute('GET', `/api/admin/accounts/${RECORD}`, accountRecord, { id: RECORD }),
+  signedInRoute('POST', `/api/admin/accounts/${RECORD}/deactivate`, deactivateAccount, {
+    id: RECORD,
+  }),
+  signedInRoute('POST', `/api/admin/accounts/${RECORD}/reactivate`, reactivateAccount, {
+    id: RECORD,
+  }),
+  signedInRoute('GET', '/api/admin/support-requests', supportQueue),
+  signedInRoute('GET', `/api/admin/support-requests/${RECORD}`, supportDetail, { id: RECORD }),
+  signedInRoute('POST', `/api/admin/support-requests/${RECORD}/close`, closeRequest, {
+    id: RECORD,
+  }),
+  signedInRoute('POST', `/api/admin/support-requests/${RECORD}/grant`, openAccess, {
+    id: RECORD,
+  }),
   // SPEC-010: the legal texts are public; everything about an account's rights needs a session
   publicRoute('GET', '/api/legal/current', currentLegal),
   signedInRoute('POST', '/api/privacy/accept', acceptTerms),
@@ -393,6 +428,63 @@ describe('dynamic segments', () => {
       expect(String(fetchMock.mock.calls[0]?.[0])).toBe(`http://backend:3000/api${expected}`);
     },
   );
+});
+
+describe('SPEC-009: the routes about one record take only a real id (AR-14)', () => {
+  const recordRoutes = [
+    ['withdraw-data-access', withdrawAccess, 'POST'],
+    ['account record', accountRecord, 'GET'],
+    ['deactivate', deactivateAccount, 'POST'],
+    ['reactivate', reactivateAccount, 'POST'],
+    ['support request', supportDetail, 'GET'],
+    ['close', closeRequest, 'POST'],
+    ['grant', openAccess, 'POST'],
+  ] as const;
+
+  it.each(recordRoutes)(
+    '%s answers NOT_FOUND to anything else, without calling the backend',
+    async (_name, handler, method) => {
+      for (const id of ['..', '../me', 'a/b', 'x', `${RECORD}0`, RECORD.toUpperCase()]) {
+        const request = new NextRequest('http://localhost:3001/api/x', {
+          method,
+          headers: signedIn,
+        });
+        const response = await (handler as Handler)(request, {
+          params: Promise.resolve({ id }),
+        } as never);
+
+        expect(response.status).toBe(404);
+        expect(await response.json()).toEqual({ code: 'NOT_FOUND', context: {} });
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('BR-009-13: the search forwards q, page and pageSize and drops anything else', async () => {
+    await searchAccounts(
+      new NextRequest(
+        'http://localhost:3001/api/admin/accounts?q=ana%40exemplo.test&page=2&pageSize=20&role=admin',
+        { headers: signedIn },
+      ),
+    );
+
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      'http://backend:3000/api/admin/accounts?q=ana%40exemplo.test&page=2&pageSize=20',
+    );
+  });
+
+  it('BR-009-12: the queue forwards status, page and pageSize only', async () => {
+    await supportQueue(
+      new NextRequest(
+        'http://localhost:3001/api/admin/support-requests?status=open&page=1&pageSize=20&userId=x',
+        { headers: signedIn },
+      ),
+    );
+
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      'http://backend:3000/api/admin/support-requests?status=open&page=1&pageSize=20',
+    );
+  });
 });
 
 const jsonResponse = (body: unknown, status = 200) =>

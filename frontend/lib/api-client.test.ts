@@ -5,6 +5,7 @@ import {
   apiJson,
   bumpAuthGeneration,
   currentAuthGeneration,
+  onAccountDeactivated,
   onSessionEnded,
   onTermsAcceptanceRequired,
 } from './api-client';
@@ -252,5 +253,58 @@ describe('apiJson', () => {
     vi.stubGlobal('fetch', fetchMock);
     fetchMock.mockResolvedValue(new Response('<html>', { status: 500 }));
     await expect(apiJson('/api/x')).rejects.toMatchObject({ code: 'UNKNOWN', status: 500 });
+  });
+});
+
+describe('SPEC-009 BR-009-20: a session refused because the account was deactivated', () => {
+  const refusal = () =>
+    answer({ code: 'UNAUTHENTICATED', context: { reason: 'ACCOUNT_DEACTIVATED' } }, 401);
+
+  async function heard(response: Response, { subscribe = true } = {}) {
+    vi.stubGlobal('fetch', fetchMock);
+    fetchMock.mockResolvedValue(response);
+    const ended = vi.fn();
+    const deactivated = vi.fn();
+    const stop = [onSessionEnded(ended), ...(subscribe ? [onAccountDeactivated(deactivated)] : [])];
+    await apiFetch('/api/favorites/codes');
+    for (const unsubscribe of stop) unsubscribe();
+    return { ended: ended.mock.calls.length, deactivated: deactivated.mock.calls.length };
+  }
+
+  it('tells the deactivation listeners, and not that the session merely ended', async () => {
+    expect(await heard(refusal())).toEqual({ ended: 0, deactivated: 1 });
+  });
+
+  it('is a session that ended when nobody listens for the deactivation', async () => {
+    expect(await heard(refusal(), { subscribe: false })).toEqual({ ended: 1, deactivated: 0 });
+  });
+
+  it('any other dead session stays "session ended"', async () => {
+    expect(await heard(answer({ code: 'UNAUTHENTICATED', context: {} }, 401))).toEqual({
+      ended: 1,
+      deactivated: 0,
+    });
+  });
+
+  it('the refused PASSWORD sign-in (403 ACCOUNT_DEACTIVATED) is neither', async () => {
+    expect(await heard(answer({ code: 'ACCOUNT_DEACTIVATED', context: {} }, 403))).toEqual({
+      ended: 0,
+      deactivated: 0,
+    });
+  });
+
+  it('ignores the refusal of a request made under an older session (BR-001-18)', async () => {
+    vi.stubGlobal('fetch', fetchMock);
+    const deactivated = vi.fn();
+    const stop = onAccountDeactivated(deactivated);
+    fetchMock.mockImplementation(async () => {
+      bumpAuthGeneration();
+      return refusal();
+    });
+
+    await apiFetch('/api/auth/me');
+    stop();
+
+    expect(deactivated).not.toHaveBeenCalled();
   });
 });

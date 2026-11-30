@@ -7,6 +7,8 @@ import { AuthProvider, useAuth } from './AuthContext';
 // itself, so "signed in" is whatever GET /api/auth/me answers; signing out and the
 // email-verification calls follow. The error codes of login/register/resend are in AuthContext.test.tsx.
 vi.mock('@/lib/report-client-error', () => ({ reportClientError: vi.fn() }));
+const leave = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/lib/deactivated-session', () => ({ goToDeactivatedSignIn: leave }));
 
 const wrapper = ({ children }: { children: ReactNode }) => <AuthProvider>{children}</AuthProvider>;
 
@@ -294,5 +296,73 @@ describe('useAuth', () => {
     );
 
     spy.mockRestore();
+  });
+});
+
+describe('SPEC-009 BR-009-20: the account was deactivated during the session', () => {
+  const deactivated: Answer = {
+    status: 401,
+    body: { code: 'UNAUTHENTICATED', context: { reason: 'ACCOUNT_DEACTIVATED' } },
+  };
+
+  it('clears the cookie and leaves for the sign-in page that says so', async () => {
+    const fetchMock = stubApi({
+      '/api/auth/me': deactivated,
+      '/api/auth/logout': { status: 200, body: {} },
+    });
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+    });
+    expect(result.current.user).toBeNull();
+    expect(result.current.sessionLookupFailed).toBe(false);
+  });
+
+  it('still leaves when the cookie could not be cleared', async () => {
+    leave.mockClear();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/auth/logout') throw new TypeError('fetch failed');
+        return new Response(JSON.stringify(deactivated.body), { status: 401 });
+      }),
+    );
+    renderHook(() => useAuth(), { wrapper });
+
+    await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('a session that cannot be checked (SPEC-009 frame "Falha ao verificar a conta")', () => {
+  it.each([
+    ['a nobody-is-signed-in answer', unauthenticated, false],
+    ['a server failure', { status: 502, body: { code: 'BACKEND_UNAVAILABLE', context: {} } }, true],
+  ])('says whether it failed: %s', async (_label, answerOfMe, failed) => {
+    stubApi({ '/api/auth/me': answerOfMe });
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.sessionLookupFailed).toBe(failed);
+  });
+
+  it('is a failure when the network is down, and recovers on the next lookup', async () => {
+    const fetchMock = vi.fn(async (): Promise<Response> => {
+      throw new TypeError('fetch failed');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.sessionLookupFailed).toBe(true));
+
+    fetchMock.mockResolvedValue(new Response(JSON.stringify(meBody), { status: 200 }));
+    await act(() => result.current.loadUser());
+
+    expect(result.current.sessionLookupFailed).toBe(false);
+    expect(result.current.isAuthenticated).toBe(true);
   });
 });

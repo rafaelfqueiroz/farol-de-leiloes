@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { serverEnv } from '@/lib/env';
 import { clientAddressHeaders } from '@/lib/forwarded-for';
+import { isObjectId } from '@/lib/object-id';
 import { reportClientError } from '@/lib/report-client-error';
 import { isTrustedOrigin } from '@/lib/request-origin';
 import { sessionTokenOf, setSessionCookie } from '@/lib/session-cookie';
@@ -101,6 +102,28 @@ export async function forwardBackendResponse(res: Response): Promise<NextRespons
     status: res.status,
     ...(contentType ? { headers: { 'content-type': contentType } } : {}),
   });
+}
+
+/**
+ * `proxyToBackend` for a signed-in route about one record. The id goes into the backend path, so
+ * only the shape of a real one gets that far (24 hex characters, lib/object-id.ts): anything else
+ * is the same NOT_FOUND the backend gives a record that does not exist (AR-14), answered without
+ * calling it. `label` is the route with `:id`, so an id never becomes a tag (SC-15).
+ */
+export async function proxyRecordToBackend(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+  path: (id: string) => string,
+  label: string,
+): Promise<NextResponse> {
+  const refused = refuseForeignOrigin(request);
+  if (refused) return refused;
+
+  const { id } = await params;
+  if (!isObjectId(id)) {
+    return NextResponse.json({ code: 'NOT_FOUND', context: {} }, { status: 404 });
+  }
+  return proxyToBackend(request, path(id), { auth: true, label });
 }
 
 /**
