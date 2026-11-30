@@ -5,6 +5,7 @@ import {
   isOwnAccount,
   NOTE_LENGTH,
   REASON_LENGTH,
+  shownReason,
 } from './account-status-change.js';
 
 describe('BR-009-19: an admin and their own account', () => {
@@ -49,5 +50,19 @@ describe('BR-009-15, BR-009-17: the limits of the reason and the note', () => {
   it('holds a reason of 3 to 500 characters and a note up to 500', () => {
     expect(REASON_LENGTH).toEqual({ min: 3, max: 500 });
     expect(NOTE_LENGTH).toEqual({ max: 500 });
+  });
+});
+
+describe('BR-009-17, BR-010-15: what a history entry shows as its reason', () => {
+  it('is the stored text', () => {
+    expect(shownReason(true, 'Motivo')).toBe('Motivo');
+  });
+
+  it('is empty when none was written, whatever is stored', () => {
+    expect(shownReason(false, undefined)).toBe('');
+  });
+
+  it('is null when one was written and is gone', () => {
+    expect(shownReason(true, undefined)).toBeNull();
   });
 });

@@ -95,9 +95,12 @@ export class AccountHistoryEntryDto {
 
   @ApiProperty({
     type: String,
-    description: 'The reason (a deactivation) or the note (a reactivation); may be empty',
+    nullable: true,
+    description:
+      'The reason (a deactivation) or the note (a reactivation); empty when none was written; ' +
+      'null when it was removed because the account was deleted',
   })
-  reason: string;
+  reason: string | null;
 
   @ApiProperty({ type: String, format: 'date-time' })
   at: Date;
@@ -106,7 +109,7 @@ export class AccountHistoryEntryDto {
     entry: {
       readonly action: StatusAction;
       readonly adminUserId: string;
-      readonly reason: string;
+      readonly reason: string | null;
       readonly at: Date;
     },
     adminName: string | undefined,

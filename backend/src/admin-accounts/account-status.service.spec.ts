@@ -12,6 +12,7 @@ import type { UsersService } from '../users/users.service.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { expectNoneLogged, spyOnLogger } from '../../test/support/logger-spy.js';
 import type { AccountStatusEventsRepository } from './account-status-events.repository.js';
+import type { AccountStatusReasonsRepository } from './account-status-reasons.repository.js';
 import { AccountStatusService } from './account-status.service.js';
 
 type Deps = ConstructorParameters<typeof AccountStatusService>;
@@ -29,6 +30,7 @@ class World {
   status: Status | null = 'active';
   actingAdminActive = true;
   history: Parameters<AccountStatusEventsRepository['append']>[0][] = [];
+  reasons: Parameters<AccountStatusReasonsRepository['add']>[0][] = [];
   readonly steps: string[] = [];
   /** The steps that fail, by name; each fails the number of times listed. */
   readonly failures: string[] = [];
@@ -90,13 +92,27 @@ class FakeHistory implements Pick<AccountStatusEventsRepository, 'append'> {
   append: AccountStatusEventsRepository['append'] = async (entry) => {
     await this.world.run('history');
     this.world.history.push(entry);
+    return `event-${this.world.history.length}`;
+  };
+}
+
+class FakeReasons implements Pick<AccountStatusReasonsRepository, 'add'> {
+  constructor(private readonly world: World) {}
+
+  add: AccountStatusReasonsRepository['add'] = async (reason) => {
+    await this.world.run('reason');
+    this.world.reasons.push(reason);
   };
 }
 
 function build(world = new World()) {
   const connection = {
     async transaction(body: (session: object) => Promise<void>) {
-      const before = { status: world.status, history: [...world.history] };
+      const before = {
+        status: world.status,
+        history: [...world.history],
+        reasons: [...world.reasons],
+      };
       try {
         await body({});
       } catch (error) {
@@ -128,17 +144,19 @@ function build(world = new World()) {
     reminders as Deps[4],
     grants as Deps[5],
     new FakeClock(NOW),
+    new FakeReasons(world) as unknown as Deps[7],
   );
   return { service, world };
 }
 
-const entry = (action: 'deactivated' | 'reactivated', reason: string) => ({
+const entry = (action: 'deactivated' | 'reactivated', hasReason: boolean) => ({
   userId: TARGET,
   action,
   adminUserId: ADMIN,
-  reason,
+  hasReason,
   at: NOW,
 });
+const textOfFirstEntry = (text: string) => ({ eventId: 'event-1', userId: TARGET, text });
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -152,10 +170,32 @@ describe('deactivate (BR-009-15, BR-009-19)', () => {
       at: NOW,
     });
 
-    expect(world.steps).toEqual(['status', 'acting-admin', 'history', 'sessions', 'grants']);
+    expect(world.steps).toEqual([
+      'status',
+      'acting-admin',
+      'history',
+      'reason',
+      'sessions',
+      'grants',
+    ]);
     expect(world.status).toBe('deactivated');
-    expect(world.history).toEqual([entry('deactivated', 'Motivo ficticio')]);
+    expect(world.history).toEqual([entry('deactivated', true)]);
+    expect(world.reasons).toEqual([textOfFirstEntry('Motivo ficticio')]);
   });
+
+  it.each(['history', 'reason'])(
+    'BR-009-15: a failure writing the %s leaves no status, entry or reason (one transaction)',
+    async (step) => {
+      const { service, world } = build();
+      world.failures.push(step);
+
+      await expect(service.deactivate(admin, TARGET, 'Motivo')).rejects.toThrow(TypeError);
+
+      expect(world.status).toBe('active');
+      expect(world.history).toEqual([]);
+      expect(world.reasons).toEqual([]);
+    },
+  );
 
   it.each([ADMIN, ADMIN.toUpperCase()])(
     'refuses the admin’s own account, spelled %s, before anything is written',
@@ -191,6 +231,7 @@ describe('deactivate (BR-009-15, BR-009-19)', () => {
       await expect(service.deactivate(admin, TARGET, 'Motivo')).rejects.toMatchObject({ code });
 
       expect(world.history).toEqual([]);
+      expect(world.reasons).toEqual([]);
       expect(world.steps).toEqual(['status']);
     },
   );
@@ -247,9 +288,21 @@ describe('reactivate (BR-009-17)', () => {
       'status',
       'acting-admin',
       'history',
+      'reason',
       'reminders',
     ]);
-    expect(world.history).toEqual([entry('reactivated', 'Nota')]);
+    expect(world.history).toEqual([entry('reactivated', true)]);
+    expect(world.reasons).toEqual([textOfFirstEntry('Nota')]);
+  });
+
+  it('BR-009-17: without a note the entry says there is none, and no text is stored', async () => {
+    const { service, world } = deactivated();
+
+    await service.reactivate(admin, TARGET, '');
+
+    expect(world.history).toEqual([entry('reactivated', false)]);
+    expect(world.reasons).toEqual([]);
+    expect(world.steps).not.toContain('reason');
   });
 
   it.each([

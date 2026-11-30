@@ -72,6 +72,17 @@ describe('registering a provider', () => {
     ).toThrow('SubscriptionEntity is declared retained');
   });
 
+  it('refuses a purge-only provider that does not say why it stays out of the export', () => {
+    expect(() =>
+      new PersonalDataRegistry().register({
+        name: 'texts',
+        models: ['TextEntity'],
+        notExported: '  ',
+        purge: () => Promise.resolve({ deleted: 0 }),
+      }),
+    ).toThrow('must say why it is not exported');
+  });
+
   it('lets a provider with no model register (the retained acceptances are only exported)', () => {
     const registry = new PersonalDataRegistry();
 
@@ -98,6 +109,21 @@ describe('BR-010-08: collecting', () => {
     registry.register(provider('reminders'));
 
     await expect(registry.collect(ctx)).rejects.toThrow('down');
+  });
+
+  it('SC-27: a purge-only provider has no section, and is still purged', async () => {
+    const registry = new PersonalDataRegistry();
+    registry.register(provider('favorites'));
+    registry.register({
+      name: 'texts',
+      models: ['TextEntity'],
+      notExported: 'not in the export',
+      purge: () => Promise.resolve({ deleted: 3 }),
+    });
+
+    expect(Object.keys(await registry.collect(ctx))).toEqual(['favorites']);
+    expect(await registry.purge('closed-user')).toEqual({ favorites: 0, texts: 3 });
+    expect(registry.coveredModels()).toEqual(['TextEntity']);
   });
 
   it('is empty with no provider', async () => {

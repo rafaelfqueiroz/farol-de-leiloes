@@ -14,7 +14,9 @@ import { SubscriptionsService } from '../subscriptions/subscriptions.service.js'
 import type { AccountSummaryFacts } from '../users/user-account.js';
 import { UsersService } from '../users/users.service.js';
 import { AccountStatusEventsRepository } from './account-status-events.repository.js';
+import { AccountStatusReasonsRepository } from './account-status-reasons.repository.js';
 import { searchKindOf } from './domain/account-search.js';
+import { shownReason } from './domain/account-status-change.js';
 import { AccountHistoryEntryDto, AccountRecordDto } from './dto/account-record.dto.js';
 import type { AccountSearchQueryDto } from './dto/account-search-query.dto.js';
 import {
@@ -31,6 +33,7 @@ export class AdminAccountsService {
     private readonly contexts: AccessContextFactory,
     private readonly subscriptions: SubscriptionsService,
     @Inject(ACCOUNT_OFFICES_SOURCE) private readonly offices: AccountOfficesSource,
+    private readonly reasons: AccountStatusReasonsRepository,
   ) {}
 
   /** BR-009-13, BR-009-14: one page of matches; the search is logged first, even when it finds nothing. */
@@ -60,6 +63,12 @@ export class AdminAccountsService {
       this.offices.officesOf(account.id),
       this.history.historyOf(account.id),
     ]);
+    // The texts AFTER the entries, never beside them: an entry read above committed with its text, so a
+    // missing one was removed and not merely not there yet.
+    const texts = await this.reasons.textsOf(
+      account.id,
+      events.map((event) => event.id),
+    );
     const [plan, names] = await Promise.all([
       this.subscriptions.displayedPlanOfAccount(
         account.id,
@@ -72,7 +81,11 @@ export class AdminAccountsService {
       offices,
       plan,
       history: events.map(
-        (event) => new AccountHistoryEntryDto(event, names.get(event.adminUserId)),
+        (event) =>
+          new AccountHistoryEntryDto(
+            { ...event, reason: shownReason(event.hasReason, texts.get(event.id)) },
+            names.get(event.adminUserId),
+          ),
       ),
     });
   }

@@ -3,7 +3,7 @@
 // registry and the access guards, on the spec's own MongoDB (createIsolationApp). Fakes only at the
 // edges (TS-03, TS-07): the clock, the mailer, the four access sources, the R2 port (FakeStorage) and
 // the closure hooks SPEC-011 will bind (a recording one).
-import type { INestApplication } from '@nestjs/common';
+import type { INestApplication, ModuleMetadata } from '@nestjs/common';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { type Connection, type Model, type mongo, Types } from 'mongoose';
 import request from 'supertest';
@@ -111,12 +111,21 @@ export async function createRightsApp(
   prepareApp?: (app: INestApplication) => void,
   /** Overrides the purge job's two limits (batch size, attempts a run) so a liveness spec stays small. */
   purgeLimits?: AccountPurgeLimits,
+  /** More feature modules whose providers the purge must walk (SPEC-009's account administration). */
+  extraImports: NonNullable<ModuleMetadata['imports']> = [],
 ): Promise<RightsApp> {
   const storage = new FakeStorage();
   const hook = new RecordingClosureHook();
   const app = await createIsolationApp(
     db,
-    [AuctionsModule, FavoritesModule, SavedFiltersModule, RemindersModule, PrivacyRightsModule],
+    [
+      AuctionsModule,
+      FavoritesModule,
+      SavedFiltersModule,
+      RemindersModule,
+      PrivacyRightsModule,
+      ...extraImports,
+    ],
     { REMINDERS_ENABLED: 'true', R2_PRIVATE_BUCKET: 'test-private-bucket', ...env },
     prepareApp,
     (builder) => {
