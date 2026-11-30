@@ -372,6 +372,8 @@ SPEC-009 (support and account administration: the public `/support` with its FAQ
 - Times with no zone stated by the frame state it (BR-003-23): "Horário de Brasília." under the admin queue's heading, and "(horário de Brasília)" after the account's creation time.
 - Existing patterns keep their look where the frame drew another: `ConfirmDialog` has an outlined "Cancelar" and its error under the consequences; fields have the theme's label in the outline and no red asterisk; the navigation keeps its "Suporte" icon.
 - `PlainText` uses Inter (§5), not the monospace the frame's mock-up rendered.
+- Accessibility: the account row's link is named "Abrir conta de <nome>" (the frame's "Abrir a conta de" does not contain the visible "Abrir conta", WCAG 2.5.3); the toast has a close button.
+- The sign-in page keeps its own layout (Google below the form, no "Esqueci minha senha" link): the frame changes only the alert.
 - A signed-in account sees the shell's own unconfirmed-e-mail banner above the card that asks to confirm; when the session cannot be checked the shell shows the guest top bar, since it does not know who is there. An unconfirmed account has no "Minhas solicitações" (the API refuses it).
 - States the frames do not draw, worded in their manner: the support address that cannot be read; a copied (or uncopyable) protocol; the copy of a request without the permission; a resent confirmation link; the account record loading, not found or failed; a failed reactivation or access opening; empty "Encerradas" and "Todas" queues; a search over 100 characters.
 - The throttled form's button comes back after one minute, with no countdown shown.
