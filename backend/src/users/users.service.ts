@@ -1168,4 +1168,24 @@ export class UsersService {
       .exec();
     return new Map(rows.flatMap((row) => (row.name ? [[row._id.toHexString(), row.name]] : [])));
   }
+
+  /**
+   * SPEC-009 BR-009-10: the current name and email of the accounts with these ids, by id, for the
+   * admin's support queue (the team answers by email). One read for a page of requests. An id with no
+   * account, or a purged one, is simply absent.
+   */
+  async contactsOf(
+    userIds: readonly string[],
+  ): Promise<Map<string, { readonly name: string; readonly email: string }>> {
+    const ids = [...new Set(userIds)].filter(isObjectIdString).map((id) => new Types.ObjectId(id));
+    if (ids.length === 0) return new Map();
+    const rows = await this.userRepository
+      .find({ _id: serverOperators({ $in: ids }), purgedAt: serverOperators({ $exists: false }) })
+      .select('name email')
+      .lean()
+      .exec();
+    return new Map(
+      rows.map((row) => [row._id.toHexString(), { name: row.name, email: row.email }]),
+    );
+  }
 }

@@ -7,10 +7,13 @@ import { ApiJwtAuth } from '../auth/decorators/api-jwt-auth.decorator.js';
 import { ApiErrorResponses } from '../common/errors/api-error-responses.decorator.js';
 import { ErrorResponseDto } from '../common/errors/error-response.dto.js';
 import { ApiPaginatedResponse } from '../common/pagination/api-paginated-response.decorator.js';
-import { mapPage, type Paginated } from '../common/pagination/paginated.js';
+import type { Paginated } from '../common/pagination/paginated.js';
 import { SupportAdminQueryDto } from './dto/support-admin-query.dto.js';
-import { SupportGrantDto, SupportRequestAdminDetailDto } from './dto/support-admin-response.dto.js';
-import { SupportRequestSummaryDto } from './dto/support-request-response.dto.js';
+import {
+  SupportGrantDto,
+  SupportRequestAdminDetailDto,
+  SupportRequestAdminSummaryDto,
+} from './dto/support-admin-response.dto.js';
 import { SupportAdminService } from './support-admin.service.js';
 
 /**
@@ -32,15 +35,16 @@ export class SupportAdminController {
   @AdminOnly()
   @ApiOperation({
     summary: 'The support queue: every account’s requests, newest first (admin, paginated)',
-    description: 'Optionally only the open or only the closed ones with `status` (BR-009-12).',
+    description:
+      'Optionally only the open or only the closed ones with `status` (BR-009-12). Each row names ' +
+      'its requester (name and email, BR-009-10).',
   })
-  @ApiPaginatedResponse(SupportRequestSummaryDto)
-  async list(
+  @ApiPaginatedResponse(SupportRequestAdminSummaryDto)
+  list(
     @Access() admin: AccessContext,
     @Query() query: SupportAdminQueryDto,
-  ): Promise<Paginated<SupportRequestSummaryDto>> {
-    const page = await this.support.list(admin, query);
-    return mapPage(page, (request) => new SupportRequestSummaryDto(request));
+  ): Promise<Paginated<SupportRequestAdminSummaryDto>> {
+    return this.support.list(admin, query);
   }
 
   @Get(':id')
@@ -49,7 +53,8 @@ export class SupportAdminController {
     summary: 'One support request with its requester, for answering by email (admin)',
     description:
       'Protocol, subject, message (plain text, BR-009-11), the requester’s name and email ' +
-      '(BR-009-10), the permission state and the grant THIS admin holds, never another admin’s.',
+      '(BR-009-10), the permission state, the grant THIS admin holds, who holds another admin’s open ' +
+      'grant and until when (never its id), and who closed the request.',
   })
   @ApiOkResponse({ type: SupportRequestAdminDetailDto })
   @ApiNotFoundResponse({

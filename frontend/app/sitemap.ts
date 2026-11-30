@@ -52,6 +52,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: 'weekly',
       priority: 0.7,
     },
+    // SPEC-009 BR-009-01: the questions and the support contact are public
+    {
+      url: `${SITE_URL}/support`,
+      lastModified: new Date(),
+      changeFrequency: 'monthly',
+      priority: 0.5,
+    },
     // SPEC-010 BR-010-02: the legal documents are public pages
     ...['termos', 'privacidade'].map((path) => ({
       url: `${SITE_URL}/${path}`,

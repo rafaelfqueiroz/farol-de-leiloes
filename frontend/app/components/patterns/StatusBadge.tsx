@@ -5,16 +5,23 @@ import { useTranslations } from 'next-intl';
 
 export type Status = 'onTime' | 'late' | 'done' | 'cancelled' | 'neutral';
 
-export interface StatusBadgeProps {
-  status: Status;
-  /** The text of a state the shared labels do not name ("Não confirmado"); it comes from the catalogue. */
-  label?: string;
-}
+/** SPEC-009 frames: the two feedback tones a state may take besides the status tokens. */
+export type FeedbackTone = 'info' | 'warning';
+
+export type StatusBadgeProps =
+  | {
+      status: Status;
+      /** The text of a state the shared labels do not name ("Não confirmado"); it comes from the catalogue. */
+      label?: string;
+    }
+  /** A feedback tone has no label of its own: the caller names the state. */
+  | { status: FeedbackTone; label: string };
 
 // DS-10: the label always shows; the colour and the dot are never the only signal.
 export default function StatusBadge({ status, label }: StatusBadgeProps) {
   const t = useTranslations('patterns.statusBadge');
   const hollow = status === 'cancelled';
+  const feedback = status === 'info' || status === 'warning';
 
   return (
     <Box
@@ -26,8 +33,8 @@ export default function StatusBadge({ status, label }: StatusBadgeProps) {
         px: 1.25,
         py: 0.25,
         borderRadius: `${theme.shape.pillRadius}px`,
-        bgcolor: `status.${status}Surface`,
-        color: `status.${status}`,
+        bgcolor: feedback ? `${status}.soft` : `status.${status}Surface`,
+        color: feedback ? `${status}.main` : `status.${status}`,
         ...theme.typography.caption,
         // the 600 weight the theme already uses for labels (typography.button)
         fontWeight: theme.typography.button.fontWeight,
@@ -53,7 +60,7 @@ export default function StatusBadge({ status, label }: StatusBadgeProps) {
             : { bgcolor: 'currentColor' }),
         })}
       />
-      {label ?? t(status)}
+      {label ?? (status === 'info' || status === 'warning' ? null : t(status))}
     </Box>
   );
 }

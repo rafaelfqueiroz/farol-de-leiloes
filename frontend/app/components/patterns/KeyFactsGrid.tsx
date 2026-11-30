@@ -15,6 +15,13 @@ export interface KeyFact {
 
 export interface KeyFactsGridProps {
   facts: readonly KeyFact[];
+  /**
+   * `fit` (default): as many columns as there is room for. `ruled` (SPEC-009 frames): a record read
+   * line by line, one column on a phone and `columns` from `sm`, each pair above a hairline.
+   */
+  variant?: 'fit' | 'ruled';
+  /** Columns of `ruled` from `sm`; 2 by default. */
+  columns?: 1 | 2;
 }
 
 /**
@@ -23,19 +30,35 @@ export interface KeyFactsGridProps {
  * the label above the value (caption over a 600-weight body line). Domain-free (DS-03): the value is
  * whatever the caller renders.
  */
-export default function KeyFactsGrid({ facts }: KeyFactsGridProps) {
+export default function KeyFactsGrid({ facts, variant = 'fit', columns = 2 }: KeyFactsGridProps) {
+  const ruled = variant === 'ruled';
   return (
     <Box
       component="dl"
       sx={(theme) => ({
         display: 'grid',
-        gridTemplateColumns: `repeat(auto-fit, minmax(${theme.spacing(24)}, 1fr))`,
+        gridTemplateColumns: ruled
+          ? 'minmax(0, 1fr)'
+          : `repeat(auto-fit, minmax(${theme.spacing(24)}, 1fr))`,
+        ...(ruled && columns === 2
+          ? {
+              [theme.breakpoints.up('sm')]: {
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+              },
+            }
+          : {}),
         gap: theme.spacing(2, 3),
         m: 0,
       })}
     >
       {facts.map((fact) => (
-        <Box key={fact.id} sx={{ minWidth: 0 }}>
+        <Box
+          key={fact.id}
+          sx={{
+            minWidth: 0,
+            ...(ruled ? { borderBottom: 1, borderColor: 'divider', pb: 1 } : {}),
+          }}
+        >
           <Typography component="dt" variant="caption" sx={{ color: 'text.secondary' }}>
             {fact.label}
           </Typography>

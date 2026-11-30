@@ -42,6 +42,8 @@ interface UsersPort {
   discardUnfinishedSignup(...args: Args<'discardUnfinishedSignup'>): Promise<boolean>;
   activateAccount(...args: Args<'activateAccount'>): Promise<boolean>;
   discardAbandonedPending(...args: Args<'discardAbandonedPending'>): Promise<number>;
+  namesOf(...args: Args<'namesOf'>): Promise<Map<string, string>>;
+  contactsOf(...args: Args<'contactsOf'>): Promise<Map<string, { name: string; email: string }>>;
 }
 
 /**
@@ -161,6 +163,22 @@ export class FakeUsersService implements UsersPort {
     return account !== null && signsInByPassword && account.password === password
       ? { ...account, providers: [...account.providers] }
       : null;
+  }
+
+  /** As the real one: the names of the accounts that exist, by id. */
+  async namesOf(userIds: Args<'namesOf'>[0]): Promise<Map<string, string>> {
+    return new Map([...(await this.contactsOf(userIds))].map(([id, { name }]) => [id, name]));
+  }
+
+  async contactsOf(
+    userIds: Args<'contactsOf'>[0],
+  ): Promise<Map<string, { name: string; email: string }>> {
+    return new Map(
+      userIds.flatMap((id) => {
+        const account = this.accounts.get(id);
+        return account ? [[id, { name: account.name, email: account.email }]] : [];
+      }),
+    );
   }
 
   async update(id: string, dto: Args<'update'>[1]): Promise<FakeAccount> {

@@ -28,8 +28,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// SPEC-010 BR-010-02: the legal documents are public pages
-const STATIC_URLS = [SITE, `${SITE}/plans`, `${SITE}/termos`, `${SITE}/privacidade`];
+// SPEC-009 BR-009-01: so is the support page; SPEC-010 BR-010-02: the legal documents
+const STATIC_URLS = [
+  SITE,
+  `${SITE}/plans`,
+  `${SITE}/support`,
+  `${SITE}/termos`,
+  `${SITE}/privacidade`,
+];
 
 describe('robots', () => {
   it('allows the site, keeps crawlers out of private areas and names the sitemap', () => {
@@ -37,7 +43,7 @@ describe('robots', () => {
       rules: {
         userAgent: '*',
         allow: '/',
-        disallow: ['/profile/', '/reminders/', '/api/'],
+        disallow: ['/profile/', '/reminders/', '/admin/', '/api/'],
       },
       sitemap: `${SITE}/sitemap.xml`,
     });
@@ -45,7 +51,7 @@ describe('robots', () => {
 });
 
 describe('sitemap', () => {
-  it('lists the home, plans and legal pages, then each auction with its last update', async () => {
+  it('lists the home, plans, support and legal pages, then each auction with its last update', async () => {
     fetchMock.mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -66,6 +72,7 @@ describe('sitemap', () => {
     expect(entries).toEqual([
       { url: SITE, lastModified: NOW, changeFrequency: 'daily', priority: 1 },
       { url: `${SITE}/plans`, lastModified: NOW, changeFrequency: 'weekly', priority: 0.7 },
+      { url: `${SITE}/support`, lastModified: NOW, changeFrequency: 'monthly', priority: 0.5 },
       { url: `${SITE}/termos`, lastModified: NOW, changeFrequency: 'monthly', priority: 0.3 },
       { url: `${SITE}/privacidade`, lastModified: NOW, changeFrequency: 'monthly', priority: 0.3 },
       {

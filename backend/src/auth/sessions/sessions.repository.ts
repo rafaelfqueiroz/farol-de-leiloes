@@ -41,6 +41,20 @@ export class SessionsRepository {
     return found === null ? null : (found.credentialVersion ?? 0);
   }
 
+  /**
+   * The credential version a session of the user was issued for, whether or not it was revoked
+   * since; null when there is no record of it. It authorises nothing (SPEC-009 BR-009-20: it only
+   * tells why a refused session ended).
+   */
+  async issuedCredentialVersion(id: string, userId: string): Promise<number | null> {
+    const found = await this.model
+      .findOne({ _id: { $eq: id }, userId: { $eq: new Types.ObjectId(userId) } })
+      .select('credentialVersion')
+      .lean()
+      .exec();
+    return found === null ? null : (found.credentialVersion ?? 0);
+  }
+
   async revoke(id: string, now: Date): Promise<void> {
     await this.model.updateOne({ _id: { $eq: id }, revokedAt: null }, { $set: { revokedAt: now } });
   }

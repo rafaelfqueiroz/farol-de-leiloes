@@ -4,6 +4,10 @@ import ApartmentOutlined from '@mui/icons-material/ApartmentOutlined';
 import ConfirmationNumber from '@mui/icons-material/ConfirmationNumber';
 import ConfirmationNumberOutlined from '@mui/icons-material/ConfirmationNumberOutlined';
 import Favorite from '@mui/icons-material/Favorite';
+import Inbox from '@mui/icons-material/Inbox';
+import InboxOutlined from '@mui/icons-material/InboxOutlined';
+import People from '@mui/icons-material/People';
+import PeopleOutlined from '@mui/icons-material/PeopleOutlined';
 import FavoriteBorderOutlined from '@mui/icons-material/FavoriteBorderOutlined';
 import Notifications from '@mui/icons-material/Notifications';
 import NotificationsOutlined from '@mui/icons-material/NotificationsOutlined';
@@ -178,6 +182,26 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     id: 'admin',
     labelKey: 'admin',
     items: [
+      {
+        // SPEC-009 BR-009-13: account administration
+        id: 'accounts',
+        labelKey: 'accounts',
+        href: '/admin/accounts',
+        Icon: PeopleOutlined,
+        CurrentIcon: People,
+        requires: { admin: true },
+        match: { paths: ['/admin/accounts'] },
+      },
+      {
+        // SPEC-009 BR-009-12: the support queue
+        id: 'adminSupport',
+        labelKey: 'adminSupport',
+        href: '/admin/support',
+        Icon: InboxOutlined,
+        CurrentIcon: Inbox,
+        requires: { admin: true },
+        match: { paths: ['/admin/support'] },
+      },
       {
         id: 'coupons',
         labelKey: 'coupons',

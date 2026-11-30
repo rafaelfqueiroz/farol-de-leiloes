@@ -233,6 +233,38 @@ export class SupportGrantService {
     return validity.valid ? toOpened(existing) : null;
   }
 
+  /**
+   * SPEC-009 BR-009-12 (frame b8 of #9): who holds the grant that stands in this admin's way, so the
+   * admin's detail screen can say so. Answers another ACTIVE admin's still-valid grant on the request
+   * as the holder and its two instants, and nothing that could be used: no grant id, no requester
+   * data. Null when there is none, when it is this admin's own (`ownGrantFor`), when it is no longer
+   * valid or when its holder can no longer use it (`open` would replace it). It never changes the
+   * grant, and `open` still answers NOT_FOUND to a second admin.
+   */
+  async otherGrantHolderFor(
+    adminCtx: AccessContext,
+    requestedId: string,
+  ): Promise<{
+    readonly adminUserId: string;
+    readonly openedAt: Date;
+    readonly expiresAt: Date;
+  } | null> {
+    if (!adminCtx.isAdmin || adminCtx.readOnly) return null;
+    if (!isObjectIdString(requestedId)) return null;
+    const supportRequestId = canonicalObjectId(requestedId);
+    const existing = await this.grants.findOpenForSupportRequest(supportRequestId);
+    if (!existing || existing.adminUserId === adminCtx.accountId) return null;
+    const request = await this.supportRequests.findForGrant(supportRequestId);
+    const sameRequest = request && request.requesterUserId === existing.requesterUserId;
+    const validity = grantValidity(existing, sameRequest ? request : null, this.clock.now());
+    if (!validity.valid || !(await this.isActiveAdmin(existing.adminUserId))) return null;
+    return Object.freeze({
+      adminUserId: existing.adminUserId,
+      openedAt: existing.openedAt,
+      expiresAt: existing.expiresAt,
+    });
+  }
+
   /** The request when a grant may be opened on it now; null for every other case alike. */
   private async shareableRequest(requestedId: string): Promise<SupportRequestForGrant | null> {
     if (!isObjectIdString(requestedId)) return null; // SC-10: never a query operator

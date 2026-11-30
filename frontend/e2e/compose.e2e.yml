@@ -26,11 +26,21 @@ services:
   mongo-e2e:
     # TESTING §2: the Testcontainers image (8.0/8.3 do not start on the CI runners' kernels).
     image: mongo:8.2
-    command: ['--quiet', '--bind_ip_all']
+    # A single-node replica set, as production (Atlas) and the Testcontainers database are: the API
+    # uses transactions (SPEC-009 BR-009-15 deactivation), which a standalone server refuses. The
+    # health check initiates the set once and is healthy when this node accepts writes.
+    command: ['--quiet', '--bind_ip_all', '--replSet', 'rs0']
     tmpfs:
       - /data/db
     healthcheck:
-      test: ['CMD', 'mongosh', '--quiet', '--eval', "db.adminCommand('ping').ok"]
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - >-
+          try { rs.status() } catch (error) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo-e2e:27017' }] }) }
+          if (!db.hello().isWritablePrimary) quit(1)
       interval: 2s
       timeout: 5s
       retries: 30
@@ -40,7 +50,7 @@ services:
     build: *backend-build
     command: ['node', 'dist-e2e/scripts/seed-reference-workload.js']
     environment:
-      SEED_MONGODB_URI: mongodb://mongo-e2e:27017/farol-e2e
+      SEED_MONGODB_URI: mongodb://mongo-e2e:27017/farol-e2e?replicaSet=rs0
       SEED_AUCTIONS: ${E2E_SEED_AUCTIONS:-2000}
     depends_on:
       mongo-e2e:
@@ -59,7 +69,7 @@ services:
       NODE_ENV: test
       PORT: '3000'
       FRONTEND_URL: http://localhost:${E2E_WEB_PORT:-38101}
-      MONGODB_URI: mongodb://mongo-e2e:27017/farol-e2e
+      MONGODB_URI: mongodb://mongo-e2e:27017/farol-e2e?replicaSet=rs0
       JWT_SECRET: e2e-only-jwt-secret-not-used-anywhere-else
       LOG_LEVEL: warn
       # TS-22: the providers are fakes (test/e2e-stack/main.ts) or unreachable. Values below are

@@ -21,6 +21,8 @@ describe('JwtStrategy.validate', () => {
     const usersService = { findById: vi.fn().mockResolvedValue(user) };
     const sessions = {
       activeCredentialVersion: vi.fn().mockResolvedValue(sessionActive ? sessionVersion : null),
+      // the version the session was issued for, revoked or not
+      issuedCredentialVersion: vi.fn().mockResolvedValue(sessionVersion),
     };
     // Built without the passport constructor, which needs a real secret and Nest wiring.
     const strategy: JwtStrategy = Object.assign(Object.create(JwtStrategy.prototype), {
@@ -117,7 +119,7 @@ describe('JwtStrategy.validate', () => {
     );
   });
 
-  it.each(['deactivated', 'closed', 'pending'])(
+  it.each(['closed', 'pending'])(
     'BR-001-16: refuses a session of a %s account on its next request',
     async (status) => {
       await expect(build({ ...base, status }).validate(payload)).rejects.toEqual(
@@ -125,6 +127,51 @@ describe('JwtStrategy.validate', () => {
       );
     },
   );
+
+  describe('SPEC-009 BR-009-20: a session the deactivation ended says why', () => {
+    const deactivated = new DomainError('UNAUTHENTICATED', { reason: 'ACCOUNT_DEACTIVATED' });
+    const silent = new DomainError('UNAUTHENTICATED');
+    // the deactivation moved the version from 1 to 2, in the same write as the status
+    const account = { ...base, status: 'deactivated', credentialVersion: 2 };
+
+    it.each<[string, boolean, number]>([
+      ['the deactivation revoked the session', false, 1],
+      ['only the credential version moved (the revocation failed)', true, 1],
+      ['only the status is deactivated, on a live session', true, 2],
+    ])('when %s', async (_label, sessionActive, sessionVersion) => {
+      const strategy = build(account, undefined, sessionActive, sessionVersion);
+
+      await expect(strategy.validate(payload)).rejects.toEqual(deactivated);
+    });
+
+    it.each<[string, number]>([
+      ['a password change or reset before the deactivation', 0],
+      ['a Google takeover before the deactivation', 0],
+      ['a revocation at the current version, which no deactivation does', 2],
+    ])('says nothing for a session already ended by %s', async (_label, sessionVersion) => {
+      const strategy = build(account, undefined, false, sessionVersion);
+
+      await expect(strategy.validate(payload)).rejects.toEqual(silent);
+    });
+
+    it('says nothing when the session record is gone', async () => {
+      const strategy = build(account, undefined, false, 1);
+      (
+        strategy as unknown as { sessions: { issuedCredentialVersion: () => Promise<null> } }
+      ).sessions.issuedCredentialVersion = () => Promise.resolve(null);
+
+      await expect(strategy.validate(payload)).rejects.toEqual(silent);
+    });
+
+    it.each(['active', 'closed', 'pending', undefined])(
+      'and says nothing for a revoked session of a %s account',
+      async (status) => {
+        const strategy = build({ ...account, status }, undefined, false, 1);
+
+        await expect(strategy.validate(payload)).rejects.toEqual(silent);
+      },
+    );
+  });
 
   it('treats an account with no status as active (AR-28)', async () => {
     await expect(build({ ...base, status: undefined }).validate(payload)).resolves.toMatchObject({

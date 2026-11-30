@@ -74,13 +74,37 @@ describe('SPEC-009 a deactivated account’s sessions never come back (integrati
     const before = (await stored(account.id))?.credentialVersion ?? 0;
 
     expect(await usersService.deactivateAccount(account.id)).toEqual({ result: 'changed' });
-    await me(account.token).expect(401);
+    const whileOff = await me(account.token).expect(401);
+    expect(whileOff.body).toEqual({
+      code: 'UNAUTHENTICATED',
+      context: { reason: 'ACCOUNT_DEACTIVATED' }, // BR-009-20
+    });
     expect(await usersService.reactivateAccount(account.id)).toEqual({ result: 'changed' });
 
-    await me(account.token).expect(401); // the old session is dead for good
+    const after = await me(account.token).expect(401); // the old session is dead for good
+    expect(after.body).toEqual({ code: 'UNAUTHENTICATED', context: {} });
     expect((await stored(account.id))?.credentialVersion).toBeGreaterThan(before);
     const fresh = await signIn(account.email).expect(200); // a new sign-in works
     await me((fresh.body as { accessToken: string }).accessToken).expect(200);
+  });
+
+  it('BR-009-20: only the session the deactivation ended is told; one a password write had already ended is not', async () => {
+    const account = await signUp('so-a-ativa');
+    // a password change before the deactivation: it ends the session of the sign-up
+    await usersService.setPassword(account.id, 'another correct horse');
+    const live = await signIn(account.email, 'another correct horse').expect(200);
+    const liveToken = (live.body as { accessToken: string }).accessToken;
+
+    expect(await usersService.deactivateAccount(account.id)).toEqual({ result: 'changed' });
+    await authService.endAllSessionsAndLinks(account.id); // as the admin's deactivation does
+
+    const old = await me(account.token).expect(401);
+    expect(old.body).toEqual({ code: 'UNAUTHENTICATED', context: {} });
+    const ended = await me(liveToken).expect(401);
+    expect(ended.body).toEqual({
+      code: 'UNAUTHENTICATED',
+      context: { reason: 'ACCOUNT_DEACTIVATED' },
+    });
   });
 
   it('the status and the credential version move in ONE write: after it the version is higher and the status deactivated, never one without the other', async () => {

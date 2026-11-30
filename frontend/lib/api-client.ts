@@ -48,6 +48,26 @@ export function onSessionEnded(listener: SessionEndedListener): () => void {
   };
 }
 
+// SC-02, BR-001-18: the calls that start a session. They wait for a sign-out under way, so it can
+// never end the session they are about to start.
+const STARTS_SESSION = new Set([
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/auth/google/exchange',
+  '/api/auth/google/complete',
+]);
+let signOutUnderWay: Promise<unknown> | null = null;
+
+/** Holds every call that starts a session until `done` settles. */
+export function holdSignInsUntil(done: Promise<unknown>): void {
+  const held: Promise<unknown> = done
+    .catch(() => undefined)
+    .finally(() => {
+      if (signOutUnderWay === held) signOutUnderWay = null;
+    });
+  signOutUnderWay = held;
+}
+
 type TermsRequiredListener = () => void;
 const termsRequiredListeners = new Set<TermsRequiredListener>();
 
@@ -65,14 +85,42 @@ export function onTermsAcceptanceRequired(listener: TermsRequiredListener): () =
   };
 }
 
-/** The `code` of an error answer's JSON body, or null for anything else. */
-async function errorCodeOf(response: Response): Promise<string | null> {
+type AccountDeactivatedListener = () => void;
+const accountDeactivatedListeners = new Set<AccountDeactivatedListener>();
+
+/**
+ * Subscribes to "the session was refused because the account was deactivated" (SPEC-009
+ * BR-009-20): a 401 UNAUTHENTICATED whose context says so, made under the current session. These
+ * listeners replace the "session ended" ones for that answer, so the person is told why instead of
+ * being sent to an unexplained sign-in. Returns the unsubscribe function.
+ */
+export function onAccountDeactivated(listener: AccountDeactivatedListener): () => void {
+  accountDeactivatedListeners.add(listener);
+  return () => {
+    accountDeactivatedListeners.delete(listener);
+  };
+}
+
+/** Whether an answer refuses a session because its account was deactivated (BR-009-20). */
+export async function isDeactivatedRefusal(response: Response): Promise<boolean> {
+  if (response.status !== 401) return false;
+  const { code, reason } = await errorOf(response);
+  return code === 'UNAUTHENTICATED' && reason === 'ACCOUNT_DEACTIVATED';
+}
+
+/** The `code` and `context.reason` of an error answer's JSON body, each null when absent. */
+async function errorOf(response: Response): Promise<{ code: unknown; reason: unknown }> {
   try {
     const body: unknown = await response.clone().json();
-    const code = typeof body === 'object' && body !== null ? Reflect.get(body, 'code') : null;
-    return typeof code === 'string' ? code : null;
+    if (typeof body !== 'object' || body === null) return { code: null, reason: null };
+    const context: unknown = Reflect.get(body, 'context');
+    return {
+      code: Reflect.get(body, 'code'),
+      reason:
+        typeof context === 'object' && context !== null ? Reflect.get(context, 'reason') : null,
+    };
   } catch {
-    return null;
+    return { code: null, reason: null };
   }
 }
 
@@ -86,6 +134,7 @@ export async function apiFetch(
   path: string,
   { json, ...init }: ApiRequestInit = {},
 ): Promise<Response> {
+  if (signOutUnderWay && STARTS_SESSION.has(path)) await signOutUnderWay;
   const generation = currentAuthGeneration();
   const response = await fetch(path, {
     ...init,
@@ -95,10 +144,16 @@ export async function apiFetch(
       : {}),
   });
   if (response.status === 401 || response.status === 403) {
-    const code = await errorCodeOf(response);
+    const { code, reason } = await errorOf(response);
     if (currentAuthGeneration() === generation) {
       if (response.status === 401 && code === 'UNAUTHENTICATED') {
-        for (const listener of [...sessionEndedListeners]) listener();
+        const deactivated =
+          reason === 'ACCOUNT_DEACTIVATED' && accountDeactivatedListeners.size > 0;
+        for (const listener of [
+          ...(deactivated ? accountDeactivatedListeners : sessionEndedListeners),
+        ]) {
+          listener();
+        }
       }
       if (response.status === 403 && code === 'TERMS_ACCEPTANCE_REQUIRED') {
         for (const listener of [...termsRequiredListeners]) listener();

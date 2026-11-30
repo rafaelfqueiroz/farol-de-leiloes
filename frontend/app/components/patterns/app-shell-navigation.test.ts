@@ -76,12 +76,19 @@ describe('app-shell navigation config', () => {
       'subscription',
       'privacy',
       'support',
+      'accounts',
+      'adminSupport',
       'coupons',
     ]);
   });
 
   it('SPEC-002: an admin on a paid plan keeps that plan and gains Administração', () => {
-    expect(itemIds('premium', true)).toEqual([...itemIds('premium'), 'coupons']);
+    expect(itemIds('premium', true)).toEqual([
+      ...itemIds('premium'),
+      'accounts',
+      'adminSupport',
+      'coupons',
+    ]);
   });
 
   it('SPEC-012: an office member (the advisor persona) gets the Escritório group with the office plan, and Assinatura opens it', () => {
@@ -125,6 +132,12 @@ describe('app-shell navigation config', () => {
     ['/reminders', '', 'reminders'],
     ['/admin/coupons', '', 'coupons'],
     ['/admin/coupons/abc', '', 'coupons'],
+    // SPEC-009: the admin's queue is not the public support page
+    ['/admin/accounts', '', 'accounts'],
+    ['/admin/accounts/64b7f0000000000000000a01', '', 'accounts'],
+    ['/admin/support', '', 'adminSupport'],
+    ['/admin/support/64b7f0000000000000000a01', '', 'adminSupport'],
+    ['/support', '', 'support'],
     ['/plans', '', 'subscription'],
     ['/office/plan', '', 'officePlan'],
     ['/searching', '', null],

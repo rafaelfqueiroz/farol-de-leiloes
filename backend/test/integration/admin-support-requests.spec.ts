@@ -54,6 +54,8 @@ interface Detail {
   dataAccessWithdrawnAt?: string;
   requester: { name: string | null; email: string | null };
   grant: { id: string; supportRequestId: string; openedAt: string; expiresAt: string } | null;
+  closedByName: string | null;
+  otherGrant: { adminName: string | null; openedAt: string; expiresAt: string } | null;
 }
 
 describe('SPEC-009 the admin’s side of support requests through the API (BR-009-10..BR-009-12)', () => {
@@ -138,7 +140,7 @@ describe('SPEC-009 the admin’s side of support requests through the API (BR-00
   afterEach(() => vi.restoreAllMocks());
 
   describe('BR-009-12: the queue and one request', () => {
-    it('lists every account’s requests newest first, in the paginated envelope, each row as the requester’s own list row', async () => {
+    it('lists every account’s requests newest first, in the paginated envelope, each row as the requester’s own list row plus who sent it', async () => {
       const boss = await admin();
       const [ana, beto] = [await register('fila-a'), await register('fila-b')];
       const first = await open(ana, { subject: 'Primeiro assunto da fila' });
@@ -163,8 +165,15 @@ describe('SPEC-009 the admin’s side of support requests through the API (BR-00
         'dataAccess',
         'id',
         'protocol',
+        'requester',
         'status',
         'subject',
+      ]);
+      // BR-009-10: the team answers by email, so each row says who sent it, and nothing else of them
+      expect(body.items.map((item) => item['requester'])).toEqual([
+        { name: expect.any(String), email: ana.email },
+        { name: expect.any(String), email: beto.email },
+        { name: expect.any(String), email: ana.email },
       ]);
     });
 
@@ -210,12 +219,15 @@ describe('SPEC-009 the admin’s side of support requests through the API (BR-00
         requester: { name: 'Maria <b>Detalhe</b>', email: account.email },
         grant: null,
       });
+      expect(body).toMatchObject({ otherGrant: null, closedByName: null });
       expect(Object.keys(body).sort()).toEqual([
+        'closedByName',
         'createdAt',
         'dataAccess',
         'grant',
         'id',
         'message',
+        'otherGrant',
         'protocol',
         'requester',
         'status',
@@ -269,6 +281,7 @@ describe('SPEC-009 the admin’s side of support requests through the API (BR-00
         id: created.id,
         status: 'closed',
         closedAt: harness.clock.now().toISOString(),
+        closedByName: 'Pessoa admin', // the admin who closed it (frame b11 of #9)
       });
       expect(await stored(created.id)).toMatchObject({
         status: 'closed',
@@ -433,7 +446,14 @@ describe('SPEC-009 the admin’s side of support requests through the API (BR-00
       const opening = await grantOn(second, created.id).expect(404);
 
       expect(seenByOwner.grant).toMatchObject({ id: mine.id });
-      expect(seenByOther.grant).toBeNull(); // never another admin's grant, not even that one exists
+      expect(seenByOther.grant).toBeNull(); // never another admin's grant
+      // BR-009-12 (frame b8 of #9): that one exists, whose and until when; never its id
+      expect(seenByOther.otherGrant).toEqual({
+        adminName: expect.any(String),
+        openedAt: expect.any(String),
+        expiresAt: expect.any(String),
+      });
+      expect(seenByOwner.otherGrant).toBeNull();
       expect(opening.body).toEqual(notFound);
       expect(JSON.stringify(seenByOther)).not.toContain(mine.id);
       expect(

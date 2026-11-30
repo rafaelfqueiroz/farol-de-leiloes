@@ -9,13 +9,21 @@ export interface PageHeaderProps {
   /** Rendered as the page's only <h1> (DS-15). */
   title: string;
   summary?: ReactNode;
+  /** Beside the title, outside the <h1>: the record's state badge (SPEC-009 frames). */
+  titleAdornment?: ReactNode;
   /** Slot for the Breadcrumbs primitive, shown on pages two or more levels deep. */
   breadcrumbs?: ReactNode;
   /** Right of the title from md; below it on phone. */
   actions?: ReactNode;
 }
 
-export default function PageHeader({ title, summary, breadcrumbs, actions }: PageHeaderProps) {
+export default function PageHeader({
+  title,
+  summary,
+  titleAdornment,
+  breadcrumbs,
+  actions,
+}: PageHeaderProps) {
   return (
     <Stack spacing={1}>
       {breadcrumbs}
@@ -25,9 +33,16 @@ export default function PageHeader({ title, summary, breadcrumbs, actions }: Pag
         sx={{ justifyContent: 'space-between', alignItems: { xs: 'stretch', md: 'flex-start' } }}
       >
         <Box sx={{ minWidth: 0 }}>
-          <Typography variant="h1" component="h1" sx={{ textWrap: 'balance' }}>
-            {title}
-          </Typography>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 2 }}>
+            <Typography
+              variant="h1"
+              component="h1"
+              sx={{ textWrap: 'balance', overflowWrap: 'anywhere', minWidth: 0 }}
+            >
+              {title}
+            </Typography>
+            {titleAdornment}
+          </Box>
           {summary ? (
             <Typography variant="body1" sx={{ color: 'text.secondary', mt: 0.5 }}>
               {summary}

@@ -14,9 +14,14 @@ import {
   apiJson,
   bumpAuthGeneration,
   currentAuthGeneration,
+  holdSignInsUntil,
+  isDeactivatedRefusal,
+  onAccountDeactivated,
   onSessionEnded,
   onTermsAcceptanceRequired,
 } from '@/lib/api-client';
+import { forgetSearch } from '@/app/components/admin/last-search';
+import { goToDeactivatedSignIn } from '@/lib/deactivated-session';
 import type { AcceptedVersions } from '@/lib/legal';
 import { reportClientError } from '@/lib/report-client-error';
 
@@ -76,6 +81,11 @@ interface AuthContextType {
   hasSubscription: boolean;
   resendVerificationEmail: () => Promise<void>;
   checkVerificationStatus: () => Promise<void>;
+  /**
+   * The last `GET /api/auth/me` could not say who is signed in (the API or the network failed), so
+   * "no user" does not mean "a visitor". SPEC-009 frame "Falha ao verificar a conta".
+   */
+  sessionLookupFailed: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -83,6 +93,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionLookupFailed, setSessionLookupFailed] = useState(false);
 
   // The newest lookup; an older one that is still in flight has been superseded.
   const lookups = useRef(0);
@@ -101,6 +112,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const response = await apiFetch('/api/auth/me');
       if (currentAuthGeneration() !== generation || lookups.current !== lookup) return;
+      // a 401 is an answer ("nobody"); anything else that is not the user is not knowing
+      setSessionLookupFailed(!response.ok && response.status !== 401);
       if (response.ok) {
         // GET /auth/me answers with `userId` (CurrentUserResponseDto), the sign-in answers with
         // `_id` (UserProfileResponseDto): the app keys its per-account state on `_id`.
@@ -111,6 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // a 401 UNAUTHENTICATED reaches `onSessionEnded` below; any other failure keeps the user
     } catch (error) {
       reportClientError(error, { where: 'AuthContext.loadUser' });
+      if (lookups.current === lookup) setSessionLookupFailed(true);
     } finally {
       // a superseded lookup leaves `loading` to the newer one
       if (lookups.current === lookup) setLoading(false);
@@ -137,6 +151,61 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }),
     [],
   );
+
+  // SPEC-009 BR-009-20: the session was refused because the account was deactivated. The refused
+  // request may be old: by now the cookie can belong to a newer sign-in (another tab), and signing
+  // out ends whatever the cookie holds. So `GET /api/auth/me` is asked again, and only a cookie
+  // still refused for the same reason is cleared (SC-02); the sign-in page then says why. While
+  // this runs the context stays `loading` and no call that starts a session leaves the browser.
+  const endingRefusedSession = useRef(false);
+  const [endingSession, setEndingSession] = useState(false);
+
+  useEffect(() => {
+    // true when the browser is leaving for the sign-in page
+    const signOutIfStillRefused = async (): Promise<boolean> => {
+      try {
+        const current = await apiFetch('/api/auth/me');
+        if (!(await isDeactivatedRefusal(current))) {
+          await loadUser(); // someone else's cookie, or none: show what it says
+          return false;
+        }
+      } catch (error) {
+        // whose cookie it is cannot be told, so nothing is cleared; the next call asks again
+        reportClientError(error, { where: 'AuthContext.accountDeactivated' });
+        return false;
+      }
+      try {
+        await apiFetch('/api/auth/logout', { method: 'POST' });
+      } catch (error) {
+        reportClientError(error, { where: 'AuthContext.accountDeactivated' });
+      }
+      // a full-page load drops everything in memory; already there, only the user goes
+      if (goToDeactivatedSignIn()) return true;
+      setUser(null);
+      return false;
+    };
+
+    return onAccountDeactivated(() => {
+      // the answer of the second question, and other late refusals, are this same one
+      if (endingRefusedSession.current) return;
+      endingRefusedSession.current = true;
+      bumpAuthGeneration();
+      setEndingSession(true);
+      const done = signOutIfStillRefused().then((leaving) => {
+        endingRefusedSession.current = false;
+        // leaving: nothing is usable again before the new page loads
+        if (!leaving) setEndingSession(false);
+      });
+      holdSignInsUntil(done);
+    });
+  }, [loadUser]);
+
+  // SC-15: what an admin searched for does not outlive their session in this tab.
+  const searchedBy = useRef<string | null>(null);
+  useEffect(() => {
+    if (searchedBy.current !== null && searchedBy.current !== user?._id) forgetSearch();
+    searchedBy.current = user?._id ?? null;
+  }, [user?._id]);
 
   // Load user on mount
   useEffect(() => {
@@ -279,7 +348,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
-        loading,
+        loading: loading || endingSession,
         login,
         register,
         logout,
@@ -293,6 +362,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         hasSubscription,
         resendVerificationEmail,
         checkVerificationStatus,
+        sessionLookupFailed,
       }}
     >
       {children}

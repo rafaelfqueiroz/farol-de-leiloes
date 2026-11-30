@@ -47,6 +47,8 @@ export interface ConfirmDialogProps {
    * focus is (the dialog traps it); the dialog stays open for another try or for the safe action.
    */
   error?: string | null;
+  /** A short statement above `error` ("Não foi possível desativar a conta"). */
+  errorTitle?: string;
   /** What the confirm button says while busy ("Cancelando…"); required with `busy`. */
   busyLabel?: string;
   /**
@@ -80,6 +82,7 @@ export default function ConfirmDialog({
   busy = false,
   busyLabel,
   error = null,
+  errorTitle,
   controls,
   acknowledge,
   confirmDisabled = false,
@@ -109,11 +112,15 @@ export default function ConfirmDialog({
           {consequences && consequences.length > 0 ? (
             <List disablePadding sx={{ mt: 1 }}>
               {consequences.map(({ icon: Icon, text }) => (
-                <ListItem key={text} disableGutters sx={{ alignItems: 'flex-start' }}>
+                <ListItem key={text} disableGutters sx={{ alignItems: 'flex-start', py: 0.5 }}>
                   <ListItemIcon sx={(theme) => ({ minWidth: theme.spacing(4), mt: 0.5 })}>
                     <Icon aria-hidden fontSize="small" />
                   </ListItemIcon>
-                  <ListItemText primary={text} slotProps={{ primary: { variant: 'body2' } }} />
+                  <ListItemText
+                    primary={text}
+                    slotProps={{ primary: { variant: 'body2' } }}
+                    sx={{ my: 0 }}
+                  />
                 </ListItem>
               ))}
             </List>
@@ -122,7 +129,7 @@ export default function ConfirmDialog({
         {controls ? <Box sx={{ mt: 2 }}>{controls}</Box> : null}
         {error ? (
           <Box sx={{ mt: 2 }}>
-            <InlineAlert severity="error" role="alert">
+            <InlineAlert severity="error" role="alert" title={errorTitle}>
               {error}
             </InlineAlert>
           </Box>

@@ -210,7 +210,27 @@ export const theme = createTheme({
       },
     },
     MuiToggleButton: {
-      styleOverrides: { root: { minHeight: size.touch } },
+      styleOverrides: {
+        root: ({ theme }) => ({
+          minHeight: size.touch,
+          // SPEC-009 frames: the segmented filter of a list (`color="primary"`) fills the chosen
+          // segment, so the selection does not rest on a faint tint
+          variants: [
+            {
+              props: { color: 'primary' },
+              style: {
+                // the other segments are choices, not disabled text
+                color: theme.vars.palette.text.primary,
+                borderColor: theme.vars.palette.border.control,
+                '&.Mui-selected, &.Mui-selected:hover': {
+                  backgroundColor: theme.vars.palette.primary.main,
+                  color: theme.vars.palette.primary.contrastText,
+                },
+              },
+            },
+          ],
+        }),
+      },
     },
     MuiMenuItem: {
       styleOverrides: { root: { minHeight: size.touch } },

@@ -106,7 +106,9 @@
         "support": "Suporte",
         "coupons": "Cupons",
         "officePlan": "Plano do escritório",
-        "privacy": "Privacidade"
+        "privacy": "Privacidade",
+        "accounts": "Contas",
+        "adminSupport": "Solicitações de suporte"
       }
     },
     "siteFooter": {
@@ -130,6 +132,15 @@
       },
       "table": "Tabela do documento",
       "tableOf": "Tabela: {heading}"
+    },
+    "pager": {
+      "label": "Navegação por páginas",
+      "previous": "Página anterior",
+      "next": "Próxima página",
+      "page": "Página {page} de {pages}"
+    },
+    "countedTextField": {
+      "counter": "{count} de {max}"
     }
   },
   "errors": {
@@ -223,7 +234,8 @@
     "search": "Buscar",
     "yes": "Sim",
     "no": "Não",
-    "notInformed": "Não informado"
+    "notInformed": "Não informado",
+    "retryAgain": "Tentar de novo"
   },
   "meta": {
     "title": "Farol dos Leilões",
@@ -340,7 +352,12 @@
     "password": "Senha",
     "submitting": "Entrando…",
     "or": "ou",
-    "noAccount": "Não tem uma conta? <link>Criar conta</link>"
+    "noAccount": "Não tem uma conta? <link>Criar conta</link>",
+    "deactivated": {
+      "title": "Sua conta está desativada",
+      "text": "Você não consegue entrar enquanto ela estiver desativada. Para saber o motivo ou pedir a reativação, escreva para <link>{email}</link>.",
+      "textWithoutEmail": "Você não consegue entrar enquanto ela estiver desativada. Para saber o motivo ou pedir a reativação, fale com o suporte: o e-mail está na <link>página de suporte</link>."
+    }
   },
   "register": {
     "title": "Criar conta",
@@ -696,45 +713,179 @@
     "create": "Criar Lembrete"
   },
   "support": {
-    "featureName": "Suporte",
+    "meta": {
+      "title": "Suporte e perguntas frequentes · Farol dos Leilões",
+      "description": "Perguntas frequentes sobre os leilões de imóveis da Caixa e como falar com o suporte do Farol dos Leilões."
+    },
     "title": "Suporte",
-    "intro": "Encontre respostas para as perguntas mais frequentes ou envie uma solicitação para nossa equipe.",
+    "intro": "Encontre respostas às perguntas mais comuns ou fale com a nossa equipe.",
+    "myRequestsLink": "Minhas solicitações",
     "faqHeading": "Perguntas frequentes",
     "faq": {
-      "howAuctionsWork": {
-        "question": "Como funciona o leilão de imóveis da Caixa?",
-        "answer": "Os leilões de imóveis da Caixa Econômica Federal são realizados para venda de imóveis retomados. Você pode participar fazendo lances online durante o período de licitação. Os imóveis podem ser adquiridos com recursos próprios, FGTS ou financiamento."
+      "saleTypes": {
+        "question": "Como funciona cada modalidade de venda da Caixa?",
+        "intro": "A Caixa vende seus imóveis de formas diferentes. As regras, os prazos e os documentos de cada oferta estão no edital dela, e o edital sempre vale mais do que este resumo.",
+        "directSale": "<strong>Venda Direta Online:</strong> a Caixa oferece o imóvel sem leilão. Você envia uma proposta pelo site da Caixa no prazo da oferta.",
+        "sfi": "<strong>Leilão SFI:</strong> imóveis retomados de financiamentos com garantia do próprio imóvel. Há uma ou duas datas de leilão, e o valor mínimo pode mudar entre elas.",
+        "openBid": "<strong>Licitação Aberta:</strong> a Caixa recebe propostas até uma data e abre todas de uma vez, conforme o edital.",
+        "onlineSale": "<strong>Venda Online:</strong> a venda acontece pela internet, em período definido, direto no site da Caixa.",
+        "outro": "Em todas, quem compra é você, diretamente com a Caixa."
+      },
+      "noBids": {
+        "question": "O Farol dos Leilões dá lances ou paga a Caixa por mim?",
+        "answer": "Não. A plataforma ajuda você a buscar, comparar e acompanhar imóveis. Ela não dá lances, não envia propostas e não faz pagamentos para a Caixa em nome de ninguém. Lances, propostas e pagamentos são feitos por você, nos canais da Caixa."
+      },
+      "personas": {
+        "question": "O que cada perfil pode fazer?",
+        "searcher": "<strong>Buscador:</strong> pesquisa imóveis, guarda favoritos e filtros e cria lembretes.",
+        "advisor": "<strong>Assessor:</strong> trabalha em um escritório e acompanha a jornada de aquisição dos investidores que o escritório atende.",
+        "investor": "<strong>Investidor:</strong> é atendido por um escritório e acompanha a própria jornada de aquisição.",
+        "selfAdvised": "<strong>Autoassessorado:</strong> conduz a própria jornada de aquisição, sem escritório.",
+        "outro": "Uma conta pode ter mais de um perfil."
       },
       "plans": {
-        "question": "Quais são os planos disponíveis?",
-        "answer": "Oferecemos o plano Gratuito com acesso básico à busca, o plano Standard com acesso a favoritos, lembretes e filtros salvos, e o plano Premium com todos os recursos incluindo busca por IA e alertas prioritários."
-      },
-      "reminders": {
-        "question": "Como configuro lembretes para leilões?",
-        "answer": "Acesse a página de detalhes do imóvel desejado e clique em \"Criar Lembrete\". Você pode escolher ser notificado por e-mail. É necessário ter o plano Standard ou superior."
-      },
-      "aiSearch": {
-        "question": "Como funciona a busca por IA?",
-        "answer": "Nossa busca inteligente permite que você descreva o imóvel desejado em linguagem natural. Por exemplo: \"apartamento 2 quartos em São Paulo até 200 mil\". O sistema interpreta sua busca e encontra os melhores resultados."
-      },
-      "cancel": {
-        "question": "Posso cancelar minha assinatura a qualquer momento?",
-        "answer": "Sim, você pode cancelar sua assinatura a qualquer momento através da página de Perfil. O acesso aos recursos premium continuará até o fim do período já pago."
+        "question": "Onde vejo os planos disponíveis?",
+        "answer": "Os planos e as condições de cada um ficam na página de planos, que é a única fonte dessas informações. <link>Ver planos</link>."
       },
       "contact": {
-        "question": "Como entro em contato com o suporte?",
-        "answer": "Você pode enviar uma solicitação através do formulário abaixo. Nossa equipe responderá no e-mail cadastrado em sua conta."
+        "question": "Como falo com o suporte?",
+        "answer": "Com uma conta confirmada, abra uma solicitação no formulário desta página. Você recebe um número de protocolo e uma confirmação por e-mail. Se não consegue entrar na conta, escreva para <strong>{email}</strong>.",
+        "noChat": "A equipe responde por e-mail, fora do produto. Não há chat."
+      },
+      "privacy": {
+        "question": "Como exerço meus direitos de privacidade?",
+        "answer": "Quem tem conta vê o que aceitou, pede a exportação dos dados e a exclusão da conta em <link>Privacidade e dados</link>. Sem acesso à conta, escreva para <strong>{email}</strong>."
       }
     },
+    "contact": {
+      "title": "Contato por e-mail",
+      "text": "Use este endereço se não conseguir entrar na conta. Quem tem conta confirmada deve preferir o formulário: ele gera um protocolo para acompanhar o pedido.",
+      "loading": "Carregando o e-mail de suporte",
+      "failed": "Não foi possível carregar o e-mail de suporte.",
+      "fallback": "o e-mail de suporte"
+    },
     "form": {
-      "heading": "Enviar solicitação",
-      "description": "Descreva seu problema ou dúvida e nossa equipe entrará em contato pelo e-mail da sua conta.",
+      "heading": "Abrir uma solicitação",
+      "visitor": {
+        "text": "Para abrir uma solicitação, entre na sua conta. Assim a equipe sabe quem você é e responde pelo e-mail da conta.",
+        "signIn": "Entrar",
+        "register": "Criar conta",
+        "noAccess": "Sem acesso à conta? Escreva para {email}."
+      },
+      "unconfirmed": {
+        "title": "Confirme seu e-mail para abrir uma solicitação",
+        "text": "Enviamos um link de confirmação para {email}. Abra o link e volte a esta página.",
+        "resend": "Reenviar e-mail de confirmação",
+        "resending": "Reenviando…",
+        "resent": "Enviamos um novo link para {email}.",
+        "hint": "Não achou? Olhe também a caixa de spam. Se o e-mail estiver errado, fale com a gente em {email}."
+      },
+      "checking": "Verificando sua conta",
+      "sessionError": {
+        "title": "Não conseguimos verificar sua conta",
+        "text": "Tente de novo. Enquanto isso, você pode escrever para {email}."
+      },
       "subject": "Assunto",
+      "subjectHelp": "De 3 a 200 caracteres.",
       "message": "Mensagem",
+      "messageHelp": "De 10 a 5.000 caracteres. Texto simples: nada é formatado.",
+      "errors": {
+        "summary": "Corrija os campos marcados para enviar.",
+        "subject": "O assunto precisa ter de 3 a 200 caracteres.",
+        "messageShort": "A mensagem precisa ter de 10 a 5.000 caracteres.",
+        "messageLong": "A mensagem pode ter no máximo 5.000 caracteres. Tire {count, plural, one {# caractere} other {# caracteres}}."
+      },
+      "consent": {
+        "label": "Permitir que a equipe de suporte veja meus dados no produto",
+        "note": "Opcional. Sem marcar, a equipe só vê o que você escrever neste formulário.",
+        "title": "O que isso permite, em palavras simples",
+        "readOnly": "A equipe só pode olhar, nunca alterar nada.",
+        "necessary": "Só vê o que for necessário para resolver esta solicitação.",
+        "whileOpen": "Só enquanto a solicitação estiver aberta, por no máximo 7 dias.",
+        "logged": "Cada consulta fica registrada.",
+        "withdraw": "Você pode retirar a permissão quando quiser, em “Minhas solicitações”, e o acesso acaba na hora."
+      },
       "submit": "Enviar solicitação",
       "submitting": "Enviando…",
-      "success": "Solicitação registrada. Seu protocolo é {protocol}. Enviamos a confirmação para o e-mail da sua conta.",
-      "successPending": "Solicitação registrada. Seu protocolo é {protocol}. A confirmação será enviada para o e-mail da sua conta em instantes."
+      "retry": "Tentar enviar de novo",
+      "wait": "Aguarde para enviar de novo",
+      "how": "A equipe responde por e-mail, para o endereço da sua conta. Não há chat nem resposta dentro do produto.",
+      "sendFailed": {
+        "title": "Não foi possível enviar agora",
+        "text": "Nada foi perdido: seus textos continuam aqui. Tente de novo em instantes."
+      },
+      "throttled": {
+        "title": "Muitas solicitações em pouco tempo",
+        "text": "Aguarde alguns minutos e tente novamente. Seus textos foram mantidos."
+      }
+    },
+    "sent": {
+      "heading": "Solicitação enviada",
+      "title": "Solicitação enviada",
+      "text": "Enviamos uma confirmação para {email}. Ela costuma chegar em poucos minutos; veja também a caixa de spam.",
+      "pendingHeading": "Solicitação registrada",
+      "pendingTitle": "Recebemos sua solicitação, mas o e-mail de confirmação ainda não saiu",
+      "pendingText": "Vamos tentar de novo sozinhos, e você não precisa reenviar nada. O protocolo abaixo já vale: guarde-o.",
+      "protocolLabel": "Número do protocolo",
+      "copy": "Copiar protocolo",
+      "copied": "Protocolo copiado.",
+      "copyFailed": "Não foi possível copiar. Selecione o número e copie.",
+      "copyTitle": "Cópia da sua mensagem",
+      "subject": "Assunto",
+      "message": "Mensagem",
+      "access": "Acesso da equipe aos seus dados",
+      "allowed": "Permitido. Você pode retirar a permissão a qualquer momento em “Minhas solicitações”.",
+      "notAllowed": "Não permitido. A equipe só vê o que você escreveu neste formulário.",
+      "seeMine": "Ver minhas solicitações",
+      "another": "Abrir outra solicitação"
+    },
+    "requests": {
+      "title": "Minhas solicitações",
+      "description": "Só você vê esta lista. Horário de Brasília.",
+      "columns": {
+        "protocol": "Protocolo",
+        "subject": "Assunto",
+        "createdAt": "Aberta em",
+        "status": "Status",
+        "access": "Acesso aos dados",
+        "action": "Ação"
+      },
+      "card": "Solicitação {protocol}",
+      "withdraw": "Retirar permissão",
+      "withdrawLabel": "Retirar permissão da solicitação {protocol}",
+      "none": "—",
+      "nothing": "Nada a retirar",
+      "range": "{from} a {to} de {total, plural, one {# solicitação} other {# solicitações}}",
+      "loading": "Carregando suas solicitações",
+      "failed": {
+        "title": "Não conseguimos carregar suas solicitações",
+        "text": "Tente de novo em instantes."
+      },
+      "empty": {
+        "title": "Você ainda não abriu nenhuma solicitação",
+        "text": "Quando abrir uma, ela aparece aqui com o protocolo, o status e a permissão de acesso aos seus dados.",
+        "action": "Abrir uma solicitação"
+      },
+      "dialog": {
+        "title": "Retirar a permissão de acesso aos seus dados?",
+        "text": "A equipe de suporte perde o acesso aos seus dados <strong>agora, na hora</strong>. Nada que ela já tenha visto é desfeito, mas ela não vê mais nada.",
+        "stays": "A solicitação continua aberta e a resposta continua chegando por e-mail.",
+        "again": "Para permitir o acesso de novo, abra uma nova solicitação.",
+        "confirm": "Retirar permissão",
+        "busy": "Retirando…",
+        "failedTitle": "Não foi possível retirar a permissão",
+        "failedText": "Nada foi alterado. Tente de novo; se continuar, escreva para {email}."
+      },
+      "withdrawn": "Permissão retirada. A equipe não tem mais acesso aos seus dados."
+    },
+    "status": {
+      "open": "Aberta",
+      "closed": "Encerrada"
+    },
+    "dataAccess": {
+      "allowed": "Permitido",
+      "not_given": "Não permitido",
+      "withdrawn": "Retirado"
     }
   },
   "plans": {
@@ -1282,5 +1433,296 @@
     "title": "Sua conta foi encerrada",
     "text": "Você saiu de todos os aparelhos. Apagamos seus dados pessoais em até 30 dias, exceto o que a lei manda guardar. Não enviaremos mais nenhum aviso.",
     "action": "Voltar ao início"
+  },
+  "requireAdmin": {
+    "title": "Acesso restrito",
+    "text": "Esta página é só para administradores.",
+    "home": "Voltar ao início"
+  },
+  "adminAccounts": {
+    "title": "Contas",
+    "summary": "Encontre uma conta para ver seus dados cadastrais e, se preciso, desativá-la ou reativá-la.",
+    "search": {
+      "label": "Buscar por nome ou e-mail",
+      "help": "Digite pelo menos 3 caracteres. Cada busca fica registrada.",
+      "tooShort": "Digite pelo menos 3 caracteres.",
+      "tooLong": "Use no máximo 100 caracteres.",
+      "submit": "Buscar",
+      "busy": "Buscando…"
+    },
+    "initial": {
+      "title": "Busque uma conta",
+      "text": "Digite parte do nome ou do e-mail. Nada é listado até você buscar."
+    },
+    "results": {
+      "region": "Resultados da busca",
+      "title": "Resultados para “{terms}”",
+      "count": "{shown} de {total, plural, one {# conta} other {# contas}}",
+      "caption": "Contas encontradas",
+      "columns": {
+        "name": "Nome",
+        "email": "E-mail",
+        "createdAt": "Criada em",
+        "status": "Status",
+        "action": "Ação"
+      },
+      "open": "Abrir conta",
+      "openLabel": "Abrir conta de {name}",
+      "createdOn": "Criada em <date></date>",
+      "range": "{from} a {to} de {total, plural, one {# conta} other {# contas}}",
+      "loading": "Buscando contas",
+      "failed": {
+        "title": "Não conseguimos buscar as contas",
+        "text": "Tente de novo em instantes."
+      },
+      "empty": {
+        "title": "Nenhuma conta encontrada para “{terms}”",
+        "text": "Confira a grafia. A busca olha o nome e o e-mail, em qualquer parte do texto."
+      }
+    },
+    "status": {
+      "active": "Ativa",
+      "deactivated": "Desativada",
+      "closed": "Encerrada"
+    },
+    "record": {
+      "back": "Voltar para a busca",
+      "pageTitle": "Conta",
+      "loading": "Carregando a conta",
+      "notFound": {
+        "title": "Conta não encontrada",
+        "text": "O endereço não existe ou foi digitado errado."
+      },
+      "failed": {
+        "title": "Não conseguimos carregar a conta"
+      },
+      "deactivate": "Desativar conta",
+      "reactivate": "Reativar conta",
+      "ownReason": "Você não pode desativar a conta com a qual está conectado.",
+      "ownSummary": "{email} · esta é a sua conta",
+      "closedReason": "Conta encerrada pelo titular: não há o que desativar nem reativar aqui.",
+      "deactivated": {
+        "title": "Conta desativada",
+        "text": "A pessoa não consegue entrar nem receber avisos. Nada foi apagado e as assinaturas continuam como estavam."
+      },
+      "closed": {
+        "title": "Conta encerrada pelo titular",
+        "text": "O encerramento e a exclusão dos dados seguem as regras de privacidade. Esta tela só mostra o registro."
+      },
+      "privacy": "<strong>Dados dos clientes nunca aparecem aqui.</strong> Esta tela mostra só o cadastro da conta. Clientes, jornadas, favoritos, filtros, lembretes e simulações ficam fora, e só se abrem com a permissão da pessoa numa solicitação de suporte. Cada busca e cada conta aberta fica registrada.",
+      "dataTitle": "Dados da conta",
+      "dataDescription": "Somente leitura. Nome, e-mail, perfis, escritórios e plano mudam só pelos fluxos próprios.",
+      "name": "Nome",
+      "email": "E-mail",
+      "phone": "Telefone",
+      "createdAt": "Criada em",
+      "signInMethods": "Formas de entrar",
+      "emailConfirmed": "E-mail confirmado",
+      "status": "Status",
+      "personasLabel": "Perfis (personas)",
+      "offices": "Escritórios",
+      "plan": "Plano e assinatura",
+      "methods": {
+        "password": "E-mail e senha",
+        "google": "Google"
+      },
+      "personas": {
+        "searcher": "Buscador",
+        "advisor": "Assessor",
+        "investor": "Investidor",
+        "self_advised": "Autoassessorado"
+      },
+      "none": "Nenhum",
+      "noPlan": "Sem plano",
+      "planValue": "{name} · {status}",
+      "subscription": {
+        "PENDING": "Pagamento em confirmação",
+        "ACTIVE": "Assinatura ativa",
+        "PAST_DUE": "Pagamento pendente",
+        "CANCELING": "Cancelamento agendado",
+        "LAPSED": "Assinatura vencida"
+      }
+    },
+    "history": {
+      "title": "Histórico de desativações e reativações",
+      "description": "Mais recente primeiro. Horário de Brasília.",
+      "empty": "Esta conta nunca foi desativada.",
+      "deactivated": "Desativada",
+      "reactivated": "Reativada",
+      "by": "por <strong>{name}</strong>",
+      "unknownAdmin": "administrador não identificado",
+      "reason": "Motivo:",
+      "note": "Observação:",
+      "reasonRemoved": "Motivo removido quando a conta foi excluída.",
+      "noteRemoved": "Observação removida quando a conta foi excluída."
+    },
+    "deactivate": {
+      "title": "Desativar a conta de {name}?",
+      "lead": "Você vai desativar esta conta:",
+      "consequences": {
+        "signIn": "A pessoa não consegue entrar por nenhum método, e as sessões abertas são recusadas na próxima requisição.",
+        "notices": "Ela deixa de receber avisos, e os lembretes pendentes não são enviados.",
+        "kept": "Nada é apagado: dados, escritórios e histórico ficam como estão. A assinatura não é cancelada.",
+        "reversible": "Dá para reativar depois. O e-mail continua dela e não serve para outra conta."
+      },
+      "field": "Motivo (obrigatório)",
+      "help": "De 3 a 500 caracteres. Fica no histórico da conta. Não escreva dados de outras pessoas.",
+      "invalid": "Informe o motivo, de 3 a 500 caracteres.",
+      "confirm": "Desativar conta",
+      "busy": "Desativando…",
+      "failedTitle": "Não foi possível desativar a conta",
+      "failedText": "Nada foi alterado. Tente de novo.",
+      "done": "Conta desativada. O histórico foi atualizado."
+    },
+    "reactivate": {
+      "title": "Reativar a conta de {name}?",
+      "consequences": {
+        "signIn": "A pessoa volta a entrar, e os vínculos com escritórios voltam como estavam.",
+        "reminders": "Lembretes que venceram durante a desativação não são enviados com atraso."
+      },
+      "field": "Observação (opcional)",
+      "help": "Até 500 caracteres. Fica no histórico da conta. Não escreva dados de outras pessoas.",
+      "invalid": "A observação pode ter no máximo 500 caracteres.",
+      "confirm": "Reativar conta",
+      "busy": "Reativando…",
+      "failedTitle": "Não foi possível reativar a conta",
+      "failedText": "Nada foi alterado. Tente de novo.",
+      "done": "Conta reativada. O histórico foi atualizado."
+    }
+  },
+  "adminSupport": {
+    "queue": {
+      "title": "Solicitações de suporte",
+      "summary": "Veja as solicitações, abra o acesso aos dados quando a pessoa permitiu e encerre as que foram resolvidas. As respostas vão por e-mail, fora do produto.",
+      "heading": "Solicitações",
+      "zone": "Horário de Brasília.",
+      "filter": {
+        "label": "Filtrar por status",
+        "open": "Abertas",
+        "closed": "Encerradas",
+        "all": "Todas"
+      },
+      "caption": "Solicitações de suporte",
+      "columns": {
+        "protocol": "Protocolo",
+        "requester": "Solicitante",
+        "subject": "Assunto",
+        "createdAt": "Aberta em",
+        "status": "Status",
+        "access": "Acesso aos dados"
+      },
+      "card": "Solicitação {protocol}",
+      "requester": "{name} · {email}",
+      "range": "{from} a {to} de {total, plural, one {# solicitação} other {# solicitações}}",
+      "loading": "Carregando solicitações",
+      "failed": {
+        "title": "Não conseguimos carregar as solicitações",
+        "text": "Tente de novo em instantes."
+      },
+      "empty": {
+        "open": {
+          "title": "Nenhuma solicitação aberta",
+          "text": "Quando alguém abrir uma, ela aparece aqui. Veja também as encerradas."
+        },
+        "closed": {
+          "title": "Nenhuma solicitação encerrada",
+          "text": "Veja também as abertas."
+        },
+        "all": {
+          "title": "Nenhuma solicitação",
+          "text": "Quando alguém abrir uma, ela aparece aqui."
+        }
+      },
+      "seeAll": "Ver todas"
+    },
+    "request": {
+      "back": "Voltar para a lista",
+      "pageTitle": "Solicitação",
+      "loading": "Carregando a solicitação",
+      "notFound": {
+        "title": "Solicitação não encontrada",
+        "text": "O protocolo não existe ou foi digitado errado."
+      },
+      "failed": {
+        "title": "Não conseguimos carregar a solicitação"
+      },
+      "openedAt": "Aberta em <date></date>",
+      "message": "Mensagem",
+      "subject": "Assunto",
+      "plainNote": "Texto exibido exatamente como foi escrito: nada é interpretado como formatação ou código.",
+      "requester": "Solicitante",
+      "name": "Nome",
+      "email": "E-mail",
+      "replyNote": "A resposta é enviada por e-mail, fora do produto."
+    },
+    "access": {
+      "title": "Acesso aos dados",
+      "openButton": "Abrir acesso aos dados",
+      "allowed": "A pessoa permitiu que a equipe veja os dados do produto necessários para resolver esta solicitação.",
+      "facts": {
+        "readOnly": "Somente leitura: nada pode ser alterado.",
+        "limit": "Vale por 7 dias, no máximo, ou até a solicitação ser encerrada ou a permissão retirada.",
+        "logged": "Cada leitura fica registrada com o seu nome."
+      },
+      "notGiven": "O solicitante não marcou a permissão ao abrir a solicitação. Sem ela, não há como abrir acesso aos dados.",
+      "closed": {
+        "title": "Solicitação encerrada",
+        "textBy": "Encerrada por {name} em <date></date>. Qualquer acesso aos dados terminou junto.",
+        "text": "Encerrada em <date></date>. Qualquer acesso aos dados terminou junto."
+      },
+      "withdrawn": {
+        "title": "Permissão retirada",
+        "text": "O solicitante retirou a permissão em <date></date>. Qualquer acesso que estivesse aberto terminou na hora."
+      },
+      "own": {
+        "title": "Acesso aberto por você",
+        "text": "Válido até <date></date> (7 dias). Termina antes se a pessoa retirar a permissão ou se você encerrar a solicitação."
+      },
+      "other": {
+        "title": "Acesso aberto por {name}",
+        "unknown": "outro administrador",
+        "text": "Aberto em <opened></opened>, válido até <expires></expires>. Só um acesso pode estar aberto por solicitação."
+      },
+      "blocked": {
+        "closed": "A solicitação está encerrada.",
+        "notGiven": "A pessoa não permitiu o acesso aos dados.",
+        "withdrawn": "A pessoa retirou a permissão.",
+        "other": "Outro administrador já abriu um acesso.",
+        "own": "O acesso já está aberto."
+      }
+    },
+    "dialogSummary": "{subject} · {name}",
+    "open": {
+      "title": "Abrir acesso aos dados de {name}?",
+      "consequences": {
+        "readOnly": "Somente leitura, e só o necessário para resolver esta solicitação.",
+        "limit": "Vale por 7 dias, no máximo. Termina antes se a pessoa retirar a permissão ou se a solicitação for encerrada.",
+        "logged": "Cada leitura fica registrada com o seu nome e o horário."
+      },
+      "confirm": "Abrir acesso",
+      "busy": "Abrindo…",
+      "failedTitle": "Não foi possível abrir o acesso",
+      "failedText": "Nada foi alterado. Tente de novo.",
+      "refused": "O acesso não pode ser aberto agora: confira a situação atual da solicitação.",
+      "done": "Acesso aberto até {date}."
+    },
+    "end": {
+      "title": "Encerrar",
+      "text": "Encerre quando a resposta já foi dada por e-mail. Isso termina qualquer acesso aos dados ligado a ela.",
+      "button": "Encerrar solicitação",
+      "done": "Esta solicitação já foi encerrada e não pode ser reaberta."
+    },
+    "close": {
+      "title": "Encerrar a solicitação {protocol}?",
+      "consequences": {
+        "access": "Qualquer acesso aos dados aberto para ela termina agora, na hora.",
+        "final": "Não dá para reabrir. Se a pessoa precisar de novo, ela abre outra solicitação.",
+        "noMail": "Nenhum e-mail é enviado por este botão. A resposta continua sendo por e-mail, fora do produto."
+      },
+      "confirm": "Encerrar solicitação",
+      "busy": "Encerrando…",
+      "failedTitle": "Não foi possível encerrar",
+      "failedText": "Nada foi alterado. Tente de novo."
+    }
   }
 }

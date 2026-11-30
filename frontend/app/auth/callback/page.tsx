@@ -35,6 +35,9 @@ type Stage =
 // trades it for the session through the BFF (POST /api/auth/google/exchange). For a person with
 // no account yet it then asks for the terms (frame 4): "Criar conta" completes the sign-up
 // (POST /api/auth/google/complete), "Cancelar" discards the waiting Google profile.
+/** The refusals the sign-in page words itself. */
+const SAID_AT_SIGN_IN = new Set(['GOOGLE_EMAIL_NOT_VERIFIED', 'ACCOUNT_DEACTIVATED']);
+
 interface TermsStepProps {
   email: string;
   displayName: string | null;
@@ -43,6 +46,8 @@ interface TermsStepProps {
   onSignedIn: () => Promise<void>;
   onDeclined: () => void;
   onExpired: () => void;
+  /** SPEC-009 BR-009-20: the address belongs to a deactivated account. */
+  onDeactivated: () => void;
   onFailed: (error?: unknown) => void;
 }
 
@@ -56,6 +61,7 @@ function TermsStep({
   onSignedIn,
   onDeclined,
   onExpired,
+  onDeactivated,
   onFailed,
 }: TermsStepProps) {
   const t = useTranslations('authCallback');
@@ -90,6 +96,8 @@ function TermsStep({
         setSubmitting(false);
       } else if (error.code === 'INVALID_GOOGLE_CODE') {
         onExpired();
+      } else if (error.code === 'ACCOUNT_DEACTIVATED') {
+        onDeactivated();
       } else {
         onFailed();
       }
@@ -234,8 +242,9 @@ function AuthCallbackContent() {
       });
       if (!response.ok) {
         const error = await readApiError(response);
-        // BR-001-08 has its own message on the login page (frame 2.4); any other refusal is frame 4.3
-        if (error.code === 'GOOGLE_EMAIL_NOT_VERIFIED') {
+        // BR-001-08 and SPEC-009 BR-009-20 have their own message on the login page; any other
+        // refusal is frame 4.3
+        if (SAID_AT_SIGN_IN.has(error.code)) {
           router.replace(`/login?error=${encodeURIComponent(error.code)}`);
         } else {
           setStage({ name: 'error' });
@@ -272,6 +281,7 @@ function AuthCallbackContent() {
         onSignedIn={signedIn}
         onDeclined={() => setStage({ name: 'declined' })}
         onExpired={() => setStage({ name: 'expired' })}
+        onDeactivated={() => router.replace('/login?error=ACCOUNT_DEACTIVATED')}
         onFailed={fail}
       />
     );
