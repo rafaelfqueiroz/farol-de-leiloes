@@ -117,7 +117,7 @@ describe('JwtStrategy.validate', () => {
     );
   });
 
-  it.each(['deactivated', 'closed', 'pending'])(
+  it.each(['closed', 'pending'])(
     'BR-001-16: refuses a session of a %s account on its next request',
     async (status) => {
       await expect(build({ ...base, status }).validate(payload)).rejects.toEqual(
@@ -125,6 +125,36 @@ describe('JwtStrategy.validate', () => {
       );
     },
   );
+
+  describe('SPEC-009 BR-009-20: a refused session of a deactivated account says why', () => {
+    const deactivated = new DomainError('UNAUTHENTICATED', { reason: 'ACCOUNT_DEACTIVATED' });
+
+    it.each<[string, boolean, number]>([
+      ['the deactivation revoked the session', false, 0],
+      ['only the credential version moved (the revocation failed)', true, 0],
+      ['only the status is deactivated', true, 1],
+    ])('when %s', async (_label, sessionActive, sessionVersion) => {
+      const strategy = build(
+        { ...base, status: 'deactivated', credentialVersion: 1 },
+        undefined,
+        sessionActive,
+        sessionVersion,
+      );
+
+      await expect(strategy.validate(payload)).rejects.toEqual(deactivated);
+    });
+
+    it.each(['active', 'closed', 'pending', undefined])(
+      'and says nothing for a revoked session of a %s account',
+      async (status) => {
+        const strategy = build({ ...base, status }, undefined, false);
+
+        await expect(strategy.validate(payload)).rejects.toEqual(
+          new DomainError('UNAUTHENTICATED'),
+        );
+      },
+    );
+  });
 
   it('treats an account with no status as active (AR-28)', async () => {
     await expect(build({ ...base, status: undefined }).validate(payload)).resolves.toMatchObject({

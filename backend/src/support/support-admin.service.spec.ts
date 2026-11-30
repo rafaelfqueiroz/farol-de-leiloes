@@ -24,11 +24,12 @@ const notAdmin = { accountId: REQUESTER, isAdmin: false } as unknown as AccessCo
 
 class FakeGrants implements Pick<
   SupportGrantService,
-  'open' | 'ownGrantFor' | 'endForSupportRequest'
+  'open' | 'ownGrantFor' | 'otherGrantHolderFor' | 'endForSupportRequest'
 > {
   readonly opened: string[] = [];
   readonly ended: Array<[string, SupportGrantEndReason]> = [];
   own: OpenedGrant | null = null;
+  other: Awaited<ReturnType<SupportGrantService['otherGrantHolderFor']>> = null;
 
   open: SupportGrantService['open'] = (_ctx, supportRequestId) => {
     this.opened.push(supportRequestId);
@@ -42,6 +43,9 @@ class FakeGrants implements Pick<
   };
 
   ownGrantFor: SupportGrantService['ownGrantFor'] = () => Promise.resolve(this.own);
+
+  otherGrantHolderFor: SupportGrantService['otherGrantHolderFor'] = () =>
+    Promise.resolve(this.other);
 
   endForSupportRequest: SupportGrantService['endForSupportRequest'] = (id, reason) => {
     this.ended.push([id, reason]);
@@ -118,6 +122,48 @@ describe('the queue and one request (BR-009-10, BR-009-12)', () => {
     const closed = await service.list(admin, { page: 1, pageSize: 20, status: 'closed' });
 
     expect([all.total, closed.total]).toEqual([1, 0]);
+    // BR-009-10: the team answers by email, so each row says who sent it
+    expect({ ...all.items[0]?.requester }).toEqual({
+      name: 'Pessoa Ficticia',
+      email: 'pessoa@example.test',
+    });
+  });
+
+  it('names no requester for a row whose account is gone', async () => {
+    const { service, users } = await setup();
+    users.accounts.clear();
+
+    const all = await service.list(admin, { page: 1, pageSize: 20 });
+
+    expect({ ...all.items[0]?.requester }).toEqual({ name: null, email: null });
+  });
+
+  it('BR-009-12: names the holder of another admin’s grant and its instants, never a grant id, and who closed it', async () => {
+    const { service, users, grants, id } = await setup();
+    const colleague = '64b7f0000000000000000c01';
+    users.seed({
+      _id: colleague,
+      email: 'colega@example.test',
+      name: 'Colega Ficticio',
+      providers: ['local'],
+      createdAt: OPENED,
+      updatedAt: OPENED,
+    });
+    grants.other = { adminUserId: colleague, openedAt: OPENED, expiresAt: OPENED };
+
+    const detail = await service.detail(admin, id);
+
+    expect({ ...detail.otherGrant }).toEqual({
+      adminName: 'Colega Ficticio',
+      openedAt: OPENED,
+      expiresAt: OPENED,
+    });
+    expect(detail.grant).toBeNull();
+    expect(detail.closedByName).toBeNull(); // still open
+
+    const closed = await service.close({ ...admin, accountId: colleague } as AccessContext, id);
+
+    expect(closed.closedByName).toBe('Colega Ficticio');
   });
 
   it('shows the message as typed, the requester’s name and email and this admin’s grant, by an id in any case', async () => {

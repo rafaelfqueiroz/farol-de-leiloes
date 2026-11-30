@@ -293,6 +293,45 @@ describe('SupportGrantService (SPEC-002 BR-002-23..BR-002-26)', () => {
     });
   });
 
+  describe('otherGrantHolderFor (SPEC-009 BR-009-12, frame b8 of #9)', () => {
+    it('names another active admin’s holder and instants, with no grant id and nothing of the requester', async () => {
+      await service.open(admin, REQUEST);
+
+      expect(await service.otherGrantHolderFor(otherAdmin, REQUEST.toUpperCase())).toEqual({
+        adminUserId: ADMIN,
+        openedAt: clock.now(),
+        expiresAt: new Date(clock.now().getTime() + 7 * DAY),
+      });
+    });
+
+    it('is null for the holder, with no grant, for a malformed id and without the admin capability', async () => {
+      expect(await service.otherGrantHolderFor(otherAdmin, REQUEST)).toBeNull();
+      await service.open(admin, REQUEST);
+
+      expect(await service.otherGrantHolderFor(admin, REQUEST)).toBeNull();
+      expect(await service.otherGrantHolderFor(otherAdmin, 'x')).toBeNull();
+      const member = await anAccessContext(REQUESTER, {});
+      expect(await service.otherGrantHolderFor(member, REQUEST)).toBeNull();
+    });
+
+    it.each([
+      ['expired', () => clock.advance(7 * DAY)],
+      ['its permission was withdrawn', () => requests.set(shared({ dataAccessAllowed: false }))],
+      ['its request is closed', () => requests.set(shared({ open: false }))],
+      ['its request is gone', () => requests.requests.clear()],
+      [
+        'its holder is deactivated',
+        () => accounts.set(ADMIN, { isAdmin: true, status: 'deactivated' }),
+      ],
+    ])('is null when %s, and changes no grant', async (_label, change) => {
+      await service.open(admin, REQUEST);
+      change();
+
+      expect(await service.otherGrantHolderFor(otherAdmin, REQUEST)).toBeNull();
+      expect(grants.rows[0]?.status).toBe('open');
+    });
+  });
+
   describe('contextForRead (BR-002-25, BR-002-26)', () => {
     it('builds the requester’s current context, read-only, for the grant’s admin', async () => {
       const { id } = await service.open(admin, REQUEST);

@@ -12,6 +12,20 @@ import { credentialVersionOf } from '../../users/domain/credential-version.js';
 import { isAccountActive } from '../../users/user-account.js';
 import { hashUserId } from '../../common/observability/user-hash.js';
 
+/**
+ * SPEC-009 BR-009-20 (point 9 of the approved frames, #9): a refused session of a DEACTIVATED
+ * account says so, so the web app can tell the person at the sign-in page instead of "your session
+ * expired". The answer stays 401 UNAUTHENTICATED, with the reason in the context (an enum value,
+ * AR-40). Only a token this API signed for the account gets here (passport verified it before), so
+ * it tells nothing to someone who never signed in to it. Every other refusal, a closed or pending
+ * account included, says nothing (BR-001-16).
+ */
+function refusalOf(account: { readonly status?: string | null } | null): DomainError {
+  return account?.status === 'deactivated'
+    ? new DomainError('UNAUTHENTICATED', { reason: 'ACCOUNT_DEACTIVATED' })
+    : new DomainError('UNAUTHENTICATED');
+}
+
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   private readonly logger = new Logger(JwtStrategy.name);
@@ -48,7 +62,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     const sessionVersion = await this.sessions.activeCredentialVersion(payload.jti, payload.sub);
     if (sessionVersion === null) {
       this.logger.warn('JWT validation - session not active');
-      throw new DomainError('UNAUTHENTICATED');
+      throw refusalOf(await this.usersService.findById(payload.sub));
     }
 
     const user = await this.usersService.findById(payload.sub);
@@ -64,13 +78,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     // live session on the account. A missing version is 0 on both sides.
     if (sessionVersion !== credentialVersionOf(user)) {
       this.logger.warn('JWT validation - session predates a credential change');
-      throw new DomainError('UNAUTHENTICATED');
+      throw refusalOf(user);
     }
     // BR-001-16: a deactivated or closed account is refused on its next request. An account
     // without a status predates the field and is active (AR-28).
     if (!isAccountActive(user)) {
       this.logger.warn('JWT validation - account not active');
-      throw new DomainError('UNAUTHENTICATED');
+      throw refusalOf(user);
     }
     // BR-001-17 / DL-001-01: the session proves who, nothing else. Role and plan are read from
     // the database on each request, never from the token; SPEC-002 / SPEC-012 replace them.

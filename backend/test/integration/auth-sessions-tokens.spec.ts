@@ -572,7 +572,11 @@ describe('SPEC-001 sessions, tokens and sign-in (integration)', () => {
       expect(attempt.body).toEqual({ code: 'ACCOUNT_DEACTIVATED', context: {} });
       const wrong = await signIn(email, 'a wrong password').expect(401);
       expect(wrong.body).toEqual({ code: 'INVALID_CREDENTIALS', context: {} });
-      await me(accessToken).expect(401);
+      const refused = await me(accessToken).expect(401);
+      expect(refused.body).toEqual({
+        code: 'UNAUTHENTICATED',
+        context: { reason: 'ACCOUNT_DEACTIVATED' },
+      });
     });
 
     it('BR-001-16: a closed account is refused the same way, and an account with no status is active', async () => {

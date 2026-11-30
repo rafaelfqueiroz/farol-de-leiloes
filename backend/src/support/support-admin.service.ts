@@ -13,11 +13,11 @@ import { type PageRequest, type Paginated, paginated } from '../common/paginatio
 import { Clock } from '../common/clock/clock.js';
 import { UsersService } from '../users/users.service.js';
 import type { SupportRequestStatus } from './domain/support-request.js';
-import { SupportRequestAdminDetailDto } from './dto/support-admin-response.dto.js';
 import {
-  type SupportRequestRecord,
-  SupportRequestsRepository,
-} from './support-requests.repository.js';
+  SupportRequestAdminDetailDto,
+  SupportRequestAdminSummaryDto,
+} from './dto/support-admin-response.dto.js';
+import { SupportRequestsRepository } from './support-requests.repository.js';
 
 /** The request's id in its one spelling; a malformed one is the same NOT_FOUND as a missing one (AR-14). */
 function requestId(requested: string): string {
@@ -39,33 +39,62 @@ export class SupportAdminService {
     private readonly clock: Clock, // AR-24
   ) {}
 
-  /** BR-009-12: the support queue, newest first (AR-35), optionally one status. */
+  /** BR-009-12: the support queue, newest first (AR-35), optionally one status, with who sent each. */
   async list(
     admin: AccessContext,
     query: PageRequest & { readonly status?: SupportRequestStatus },
-  ): Promise<Paginated<SupportRequestRecord>> {
+  ): Promise<Paginated<SupportRequestAdminSummaryDto>> {
     assertAdmin(admin);
     const { items, total } = await this.requests.pageAcrossAccounts(
       query.status ? { status: query.status } : {},
       query,
     );
-    return paginated(items, total, query);
+    const requesters = await this.users.contactsOf(items.map((item) => item.userId.toHexString()));
+    return paginated(
+      items.map(
+        (item) =>
+          new SupportRequestAdminSummaryDto(
+            item,
+            requesters.get(item.userId.toHexString()) ?? null,
+          ),
+      ),
+      total,
+      query,
+    );
   }
 
-  /** One request, the requester's name and email, and the grant THIS admin holds on it (null if none). */
+  /**
+   * One request, the requester's name and email, the grant THIS admin holds on it (null if none), who
+   * holds one that stands in the way, and who closed it.
+   */
   async detail(admin: AccessContext, requested: string): Promise<SupportRequestAdminDetailDto> {
     assertAdmin(admin);
     const id = requestId(requested);
     const request = await this.requests.findByIdAcrossAccounts(id);
     if (!request) throw new DomainError('NOT_FOUND'); // a malformed id is the same
-    const [requester, grant] = await Promise.all([
+    const [requester, grant, other] = await Promise.all([
       this.users.findById(request.userId.toHexString()),
       this.grants.ownGrantFor(admin, id),
+      this.grants.otherGrantHolderFor(admin, id),
     ]);
+    const closedBy = request.closedBy?.toHexString();
+    const adminNames = await this.users.namesOf(
+      [other?.adminUserId, closedBy].filter((value) => value !== undefined),
+    );
     return new SupportRequestAdminDetailDto(
       request,
       requester ? { name: requester.name, email: requester.email } : null,
-      grant,
+      {
+        grant,
+        otherGrant: other
+          ? {
+              adminName: adminNames.get(other.adminUserId) ?? null,
+              openedAt: other.openedAt,
+              expiresAt: other.expiresAt,
+            }
+          : null,
+        closedByName: (closedBy && adminNames.get(closedBy)) || null,
+      },
     );
   }
 
