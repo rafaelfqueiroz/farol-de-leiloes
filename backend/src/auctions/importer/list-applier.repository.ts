@@ -12,7 +12,7 @@ import type {
   StoredListState,
 } from '../domain/list-diff.js';
 import type { PhaseModality } from '../domain/modality.js';
-import { roundOfList } from '../domain/rounds.js';
+import { roundBefore, roundOfList } from '../domain/rounds.js';
 import { AuctionEntity, AuctionDocument, type StoredRound } from '../schemas/auction.schema.js';
 import { activeAuctionFilter } from '../utils/auction-filters.js';
 
@@ -52,6 +52,8 @@ export class ListApplierRepository {
     return new Map(
       docs.map((doc) => {
         const phase = doc.currentPhase ? fromStoredPhase(doc.currentPhase) : null;
+        const rounds = (doc.rounds ?? []).map(fromStoredRound);
+        const listRound = roundOfList(rounds, generatedOn);
         const state: StoredListState = {
           title: doc.title ?? null,
           address: doc.address ?? {},
@@ -62,7 +64,8 @@ export class ListApplierRepository {
           available: doc.available ?? true,
           modality: phase?.modality ?? null,
           minimumPrice: phase?.minimumPrice ?? null,
-          listRound: roundOfList((doc.rounds ?? []).map(fromStoredRound), generatedOn),
+          listRound,
+          previousRound: listRound === null ? null : roundBefore(rounds, listRound),
           phaseCount: doc.phases?.length ?? 0,
           detailsCollected: doc.detailsCollectedAt != null,
           staleRounds: roundsAreStale(doc.rounds, now),
@@ -286,16 +289,11 @@ function updateOps(
     // list price (BR-004-07: a replay finds both or neither). Guarded by the round being there:
     // if it is not, nothing is written and the next list sees the difference again.
     const { round } = diff.price;
-    const guard = round === undefined ? {} : { 'rounds.label': round.label };
-    const override =
-      round === undefined ? {} : { arrayFilters: [{ 'current.label': round.label }] };
-    const write = (set: Record<string, unknown>) => {
-      if (round === undefined) return { $set: set };
-      const path = 'rounds.$[current].listPrice';
-      return round.listPrice === null
-        ? { $set: set, $unset: { [path]: '' } }
-        : { $set: { ...set, [path]: toDecimal128OrNull(round.listPrice) } };
-    };
+    const guard = round === undefined ? {} : { 'rounds.label': round };
+    const override = round === undefined ? {} : { arrayFilters: [{ 'current.label': round }] };
+    const write = (set: Record<string, unknown>) => ({
+      $set: round === undefined ? set : { ...set, 'rounds.$[current].listPrice': price },
+    });
     if (diff.phaseCount > 0) {
       // The last phase follows the list price, as the current one does (the scraper writes them
       // back together). Guarded by the phase count that was read: the scraper rewrites `phases`

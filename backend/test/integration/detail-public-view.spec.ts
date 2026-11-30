@@ -121,6 +121,11 @@ describe('the public view after the detail collection (integration)', () => {
       ]);
       expect(await view()).toMatchObject({ currentMinimumPrice: '150000.00' });
       expect(await entriesOf(h, CODE, 'DETAILS')).toEqual([]);
+      // The API's dates are the rounds', the kept 1st auction's included, not only the page's.
+      expect((await view()).currentPhase?.phaseDates).toEqual([
+        new Date('2026-11-30T13:00:00.000Z'),
+        new Date('2026-12-09T13:00:00.000Z'),
+      ]);
     });
 
     it('replaces the label a backfill guessed (a 2nd date stored as the 1st) with the page’s', async () => {
@@ -157,6 +162,38 @@ describe('the public view after the detail collection (integration)', () => {
   // BR-004-06, DL-004-01: the daily list is authoritative for price. A change of its figure is the
   // price of the round current when that list is applied; DL-004-07: only that round, and an
   // unchanged figure never overrides what the page said of a round.
+  describe('a list price held on a guessed backfill label (BR-004-06, DL-004-01)', () => {
+    it('follows the auction to its numbered round when the page dates only the 2nd', async () => {
+      await runDay(h, MON, csvList(MON, [sfi()]), { env: { SCRAPER_ENABLED: 'false' } });
+      await h.kit.auctionModel.updateOne(
+        { code: CODE },
+        {
+          $set: {
+            rounds: [
+              {
+                label: '1º Leilão',
+                minimumPrice: null,
+                date: new Date('2026-12-09T13:00:00.000Z'),
+              },
+            ],
+          },
+        },
+      );
+      h.caixa.serveDetailPage(pageUrl(CODE), sfiPage([undefined, SECOND_DATE]));
+
+      // The same day: the list changes the price, then the page is collected.
+      await runDay(h, TUE, csvList(TUE, [sfi('100.000,00')]));
+
+      expect(await rounds()).toEqual([
+        { label: '2º Leilão', price: '120500.50', date: '2026-12-09T13:00:00.000Z' },
+      ]);
+      expect(await view()).toMatchObject({
+        currentMinimumPrice: '100000.00',
+        currentPhase: { minimumPrice: '100000.00' },
+      });
+    });
+  });
+
   describe('a list price change after the rounds were collected', () => {
     const NEXT_DAY_AFTER_FIRST = '2026-12-01'; // the day after the 1st auction of FIRST_DATE
     const bidding = (price: string): ListedProperty => ({
@@ -216,22 +253,38 @@ describe('the public view after the detail collection (integration)', () => {
       expect(await priceEntries()).toEqual([['LIST', 'PRICE_DROPPED', '100000.00', '90000.00']]);
     });
 
-    it('is not reverted by a page that still shows the old price, and ends when the page agrees', async () => {
+    it('stands over a stale page, an agreeing one, and a later return to the old figure', async () => {
       await collectedAt100000();
+      const dayOf = async (day: string, page: string, listed = '90.000,00') => {
+        h.caixa.serveDetailPage(pageUrl(CODE), biddingPage(page));
+        await runDay(h, day, csvList(day, [bidding(listed)]), { env: DAILY });
+        expect(await view()).toMatchObject({ currentMinimumPrice: '90000.00' });
+      };
 
       // The same day's pass reads the page again: it still says 100 000.
-      await runDay(h, TUE, csvList(TUE, [bidding('90.000,00')]), { env: DAILY });
-
-      expect(await view()).toMatchObject({ currentMinimumPrice: '90000.00' });
+      await dayOf(TUE, '100.000,00');
       expect(await storedPrices()).toEqual([['100000.00', '90000.00']]);
+      // The page agrees...
+      await dayOf('2026-11-25', '90.000,00');
+      // ... and later shows the old figure again, while the list never changed (DL-004-01).
+      await dayOf('2026-11-26', '100.000,00');
 
-      h.caixa.serveDetailPage(pageUrl(CODE), biddingPage('90.000,00'));
-      await runDay(h, '2026-11-25', csvList('2026-11-25', [bidding('90.000,00')]), { env: DAILY });
-
-      expect(await view()).toMatchObject({ currentMinimumPrice: '90000.00' });
-      expect(await storedPrices()).toEqual([['90000.00', null]]);
-      // Told once, by the list: neither collection added or reverted it.
+      expect(await storedPrices()).toEqual([['100000.00', '90000.00']]);
+      // Told once, by the list: no collection added or reverted it.
       expect(await priceEntries()).toEqual([['LIST', 'PRICE_DROPPED', '100000.00', '90000.00']]);
+    });
+
+    it('holds a change that lands on the page’s own figure against a later page', async () => {
+      // The page says 100 000 while the list says 150 000: an unchanged figure, the page's shows.
+      h.caixa.serveDetailPage(pageUrl(CODE), biddingPage('100.000,00'));
+      await runDay(h, MON, csvList(MON, [bidding('150.000,00')]), { env: DAILY });
+      await runDay(h, TUE, csvList(TUE, [bidding('100.000,00')]), { env: NOT_COLLECTED });
+      h.caixa.serveDetailPage(pageUrl(CODE), biddingPage('150.000,00'));
+
+      await runDay(h, '2026-11-25', csvList('2026-11-25', [bidding('100.000,00')]), { env: DAILY });
+
+      expect(await view()).toMatchObject({ currentMinimumPrice: '100000.00' });
+      expect(await priceEntries()).toEqual([]);
     });
 
     it('never reaches the next round, and the clock compares with the price that was shown', async () => {
@@ -265,6 +318,30 @@ describe('the public view after the detail collection (integration)', () => {
 
       expect(await view()).toMatchObject({ currentMinimumPrice: '120500.50' });
       expect(await priceEntries()).toEqual([['CLOCK', 'PRICE_DROPPED', '150000.00', '120500.50']]);
+    });
+
+    it('records the drop itself when the round before had no price for the clock', async () => {
+      // The page prices only the 2nd auction: the list's 150 000 is what shows during the 1st.
+      h.caixa.serveDetailPage(
+        pageUrl(CODE),
+        detailPage({
+          sfiDates: [FIRST_DATE, SECOND_DATE],
+          firstPrice: '-',
+          secondPrice: '120.500,50',
+          photos: [],
+          edital: null,
+          matricula: null,
+        }),
+      );
+      await runDay(h, MON, csvList(MON, [sfi()]));
+      expect(await view()).toMatchObject({ currentMinimumPrice: '150000.00' });
+
+      await runDay(h, NEXT_DAY_AFTER_FIRST, csvList(NEXT_DAY_AFTER_FIRST, [sfi('120.500,50')]), {
+        env: NOT_COLLECTED,
+      });
+
+      expect(await view()).toMatchObject({ currentMinimumPrice: '120500.50' });
+      expect(await priceEntries()).toEqual([['LIST', 'PRICE_DROPPED', '150000.00', '120500.50']]);
     });
 
     it.each([

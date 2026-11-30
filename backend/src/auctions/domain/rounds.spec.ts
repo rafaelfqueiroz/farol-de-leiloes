@@ -9,7 +9,7 @@ import {
   discountPercent,
   type Round,
   keepKnownRounds,
-  listPriceFor,
+  roundBefore,
   roundOfList,
   roundPrice,
   roundsFromPhaseDates,
@@ -282,38 +282,56 @@ describe('the list’s later price of a round (BR-004-06, DL-004-01)', () => {
     ).toEqual(d('90'));
   });
 
-  it('is held only when the page states another figure, or none', () => {
-    expect(listPriceFor(collected, d('90'))).toEqual(d('90'));
-    expect(listPriceFor(collected, d('100.00'))).toBeNull();
-    expect(listPriceFor({ ...collected, minimumPrice: null }, d('90'))).toEqual(d('90'));
-  });
-
-  it('survives a page still showing the old price, or another, or none', () => {
-    for (const page of ['100', '95', null]) {
+  it('stays whatever a later page states: the old figure, the list’s, another, or none', () => {
+    for (const page of ['100', '90.00', '95', null]) {
       const next = [round('1º Leilão', '2026-03-10T13:00:00Z', page)];
 
       const [merged] = keepKnownRounds(next, [overridden]);
 
       expect(merged?.listPrice).toEqual(d('90'));
-      expect(merged?.minimumPrice?.toString()).toBe(page ?? '100');
+      expect(merged?.minimumPrice?.toString()).toBe(page === null ? '100' : d(page).toString());
     }
   });
 
-  it('ends when the page agrees, with no override left', () => {
-    const next = [round('1º Leilão', '2026-03-10T13:00:00Z', '90.00')];
+  it('follows an auction to its corrected label (the same date), and no other', () => {
+    const guessed = { ...round('1º Leilão', '2026-03-16T13:00:00Z'), listPrice: d('90') };
+    const second = round('2º Leilão', '2026-03-16T13:00:00Z', '80');
 
-    expect(keepKnownRounds(next, [overridden])).toEqual(next);
+    expect(keepKnownRounds([second], [guessed])).toEqual([{ ...second, listPrice: d('90') }]);
+    // Another date is another auction (or a moved one): nothing says the figure is its.
+    const moved = round('2º Leilão', '2026-03-17T13:00:00Z', '80');
+    expect(keepKnownRounds([moved], [guessed])).toEqual([moved]);
+    // A round the page still names keeps its own figure.
+    const direct = round('Venda Direta', null, '70');
+    expect(keepKnownRounds([direct], [guessed])).toEqual([direct]);
   });
 
-  it('stays with a round the page does not date, until the price stated for it agrees', () => {
+  it('stays with a round the page does not date, whatever price is stated for it', () => {
     const two = round('2º Leilão', '2026-03-16T13:00:00Z', '80');
     const none = { first: null, second: null, single: null };
 
     expect(keepKnownRounds([two], [overridden, two])[0]).toEqual(overridden);
     expect(keepKnownRounds([two], [overridden, two], { ...none, first: d('90') })[0]).toEqual({
-      ...collected,
+      ...overridden,
       minimumPrice: d('90'),
     });
+  });
+});
+
+describe('roundBefore', () => {
+  const first = round('1º Leilão', '2026-03-10T13:00:00Z');
+  const second = round('2º Leilão', '2026-03-16T13:00:00Z');
+  const open = round('Venda Direta', null);
+
+  it('is the dated round that ended last before the given one', () => {
+    expect(roundBefore([second, first], second)).toBe(first);
+    expect(roundBefore([first, second, open], open)).toBe(second);
+    expect(roundBefore([second, first, open], open)).toBe(second);
+  });
+
+  it('is null for the first round, and an open-ended round is before none', () => {
+    expect(roundBefore([first, second], first)).toBeNull();
+    expect(roundBefore([open, first], first)).toBeNull();
   });
 });
 

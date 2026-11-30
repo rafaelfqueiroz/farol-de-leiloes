@@ -17,12 +17,26 @@ export interface Round {
   minimumPrice: Decimal | null;
   date: Date | null;
   /**
-   * BR-004-06, DL-004-01: the daily list's price for this round, when its figure CHANGED in a list
-   * of this round (`roundOfList`) and differs from what the page stated. It is this round's price (never
-   * another's) until the page agrees, the list changes again or the rounds are dropped. Absent:
-   * none. The page's `minimumPrice` is kept beside it.
+   * BR-004-06, DL-004-01: the daily list's price for this round, set when the list's figure CHANGED
+   * in a list of this round (`roundOfList`). It is this round's price (never another's) until the
+   * list changes it or the rounds are dropped: no page ends it, agreeing or not, so a page that
+   * later goes back to an old figure cannot win over a list that did not change. Absent: no change
+   * of the list ever priced this round. The page's `minimumPrice` is kept beside it.
    */
   listPrice?: Decimal;
+}
+
+/**
+ * The dated round that ended last before `round` (an open-ended round comes after every dated one);
+ * null when `round` is the first.
+ */
+export function roundBefore(rounds: readonly Round[], round: Round): Round | null {
+  let before: Round | null = null;
+  for (const other of rounds) {
+    if (other.date === null || endOf(other) >= endOf(round)) continue;
+    if (before === null || endOf(other) > endOf(before)) before = other;
+  }
+  return before;
 }
 
 /**
@@ -38,14 +52,6 @@ export function roundOfList(rounds: readonly Round[], generatedOn: string): Roun
 /** A round's price: the list's later figure for it, else the page's. Every reader asks this. */
 export function roundPrice(round: Round): Decimal | null {
   return round.listPrice ?? round.minimumPrice;
-}
-
-/**
- * What a round holds as `listPrice` once the list's figure changed to `price` for it
- * (`roundOfList`): nothing when the page already states that price.
- */
-export function listPriceFor(round: Round, price: Decimal): Decimal | null {
-  return round.minimumPrice?.eq(price) ? null : price;
 }
 
 /**
@@ -161,8 +167,9 @@ export function roundsFromPhaseDates(
  *    a LONE round with no price is what migration 0012 made of one legacy date, labelled "1º" for
  *    want of a number, and a stored date out of order (the 1st not before the 2nd) is the same
  *    guess or stale. Those are dropped, and the page's numbered date stands;
- *  - a round keeps the list's later price (`listPrice`) unless the price it now holds agrees with
- *    it: a page still showing the old figure does not undo the list's (DL-004-01).
+ *  - a round keeps the list's price (`listPrice`) whatever the page now states (DL-004-01: only
+ *    the list changes it). A round that takes the place of a dropped one with the SAME date (a
+ *    guessed label corrected) is the same auction and takes its `listPrice`.
  * A page that dates nothing makes no rounds: the caller keeps the stored ones as they are.
  */
 export function keepKnownRounds(
@@ -171,14 +178,21 @@ export function keepKnownRounds(
   prices: RoundPrices = NO_PRICES,
 ): Round[] {
   const storedAs = (label: string) => stored.find((candidate) => candidate.label === label);
-  const withListPrice = (round: Round, listPrice: Decimal | undefined): Round => {
-    if (listPrice === undefined || round.minimumPrice?.eq(listPrice)) return round;
-    return { ...round, listPrice };
-  };
+  // A stored round of the same date under a label the page does not use: the same auction.
+  const relabelled = (round: Round) =>
+    stored.find(
+      (candidate) =>
+        candidate.date !== null &&
+        candidate.date.getTime() === round.date?.getTime() &&
+        !next.some((other) => other.label === candidate.label),
+    );
   const merged = next.map((round) => {
     const before = storedAs(round.label);
     const minimumPrice = round.minimumPrice ?? before?.minimumPrice ?? null;
-    return withListPrice({ ...round, minimumPrice }, before?.listPrice);
+    const listPrice = before?.listPrice ?? relabelled(round)?.listPrice;
+    return listPrice === undefined
+      ? { ...round, minimumPrice }
+      : { ...round, minimumPrice, listPrice };
   });
   const undated = (ordinal: 1 | 2): Round | null => {
     if (merged.some((round) => round.label === SFI_LABELS[ordinal])) return null;
@@ -187,10 +201,9 @@ export function keepKnownRounds(
     if (known?.date == null || other?.date == null) return null;
     if (stored.length === 1 && known.minimumPrice === null) return null;
     const inOrder = ordinal === 1 ? known.date < other.date : known.date > other.date;
-    if (!inOrder) return null;
-    const { listPrice, ...page } = known;
-    const minimumPrice = sfiPrice(ordinal, prices) ?? page.minimumPrice;
-    return withListPrice({ ...page, minimumPrice }, listPrice);
+    return inOrder
+      ? { ...known, minimumPrice: sfiPrice(ordinal, prices) ?? known.minimumPrice }
+      : null;
   };
   const first = undated(1);
   const second = undated(2);

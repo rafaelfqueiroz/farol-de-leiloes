@@ -1,7 +1,7 @@
 // SPEC-004 BR-004-05..10, BR-004-15, BR-004-17, BR-004-25..27, DL-004-04: the daily list applied to a
 // real MongoDB (Testcontainers) under the production setting (sanitizeFilter on, SC-10). Only the
 // clock is a fake (TS-06). Every expectation is worked out by hand from the rules.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { Types } from 'mongoose';
@@ -43,6 +43,10 @@ const listA = () => [
 ];
 
 describe('ListApplier (integration)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   const db = useTestDatabase();
   let moduleRef: TestingModule;
   let kit: ImportKit;
@@ -454,6 +458,47 @@ describe('ListApplier (integration)', () => {
       expect(raw?.['propertyType']).toBe('Residência'); // the page's value over the list's fallback
       expect(raw?.['currentPhase'].paymentMethods).toEqual(['FGTS']);
       expect(raw?.['currentPhase'].minimumPrice).toEqual(Types.Decimal128.fromString('140000'));
+    });
+  });
+
+  describe('a price change when the phases moved under the apply (BR-004-06, BR-004-07)', () => {
+    it('still gives the list’s round its price, in the fallback write', async () => {
+      await kit.applier.apply({
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+        runId: newRun(),
+        rows: [aRow('P1')],
+      });
+      const date = new Date('2026-03-10T13:00:00Z');
+      await kit.auctionModel.collection.updateOne(
+        { code: 'P1' },
+        { $set: { rounds: [{ label: '1º Leilão', minimumPrice: null, date }] } },
+      );
+      const write = kit.properties.applyChunk.bind(kit.properties);
+      // Between the read of the states and the write, another writer appends a phase.
+      vi.spyOn(kit.properties, 'applyChunk').mockImplementationOnce(async (writes) => {
+        await kit.auctionModel.collection.updateOne(
+          { code: 'P1' },
+          { $push: { phases: { modality: 'SFI_AUCTION', minimumPrice: null } } as never },
+        );
+        return write(writes);
+      });
+
+      await kit.applier.apply({
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+        runId: newRun(),
+        rows: [aRow('P1', { minimumPrice: d('140000') })],
+      });
+
+      const raw = await kit.auctionModel.collection.findOne({ code: 'P1' });
+      const price = Types.Decimal128.fromString('140000');
+      expect(raw?.['currentPhase'].minimumPrice).toEqual(price);
+      expect(raw?.['rounds']).toEqual([
+        { label: '1º Leilão', minimumPrice: null, date, listPrice: price },
+      ]);
+      // The phases that were not read are left alone.
+      expect(raw?.['phases'][0].minimumPrice).toEqual(Types.Decimal128.fromString('150000'));
     });
   });
 

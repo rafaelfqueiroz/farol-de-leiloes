@@ -9,7 +9,7 @@
 import { Decimal } from '../../common/money/money.js';
 import { type ChangeDraft, type ChangeType, isRelevantChange } from './change-types.js';
 import type { PhaseModality } from './modality.js';
-import { listPriceFor, priceWhileCurrent, type Round } from './rounds.js';
+import { priceWhileCurrent, roundPrice, type Round } from './rounds.js';
 
 export interface ListAddress {
   street?: string | undefined;
@@ -49,6 +49,8 @@ export interface StoredListState extends ListFields {
    * day, not by the clock); null: none (or none collected).
    */
   listRound: Round | null;
+  /** The collected round that ended before `listRound` (`roundBefore`); null: none. */
+  previousRound: Round | null;
   /** Number of stored phases (to keep the last one's price in step). */
   phaseCount: number;
   /** The detail page was collected: its property type replaces the list's fallback. */
@@ -79,10 +81,10 @@ export interface RowUpdate {
   /** Only the fields that differ. */
   fields: Partial<ListFields>;
   /**
-   * The list price, when it differs and the modality did not change. `round`: the collected round
-   * the list is for, and the `listPrice` it holds from here on (null: none, the page agrees).
+   * The list price, when it differs and the modality did not change. `round`: the label of the
+   * collected round the list is for, whose `listPrice` it becomes.
    */
-  price?: { value: Decimal; round?: { label: string; listPrice: Decimal | null } };
+  price?: { value: Decimal; round?: string };
   /** A new phase is appended: the modality changed (or none was stored). */
   modalityChange?: { from: PhaseModality | null; to: PhaseModality; price: Decimal | null };
 }
@@ -161,7 +163,9 @@ export function becameUnavailableEntry(code: string): ChangeDraft {
  *   modality differs         -> entry MODALITY_OR_ROUND_CHANGED, a phase is appended
  *   price differs            -> the list's figure is stored and, for the collected round the list
  *                               is for (`listRound`), becomes its price (BR-004-06, DL-004-01);
- *                               PRICE_DROPPED / PRICE_RAISED when that round's price changes by it
+ *                               PRICE_DROPPED / PRICE_RAISED when that round's price changes by
+ *                               it, or when the round before had no price, so the clock could not
+ *                               record the move to this one
  *   address, description, appraisal, link differ -> applied, no entry
  *
  * A row with an unknown modality never changes the stored modality or price, and a value the row
@@ -225,7 +229,7 @@ export function diffListRow(existing: StoredListState | null, row: ListRow): Row
   // The price of the list's round before this list (`priceWhileCurrent`, the public reading): the
   // old value of a price entry. It depends only on what is stored and on the list, so a retry reads
   // the same value and records no second entry (BR-004-07). A list that only catches up with a
-  // round changes nothing.
+  // round changes nothing (but see `unseenByClock` below).
   const before = priceWhileCurrent(existing.listRound, existing.minimumPrice);
 
   if (row.modality !== null) {
@@ -248,17 +252,19 @@ export function diffListRow(existing: StoredListState | null, row: ListRow): Row
     } else if (row.minimumPrice !== null && !sameMoney(existing.minimumPrice, row.minimumPrice)) {
       // DL-004-07: only a CHANGE of the list's figure reaches here; an unchanged one never
       // overrides what the page said of a round.
+      // BR-004-25: the clock records the move from one round's price to the next's. When the round
+      // before had none (the list's figure showed during it), only this entry can tell the drop.
+      const unseenByClock =
+        existing.previousRound !== null && roundPrice(existing.previousRound) === null;
       if (!sameMoney(before, row.minimumPrice)) {
         entries.push(priceEntry(row.code, before, row.minimumPrice));
+      } else if (unseenByClock) {
+        entries.push(priceEntry(row.code, existing.minimumPrice, row.minimumPrice));
       }
       update.price = { value: row.minimumPrice };
-      const round = existing.listRound;
       // Rounds about to be dropped hold nothing.
-      if (round !== null && !update.refreshDetails) {
-        update.price.round = {
-          label: round.label,
-          listPrice: listPriceFor(round, row.minimumPrice),
-        };
+      if (existing.listRound !== null && !update.refreshDetails) {
+        update.price.round = existing.listRound.label;
       }
       update.changed = true;
     }

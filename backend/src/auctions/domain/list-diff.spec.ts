@@ -36,6 +36,7 @@ const STORED: StoredListState = {
   modality: PhaseModality.SFI_AUCTION,
   minimumPrice: d('150000.0'),
   listRound: null,
+  previousRound: null,
   phaseCount: 1,
   detailsCollected: false,
   staleRounds: false,
@@ -340,22 +341,30 @@ describe('a price change with a collected round for the list (BR-004-06, DL-004-
   it('makes the new figure that round’s price, and compares with what that round showed', () => {
     const diff = update(diffListRow(collected, { ...ROW, minimumPrice: d('110000') }));
 
-    expect(diff.price).toEqual({
-      value: d('110000'),
-      round: { label: '2º Leilão', listPrice: d('110000') },
-    });
+    expect(diff.price).toEqual({ value: d('110000'), round: '2º Leilão' });
     expect(entryValues(diff)).toEqual([['120000.00', '110000.00']]);
   });
 
-  it('records no entry, and holds no override, when the list catches up with the round', () => {
+  it('records no entry when the list catches up with the round, which still takes the figure', () => {
     const diff = update(diffListRow(collected, { ...ROW, minimumPrice: d('120000') }));
 
     expect(diff.entries).toEqual([]);
     expect(diff.changed).toBe(true);
-    expect(diff.price).toEqual({
-      value: d('120000'),
-      round: { label: '2º Leilão', listPrice: null },
-    });
+    expect(diff.price).toEqual({ value: d('120000'), round: '2º Leilão' });
+  });
+
+  it('records a move to the round’s price itself when the clock has no earlier price to compare', () => {
+    const first = {
+      label: '1º Leilão',
+      date: new Date('2026-03-10T13:00:00Z'),
+      minimumPrice: null,
+    };
+    const unpriced = { ...collected, previousRound: first };
+    const priced = { ...collected, previousRound: { ...first, minimumPrice: d('150000') } };
+    const row = { ...ROW, minimumPrice: d('120000') };
+
+    expect(entryValues(update(diffListRow(unpriced, row)))).toEqual([['150000.00', '120000.00']]);
+    expect(update(diffListRow(priced, row)).entries).toEqual([]);
   });
 
   it('compares with an override already held', () => {
