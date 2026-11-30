@@ -4,7 +4,7 @@
 // refusal of foreign URLs, and that nothing is retried.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CAIXA_USER_AGENT } from '../../common/caixa-user-agent.js';
 import type { CaixaConfig } from '../../config/caixa.config.js';
 import { caixaFixturePath, readCaixaFixture } from '../../../test/support/fixtures.js';
@@ -257,6 +257,160 @@ describe('HttpCaixaAccess', () => {
         elsewhere.closeAllConnections();
         await new Promise((resolve) => elsewhere.close(resolve));
       }
+    });
+  });
+
+  describe('a decided answer survives a body that fails (SC-24, BR-004-20)', () => {
+    // The headers arrive, part of the body, then nothing until the request times out: reading or
+    // dropping the body then fails, which must not replace what the status already said. The
+    // timeout is generous so that the headers always arrive well before it.
+    const STALL_MS = 2000;
+    const stalls = (status: number, partial: string) => {
+      handler = (_request, response) => {
+        response.statusCode = status;
+        response.setHeader('Content-Type', 'text/html');
+        response.write(partial);
+      };
+    };
+    const ask = () => access({ requestTimeoutMs: STALL_MS }).downloadList();
+
+    it('keeps a 503 with a stalled body a block', { timeout: 20_000 }, async () => {
+      stalls(503, '<html>');
+
+      await expect(ask()).rejects.toMatchObject({
+        name: 'CaixaBlockedError',
+        reason: 'HTTP_503',
+      });
+      expect(requests).toHaveLength(1);
+    });
+
+    it('keeps a stalled 5xx that is no challenge unreachable', { timeout: 20_000 }, async () => {
+      stalls(500, '<html>');
+
+      await expect(ask()).rejects.toMatchObject({
+        name: 'CaixaUnreachableError',
+        reason: 'HTTP_STATUS',
+        status: 500,
+      });
+    });
+
+    it('reads the challenge in what did arrive of a stalled 5xx', { timeout: 20_000 }, async () => {
+      stalls(500, '<html><title>Radware Bot Manager</title>');
+
+      await expect(ask()).rejects.toMatchObject({
+        name: 'CaixaBlockedError',
+        reason: 'CHALLENGE_PAGE',
+      });
+    });
+
+    describe('when dropping a body rejects', () => {
+      beforeEach(() => {
+        vi.spyOn(ReadableStream.prototype, 'cancel').mockRejectedValue(
+          new DOMException('the stream failed', 'TimeoutError'),
+        );
+      });
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
+
+      const answers = (status: number, headers: Record<string, string> = {}) => {
+        handler = (_request, response) => {
+          response.writeHead(status, headers);
+          response.end('x'.repeat(100));
+        };
+      };
+
+      it.each([
+        ['a Retry-After', 200, { 'Retry-After': '60' }, 'RETRY_AFTER'],
+        [
+          'a redirect off the site',
+          302,
+          { Location: 'https://example.test/x' },
+          'REDIRECT_OFF_SITE',
+        ],
+        ['a 401', 401, {}, 'HTTP_401'],
+        ['a 403', 403, {}, 'HTTP_403'],
+        ['a 429', 429, {}, 'HTTP_429'],
+        ['a 451', 451, {}, 'HTTP_451'],
+        ['a 503', 503, {}, 'HTTP_503'],
+      ])('keeps %s a block', async (_, status, headers, reason) => {
+        answers(status, headers as Record<string, string>);
+
+        await expect(access().downloadList()).rejects.toMatchObject({
+          name: 'CaixaBlockedError',
+          reason,
+        });
+      });
+
+      it.each([
+        ['a redirect with no Location', 302, 'HTTP_STATUS', {}],
+        ['a 404', 404, 'HTTP_STATUS', {}],
+        ['a 500', 500, 'HTTP_STATUS', {}],
+        ['a declared size over the cap', 200, 'RESPONSE_TOO_LARGE', { 'Content-Length': '100' }],
+      ])('keeps %s unreachable', async (_, status, reason, headers) => {
+        answers(status, headers as Record<string, string>);
+
+        await expect(access({ maxDownloadBytes: 50 }).downloadList()).rejects.toMatchObject({
+          name: 'CaixaUnreachableError',
+          reason,
+        });
+      });
+
+      it('follows a redirect on the site', async () => {
+        handler = (request, response) => {
+          if (request.url === LIST_PATH) {
+            response.writeHead(301, { Location: '/moved.csv' });
+          }
+          response.end('moved;ok');
+        };
+
+        await expect(access().downloadList()).resolves.toBe('moved;ok');
+      });
+    });
+
+    describe('when leaving a body half read rejects', () => {
+      // A size cap leaves the read loop, which cancels the stream through its iterator.
+      beforeEach(() => {
+        const prototype = ReadableStream.prototype as unknown as {
+          [Symbol.asyncIterator](): AsyncIterator<unknown>;
+        };
+        const original = prototype[Symbol.asyncIterator];
+        vi.spyOn(prototype, Symbol.asyncIterator).mockImplementation(function (
+          this: typeof prototype,
+        ) {
+          const iterator = original.call(this);
+          const leave = iterator.return?.bind(iterator);
+          iterator.return = async (value) => {
+            await leave?.(value);
+            throw new DOMException('the stream failed', 'TimeoutError');
+          };
+          return iterator;
+        });
+      });
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
+
+      it('keeps a body over the cap too large', async () => {
+        handler = (_request, response) => {
+          response.write(Buffer.alloc(600));
+          response.end(Buffer.alloc(600));
+        };
+
+        await expect(access({ maxDownloadBytes: 500 }).downloadList()).rejects.toMatchObject({
+          name: 'CaixaUnreachableError',
+          reason: 'RESPONSE_TOO_LARGE',
+        });
+      });
+
+      it('still reads the challenge of a 5xx body longer than the probe', async () => {
+        handler = (_request, response) => {
+          response.statusCode = 500;
+          response.end(`Radware Bot Manager${'x'.repeat(65 * 1024)}`);
+        };
+
+        await expect(access().downloadList()).rejects.toMatchObject({ reason: 'CHALLENGE_PAGE' });
+      });
     });
   });
 

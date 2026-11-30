@@ -96,6 +96,11 @@ export class HttpCaixaAccess extends CaixaAccess implements OnModuleDestroy {
     return url;
   }
 
+  /**
+   * One request and its redirects. What a status or a header says is decided from them alone: a
+   * body that stalls, resets or cannot be dropped never replaces that answer with a transport
+   * error (SC-24, BR-004-20: a block stays a block, so the caller stops).
+   */
   private async get(first: URL, accept: string): Promise<RawResponse> {
     let url = first;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -104,12 +109,12 @@ export class HttpCaixaAccess extends CaixaAccess implements OnModuleDestroy {
       // A Retry-After, on any status, is Caixa (or its protection) asking us to come back later:
       // a rate limit. Stop; never wait it out inside the run (SC-24, BR-004-20).
       if (response.headers.has('retry-after')) {
-        await response.body?.cancel();
+        this.discard(response);
         throw new CaixaBlockedError('RETRY_AFTER');
       }
       if (status >= 300 && status < 400) {
         const location = response.headers.get('location');
-        await response.body?.cancel();
+        this.discard(response);
         const next = location ? this.resolveRedirect(location, url) : null;
         // A missing or malformed Location is an unexpected answer, not a crash.
         if (!next) throw new CaixaUnreachableError('HTTP_STATUS', status);
@@ -122,12 +127,12 @@ export class HttpCaixaAccess extends CaixaAccess implements OnModuleDestroy {
       if (status === 503) await this.refuseServerErrorPage(response);
       const blocked = BLOCK_STATUS[status];
       if (blocked) {
-        await response.body?.cancel();
+        this.discard(response);
         throw new CaixaBlockedError(blocked);
       }
       if (status >= 500) await this.refuseServerErrorPage(response);
       if (status < 200 || status >= 300) {
-        await response.body?.cancel();
+        this.discard(response);
         throw new CaixaUnreachableError('HTTP_STATUS', status);
       }
       return {
@@ -147,6 +152,14 @@ export class HttpCaixaAccess extends CaixaAccess implements OnModuleDestroy {
   }
 
   /**
+   * Drops a body nobody will read. The answer is already decided, so a stream that stalled or
+   * failed meanwhile changes nothing; not awaited, as nothing depends on it.
+   */
+  private discard(response: Awaited<ReturnType<typeof fetch>>): void {
+    response.body?.cancel().catch(() => undefined);
+  }
+
+  /**
    * Radware can answer a challenge with a 5xx. Reads at most ERROR_BODY_PROBE_BYTES of the body to
    * tell: a challenge is a block, anything else stays an unreachable 5xx (the caller throws it).
    */
@@ -161,7 +174,7 @@ export class HttpCaixaAccess extends CaixaAccess implements OnModuleDestroy {
         if (size >= ERROR_BODY_PROBE_BYTES) break; // leaving the loop cancels the stream
       }
     } catch {
-      return; // the status alone decides: an unreachable 5xx
+      // A stalled or reset body: judged by what did arrive, then by the status alone.
     }
     const text = decodeBody(Buffer.concat(chunks), response.headers.get('content-type'));
     this.refuseChallenge(text);
@@ -187,7 +200,7 @@ export class HttpCaixaAccess extends CaixaAccess implements OnModuleDestroy {
     const max = this.config.maxDownloadBytes;
     const declared = Number(response.headers.get('content-length'));
     if (Number.isFinite(declared) && declared > max) {
-      await response.body?.cancel();
+      this.discard(response);
       throw new CaixaUnreachableError('RESPONSE_TOO_LARGE');
     }
     const chunks: Buffer[] = [];
@@ -204,7 +217,8 @@ export class HttpCaixaAccess extends CaixaAccess implements OnModuleDestroy {
         chunks.push(bytes);
       }
     } catch (error) {
-      throw this.unreachable(error);
+      // Over the cap is what was found, whatever leaving the stream then did.
+      if (!tooLarge) throw this.unreachable(error);
     }
     if (tooLarge) throw new CaixaUnreachableError('RESPONSE_TOO_LARGE');
     return Buffer.concat(chunks, size);
