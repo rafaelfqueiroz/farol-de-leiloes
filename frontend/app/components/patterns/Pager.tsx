@@ -4,6 +4,7 @@ import ChevronLeftOutlined from '@mui/icons-material/ChevronLeftOutlined';
 import ChevronRightOutlined from '@mui/icons-material/ChevronRightOutlined';
 import Box from '@mui/material/Box';
 import IconButton from '@mui/material/IconButton';
+import Pagination from '@mui/material/Pagination';
 import Typography from '@mui/material/Typography';
 import { useTranslations } from 'next-intl';
 
@@ -15,31 +16,67 @@ export interface PagerProps {
   summary: string;
   onChange: (page: number) => void;
   disabled?: boolean;
+  /** The page numbers instead of "Página 1 de 3": for a list wide enough to hold them. */
+  numbered?: boolean;
 }
 
 /**
  * DS-17 (SPEC-009 frames): moves through a paged list one page at a time, with the range summary
- * the Pagination primitive asks for. Two 44 px buttons and "Página 1 de 3", so it fits 360 px.
+ * the Pagination primitive asks for. Two 44 px buttons and "Página 1 de 3", so it fits 360 px;
+ * `numbered` (SPEC-004 frame) shows the Pagination primitive's page numbers, labelled in pt-BR.
  */
-export default function Pager({ page, pageCount, summary, onChange, disabled }: PagerProps) {
+export default function Pager({
+  page,
+  pageCount,
+  summary,
+  onChange,
+  disabled,
+  numbered = false,
+}: PagerProps) {
   const t = useTranslations('patterns.pager');
   const button = { border: 1, borderColor: 'border.control', borderRadius: 1 } as const;
+  const range = (
+    <Typography
+      variant="caption"
+      sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}
+    >
+      {summary}
+    </Typography>
+  );
+  const frame = {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 1,
+  } as const;
+
+  if (numbered) {
+    return (
+      <Box sx={{ ...frame, px: 2, py: 1.5 }}>
+        {range}
+        <Pagination
+          page={page}
+          count={pageCount}
+          disabled={disabled}
+          color="primary"
+          shape="rounded"
+          aria-label={t('label')}
+          onChange={(_event, next) => onChange(next)}
+          getItemAriaLabel={(type, item, selected) => {
+            if (type === 'previous') return t('previous');
+            if (type === 'next') return t('next');
+            const values = { page: item ?? page };
+            return selected ? t('current', values) : t('goTo', values);
+          }}
+        />
+      </Box>
+    );
+  }
 
   return (
-    <Box
-      component="nav"
-      aria-label={t('label')}
-      sx={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 1,
-      }}
-    >
-      <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-        {summary}
-      </Typography>
+    <Box component="nav" aria-label={t('label')} sx={frame}>
+      {range}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         <IconButton
           aria-label={t('previous')}

@@ -45,6 +45,21 @@ describe('DateText', () => {
     expect(container).not.toHaveTextContent('horário de Brasília');
   });
 
+  it('SPEC-004: shows only the Brasília time of day, with the same zone rule', () => {
+    const { container, rerender } = renderWithProviders(
+      <DateText value="2026-03-10T15:30:00Z" timeOnly />,
+    );
+    expect(container).toHaveTextContent('12:30 (horário de Brasília)');
+    expect(container).not.toHaveTextContent('10/03/2026');
+
+    rerender(<DateText value="2026-03-10T15:30:00Z" timeOnly zoneMarker={false} />);
+    expect(screen.getByText('12:30')).toHaveAttribute('datetime', '2026-03-10T15:30:00.000Z');
+    expect(container).not.toHaveTextContent('horário de Brasília');
+
+    rerender(<DateText value="2026-03-10" timeOnly />);
+    expect(container).toHaveTextContent('Data indisponível');
+  });
+
   it('formats date and time in Brasília', () => {
     renderWithProviders(<DateText value="2026-03-10T15:30:00Z" withTime />);
 

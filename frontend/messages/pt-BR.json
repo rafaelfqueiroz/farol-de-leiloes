@@ -108,7 +108,8 @@
         "officePlan": "Plano do escritório",
         "privacy": "Privacidade",
         "accounts": "Contas",
-        "adminSupport": "Solicitações de suporte"
+        "adminSupport": "Solicitações de suporte",
+        "imports": "Importações"
       }
     },
     "siteFooter": {
@@ -137,7 +138,9 @@
       "label": "Navegação por páginas",
       "previous": "Página anterior",
       "next": "Próxima página",
-      "page": "Página {page} de {pages}"
+      "page": "Página {page} de {pages}",
+      "goTo": "Ir para a página {page}",
+      "current": "Página {page}"
     },
     "countedTextField": {
       "counter": "{count} de {max}"
@@ -1724,5 +1727,126 @@
       "failedTitle": "Não foi possível encerrar",
       "failedText": "Nada foi alterado. Tente de novo."
     }
+  },
+  "adminImports": {
+    "title": "Importações",
+    "summary": "Uma linha por dia: o que a importação da lista da Caixa fez, da mais recente para a mais antiga.",
+    "caption": "Importações diárias da lista da Caixa, da mais recente para a mais antiga",
+    "region": "Lista de importações, role para o lado para ver todas as colunas",
+    "columns": {
+      "date": "Data",
+      "dateNote": "dia em Brasília",
+      "outcome": "Resultado",
+      "span": "Início–fim",
+      "spanNote": "horário de Brasília",
+      "list": "Lista gerada em",
+      "rows": "Linhas",
+      "counts": "Novos / Alterados / Indisponíveis",
+      "active": "Ativos",
+      "details": "Detalhes coletados / com falha",
+      "blocked": "Bloqueio"
+    },
+    "outcome": {
+      "RUNNING": "Em andamento",
+      "SUCCESS": "Sucesso",
+      "FAILED": "Falhou",
+      "REJECTED_LIST": "Lista rejeitada",
+      "NO_NEW_LIST": "Sem lista nova",
+      "NO_UPDATE": "Sem atualização",
+      "UNKNOWN": "Resultado desconhecido"
+    },
+    "blockedBadge": "Bloqueado",
+    "notBlocked": "Sem bloqueio",
+    "noData": "sem dado",
+    "weekdayShort": {
+      "sun": "dom",
+      "mon": "seg",
+      "tue": "ter",
+      "wed": "qua",
+      "thu": "qui",
+      "fri": "sex",
+      "sat": "sáb"
+    },
+    "weekdayLong": {
+      "sun": "domingo",
+      "mon": "segunda-feira",
+      "tue": "terça-feira",
+      "wed": "quarta-feira",
+      "thu": "quinta-feira",
+      "fri": "sexta-feira",
+      "sat": "sábado"
+    },
+    "holiday": "{day} · feriado",
+    "span": "<start></start>–<end></end>",
+    "spanOpen": "<start></start>–…",
+    "inProgressSr": "em andamento",
+    "cardSpanOpen": "Início <start></start>, em andamento",
+    "zoneSr": " (horário de Brasília)",
+    "triple": "{new} / {changed} / {unavailable}",
+    "pair": "{collected} / {failed}",
+    "card": {
+      "label": "Importação de {date}",
+      "list": "Lista gerada em",
+      "rows": "Linhas",
+      "new": "Novos",
+      "changed": "Alterados",
+      "unavailable": "Indisponíveis",
+      "active": "Ativos",
+      "collected": "Detalhes coletados",
+      "failed": "Detalhes com falha"
+    },
+    "reasons": {
+      "title": "Motivos da falha",
+      "show": "Ver motivos",
+      "hide": "Ocultar motivos",
+      "showLabel": "Ver motivos da importação de {date}",
+      "hideLabel": "Ocultar motivos da importação de {date}"
+    },
+    "reasonText": {
+      "LIST_BLOCKED": "Download da lista: a Caixa bloqueou o acesso, e a importação não tentou de novo no mesmo dia. Nada foi alterado.",
+      "LIST_UNREACHABLE": "Não foi possível obter a lista da Caixa durante o dia. Nada foi alterado.",
+      "NO_ATTEMPT": "Nenhuma tentativa foi feita até o horário limite: o sistema estava parado ou a importação estava desligada. Nada foi alterado.",
+      "APPLY_FAILED": "Uma lista nova foi validada, mas não pôde ser aplicada ao catálogo. Nenhum imóvel foi marcado como indisponível.",
+      "NO_NEW_LIST": "Sem lista nova até o horário limite do dia. A última lista aplicada continua valendo.",
+      "APPLY_INTERRUPTED": "A aplicação da lista foi interrompida antes de terminar.",
+      "SweepAbortedError": "A lista marcaria imóveis demais como indisponíveis. Nenhum foi marcado.",
+      "UNKNOWN_ERROR": "Erro interno durante a importação.",
+      "UNRECOGNISED_LAYOUT": "Lista rejeitada: o formato do arquivo não foi reconhecido. Essa lista não foi aplicada.",
+      "MISSING_COLUMNS": "Lista rejeitada: faltam colunas esperadas. Essa lista não foi aplicada.",
+      "NO_GENERATION_DATE": "Lista rejeitada: o arquivo não informa a data de geração. Essa lista não foi aplicada.",
+      "MALFORMED_CSV": "Lista rejeitada: o arquivo está malformado, talvez incompleto. Essa lista não foi aplicada.",
+      "EMPTY_LIST": "Lista rejeitada: o arquivo não tem imóveis. Essa lista não foi aplicada.",
+      "GENERATION_DATE_IN_FUTURE": "Lista rejeitada: a data de geração está no futuro. Essa lista não foi aplicada.",
+      "TOO_MANY_ROWS_WITHOUT_CODE": "Lista rejeitada: muitas linhas estão sem o número do imóvel. Essa lista não foi aplicada.",
+      "UNREADABLE_PRICES": "Lista rejeitada: muitas linhas têm preço ou avaliação ilegíveis. Essa lista não foi aplicada.",
+      "TRUNCATED_LIST": "Lista rejeitada: o número de imóveis ficou abaixo do mínimo em relação à última lista aplicada. Essa lista não foi aplicada.",
+      "HTTP_401": "A Caixa recusou o pedido de acesso.",
+      "HTTP_403": "A Caixa recusou o pedido de acesso.",
+      "HTTP_407": "A Caixa recusou o pedido de acesso.",
+      "HTTP_451": "A Caixa recusou o pedido de acesso.",
+      "HTTP_429": "A Caixa pediu para reduzir o ritmo dos pedidos.",
+      "RETRY_AFTER": "A Caixa pediu para reduzir o ritmo dos pedidos.",
+      "HTTP_503": "A Caixa respondeu que o serviço está indisponível.",
+      "CHALLENGE_PAGE": "A Caixa pediu verificação contra acesso automatizado.",
+      "REDIRECT_OFF_SITE": "A Caixa redirecionou o pedido para fora do próprio site.",
+      "TIMEOUT": "Download da lista: tempo esgotado.",
+      "NETWORK": "Download da lista: falha de rede ao falar com a Caixa.",
+      "HTTP_STATUS": "Download da lista: a Caixa respondeu com erro.",
+      "RESPONSE_TOO_LARGE": "Download da lista: a resposta passou do tamanho máximo.",
+      "TOO_MANY_REDIRECTS": "Download da lista: redirecionamentos demais.",
+      "COLLECTION_BLOCKED": "Coleta interrompida: a Caixa pediu verificação. A lista foi aplicada, e os detalhes que faltam ficam para uma próxima importação.",
+      "EARLIER_ATTEMPTS": "Em tentativas anteriores do mesmo dia houve falhas, e depois a lista foi aplicada.",
+      "UNKNOWN": "Erro interno durante a importação."
+    },
+    "range": "{from}–{to} de {total, plural, one {# importação} other {# importações}}",
+    "loading": "Carregando importações",
+    "empty": {
+      "title": "Nenhuma importação registrada ainda",
+      "text": "A primeira aparece aqui depois da execução diária, que roda todo dia no horário de Brasília."
+    },
+    "error": {
+      "title": "Não foi possível carregar as importações"
+    },
+    "dash": "—"
   }
 }

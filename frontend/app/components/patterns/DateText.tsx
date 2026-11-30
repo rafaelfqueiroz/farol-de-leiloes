@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import {
   formatDate,
   formatDateTime,
+  formatTime,
   parseDate,
   relativeParts,
   toDateTimeAttribute,
@@ -15,6 +16,11 @@ export interface DateTextProps {
   /** An ISO instant with a zone, or a YYYY-MM-DD calendar date (never shifted, AR-22). */
   value: string;
   withTime?: boolean;
+  /**
+   * Only the `HH:mm` of an instant, for a column that sits beside the day (the Import Run's start
+   * and end). The zone marker rule is the same as for `withTime`.
+   */
+  timeOnly?: boolean;
   /**
    * Appends "(horário de Brasília)" after a time of day (BR-003-23); default true. Only a caller
    * that states the zone once for the whole column or section turns it off (the acceptances table:
@@ -50,6 +56,7 @@ function RelativeText({ parts }: { parts: RelativeParts }) {
 export default function DateText({
   value,
   withTime = false,
+  timeOnly = false,
   zoneMarker = true,
   relative = false,
   now,
@@ -60,9 +67,9 @@ export default function DateText({
   let showsTimeOfDay: boolean;
   try {
     dateTime = toDateTimeAttribute(value);
-    label = withTime ? formatDateTime(value) : formatDate(value);
+    label = timeOnly ? formatTime(value) : withTime ? formatDateTime(value) : formatDate(value);
     // a calendar date has no time of day, so there is no clock to name (AR-22)
-    showsTimeOfDay = withTime && parseDate(value).kind === 'instant';
+    showsTimeOfDay = (withTime || timeOnly) && parseDate(value).kind === 'instant';
   } catch (error: unknown) {
     // AR-22, DS-29: one malformed legacy timestamp must not take down a whole list.
     if (!(error instanceof RangeError)) throw error;
