@@ -94,7 +94,7 @@ async function enter(user: ReturnType<typeof userEvent.setup>, field: HTMLElemen
   if (text) await user.paste(text);
 }
 
-// one change event, no focus or key handling: for a test about what comes after the sending
+// one change event, no focus or key handling: for the tests about what comes after the sending
 const fill = (field: HTMLElement, text: string) =>
   fireEvent.change(field, { target: { value: text } });
 
@@ -108,6 +108,16 @@ async function fillAndSend(subject = 'Dúvida sobre a cobrança', message = MESS
 }
 
 const posts = () => bff.calls.filter((call) => call.method === 'POST');
+
+const EMPTY_LIST = 'Você ainda não abriu nenhuma solicitação';
+
+// TS-19: axe has its own tests, so that no test pays for both an audit and a long list of
+// assertions on the CI runner. Before an audit the page is waited for by text, which computes no
+// styles; the test beside it asserts the same elements by role.
+async function addressAndListShown() {
+  await screen.findByText(SUPPORT_ADDRESS, { selector: 'a' });
+  await screen.findByText(EMPTY_LIST);
+}
 
 describe('BR-009-01, BR-009-03: a visitor', () => {
   beforeEach(() => {
@@ -278,9 +288,9 @@ describe('the states of the account (frames 2, 11 and 12)', () => {
 
 describe('BR-009-05, BR-009-08: the form', () => {
   it.each(['light', 'dark'] as const)(
-    'starts empty, with live counters and the permission unticked and explained, and passes axe (%s)',
+    'starts empty, with live counters and the permission unticked and explained (%s)',
     async (scheme) => {
-      const { baseElement } = page(scheme);
+      page(scheme);
 
       expect(subjectField()).toHaveAccessibleName('Assunto');
       expect(messageField()).toHaveAccessibleName('Mensagem');
@@ -300,10 +310,17 @@ describe('BR-009-05, BR-009-08: the form', () => {
         '#mine',
       );
       await screen.findByRole('link', { name: SUPPORT_ADDRESS });
-      await screen.findByRole('heading', { name: 'Você ainda não abriu nenhuma solicitação' });
-      expect(await axe(baseElement)).toHaveNoViolations();
+      await screen.findByRole('heading', { name: EMPTY_LIST });
     },
   );
+
+  it.each(['light', 'dark'] as const)('passes axe while empty (%s)', async (scheme) => {
+    const { baseElement } = page(scheme);
+
+    await addressAndListShown();
+
+    expect(await axe(baseElement)).toHaveNoViolations();
+  });
 
   it('counts what is typed and sends the ticked permission (frame "Preenchido")', async () => {
     const user = userEvent.setup();
@@ -325,8 +342,10 @@ describe('BR-009-05, BR-009-08: the form', () => {
     ]);
   });
 
+  const sendBroken = () => fillAndSend('Oi', 'a'.repeat(5001));
+
   it('names each broken field and sends nothing; the text stays', async () => {
-    const user = await fillAndSend('Oi', 'a'.repeat(5001));
+    await sendBroken();
 
     expect(screen.getByText('Corrija os campos marcados para enviar.')).toBeVisible();
     expect(screen.getByText('O assunto precisa ter de 3 a 200 caracteres.')).toBeVisible();
@@ -338,12 +357,21 @@ describe('BR-009-05, BR-009-08: the form', () => {
     expect(subjectField()).toHaveFocus();
     expect(subjectField()).toHaveValue('Oi');
     expect(posts()).toEqual([]);
+  });
 
-    // the errors follow what is typed
+  it('the subject error goes once the subject is fixed', async () => {
+    const user = await sendBroken();
+
     await enter(user, subjectField(), 'Cobrança');
+
     expect(
       screen.queryByText('O assunto precisa ter de 3 a 200 caracteres.'),
     ).not.toBeInTheDocument();
+  });
+
+  it('the message error follows what is typed, and sending again focuses it, sending nothing', async () => {
+    const user = await fillAndSend('Cobrança', 'a'.repeat(5001));
+
     await enter(user, messageField(), 'curta');
     expect(screen.getByText('A mensagem precisa ter de 10 a 5.000 caracteres.')).toBeVisible();
     await user.click(submitButton());
@@ -415,15 +443,26 @@ describe('BR-009-05, BR-009-08: the form', () => {
 });
 
 describe('BR-009-06, BR-009-07: a stored request', () => {
+  // The arrange of the three tests below, inside each one's own time. Events are fired directly:
+  // pasting and clicking as a person does is 'counts what is typed and sends the ticked permission'.
+  function sendRequest(scheme: 'light' | 'dark') {
+    const view = page(scheme);
+    fill(subjectField(), '  Dúvida   sobre a cobrança ');
+    fill(messageField(), MESSAGE);
+    fireEvent.click(consent());
+    fireEvent.click(submitButton());
+    return view;
+  }
+
+  const listReadAgain = () =>
+    waitFor(() =>
+      expect(bff.calls.filter((call) => call.path.startsWith('/api/support/mine'))).toHaveLength(2),
+    );
+
   it.each(['light', 'dark'] as const)(
     'shows the protocol, that the confirmation went, and the copy in place of the form (%s)',
     async (scheme) => {
-      const user = userEvent.setup();
-      const { baseElement } = page(scheme);
-      fill(subjectField(), '  Dúvida   sobre a cobrança ');
-      fill(messageField(), MESSAGE);
-      await user.click(consent());
-      await user.click(submitButton());
+      sendRequest(scheme);
 
       const card = await screen.findByRole('region', { name: 'Solicitação enviada' });
       expect(within(card).getByRole('heading', { name: 'Solicitação enviada' })).toHaveFocus();
@@ -437,17 +476,29 @@ describe('BR-009-06, BR-009-07: a stored request', () => {
       expect(within(card).getByText(MESSAGE)).toBeVisible();
       expect(within(card).getByText(messages.support.sent.allowed)).toBeVisible();
       expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-      // the list reads again
-      await waitFor(() =>
-        expect(bff.calls.filter((call) => call.path.startsWith('/api/support/mine'))).toHaveLength(
-          2,
-        ),
-      );
-      await screen.findByRole('heading', { name: 'Você ainda não abriu nenhuma solicitação' });
-      await screen.findByRole('link', { name: SUPPORT_ADDRESS });
-      expect(await axe(baseElement)).toHaveNoViolations();
     },
   );
+
+  it.each(['light', 'dark'] as const)(
+    'reads the list of requests again once it is stored (%s)',
+    async (scheme) => {
+      sendRequest(scheme);
+
+      await listReadAgain();
+      await screen.findByRole('heading', { name: EMPTY_LIST });
+      await screen.findByRole('link', { name: SUPPORT_ADDRESS });
+    },
+  );
+
+  it.each(['light', 'dark'] as const)('passes axe once it is stored (%s)', async (scheme) => {
+    const { baseElement } = sendRequest(scheme);
+
+    await screen.findByText(messages.support.sent.heading, { selector: 'h2' });
+    await listReadAgain();
+    await addressAndListShown();
+
+    expect(await axe(baseElement)).toHaveNoViolations();
+  });
 
   it('BR-009-07: when the confirmation is not out yet, says it will be retried, not that it was sent', async () => {
     bff.routes['POST /api/support'] = {
@@ -484,12 +535,14 @@ describe('BR-009-06, BR-009-07: a stored request', () => {
     const user = await fillAndSend();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValueOnce();
 
-    await user.click(screen.getByRole('button', { name: 'Copiar protocolo' }));
+    const copy = () => screen.getByText('Copiar protocolo', { selector: 'button' });
+
+    await user.click(copy());
     expect(writeText).toHaveBeenCalledWith('FL-2026-000123');
     expect(screen.getByText('Protocolo copiado.')).toBeVisible();
 
     writeText.mockRejectedValueOnce(new Error('denied'));
-    await user.click(screen.getByRole('button', { name: 'Copiar protocolo' }));
+    await user.click(copy());
     expect(screen.getByText(messages.support.sent.copyFailed)).toBeVisible();
   });
 
@@ -500,7 +553,7 @@ describe('BR-009-06, BR-009-07: a stored request', () => {
       '#mine',
     );
 
-    await user.click(screen.getByRole('button', { name: 'Abrir outra solicitação' }));
+    await user.click(screen.getByText('Abrir outra solicitação', { selector: 'button' }));
 
     expect(subjectField()).toHaveValue('');
     expect(messageField()).toHaveValue('');
