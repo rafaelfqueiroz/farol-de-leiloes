@@ -53,6 +53,13 @@ export class SessionsService {
     return this.sessions.activeCredentialVersion(jti, userId, this.clock.now());
   }
 
+  /** SPEC-009 BR-009-20: the version a session was issued for, revoked or not; never an access check. */
+  async issuedCredentialVersion(jti: string, userId: string): Promise<number | null> {
+    if (typeof jti !== 'string' || jti === '' || typeof userId !== 'string') return null;
+    if (!OBJECT_ID.test(userId)) return null;
+    return this.sessions.issuedCredentialVersion(jti, userId);
+  }
+
   /** BR-001-18: sign-out ends this session at once on the server. */
   async revoke(jti: string): Promise<void> {
     await this.sessions.revoke(jti, this.clock.now());

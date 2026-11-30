@@ -149,6 +149,11 @@ export class FakeSessionsRepository implements Port<SessionsRepository> {
     return found ? found.credentialVersion : null;
   }
 
+  async issuedCredentialVersion(id: string, userId: string): Promise<number | null> {
+    const found = this.stored.find((s) => s.id === id && s.userId === userId);
+    return found ? found.credentialVersion : null;
+  }
+
   async revoke(id: string, now: Date): Promise<void> {
     for (const s of this.stored) if (s.id === id && !s.revokedAt) s.revokedAt = now;
   }
