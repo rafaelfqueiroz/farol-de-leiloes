@@ -37,6 +37,13 @@ describe('BusinessCalendar', () => {
     expect(calendar.nonBusinessReason('2026-11-23')).toBeNull();
   });
 
+  it('says whether a day is in the holiday calendar, a weekend one included', () => {
+    const { calendar } = build('2026-11-15,2026-11-20');
+    expect(calendar.isNationalHoliday('2026-11-15')).toBe(true); // a Sunday
+    expect(calendar.isNationalHoliday('2026-11-20')).toBe(true);
+    expect(calendar.isNationalHoliday('2026-11-21')).toBe(false);
+  });
+
   it('reads today in Brasília: 23:30 on Friday is still Friday, 00:30 UTC on Saturday', () => {
     const { calendar, clock } = build('', '2026-11-28T02:30:00.000Z'); // Fri 27/11 23:30 Brasília
     expect(calendar.isBusinessDayToday()).toBe(true);

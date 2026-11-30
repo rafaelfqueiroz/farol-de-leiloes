@@ -11,6 +11,7 @@ import {
   NO_COUNTS,
   NO_PROGRESS,
 } from './import-run.js';
+import { APPLY_INTERRUPTED } from '../domain/import-failure-reasons.js';
 import { ImportRunEntity, ImportRunDocument } from './import-run.schema.js';
 
 type RunRow = ImportRunEntity & { _id: Types.ObjectId };
@@ -213,7 +214,7 @@ export class ImportRunRepository {
   async clearApplying(id: string, owner: string): Promise<boolean> {
     return this.write(id, owner, {
       $set: { 'progress.applying': false, 'progress.applyFailed': true },
-      $addToSet: { failureReasons: 'APPLY_INTERRUPTED' },
+      $addToSet: { failureReasons: APPLY_INTERRUPTED },
     });
   }
 

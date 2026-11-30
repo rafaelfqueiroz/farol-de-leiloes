@@ -2,6 +2,7 @@
 // BR-004-27, BR-004-28). Dates, counts and CODES only: no list row, no message, no address, no
 // person (SC-15). The frontend turns the codes into pt-BR text (AR-39).
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { isNationalHolidayRun, isRunInProgress } from '../domain/import-run-view.js';
 import { IMPORT_OUTCOMES, type ImportOutcome, type ImportRunRecord } from './import-run.js';
 import type { NonBusinessReason } from './import-run.js';
 
@@ -98,7 +99,21 @@ export class ImportRunResponseDto {
   })
   nonBusinessReason: NonBusinessReason | null;
 
-  constructor(record: ImportRunRecord) {
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'The run is not over: still RUNNING, or its list was applied and the day’s collection pass has not ended (BR-004-23)',
+  })
+  inProgress: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'NO_UPDATE only: the day is a national holiday (BR-004-31), a weekend one included; false for every other outcome',
+  })
+  nationalHoliday: boolean;
+
+  constructor(record: ImportRunRecord, inHolidayCalendar: boolean) {
     this.brasiliaDate = record.brasiliaDate;
     this.startedAt = record.startedAt;
     this.endedAt = record.finishedAt;
@@ -117,6 +132,8 @@ export class ImportRunResponseDto {
     this.blocked = record.collection.blocked;
     this.failureReasons = [...record.failureReasons];
     this.nonBusinessReason = record.nonBusinessReason;
+    this.inProgress = isRunInProgress(record);
+    this.nationalHoliday = isNationalHolidayRun(record, inHolidayCalendar);
   }
 }
 
