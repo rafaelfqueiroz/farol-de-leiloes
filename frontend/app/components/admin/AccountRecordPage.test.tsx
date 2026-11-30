@@ -318,9 +318,9 @@ describe('BR-009-15: deactivating (DS-27)', () => {
       expect(dialog).toHaveTextContent('A assinatura não é cancelada.');
       const reason = within(dialog).getByRole('textbox', { name: 'Motivo (obrigatório)' });
       // BR-010-15: no warning that the reason outlives the account: the purge removes it
-      // the help and then the counter, nothing between them
+      // the help and then the counter, nothing between them; SC-15: no one else's data
       expect(reason).toHaveAccessibleDescription(
-        /^De 3 a 500 caracteres\. Fica no histórico da conta\.\s*0 de 500$/,
+        /^De 3 a 500 caracteres\. Fica no histórico da conta\. Não escreva dados de outras pessoas\.\s*0 de 500$/,
       );
       expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toHaveFocus();
       expect(await axe(dialog)).toHaveNoViolations();
@@ -404,6 +404,14 @@ describe('BR-009-15: deactivating (DS-27)', () => {
 });
 
 describe('BR-009-17: reactivating', () => {
+  it('SC-15: the note’s help asks for no one else’s data', async () => {
+    const { dialog } = await openDialog('Reativar conta');
+
+    expect(within(dialog).getByRole('textbox')).toHaveAccessibleDescription(
+      /^Até 500 caracteres\. Fica no histórico da conta\. Não escreva dados de outras pessoas\.\s*0 de 500$/,
+    );
+  });
+
   beforeEach(() => {
     bff.routes[RECORD] = { body: record({ status: 'deactivated' }) };
   });

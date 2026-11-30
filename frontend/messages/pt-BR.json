@@ -1566,7 +1566,7 @@
         "reversible": "Dá para reativar depois. O e-mail continua dela e não serve para outra conta."
       },
       "field": "Motivo (obrigatório)",
-      "help": "De 3 a 500 caracteres. Fica no histórico da conta.",
+      "help": "De 3 a 500 caracteres. Fica no histórico da conta. Não escreva dados de outras pessoas.",
       "invalid": "Informe o motivo, de 3 a 500 caracteres.",
       "confirm": "Desativar conta",
       "busy": "Desativando…",
@@ -1581,7 +1581,7 @@
         "reminders": "Lembretes que venceram durante a desativação não são enviados com atraso."
       },
       "field": "Observação (opcional)",
-      "help": "Até 500 caracteres. Fica no histórico da conta.",
+      "help": "Até 500 caracteres. Fica no histórico da conta. Não escreva dados de outras pessoas.",
       "invalid": "A observação pode ter no máximo 500 caracteres.",
       "confirm": "Reativar conta",
       "busy": "Reativando…",

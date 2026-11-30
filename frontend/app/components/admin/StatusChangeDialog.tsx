@@ -47,8 +47,8 @@ export interface StatusChangeDialogProps {
  * SPEC-009 BR-009-15, BR-009-17 (DS-27, frames "Desativar" and "Reativar"): the confirmation of a
  * status change, naming the account and saying what changes and what does not. A deactivation needs
  * a reason of 3 to 500 characters; a reactivation takes an optional note. Both are kept in the
- * account's history, the reason even after the account is purged, so the field asks for no personal
- * details.
+ * account's history until the account is purged (BR-010-15). That purge does not reach a text about
+ * ANOTHER account that names a person, so both fields ask for no one else's data (SC-15).
  */
 export default function StatusChangeDialog({
   change,

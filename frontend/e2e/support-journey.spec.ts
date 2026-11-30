@@ -244,10 +244,10 @@ test.describe('BR-009-13..BR-009-20: deactivating an account', () => {
 
     // BR-009-17: reactivated, the account signs in again
     await page.getByRole('button', { name: 'Reativar conta' }).click();
-    await page
-      .getByRole('alertdialog', { name: `Reativar a conta de ${name}?` })
-      .getByRole('button', { name: 'Reativar conta' })
-      .click();
+    const reactivation = page.getByRole('alertdialog', { name: `Reativar a conta de ${name}?` });
+    await expect(reactivation).toBeVisible();
+    await check(page, '[role="alertdialog"]');
+    await reactivation.getByRole('button', { name: 'Reativar conta' }).click();
     await expect(page.getByText('Conta reativada. O histórico foi atualizado.')).toBeVisible();
     await signIn(person, { email, password: PASSWORD });
     await person.context().close();
