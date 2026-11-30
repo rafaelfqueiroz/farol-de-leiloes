@@ -5,6 +5,8 @@ import {
   apiJson,
   bumpAuthGeneration,
   currentAuthGeneration,
+  holdSignInsUntil,
+  isDeactivatedRefusal,
   onAccountDeactivated,
   onSessionEnded,
   onTermsAcceptanceRequired,
@@ -306,5 +308,50 @@ describe('SPEC-009 BR-009-20: a session refused because the account was deactiva
     stop();
 
     expect(deactivated).not.toHaveBeenCalled();
+  });
+});
+
+describe('SC-02: a sign-out under way holds the calls that start a session', () => {
+  it.each([
+    '/api/auth/login',
+    '/api/auth/register',
+    '/api/auth/google/exchange',
+    '/api/auth/google/complete',
+  ])('%s waits for it; other calls do not', async (path) => {
+    vi.stubGlobal('fetch', fetchMock);
+    fetchMock.mockImplementation(async () => answer({}));
+    let finish!: () => void;
+    holdSignInsUntil(new Promise<void>((resolve) => (finish = resolve)));
+
+    const held = apiFetch(path, { method: 'POST' });
+    await apiFetch('/api/auth/me');
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/auth/me']);
+    finish();
+    await held;
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/auth/me', path]);
+  });
+
+  it('lets them through again once it is over, also when it failed', async () => {
+    vi.stubGlobal('fetch', fetchMock);
+    fetchMock.mockImplementation(async () => answer({}));
+    holdSignInsUntil(Promise.reject(new Error('down')));
+
+    await apiFetch('/api/auth/login', { method: 'POST' });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('isDeactivatedRefusal (BR-009-20)', () => {
+  const reason = { reason: 'ACCOUNT_DEACTIVATED' };
+
+  it.each([
+    [401, { code: 'UNAUTHENTICATED', context: reason }, true],
+    [401, { code: 'UNAUTHENTICATED', context: {} }, false],
+    [403, { code: 'UNAUTHENTICATED', context: reason }, false],
+    [200, {}, false],
+  ])('%d %j is %s', async (status, body, expected) => {
+    expect(await isDeactivatedRefusal(answer(body, status))).toBe(expected);
   });
 });

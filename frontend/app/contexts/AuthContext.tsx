@@ -14,10 +14,13 @@ import {
   apiJson,
   bumpAuthGeneration,
   currentAuthGeneration,
+  holdSignInsUntil,
+  isDeactivatedRefusal,
   onAccountDeactivated,
   onSessionEnded,
   onTermsAcceptanceRequired,
 } from '@/lib/api-client';
+import { forgetSearch } from '@/app/components/admin/last-search';
 import { goToDeactivatedSignIn } from '@/lib/deactivated-session';
 import type { AcceptedVersions } from '@/lib/legal';
 import { reportClientError } from '@/lib/report-client-error';
@@ -149,25 +152,60 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  // SPEC-009 BR-009-20: the session was refused because the account was deactivated. The cookie is
-  // cleared (signing out is the only thing that does) and the sign-in page says why. Answers of
-  // calls made under that session are stale from now on.
-  useEffect(
-    () =>
-      onAccountDeactivated(() => {
-        bumpAuthGeneration();
-        void (async () => {
-          try {
-            await apiFetch('/api/auth/logout', { method: 'POST' });
-          } catch (error) {
-            reportClientError(error, { where: 'AuthContext.accountDeactivated' });
-          }
-          // a full-page load drops everything in memory; already there, only the user goes
-          if (!goToDeactivatedSignIn()) setUser(null);
-        })();
-      }),
-    [],
-  );
+  // SPEC-009 BR-009-20: the session was refused because the account was deactivated. The refused
+  // request may be old: by now the cookie can belong to a newer sign-in (another tab), and signing
+  // out ends whatever the cookie holds. So `GET /api/auth/me` is asked again, and only a cookie
+  // still refused for the same reason is cleared (SC-02); the sign-in page then says why. While
+  // this runs the context stays `loading` and no call that starts a session leaves the browser.
+  const endingRefusedSession = useRef(false);
+  const [endingSession, setEndingSession] = useState(false);
+
+  useEffect(() => {
+    // true when the browser is leaving for the sign-in page
+    const signOutIfStillRefused = async (): Promise<boolean> => {
+      try {
+        const current = await apiFetch('/api/auth/me');
+        if (!(await isDeactivatedRefusal(current))) {
+          await loadUser(); // someone else's cookie, or none: show what it says
+          return false;
+        }
+      } catch (error) {
+        // whose cookie it is cannot be told, so nothing is cleared; the next call asks again
+        reportClientError(error, { where: 'AuthContext.accountDeactivated' });
+        return false;
+      }
+      try {
+        await apiFetch('/api/auth/logout', { method: 'POST' });
+      } catch (error) {
+        reportClientError(error, { where: 'AuthContext.accountDeactivated' });
+      }
+      // a full-page load drops everything in memory; already there, only the user goes
+      if (goToDeactivatedSignIn()) return true;
+      setUser(null);
+      return false;
+    };
+
+    return onAccountDeactivated(() => {
+      // the answer of the second question, and other late refusals, are this same one
+      if (endingRefusedSession.current) return;
+      endingRefusedSession.current = true;
+      bumpAuthGeneration();
+      setEndingSession(true);
+      const done = signOutIfStillRefused().then((leaving) => {
+        endingRefusedSession.current = false;
+        // leaving: nothing is usable again before the new page loads
+        if (!leaving) setEndingSession(false);
+      });
+      holdSignInsUntil(done);
+    });
+  }, [loadUser]);
+
+  // SC-15: what an admin searched for does not outlive their session in this tab.
+  const searchedBy = useRef<string | null>(null);
+  useEffect(() => {
+    if (searchedBy.current !== null && searchedBy.current !== user?._id) forgetSearch();
+    searchedBy.current = user?._id ?? null;
+  }, [user?._id]);
 
   // Load user on mount
   useEffect(() => {
@@ -310,7 +348,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
-        loading,
+        loading: loading || endingSession,
         login,
         register,
         logout,

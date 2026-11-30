@@ -1,6 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { forgetSearch, lastSearchOf, rememberSearch } from '@/app/components/admin/last-search';
+import { apiFetch } from '@/lib/api-client';
 import { AuthProvider, useAuth } from './AuthContext';
 
 // The session lifecycle of AuthProvider (SC-02): the session is a cookie the browser sends by
@@ -313,7 +315,8 @@ describe('SPEC-009 BR-009-20: the account was deactivated during the session', (
     const { result } = renderHook(() => useAuth(), { wrapper });
 
     await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    // the browser is leaving: nothing becomes usable again before the new page loads
+    expect(result.current.loading).toBe(true);
 
     expect(fetchMock).toHaveBeenCalledWith('/api/auth/logout', {
       method: 'POST',
@@ -364,5 +367,149 @@ describe('a session that cannot be checked (SPEC-009 frame "Falha ao verificar a
 
     expect(result.current.sessionLookupFailed).toBe(false);
     expect(result.current.isAuthenticated).toBe(true);
+  });
+});
+
+describe('SC-33 finding 2: a late refusal of account A never ends account B’s session (SC-02)', () => {
+  const refused = () =>
+    new Response(
+      JSON.stringify({ code: 'UNAUTHENTICATED', context: { reason: 'ACCOUNT_DEACTIVATED' } }),
+      { status: 401 },
+    );
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+  /** Signed in as A; then `after` is what GET /api/auth/me answers once a data call is refused. */
+  async function refusedDataCall(after: () => Response) {
+    let me = () => json(meBody);
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/auth/me') return me();
+      if (url === '/api/auth/logout') return new Response(null, { status: 204 });
+      if (url === '/api/favorites/codes') return refused();
+      throw new Error(`unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    leave.mockClear();
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
+    me = after;
+
+    await act(async () => {
+      await apiFetch('/api/favorites/codes');
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const loggedOut = fetchMock.mock.calls.some(([url]) => url === '/api/auth/logout');
+    return { result, loggedOut };
+  }
+
+  it('leaves B signed in when the cookie is B’s by now', async () => {
+    const { result, loggedOut } = await refusedDataCall(() =>
+      json({ ...meBody, userId: 'u2', email: 'b@b.com' }),
+    );
+
+    await waitFor(() => expect(result.current.user?._id).toBe('u2'));
+    expect(loggedOut).toBe(false);
+    expect(leave).not.toHaveBeenCalled();
+  });
+
+  it('clears nothing when there is no session left, and signs out in the interface', async () => {
+    const { result, loggedOut } = await refusedDataCall(() =>
+      json({ code: 'UNAUTHENTICATED', context: {} }, 401),
+    );
+
+    await waitFor(() => expect(result.current.user).toBeNull());
+    expect(loggedOut).toBe(false);
+    expect(leave).not.toHaveBeenCalled();
+  });
+
+  it('clears nothing when it cannot be told whose cookie it is', async () => {
+    const { loggedOut } = await refusedDataCall(() => {
+      throw new TypeError('fetch failed');
+    });
+
+    expect(loggedOut).toBe(false);
+    expect(leave).not.toHaveBeenCalled();
+  });
+
+  it('lets no sign-in start while the sign-out of the refused session is under way', async () => {
+    let finishLogout!: () => void;
+    const order: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        order.push(url);
+        // the new session answers for itself once it has started
+        if (url === '/api/auth/me') {
+          return order.includes('/api/auth/login') ? json(meBody) : refused();
+        }
+        if (url === '/api/auth/logout') {
+          await new Promise<void>((resolve) => (finishLogout = resolve));
+          order.push('logout done');
+          return new Response(null, { status: 204 });
+        }
+        return json({ user: { ...meBody, _id: 'u2' } });
+      }),
+    );
+    // already on the page of the notice: nothing navigates
+    leave.mockReturnValue(false);
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(order).toContain('/api/auth/logout'));
+
+    // the sign-in button waits too
+    expect(result.current.loading).toBe(true);
+    let signingIn!: Promise<void>;
+    await act(async () => {
+      signingIn = result.current.login('b@b.com', 'secret1');
+      await Promise.resolve();
+    });
+    expect(order).not.toContain('/api/auth/login');
+
+    await act(async () => {
+      finishLogout();
+      await signingIn;
+    });
+
+    expect(order.indexOf('/api/auth/login')).toBeGreaterThan(order.indexOf('logout done'));
+    expect(result.current.loading).toBe(false);
+    leave.mockReturnValue(true);
+  });
+});
+
+describe('SC-33 finding 4: search terms do not outlive the session (SC-15)', () => {
+  const search = { adminId: 'u1', terms: 'maria ficticia', page: 1 };
+
+  async function signedIn(extra: Record<string, Answer> = {}) {
+    forgetSearch();
+    const fetchMock = signedInWith(extra);
+    const rendered = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(rendered.result.current.isAuthenticated).toBe(true));
+    rememberSearch(search);
+    return { ...rendered, fetchMock };
+  }
+
+  it('forgets them on sign-out', async () => {
+    const { result } = await signedIn({ '/api/auth/logout': { status: 200, body: {} } });
+
+    await act(() => result.current.logout());
+
+    expect(lastSearchOf('u1')).toBeNull();
+  });
+
+  it('forgets them when the session ends', async () => {
+    const { result } = await signedIn({ '/api/favorites/codes': unauthenticated });
+
+    await act(async () => {
+      await apiFetch('/api/favorites/codes');
+    });
+
+    await waitFor(() => expect(result.current.user).toBeNull());
+    expect(lastSearchOf('u1')).toBeNull();
+  });
+
+  it('keeps them while the same account stays signed in', async () => {
+    const { result } = await signedIn();
+
+    await act(() => result.current.loadUser());
+
+    expect(lastSearchOf('u1')).toEqual(search);
   });
 });

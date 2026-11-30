@@ -48,6 +48,26 @@ export function onSessionEnded(listener: SessionEndedListener): () => void {
   };
 }
 
+// SC-02, BR-001-18: the calls that start a session. They wait for a sign-out under way, so it can
+// never end the session they are about to start.
+const STARTS_SESSION = new Set([
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/auth/google/exchange',
+  '/api/auth/google/complete',
+]);
+let signOutUnderWay: Promise<unknown> | null = null;
+
+/** Holds every call that starts a session until `done` settles. */
+export function holdSignInsUntil(done: Promise<unknown>): void {
+  const held: Promise<unknown> = done
+    .catch(() => undefined)
+    .finally(() => {
+      if (signOutUnderWay === held) signOutUnderWay = null;
+    });
+  signOutUnderWay = held;
+}
+
 type TermsRequiredListener = () => void;
 const termsRequiredListeners = new Set<TermsRequiredListener>();
 
@@ -81,6 +101,13 @@ export function onAccountDeactivated(listener: AccountDeactivatedListener): () =
   };
 }
 
+/** Whether an answer refuses a session because its account was deactivated (BR-009-20). */
+export async function isDeactivatedRefusal(response: Response): Promise<boolean> {
+  if (response.status !== 401) return false;
+  const { code, reason } = await errorOf(response);
+  return code === 'UNAUTHENTICATED' && reason === 'ACCOUNT_DEACTIVATED';
+}
+
 /** The `code` and `context.reason` of an error answer's JSON body, each null when absent. */
 async function errorOf(response: Response): Promise<{ code: unknown; reason: unknown }> {
   try {
@@ -107,6 +134,7 @@ export async function apiFetch(
   path: string,
   { json, ...init }: ApiRequestInit = {},
 ): Promise<Response> {
+  if (signOutUnderWay && STARTS_SESSION.has(path)) await signOutUnderWay;
   const generation = currentAuthGeneration();
   const response = await fetch(path, {
     ...init,
