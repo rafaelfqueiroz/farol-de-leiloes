@@ -232,6 +232,14 @@ const call = (route: RouteCase, request: NextRequest) =>
   route.handler(request, { params: Promise.resolve(route.params ?? {}) } as never);
 
 // a same-site browser request, with the session cookie once signed in
+// these set the session cookie and answer with the account
+const startsSession = new Set([
+  'POST /api/auth/login',
+  'POST /api/auth/register',
+  'POST /api/auth/google/exchange',
+  'POST /api/auth/google/complete',
+]);
+
 const signedOut = sameSite;
 const signedIn = { ...sameSite, ...sessionCookie('token-a') };
 
@@ -328,6 +336,34 @@ describe.each(routes)('$name', (route) => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
   }
+
+  // SC-33 finding 3: a private answer is never stored; a public one keeps its own caching
+  const isPrivate = route.auth || startsSession.has(route.name);
+
+  it(`${isPrivate ? 'forbids storing its answers' : 'leaves caching alone'} (success, error and fault)`, async () => {
+    const cacheControl = async (
+      arrange: () => void,
+      headers: Record<string, string> = signedIn,
+    ) => {
+      arrange();
+      const response = await call(route, requestFor(route, headers));
+      return response.headers.get('cache-control');
+    };
+    const expected = isPrivate ? 'no-store' : null;
+
+    expect(await cacheControl(() => undefined)).toBe(expected);
+    expect(
+      await cacheControl(() =>
+        fetchMock.mockResolvedValueOnce(
+          new Response(JSON.stringify({ code: 'NOT_FOUND', context: {} }), { status: 404 }),
+        ),
+      ),
+    ).toBe(expected);
+    expect(await cacheControl(() => fetchMock.mockRejectedValueOnce(new Error('down')))).toBe(
+      expected,
+    );
+    expect(await cacheControl(() => undefined, signedOut)).toBe(expected);
+  });
 
   it("forwards the caller's X-Forwarded-For chain, validated and unchanged (SC-04)", async () => {
     await call(route, requestFor(route, { ...signedIn, 'X-Forwarded-For': '203.0.113.10' }));
@@ -454,6 +490,7 @@ describe('SPEC-009: the routes about one record take only a real id (AR-14)', ()
         } as never);
 
         expect(response.status).toBe(404);
+        expect(response.headers.get('cache-control')).toBe('no-store');
         expect(await response.json()).toEqual({ code: 'NOT_FOUND', context: {} });
       }
       expect(fetchMock).not.toHaveBeenCalled();

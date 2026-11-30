@@ -117,11 +117,11 @@ export async function proxyRecordToBackend(
   label: string,
 ): Promise<NextResponse> {
   const refused = refuseForeignOrigin(request);
-  if (refused) return refused;
+  if (refused) return notStored(refused);
 
   const { id } = await params;
   if (!isObjectId(id)) {
-    return NextResponse.json({ code: 'NOT_FOUND', context: {} }, { status: 404 });
+    return notStored(NextResponse.json({ code: 'NOT_FOUND', context: {} }, { status: 404 }));
   }
   return proxyToBackend(request, path(id), { auth: true, label });
 }
@@ -203,7 +203,17 @@ async function startSession(res: Response): Promise<NextResponse> {
 }
 
 /**
- * Forwards a BFF request to the backend and returns the backend's answer. The method and the raw
+ * An answer about an account is never stored, by the browser or by anything between (SC-02, SC-15).
+ */
+function notStored(response: NextResponse): NextResponse {
+  response.headers.set('Cache-Control', 'no-store');
+  return response;
+}
+
+/**
+ * Forwards a BFF request to the backend and returns the backend's answer. Every answer of a
+ * signed-in route, and of one that starts the session, carries `Cache-Control: no-store`, whatever
+ * its status; a public route's answer is left to its own caching. The method and the raw
  * body are passed through, so the backend alone validates them and answers with its own code.
  *
  * SC-02: a state-changing request from another origin is refused first (403 FORBIDDEN). On a
@@ -222,7 +232,16 @@ async function startSession(res: Response): Promise<NextResponse> {
 export async function proxyToBackend(
   request: NextRequest,
   path: string,
-  { auth = false, query, startsSession = false, label }: ProxyOptions = {},
+  options: ProxyOptions = {},
+): Promise<NextResponse> {
+  const response = await forwardRequest(request, path, options);
+  return options.auth || options.startsSession ? notStored(response) : response;
+}
+
+async function forwardRequest(
+  request: NextRequest,
+  path: string,
+  { auth = false, query, startsSession = false, label }: ProxyOptions,
 ): Promise<NextResponse> {
   const refused = refuseForeignOrigin(request);
   if (refused) return refused;
