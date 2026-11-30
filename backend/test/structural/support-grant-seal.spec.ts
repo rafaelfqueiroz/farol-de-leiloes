@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'fs';
 import { join, sep } from 'path';
 import * as ts from 'typescript';
+import { parse } from './parsed-source.js';
 
 const SRC = join(import.meta.dirname, '..', '..', 'src');
 
@@ -25,10 +26,6 @@ const SEAL_IMPORTERS = [
   'admin-access/grant-read-logger.ts',
   'admin-access/support-grant.service.ts',
 ];
-
-function parse(file: string, source: string): ts.SourceFile {
-  return ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-}
 
 /** Every identifier (and string-keyed access) of the file naming one of `names`. */
 function namesUsed(file: string, source: string, names: readonly string[]): string[] {

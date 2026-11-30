@@ -36,6 +36,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'fs';
 import { join, sep } from 'path';
 import * as ts from 'typescript';
+import { parse } from './parsed-source.js';
 
 const SRC = join(import.meta.dirname, '..', '..', 'src');
 const MODULE_DIR = `admin-access${sep}`;
@@ -121,10 +122,6 @@ const PRIVATE_PATHS = [
   'admin-access/admin-access-log.repository',
   'admin-access/support-access-grant.repository',
 ];
-
-function parse(file: string, source: string): ts.SourceFile {
-  return ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-}
 
 /** The `Class.method` a node sits in, or `(top level)`. */
 function enclosingMember(node: ts.Node): string {
