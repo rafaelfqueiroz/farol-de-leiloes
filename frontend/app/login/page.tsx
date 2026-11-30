@@ -15,6 +15,7 @@ import {
 import Link from 'next/link';
 import { useAuth } from '../contexts/AuthContext';
 import { AuthFormPage } from '@/app/components/patterns/PublicScreens';
+import DeactivatedAccountAlert from '@/app/components/account/DeactivatedAccountAlert';
 import GoogleSignInButton from '@/app/components/account/GoogleSignInButton';
 import { ApiError, useApiErrorMessage } from '@/lib/api-error';
 import { safeNextPath } from '@/lib/safe-redirect';
@@ -28,6 +29,8 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  // SPEC-009 BR-009-20: a deactivated account has its own notice, with where to write
+  const [deactivated, setDeactivated] = useState(false);
   const [loading, setLoading] = useState(false);
   // where to go after signing in (`?next=/plans` from "Entrar para assinar"); a same-site path only
   const [next, setNext] = useState<string | null>(null);
@@ -35,15 +38,16 @@ export default function LoginPage() {
 
   // Frame 2: when a refusal appears, focus moves to its alert so it is read at once
   useEffect(() => {
-    if (error) alertRef.current?.focus();
-  }, [error]);
+    if (error || deactivated) alertRef.current?.focus();
+  }, [error, deactivated]);
 
   // The Google callback sends a refusal back as /login?error=<CODE> (BR-001-08); show its message.
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
     const code = query.get('error');
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the query string is an external system, readable only after mount
-    if (code) setError(apiErrorMessage(new ApiError(code)));
+    if (code === 'ACCOUNT_DEACTIVATED') setDeactivated(true);
+    else if (code) setError(apiErrorMessage(new ApiError(code)));
     setNext(safeNextPath(query.get('next')));
   }, [apiErrorMessage]);
 
@@ -52,13 +56,20 @@ export default function LoginPage() {
     // BR-001-18: no sign-in while the first session lookup is pending (Enter in a field included)
     if (authLoading) return;
     setError('');
+    setDeactivated(false);
     setLoading(true);
 
     try {
       await login(email, password);
       router.push(next ?? '/');
     } catch (err: unknown) {
-      setError(apiErrorMessage(err));
+      if (err instanceof ApiError && err.code === 'ACCOUNT_DEACTIVATED') {
+        // the address stays, the password goes (frame)
+        setPassword('');
+        setDeactivated(true);
+      } else {
+        setError(apiErrorMessage(err));
+      }
     } finally {
       setLoading(false);
     }
@@ -66,6 +77,7 @@ export default function LoginPage() {
 
   return (
     <AuthFormPage title={t('title')} summary={t('subtitle')}>
+      {deactivated && <DeactivatedAccountAlert ref={alertRef} />}
       {error && (
         <Alert severity="error" ref={alertRef} tabIndex={-1}>
           {error}

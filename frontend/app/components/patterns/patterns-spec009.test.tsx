@@ -53,7 +53,7 @@ describe('Pager', () => {
         { scheme },
       );
 
-      expect(screen.getByRole('navigation', { name: 'Paginação' })).toHaveTextContent(
+      expect(screen.getByRole('navigation', { name: 'Navegação por páginas' })).toHaveTextContent(
         'Página 2 de 3',
       );
       expect(screen.getByText('21 a 40 de 41')).toBeVisible();

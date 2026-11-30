@@ -420,3 +420,37 @@ describe('AuthCallbackPage', () => {
     expect(env.replace).not.toHaveBeenCalledWith('/');
   });
 });
+
+describe('SPEC-009 BR-009-20: a Google sign-in of a deactivated account', () => {
+  it('goes to the sign-in page, which says it is deactivated', async () => {
+    env.search = 'code=abc';
+    env.fetch.mockResolvedValue(json({ code: 'ACCOUNT_DEACTIVATED', context: {} }, 403));
+    render(<AuthCallbackPage />);
+
+    await waitFor(() =>
+      expect(env.replace).toHaveBeenCalledWith('/login?error=ACCOUNT_DEACTIVATED'),
+    );
+  });
+
+  it('does the same when the refusal comes at the acceptance of the terms', async () => {
+    env.search = 'code=abc';
+    env.fetch.mockImplementation(async (url: string) => {
+      if (url === '/api/auth/google/exchange') {
+        return json({ status: 'terms_required', email: 'a@example.test' });
+      }
+      if (url === '/api/legal/current') return currentLegalResponse();
+      return json({ code: 'ACCOUNT_DEACTIVATED', context: {} }, 403);
+    });
+    const user = userEvent.setup();
+    render(<AuthCallbackPage />);
+    await user.click(await screen.findByRole('checkbox', { name: /Li e aceito/ }));
+    const accept = screen.getByRole('button', { name: messages.authCallback.terms.submit });
+    await waitFor(() => expect(accept).toBeEnabled());
+
+    await user.click(accept);
+
+    await waitFor(() =>
+      expect(env.replace).toHaveBeenCalledWith('/login?error=ACCOUNT_DEACTIVATED'),
+    );
+  });
+});

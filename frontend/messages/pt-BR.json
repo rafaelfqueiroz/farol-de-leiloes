@@ -106,7 +106,9 @@
         "support": "Suporte",
         "coupons": "Cupons",
         "officePlan": "Plano do escritório",
-        "privacy": "Privacidade"
+        "privacy": "Privacidade",
+        "accounts": "Contas",
+        "adminSupport": "Solicitações de suporte"
       }
     },
     "siteFooter": {
@@ -132,7 +134,7 @@
       "tableOf": "Tabela: {heading}"
     },
     "pager": {
-      "label": "Paginação",
+      "label": "Navegação por páginas",
       "previous": "Página anterior",
       "next": "Próxima página",
       "page": "Página {page} de {pages}"
@@ -350,7 +352,12 @@
     "password": "Senha",
     "submitting": "Entrando…",
     "or": "ou",
-    "noAccount": "Não tem uma conta? <link>Criar conta</link>"
+    "noAccount": "Não tem uma conta? <link>Criar conta</link>",
+    "deactivated": {
+      "title": "Sua conta está desativada",
+      "text": "Você não consegue entrar enquanto ela estiver desativada. Para saber o motivo ou pedir a reativação, escreva para <link>{email}</link>.",
+      "textWithoutEmail": "Você não consegue entrar enquanto ela estiver desativada. Para saber o motivo ou pedir a reativação, fale com o suporte: o e-mail está na <link>página de suporte</link>."
+    }
   },
   "register": {
     "title": "Criar conta",

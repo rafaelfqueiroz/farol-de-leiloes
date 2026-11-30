@@ -424,7 +424,16 @@ describe('AppShell — navigation by role', () => {
     [
       'free',
       ['Busca', 'Conta', 'Administração'],
-      ['Buscar imóveis', 'Perfil', 'Assinatura', 'Privacidade', 'Suporte', 'Cupons'],
+      [
+        'Buscar imóveis',
+        'Perfil',
+        'Assinatura',
+        'Privacidade',
+        'Suporte',
+        'Contas',
+        'Solicitações de suporte',
+        'Cupons',
+      ],
     ],
     [
       'premium',
@@ -437,6 +446,8 @@ describe('AppShell — navigation by role', () => {
         'Assinatura',
         'Privacidade',
         'Suporte',
+        'Contas',
+        'Solicitações de suporte',
         'Cupons',
       ],
     ],

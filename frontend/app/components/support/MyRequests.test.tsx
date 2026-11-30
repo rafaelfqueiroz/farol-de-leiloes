@@ -69,7 +69,9 @@ describe('BR-009-09: the list', () => {
       expect(screen.getByText('Só você vê esta lista. Horário de Brasília.')).toBeVisible();
       const table = screen.getByRole('table', { name: 'Minhas solicitações', hidden: true });
       expect(within(table).getAllByRole('row', { hidden: true })).toHaveLength(5);
-      expect(screen.queryByRole('navigation', { name: 'Paginação' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('navigation', { name: 'Navegação por páginas' }),
+      ).not.toBeInTheDocument();
       expect(await axe(baseElement)).toHaveNoViolations();
     },
   );
