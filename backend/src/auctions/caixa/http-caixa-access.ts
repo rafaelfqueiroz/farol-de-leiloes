@@ -218,7 +218,12 @@ export class HttpCaixaAccess extends CaixaAccess implements OnModuleDestroy {
       }
     } catch (error) {
       // Over the cap is what was found, whatever leaving the stream then did.
-      if (!tooLarge) throw this.unreachable(error);
+      if (!tooLarge) {
+        // SC-24: a challenge that arrived is a block, however the response then ended.
+        const contentType = response.headers.get('content-type');
+        this.refuseChallengePage(decodeBody(Buffer.concat(chunks), contentType), contentType);
+        throw this.unreachable(error);
+      }
     }
     if (tooLarge) throw new CaixaUnreachableError('RESPONSE_TOO_LARGE');
     return Buffer.concat(chunks, size);
@@ -240,11 +245,17 @@ export class HttpCaixaAccess extends CaixaAccess implements OnModuleDestroy {
     if (isBotProtectionPage(text)) throw new CaixaBlockedError('CHALLENGE_PAGE');
   }
 
+  /** The list is CSV, never markup: only a body that looks like a page is parsed for a challenge. */
+  private refuseChallengePage(text: string, contentType: string | null): void {
+    if (/html/i.test(contentType ?? '') || text.trimStart().startsWith('<')) {
+      this.refuseChallenge(text);
+    }
+  }
+
   /** The text of a response; a challenge page is refused instead of handed on to be parsed. */
   private decodeText(response: RawResponse): string {
     const text = decodeBody(response.body, response.contentType);
-    // The list is CSV, never markup: only a body that looks like a page is parsed for a challenge.
-    if (this.isHtml(response) || text.trimStart().startsWith('<')) this.refuseChallenge(text);
+    this.refuseChallengePage(text, response.contentType);
     return text;
   }
 }

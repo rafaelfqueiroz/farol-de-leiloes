@@ -303,6 +303,36 @@ describe('HttpCaixaAccess', () => {
       });
     });
 
+    it(
+      'recognises a challenge that arrived as a page without a type',
+      { timeout: 20_000 },
+      async () => {
+        handler = (_request, response) => {
+          response.write('<html><title>Radware Bot Manager</title>');
+        };
+
+        await expect(
+          access({ requestTimeoutMs: STALL_MS }).fetchDetailPage('/p'),
+        ).rejects.toMatchObject({ reason: 'CHALLENGE_PAGE' });
+      },
+    );
+
+    it(
+      'keeps a stalled page that is no challenge, and a stalled non-page, as timeouts',
+      { timeout: 20_000 },
+      async () => {
+        stalls(200, '<html><body>half a page');
+        await expect(ask()).rejects.toMatchObject({ reason: 'TIMEOUT' });
+
+        // Not markup: it is not read for a challenge, like the whole list.
+        handler = (_request, response) => {
+          response.writeHead(200, { 'Content-Type': 'text/csv' });
+          response.write('Radware Bot Manager;');
+        };
+        await expect(ask()).rejects.toMatchObject({ reason: 'TIMEOUT' });
+      },
+    );
+
     describe('when dropping a body rejects', () => {
       beforeEach(() => {
         vi.spyOn(ReadableStream.prototype, 'cancel').mockRejectedValue(
