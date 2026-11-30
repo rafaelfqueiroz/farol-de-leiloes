@@ -6,7 +6,13 @@ import { describe, expect, inject, it } from 'vitest';
 import { brasiliaWallClockToInstant } from '../../common/clock/brasilia-time.js';
 import { Decimal } from '../../common/money/money.js';
 import { isActive } from './active.js';
-import { currentMinimumPrice, currentRound, discountPercent, type Round } from './rounds.js';
+import {
+  currentMinimumPrice,
+  currentRound,
+  discountPercent,
+  type Round,
+  roundOfList,
+} from './rounds.js';
 
 declare module 'vitest' {
   export interface ProvidedContext {
@@ -72,6 +78,12 @@ describe('an SFI auction across its two rounds (BR-004-13, BR-004-14, BR-004-16)
       discount: '25',
       active: false,
     });
+  });
+
+  it('gives a list made on day D to the 1st round, one made the day after to the 2nd', () => {
+    // The same in every zone: the list's day starts at 00h00 Brasília (BR-004-07).
+    expect(roundOfList(rounds, '2026-03-10')?.label).toBe('1º Leilão');
+    expect(roundOfList(rounds, '2026-03-11')?.label).toBe('2º Leilão');
   });
 
   it('keeps a negative discount when the minimum price is above the appraisal', () => {

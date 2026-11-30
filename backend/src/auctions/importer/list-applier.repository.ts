@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { AnyBulkWriteOperation, Model, Types } from 'mongoose';
 import { serverOperators } from '../../common/mongo/query-safety.js';
 import { fromDecimal128OrNull, toDecimal128OrNull } from '../../common/money/decimal128.js';
-import { fromStoredPhase, toStoredPhase } from '../auction.mapper.js';
+import { fromStoredPhase, fromStoredRound, toStoredPhase } from '../auction.mapper.js';
 import type {
   ListFields,
   ListRow,
@@ -12,6 +12,7 @@ import type {
   StoredListState,
 } from '../domain/list-diff.js';
 import type { PhaseModality } from '../domain/modality.js';
+import { roundBefore, roundOfList } from '../domain/rounds.js';
 import { AuctionEntity, AuctionDocument, type StoredRound } from '../schemas/auction.schema.js';
 import { activeAuctionFilter } from '../utils/auction-filters.js';
 
@@ -32,8 +33,15 @@ export interface ChunkWrites {
 export class ListApplierRepository {
   constructor(@InjectModel(AuctionEntity.name) private readonly model: Model<AuctionDocument>) {}
 
-  /** The stored state the diff needs, by code. A code not stored is absent from the map. */
-  async findStates(codes: readonly string[], now: Date): Promise<Map<string, StoredListState>> {
+  /**
+   * The stored state the diff needs, by code. A code not stored is absent from the map. `now`
+   * judges stale rounds; `generatedOn` (the list's day) says which round its price is for.
+   */
+  async findStates(
+    codes: readonly string[],
+    now: Date,
+    generatedOn: string,
+  ): Promise<Map<string, StoredListState>> {
     const docs = await this.model
       .find({ code: serverOperators({ $in: [...codes] }) })
       .select(
@@ -44,6 +52,8 @@ export class ListApplierRepository {
     return new Map(
       docs.map((doc) => {
         const phase = doc.currentPhase ? fromStoredPhase(doc.currentPhase) : null;
+        const rounds = (doc.rounds ?? []).map(fromStoredRound);
+        const listRound = roundOfList(rounds, generatedOn);
         const state: StoredListState = {
           title: doc.title ?? null,
           address: doc.address ?? {},
@@ -54,6 +64,8 @@ export class ListApplierRepository {
           available: doc.available ?? true,
           modality: phase?.modality ?? null,
           minimumPrice: phase?.minimumPrice ?? null,
+          listRound,
+          previousRound: listRound === null ? null : roundBefore(rounds, listRound),
           phaseCount: doc.phases?.length ?? 0,
           detailsCollected: doc.detailsCollectedAt != null,
           staleRounds: roundsAreStale(doc.rounds, now),
@@ -273,19 +285,27 @@ function updateOps(
     });
   } else if (diff.price) {
     const price = toDecimal128OrNull(diff.price.value);
+    // The collected round the list is for takes the list's figure in the SAME update as the stored
+    // list price (BR-004-07: a replay finds both or neither). Guarded by the round being there:
+    // if it is not, nothing is written and the next list sees the difference again.
+    const { round } = diff.price;
+    const guard = round === undefined ? {} : { 'rounds.label': round };
+    const override = round === undefined ? {} : { arrayFilters: [{ 'current.label': round }] };
+    const write = (set: Record<string, unknown>) => ({
+      $set: round === undefined ? set : { ...set, 'rounds.$[current].listPrice': price },
+    });
     if (diff.phaseCount > 0) {
       // The last phase follows the list price, as the current one does (the scraper writes them
       // back together). Guarded by the phase count that was read: the scraper rewrites `phases`
       // wholesale, and an index into a list that changed shape would price the wrong phase.
       ops.push({
         updateOne: {
-          filter: { code, phases: serverOperators({ $size: diff.phaseCount }) },
-          update: {
-            $set: {
-              'currentPhase.minimumPrice': price,
-              [`phases.${diff.phaseCount - 1}.minimumPrice`]: price,
-            },
-          },
+          filter: { code, ...guard, phases: serverOperators({ $size: diff.phaseCount }) },
+          update: write({
+            'currentPhase.minimumPrice': price,
+            [`phases.${diff.phaseCount - 1}.minimumPrice`]: price,
+          }),
+          ...override,
           timestamps: false,
         },
       });
@@ -295,9 +315,11 @@ function updateOps(
         // The phases are not what was read: only the current phase's price follows the list.
         filter: {
           code,
+          ...guard,
           phases: serverOperators({ $not: serverOperators({ $size: diff.phaseCount }) }),
         },
-        update: { $set: { 'currentPhase.minimumPrice': price } },
+        update: write({ 'currentPhase.minimumPrice': price }),
+        ...override,
         timestamps: false,
       },
     });

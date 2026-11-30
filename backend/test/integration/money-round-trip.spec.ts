@@ -37,7 +37,7 @@ import {
 } from '../../src/saved-filters/schemas/saved-filter.schema.js';
 import { FakeClock } from '../fakes/fake-clock.js';
 import { FakePaymentGateway } from '../fakes/fake-payment-gateway.js';
-import { aRow, type ImportKit, importKit } from '../support/list-applier.js';
+import { aRow, type ImportKit, importKit, LIST_DAY } from '../support/list-applier.js';
 import { useTestDatabase } from '../support/test-database.js';
 import { testBusinessConfig, testConfigService } from '../support/test-env.js';
 import businessConfig from '../../src/config/business.config.js';
@@ -105,6 +105,7 @@ describe('Money round trip through MongoDB (integration)', () => {
     beforeAll(async () => {
       // The writer of the daily list (SPEC-004): the prices go in through it.
       await kit.applier.apply({
+        generatedOn: LIST_DAY,
         minRowRatio: 0,
         runId: new Types.ObjectId().toHexString(),
         rows: [
@@ -155,6 +156,7 @@ describe('Money round trip through MongoDB (integration)', () => {
 
     it('keeps the stored phases as they were when the importer appends a phase', async () => {
       await kit.applier.apply({
+        generatedOn: LIST_DAY,
         minRowRatio: 0,
         runId: new Types.ObjectId().toHexString(),
         rows: [
@@ -193,7 +195,12 @@ describe('Money round trip through MongoDB (integration)', () => {
           modality: PhaseModality.SFI_AUCTION,
         }),
       ];
-      await kit.applier.apply({ minRowRatio: 0, runId: new Types.ObjectId().toHexString(), rows });
+      await kit.applier.apply({
+        generatedOn: LIST_DAY,
+        minRowRatio: 0,
+        runId: new Types.ObjectId().toHexString(),
+        rows,
+      });
       // The collector's rounds: 1st at 10h00 on 2026-03-10, 2nd a week later (Brasília).
       await auctionModel.collection.updateOne(
         { code: 'GONE' },
@@ -216,6 +223,7 @@ describe('Money round trip through MongoDB (integration)', () => {
       );
       // The next list does not have it: swept, and 30 days pass.
       await kit.applier.apply({
+        generatedOn: LIST_DAY,
         minRowRatio: 0,
         runId: new Types.ObjectId().toHexString(),
         rows: [aRow('KEEP')],
