@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api-error';
@@ -74,22 +74,29 @@ const page = (scheme: 'light' | 'dark' = 'light') =>
     { scheme },
   );
 
-const subjectField = () => screen.getByRole('textbox', { name: 'Assunto' });
-const messageField = () => screen.getByRole('textbox', { name: 'Mensagem' });
-const consent = () =>
-  screen.getByRole('checkbox', {
-    name: 'Permitir que a equipe de suporte veja meus dados no produto',
-  });
-const submitButton = (name = 'Enviar solicitação') => screen.getByRole('button', { name });
+// TS-20, #167: the form's controls are found by label and button text. A role query with a name
+// computes styles for the whole page in jsdom, which a loaded CI runner under coverage cannot
+// afford; 'starts empty' asserts the accessible names.
+const labelled = (label: string, selector = 'input') => screen.getByLabelText(label, { selector });
+const subjectField = () => labelled('Assunto');
+const messageField = () => labelled('Mensagem', 'textarea');
+const consent = () => labelled('Permitir que a equipe de suporte veja meus dados no produto');
+const submitButton = (name = 'Enviar solicitação') =>
+  screen.getByText(name, { selector: 'button' });
 
 const MESSAGE = 'Vi duas cobranças parecidas na minha fatura deste mês.';
 
 // one paste per field: MUI re-renders on every key, which a loaded CI runner cannot afford
 async function enter(user: ReturnType<typeof userEvent.setup>, field: HTMLElement, text: string) {
-  await user.clear(field);
-  await user.click(field);
+  // clear() leaves the emptied field focused; an empty one only needs the click
+  if ((field as HTMLInputElement).value) await user.clear(field);
+  else await user.click(field);
   if (text) await user.paste(text);
 }
+
+// one change event, no focus or key handling: for a test about what comes after the sending
+const fill = (field: HTMLElement, text: string) =>
+  fireEvent.change(field, { target: { value: text } });
 
 async function fillAndSend(subject = 'Dúvida sobre a cobrança', message = MESSAGE) {
   const user = userEvent.setup();
@@ -275,6 +282,12 @@ describe('BR-009-05, BR-009-08: the form', () => {
     async (scheme) => {
       const { baseElement } = page(scheme);
 
+      expect(subjectField()).toHaveAccessibleName('Assunto');
+      expect(messageField()).toHaveAccessibleName('Mensagem');
+      expect(consent()).toHaveAccessibleName(
+        'Permitir que a equipe de suporte veja meus dados no produto',
+      );
+      expect(submitButton()).toHaveAccessibleName('Enviar solicitação');
       expect(subjectField()).toHaveValue('');
       expect(subjectField()).toHaveAccessibleDescription(/De 3 a 200 caracteres\..*0 de 200/);
       expect(messageField()).toHaveAccessibleDescription(/De 10 a 5\.000 caracteres.*0 de 5\.000/);
@@ -407,8 +420,8 @@ describe('BR-009-06, BR-009-07: a stored request', () => {
     async (scheme) => {
       const user = userEvent.setup();
       const { baseElement } = page(scheme);
-      await enter(user, subjectField(), '  Dúvida   sobre a cobrança ');
-      await enter(user, messageField(), MESSAGE);
+      fill(subjectField(), '  Dúvida   sobre a cobrança ');
+      fill(messageField(), MESSAGE);
       await user.click(consent());
       await user.click(submitButton());
 
