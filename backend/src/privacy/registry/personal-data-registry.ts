@@ -4,7 +4,7 @@
 // repository or schema is imported here (only the type of the access context).
 import { Injectable } from '@nestjs/common';
 import type { AccessContext } from '../../access/access-context.js';
-import type { CollectOptions, PersonalDataProvider } from './personal-data-provider.js';
+import type { CollectOptions, RegisteredPersonalDataProvider } from './personal-data-provider.js';
 import { EXPORT_RESERVED_KEYS } from '../domain/export-document.js';
 import { RETAINED_MODELS } from './retained-models.js';
 
@@ -13,14 +13,15 @@ const PROVIDER_NAME = /^[a-z][A-Za-z0-9]{0,63}$/;
 
 @Injectable()
 export class PersonalDataRegistry {
-  private readonly registered: PersonalDataProvider[] = [];
+  private readonly registered: RegisteredPersonalDataProvider[] = [];
 
   /**
    * Adds a provider. Refuses what would make the registry lie: a name that is not a plain
-   * identifier or is taken, a model two providers both claim, and a model the retained list says
-   * is kept (it cannot be both purged and retained). A programming error, found at boot.
+   * identifier or is taken, a model two providers both claim, a model the retained list says
+   * is kept (it cannot be both purged and retained), and a purge-only provider that gives no reason
+   * for staying out of the export. A programming error, found at boot.
    */
-  register(provider: PersonalDataProvider): void {
+  register(provider: RegisteredPersonalDataProvider): void {
     if (!PROVIDER_NAME.test(provider.name)) {
       throw new Error(`Personal data provider name "${provider.name}" is not a plain identifier`);
     }
@@ -29,6 +30,9 @@ export class PersonalDataRegistry {
     }
     if (this.registered.some((existing) => existing.name === provider.name)) {
       throw new Error(`Personal data provider "${provider.name}" is already registered`);
+    }
+    if (provider.notExported !== undefined && provider.notExported.trim() === '') {
+      throw new Error(`Personal data provider "${provider.name}" must say why it is not exported`);
     }
     for (const model of provider.models) {
       const claimedBy = this.registered.find((existing) => existing.models.includes(model));
@@ -45,7 +49,7 @@ export class PersonalDataRegistry {
   }
 
   /** The providers in the order they registered (the purge runs them in this order). */
-  providers(): readonly PersonalDataProvider[] {
+  providers(): readonly RegisteredPersonalDataProvider[] {
     return [...this.registered];
   }
 
@@ -55,12 +59,14 @@ export class PersonalDataRegistry {
   }
 
   /**
-   * What every provider holds about the account of `ctx`, keyed by provider name. One provider
-   * failing fails the whole collection: an incomplete export is never handed out as complete.
+   * What every exported provider holds about the account of `ctx`, keyed by provider name (a
+   * purge-only provider has no section). One provider failing fails the whole collection: an
+   * incomplete export is never handed out as complete.
    */
   async collect(ctx: AccessContext, options?: CollectOptions): Promise<Record<string, unknown>> {
     const collected: Record<string, unknown> = {};
     for (const provider of this.registered) {
+      if (provider.notExported !== undefined) continue;
       collected[provider.name] = await provider.collect(ctx, options);
     }
     return collected;

@@ -19,6 +19,8 @@ type Port = Pick<
   | 'findById'
   | 'pageOf'
   | 'markDataAccessWithdrawn'
+  | 'pageAcrossAccounts'
+  | 'closeAcrossAccounts'
 >;
 
 const SETTLED = {
@@ -123,6 +125,29 @@ export class FakeSupportRequestsRepository implements Port {
     }
     row.dataAccessWithdrawnAt = at;
     return Promise.resolve(true);
+  };
+
+  /** SPEC-009 BR-009-12: the admin's queue, newest first (rows are appended in the order opened). */
+  pageAcrossAccounts: Port['pageAcrossAccounts'] = (filter, page) => {
+    const matching = this.rows
+      .filter((row) => filter.status === undefined || row.status === filter.status)
+      .reverse();
+    const start = (page.page - 1) * page.pageSize;
+    return Promise.resolve({
+      items: matching.slice(start, start + page.pageSize).map((row) => ({ ...row })),
+      total: matching.length,
+    });
+  };
+
+  /** SPEC-009 BR-009-12: open -> closed once; the first time and the first admin stay. */
+  closeAcrossAccounts: Port['closeAcrossAccounts'] = (id, adminUserId, at) => {
+    const row = this.byId(id);
+    if (!row) return Promise.resolve('not_found');
+    if (row.status !== 'open') return Promise.resolve('already_closed');
+    row.status = 'closed';
+    row.closedAt = at;
+    row.closedBy = new Types.ObjectId(adminUserId);
+    return Promise.resolve('closed');
   };
 
   private byId(id: string): SupportRequestRecord | undefined {

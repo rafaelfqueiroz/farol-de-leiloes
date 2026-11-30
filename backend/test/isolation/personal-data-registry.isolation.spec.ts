@@ -69,8 +69,15 @@ describe('SPEC-010 SC-27: every model that holds a person is in the registry or 
         'acceptances',
         'dataExports',
         'actorPseudonyms',
+        'accountStatusReasons',
       ]),
     );
+  });
+
+  it('SC-27: the providers kept out of the export are the declared ones', () => {
+    const purgeOnly = registry.providers().filter((provider) => 'notExported' in provider);
+
+    expect(purgeOnly.map((provider) => provider.name)).toEqual(['accountStatusReasons']);
   });
 
   it('SC-27: no model with a user path is left without a provider or a retained declaration', () => {
@@ -95,6 +102,7 @@ describe('SPEC-010 SC-27: every model that holds a person is in the registry or 
 
   it('BR-010-22 / BR-010-23: the retained models are the declared ones, each with its rule and reason', () => {
     expect(RETAINED_MODELS.map((entry) => entry.model).sort()).toEqual([
+      'AccountStatusEventEntity',
       'AdminAccessLogEntity',
       'ConsentEntity',
       'MaintenanceWindowEntity',

@@ -20,6 +20,7 @@ import {
 import { SupportGrantService } from '../../src/admin-access/support-grant.service.js';
 import { DomainError } from '../../src/common/errors/domain-error.js';
 import { serverOperators } from '../../src/common/mongo/query-safety.js';
+import type { PersonalDataProvider } from '../../src/privacy/registry/personal-data-provider.js';
 import { PersonalDataRegistry } from '../../src/privacy/registry/personal-data-registry.js';
 import { SupportRequestEntity } from '../../src/support/schemas/support-request.schema.js';
 import { SupportCounterEntity } from '../../src/support/schemas/support-counter.schema.js';
@@ -827,7 +828,8 @@ describe('support requests through the API (SPEC-009 BR-009-03..BR-009-12)', () 
       await open(a);
       await open(b);
       const registry = harness.moduleRef.get(PersonalDataRegistry, { strict: false });
-      const provider = registry.providers().find((entry) => entry.name === 'supportRequests');
+      const provider = registry.providers().find((entry) => entry.name === 'supportRequests') as
+        PersonalDataProvider | undefined;
       expect(provider?.models).toEqual([SupportRequestEntity.name]);
 
       const ctx = await contexts.forAccount({ userId: a.id, isAdmin: false });

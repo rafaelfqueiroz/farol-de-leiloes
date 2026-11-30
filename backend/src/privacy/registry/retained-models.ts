@@ -5,10 +5,10 @@
 // (test/isolation/personal-data-registry.isolation.spec.ts) fails naming the model otherwise, and
 // fails for an entry that names no existing model or that a provider also claims.
 //
-// Every record below holds ids and instants only: no name, email or phone (SC-15, SC-25). That is
-// what makes keeping it compatible with "a database search for the account's name, email and phone
-// finds nothing" (SPEC-010 acceptance criteria). The periods are lawyer-set (Q-21); until set,
-// nothing here is deleted (SECURITY §9).
+// Every record below holds ids and instants only, no name, email or phone (SC-15, SC-25). That is
+// what makes keeping them compatible with "a database search for the account's name, email and phone
+// finds nothing" (SPEC-010 acceptance criteria). The periods are lawyer-set (Q-21); until set, nothing
+// here is deleted (SECURITY §9).
 export interface RetainedModel {
   /** The registered Mongoose model name. */
   readonly model: string;
@@ -54,6 +54,13 @@ export const RETAINED_MODELS: readonly RetainedModel[] = [
     rule: 'SECURITY §9: art. 7º I, art. 8º §5º',
     reason:
       'Proof of a consent that is specific, optional and revocable, kept until the lawyer sets a period (Q-21); ids, answers and instants only. Still exported (BR-010-09)',
+  },
+  {
+    model: 'AccountStatusEventEntity',
+    collection: 'accountStatusEvents',
+    rule: 'BR-009-16, BR-010-23',
+    reason:
+      'The history of an account’s deactivations and reactivations stays (SPEC-009 BR-009-16, BR-009-17: admin, action and instant) until the lawyer sets a period (Q-21); ids, an action, a flag and an instant only, no personal text: the reason an admin typed is in accountStatusReasons, which the purge deletes. Insert-only (AR-30)',
   },
   {
     model: 'MaintenanceWindowEntity',
