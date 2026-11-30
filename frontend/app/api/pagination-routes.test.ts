@@ -3,6 +3,7 @@ import { sameSite } from '@/test/bff-requests';
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST as chat } from './chat/route';
+import { GET as importRuns } from './admin/import-runs/route';
 import { GET as coupons } from './coupons/route';
 import { GET as favorites } from './favorites/route';
 import { GET as favoriteCodes } from './favorites/codes/route';
@@ -103,6 +104,8 @@ describe.each([
   ['reminders', reminders, '/api/reminders'],
   ['saved filters', savedFilters, '/api/saved-filters'],
   ['coupons', coupons, '/api/coupons'],
+  // SPEC-004 BR-004-28: the admins' Import Runs
+  ['import runs', importRuns, '/api/admin/import-runs'],
   // SPEC-010 BR-010-11: the account's own exports, newest first
   ['exports', exportsList, '/api/privacy/exports'],
 ])('GET %s', (_name, handler, path) => {

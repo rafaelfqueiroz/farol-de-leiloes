@@ -53,6 +53,7 @@ import { GET as supportContact } from './support/contact/route';
 import { GET as myRequests } from './support/mine/route';
 import { POST as withdrawAccess } from './support/mine/[id]/withdraw-data-access/route';
 import { GET as searchAccounts } from './admin/accounts/route';
+import { GET as importRuns } from './admin/import-runs/route';
 import { GET as accountRecord } from './admin/accounts/[id]/route';
 import { POST as deactivateAccount } from './admin/accounts/[id]/deactivate/route';
 import { POST as reactivateAccount } from './admin/accounts/[id]/reactivate/route';
@@ -188,6 +189,7 @@ const routes: RouteCase[] = [
     id: RECORD,
   }),
   signedInRoute('GET', '/api/admin/accounts', searchAccounts),
+  signedInRoute('GET', '/api/admin/import-runs', importRuns),
   signedInRoute('GET', `/api/admin/accounts/${RECORD}`, accountRecord, { id: RECORD }),
   signedInRoute('POST', `/api/admin/accounts/${RECORD}/deactivate`, deactivateAccount, {
     id: RECORD,

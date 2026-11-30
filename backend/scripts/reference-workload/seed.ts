@@ -7,6 +7,10 @@
 import * as bcrypt from 'bcrypt';
 import { createConnection, type Model, Types } from 'mongoose';
 import { Logger } from '@nestjs/common';
+import {
+  ImportRunEntity,
+  ImportRunSchema,
+} from '../../src/auctions/import-runs/import-run.schema.js';
 import { AuctionEntity, AuctionSchema } from '../../src/auctions/schemas/auction.schema.js';
 import { PlanEntity, PlanSchema } from '../../src/plans/schemas/plan.schema.js';
 import { LEGAL_DOCUMENT_TYPES, currentVersion } from '../../src/privacy/domain/legal-versions.js';
@@ -14,6 +18,7 @@ import { LEGAL_REGISTRY } from '../../src/privacy/legal/registry.js';
 import { UserEntity, UserSchema } from '../../src/users/schemas/user.schema.js';
 import { SEED_ACCOUNTS } from './accounts.js';
 import { referenceCatalog, type SeededAuction } from './catalog.js';
+import { SEED_IMPORT_RUNS } from './import-runs.js';
 import { SEED_PLANS } from './plans.js';
 import { SeedConfigError, seedTargetProblem } from './target.js';
 
@@ -34,6 +39,7 @@ export interface SeedResult {
   auctions: number;
   accounts: number;
   plans: number;
+  importRuns: number;
 }
 
 /** Upserts per bulkWrite: big enough to be fast, small enough to stay under the 16 MB batch. */
@@ -54,15 +60,19 @@ export async function seedReferenceWorkload(options: SeedOptions): Promise<SeedR
     const auctions = connection.model<AuctionEntity>(AuctionEntity.name, AuctionSchema);
     const users = connection.model<UserEntity>(UserEntity.name, UserSchema);
     const plans = connection.model<PlanEntity>(PlanEntity.name, PlanSchema);
+    const importRuns = connection.model<ImportRunEntity>(ImportRunEntity.name, ImportRunSchema);
     // The schemas' indexes, before the data, as production has them.
-    await Promise.all([auctions.init(), users.init(), plans.init()]);
+    await Promise.all([auctions.init(), users.init(), plans.init(), importRuns.init()]);
 
     const auctionCount = await upsertCatalog(auctions, options);
     // the documents in force are those of TODAY, not of the catalog's reference day (BR-010-05)
     const accountCount = await upsertAccounts(users, new Date());
     const planCount = await upsertPlans(plans);
+    const importRunCount = await upsertImportRuns(importRuns);
     // SC-15: counts only.
-    logger.log(`Seeded ${auctionCount} auctions, ${accountCount} accounts and ${planCount} plans`);
+    logger.log(
+      `Seeded ${auctionCount} auctions, ${accountCount} accounts, ${planCount} plans and ${importRunCount} import runs`,
+    );
 
     // Extension point (BR-003-08): the journey part of the reference workload — an office with
     // 100 in-progress and 500 closed journeys, and an investor with 20 journeys across 3 offices
@@ -70,7 +80,12 @@ export async function seedReferenceWorkload(options: SeedOptions): Promise<SeedR
     // SPEC-016 (#16) and SPEC-021 (#21). Each lands its own seeding step, through its own
     // schemas, after the catalog.
 
-    return { auctions: auctionCount, accounts: accountCount, plans: planCount };
+    return {
+      auctions: auctionCount,
+      accounts: accountCount,
+      plans: planCount,
+      importRuns: importRunCount,
+    };
   } finally {
     await connection.close();
   }
@@ -196,4 +211,18 @@ async function upsertPlans(model: Model<PlanEntity>): Promise<number> {
     })),
   );
   return SEED_PLANS.length;
+}
+
+/** SPEC-004: the Import Runs of /admin/imports, upserted by their Brasília day. */
+async function upsertImportRuns(model: Model<ImportRunEntity>): Promise<number> {
+  await model.bulkWrite(
+    SEED_IMPORT_RUNS.map((run) => ({
+      updateOne: {
+        filter: { brasiliaDate: run.brasiliaDate },
+        update: { $set: run },
+        upsert: true,
+      },
+    })),
+  );
+  return SEED_IMPORT_RUNS.length;
 }

@@ -130,6 +130,7 @@ export const size = {
   container: 1200,
   reading: 720,
   narrow: 480,
+  tableWide: 928,
 } as const;
 
 export const breakpoints = { xs: 0, sm: 600, md: 900, lg: 1200, xl: 1536 } as const;

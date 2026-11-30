@@ -146,6 +146,7 @@ export const theme = createTheme({
     containerWidth: size.container,
     readingWidth: size.reading,
     narrowWidth: size.narrow,
+    wideTableWidth: size.tableWide,
     sidebarWidth: size.sidebar,
     railWidth: size.sidebarRail,
     topbarHeight: size.topbar,
@@ -207,6 +208,17 @@ export const theme = createTheme({
           minWidth: size.touch,
           [mdUp]: { minWidth: size.buttonSmall, minHeight: size.buttonSmall },
         },
+      },
+    },
+    // DS-16 (SPEC-004 frame): the page numbers of a long list are 44px targets
+    MuiPaginationItem: {
+      styleOverrides: {
+        root: ({ theme }) => ({
+          minWidth: size.touch,
+          height: size.touch,
+          ...theme.typography.button,
+          fontVariantNumeric: 'tabular-nums',
+        }),
       },
     },
     MuiToggleButton: {

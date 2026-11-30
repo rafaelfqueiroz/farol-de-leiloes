@@ -91,6 +91,8 @@ declare module '@mui/material/styles' {
   interface Layout {
     containerWidth: number;
     readingWidth: number;
+    /** `size-table-wide`: the narrowest width of a many-column table before it scrolls. */
+    wideTableWidth: number;
     /** `size-narrow`: short forms and result screens outside the shell. */
     narrowWidth: number;
     /** `size-sidebar`: the AppShell sidebar from lg, and pinned open from md. */

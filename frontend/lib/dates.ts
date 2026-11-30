@@ -71,6 +71,20 @@ export function formatDateTime(value: string): string {
   return format(new TZDate(parsed.date, TIME_ZONE), 'dd/MM/yyyy HH:mm');
 }
 
+/** `HH:mm` of an instant in Brasília time (AR-23). Throws for a calendar date, which has none. */
+export function formatTime(value: string): string {
+  const parsed = parseDate(value);
+  if (parsed.kind !== 'instant') throw new RangeError(`Expected an instant, got: ${value}`);
+  return format(new TZDate(parsed.date, TIME_ZONE), 'HH:mm');
+}
+
+/** The weekday of a calendar date, 0 (Sunday) to 6, from its own parts (AR-22). */
+export function weekdayOf(value: string): number {
+  const parsed = parseDate(value);
+  if (parsed.kind !== 'calendar') throw new RangeError(`Expected a calendar date, got: ${value}`);
+  return new Date(Date.UTC(parsed.year, parsed.month - 1, parsed.day)).getUTCDay();
+}
+
 /** Value for `<time dateTime>`: the calendar date as is, an instant normalised to UTC ISO. */
 export function toDateTimeAttribute(value: string): string {
   const parsed = parseDate(value);

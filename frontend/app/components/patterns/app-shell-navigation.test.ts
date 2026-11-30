@@ -79,6 +79,7 @@ describe('app-shell navigation config', () => {
       'accounts',
       'adminSupport',
       'coupons',
+      'imports',
     ]);
   });
 
@@ -88,6 +89,7 @@ describe('app-shell navigation config', () => {
       'accounts',
       'adminSupport',
       'coupons',
+      'imports',
     ]);
   });
 
@@ -132,6 +134,7 @@ describe('app-shell navigation config', () => {
     ['/reminders', '', 'reminders'],
     ['/admin/coupons', '', 'coupons'],
     ['/admin/coupons/abc', '', 'coupons'],
+    ['/admin/imports', '', 'imports'],
     // SPEC-009: the admin's queue is not the public support page
     ['/admin/accounts', '', 'accounts'],
     ['/admin/accounts/64b7f0000000000000000a01', '', 'accounts'],

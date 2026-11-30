@@ -43,6 +43,11 @@ export class BusinessCalendar {
     return nonBusinessReason(brasiliaDate, this.holidays);
   }
 
+  /** Whether `brasiliaDate` is in the national-holiday calendar, on a weekend or not. */
+  isNationalHoliday(brasiliaDate: string): boolean {
+    return this.holidays.has(brasiliaDate);
+  }
+
   /** Whether today, in Brasília, is a business day. */
   isBusinessDayToday(): boolean {
     return this.isBusinessDay(brasiliaToday(this.clock));

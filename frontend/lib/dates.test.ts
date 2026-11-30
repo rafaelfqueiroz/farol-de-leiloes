@@ -11,6 +11,8 @@ import {
   tryParseInstant,
   wallClockToCalendar,
   wallClockToInstant,
+  formatTime,
+  weekdayOf,
 } from './dates';
 import { TZDate } from '@date-fns/tz';
 import { TIME_ZONE } from '@/i18n/config';
@@ -310,5 +312,20 @@ describe('calendar dates in a picker', () => {
   it('rejects an instant and an impossible date', () => {
     expect(() => calendarToWallClock('2026-03-10T03:00:00Z')).toThrow(RangeError);
     expect(() => calendarToWallClock('2026-02-30')).toThrow(RangeError);
+  });
+});
+
+describe('formatTime and weekdayOf (SPEC-004 BR-004-28)', () => {
+  it('AR-23: gives the Brasília clock of an instant, whatever the device zone', () => {
+    expect(formatTime('2026-11-23T09:02:00Z')).toBe('06:02');
+    expect(formatTime('2026-11-24T02:59:00Z')).toBe('23:59');
+    expect(() => formatTime('2026-11-23')).toThrow(RangeError);
+  });
+
+  it('AR-22: names the weekday of a calendar date from its own parts', () => {
+    expect(weekdayOf('2026-11-15')).toBe(0);
+    expect(weekdayOf('2026-11-23')).toBe(1);
+    expect(weekdayOf('2026-11-21')).toBe(6);
+    expect(() => weekdayOf('2026-11-23T09:00:00Z')).toThrow(RangeError);
   });
 });
