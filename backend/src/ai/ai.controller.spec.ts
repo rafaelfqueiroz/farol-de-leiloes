@@ -1,4 +1,4 @@
-// HTTP contract of POST /api/ai/extract-params (TESTING §2): paying plans only (#220, D-64), validates the message, and
+// HTTP contract of POST /api/ai/extract-params (TESTING §2): offices with the advisor plan only (#220, D-64), validates the message, and
 // answers the parameters with prices as money strings (AR-17), with NlpService stubbed so no LLM
 // is called (TS-07).
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,18 +9,35 @@ import { AiSearchThrottlerGuard } from './ai-throttler.module.js';
 import { AiController } from './ai.controller.js';
 import { NlpService } from './services/nlp.service.js';
 import { Decimal } from '../common/money/money.js';
-import { createHttpApp, TEST_USER } from '../../test/support/http-app.js';
+import { ADVISOR_ENTITLEMENT } from '../subscriptions/domain/office-plan-state.js';
+import { fakeAccessSources } from '../../test/fakes/fake-access-sources.js';
+import { createHttpApp } from '../../test/support/http-app.js';
 
 describe('AiController over HTTP', () => {
   const nlp = { extractQueryParams: vi.fn() };
   let app: INestApplication;
 
   beforeAll(async () => {
-    app = await createHttpApp({
-      imports: [ThrottlerModule.forRoot({ throttlers: [{ ttl: 60_000, limit: 1000 }] })],
-      controllers: [AiController],
-      providers: [{ provide: NlpService, useValue: nlp }, AiSearchThrottlerGuard],
-    });
+    app = await createHttpApp(
+      {
+        imports: [ThrottlerModule.forRoot({ throttlers: [{ ttl: 60_000, limit: 1000 }] })],
+        controllers: [AiController],
+        providers: [{ provide: NlpService, useValue: nlp }, AiSearchThrottlerGuard],
+      },
+      {
+        // The signed-in user is a member of an office whose advisor plan is in effect (SPEC-012).
+        access: fakeAccessSources({
+          memberships: [{ officeId: 'office-a' }],
+          officePlans: {
+            'office-a': {
+              advisorPlanActive: true,
+              readOnly: false,
+              entitlements: [ADVISOR_ENTITLEMENT],
+            },
+          },
+        }),
+      },
+    );
   });
 
   afterAll(async () => {
@@ -56,17 +73,14 @@ describe('AiController over HTTP', () => {
     expect(nlp.extractQueryParams).not.toHaveBeenCalled();
   });
 
-  it('#220, D-64: refuses a Free account with 403 PLAN_NOT_ALLOWED before the model is asked', async () => {
-    const free = await createHttpApp(
-      {
-        imports: [ThrottlerModule.forRoot({ throttlers: [{ ttl: 60_000, limit: 1000 }] })],
-        controllers: [AiController],
-        providers: [{ provide: NlpService, useValue: nlp }, AiSearchThrottlerGuard],
-      },
-      { user: { ...TEST_USER, role: 'free' } },
-    );
+  it('#220, D-64: refuses an account with no office plan with 403 PLAN_NOT_ALLOWED before the model is asked', async () => {
+    const none = await createHttpApp({
+      imports: [ThrottlerModule.forRoot({ throttlers: [{ ttl: 60_000, limit: 1000 }] })],
+      controllers: [AiController],
+      providers: [{ provide: NlpService, useValue: nlp }, AiSearchThrottlerGuard],
+    });
     try {
-      const res = await request(free.getHttpServer())
+      const res = await request(none.getHttpServer())
         .post('/api/ai/extract-params')
         .send({ message: 'casas em Natal' })
         .expect(403);
@@ -74,7 +88,7 @@ describe('AiController over HTTP', () => {
       expect(res.body).toMatchObject({ code: 'PLAN_NOT_ALLOWED' });
       expect(nlp.extractQueryParams).not.toHaveBeenCalled();
     } finally {
-      await free.close();
+      await none.close();
     }
   });
 });
