@@ -1,7 +1,7 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderToString } from 'react-dom/server';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import PageShell from '@/app/components/patterns/PageShell';
 import { theme } from '@/app/theme/theme';
 import type { MaintenanceSnapshot } from '@/lib/maintenance';
@@ -400,6 +400,129 @@ describe('MaintenanceBanner — what a screen reader is told', () => {
     await pass(60_000);
 
     expect(said()).toBe(`Manutenção programada. ${OVERNIGHT_PERIOD}`);
+  });
+
+  // the screen keeps a closed window to one line, so it is no news however the first result arrives
+  const FIRST_RESULTS = [
+    ['the server could not read the windows', null, 60_000],
+    ['nobody read them for the page, as on the 404', undefined, 0],
+  ] as const;
+  const close = (...ids: string[]) =>
+    window.sessionStorage.setItem(DISMISSED_STORAGE_KEY, ids.join());
+
+  it.each(FIRST_RESULTS)(
+    'never says a window closed in this tab when %s',
+    async (_label, initial, after) => {
+      close(maintenanceWindow().id);
+      find([maintenanceWindow()]);
+      render(initial);
+      const changes = observe(announcer());
+
+      await pass(after);
+
+      expect(showButton()).toBeInTheDocument();
+      expect(changes()).toEqual([]);
+    },
+  );
+
+  it.each(FIRST_RESULTS)(
+    'never says a closed window on a hydrated page when %s',
+    async (_label, initial, after) => {
+      const ui = <MaintenanceBanner initial={initial} />;
+      const container = document.body.appendChild(document.createElement('div'));
+      onTestFinished(() => container.remove());
+      container.innerHTML = renderToString(<Providers>{ui}</Providers>);
+      close(maintenanceWindow().id);
+      find([maintenanceWindow()]);
+      const live = container.querySelector('[role="status"]') as Element;
+      const changes = observe(live);
+      await act(async () => {
+        renderWithProviders(ui, { container, hydrate: true });
+      });
+
+      await pass(after);
+
+      expect(showButton()).toBeInTheDocument();
+      expect(announcer()).toBe(live);
+      expect(changes()).toEqual([]);
+    },
+  );
+
+  it('never says a closed window when the storage is blocked', async () => {
+    const blocked = () => {
+      throw new DOMException('denied', 'SecurityError');
+    };
+    const storage = [
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked),
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked),
+    ];
+    try {
+      const before = render(loaded([maintenanceWindow()]));
+      act(() => closeButton().click());
+      before.unmount();
+
+      // the next page of the same visit reads the windows itself
+      find([maintenanceWindow()]);
+      render(undefined);
+      const changes = observe(announcer());
+      await pass(0);
+
+      expect(showButton()).toBeInTheDocument();
+      expect(changes()).toEqual([]);
+    } finally {
+      // a write the storage takes ends the in-memory fallback, which would outlive the test
+      storage.forEach((spy) => spy.mockRestore());
+      screen.queryByRole('button', { name: 'Ver aviso' })?.click();
+    }
+  });
+
+  it.each(FIRST_RESULTS)(
+    'still says a closed window that is under way when %s',
+    async (_label, initial, after) => {
+      close(inProgress.id);
+      find([inProgress], DURING);
+      render(initial);
+
+      await pass(after);
+
+      expect(said()).toBe(UNDER_WAY);
+    },
+  );
+
+  it.each([
+    [
+      'the new window of a notice that opens again',
+      [maintenanceWindow(), OVERNIGHT],
+      maintenanceWindow().id,
+      `Manutenção programada. ${OVERNIGHT_PERIOD}`,
+    ],
+    [
+      'what is under way, not a closed later window',
+      [inProgress, OVERNIGHT],
+      OVERNIGHT.id,
+      UNDER_WAY,
+    ],
+  ])('says only %s', async (_label, windows, closed, sentence) => {
+    close(closed);
+    find(windows, DURING);
+    render(undefined);
+
+    await pass(0);
+
+    expect(notice()).toBeInTheDocument();
+    expect(said()).toBe(sentence);
+  });
+
+  it('never says a closed window that a later check brings back', async () => {
+    close(maintenanceWindow().id);
+    find([maintenanceWindow()]);
+    render(loaded([]));
+    const changes = observe(announcer());
+
+    await pass(60_000);
+
+    expect(showButton()).toBeInTheDocument();
+    expect(changes()).toEqual([]);
   });
 
   it('is emptied when the visitor closes the notice, and stays so on "Ver aviso"', async () => {

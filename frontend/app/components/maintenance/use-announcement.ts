@@ -25,9 +25,17 @@ export interface Announcement {
   kind: 'scheduled' | 'expected';
 }
 
-/** The windows `snapshot` has that were not known, or have started since; `null` with none. */
-function found(known: MaintenanceWindowView[], snapshot: MaintenanceSnapshot): Announcement | null {
+/**
+ * The windows `snapshot` has that were not known, or have started since; `null` with none. One this
+ * tab closed is not news while it is still to come: the screen keeps it closed.
+ */
+function found(
+  known: MaintenanceWindowView[],
+  snapshot: MaintenanceSnapshot,
+  dismissed: ReadonlySet<string>,
+): Announcement | null {
   const news = snapshot.windows.filter((window) => {
+    if (!window.inProgress && dismissed.has(window.id)) return false;
     const before = known.find((other) => other.id === window.id);
     return !before || (window.inProgress && !before.inProgress);
   });
@@ -47,9 +55,13 @@ function found(known: MaintenanceWindowView[], snapshot: MaintenanceSnapshot): A
 /**
  * SPEC-003 BR-003-03, BR-003-14: only what is found after the page loaded is said. The first
  * snapshot, the server's, is known already; with none (the server could not read it, or did not
- * try) all that the first check finds is new. `silence` empties it.
+ * try) all that the first check finds is new. A closed window still to come (`dismissed`) is never
+ * said. `silence` empties it.
  */
-export function useAnnouncement(snapshot: MaintenanceSnapshot | null) {
+export function useAnnouncement(
+  snapshot: MaintenanceSnapshot | null,
+  dismissed: ReadonlySet<string>,
+) {
   const [state, setState] = useState<{
     snapshot: MaintenanceSnapshot | null;
     said: Announcement | null;
@@ -62,7 +74,7 @@ export function useAnnouncement(snapshot: MaintenanceSnapshot | null) {
     const kept = state.said?.ids.every((id) => present.has(id)) ? state.said : null;
     setState({
       snapshot,
-      said: (snapshot && found(state.snapshot?.windows ?? [], snapshot)) ?? kept,
+      said: (snapshot && found(state.snapshot?.windows ?? [], snapshot, dismissed)) ?? kept,
     });
   }
 

@@ -188,13 +188,16 @@ export interface MaintenanceBannerProps {
  *
  * BR-003-14, DS-21: the notice is not a live region. A hidden `role="status"` announcer beside it,
  * mounted from the first render, says in a short sentence what was found after the page loaded
- * (`useAnnouncement`), so a page load or a press on close or "Ver aviso" says nothing.
+ * (`useAnnouncement`), so a page load or a press on close or "Ver aviso" says nothing, and a
+ * closed window is not said while it is still to come.
  */
 export default function MaintenanceBanner({ initial }: MaintenanceBannerProps) {
   const t = useTranslations('maintenance.banner');
   const snapshot = useMaintenanceSnapshot(initial);
-  const [said, silence] = useAnnouncement(snapshot);
+  // what the tab closed is read in the very render that judges a check's result: only hydration
+  // renders without it, and its snapshot is the one already known
   const { dismissed, dismiss, restore } = useDismissedWindows();
+  const [said, silence] = useAnnouncement(snapshot, dismissed);
   const windows = snapshot?.windows ?? [];
   const current = windows.filter((window) => window.inProgress);
   const upcoming = windows.filter((window) => !window.inProgress);

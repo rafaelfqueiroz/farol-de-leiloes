@@ -148,6 +148,11 @@ test('an announced maintenance window is shown, closed, reopened and ends', asyn
     await page.reload();
     await expect(notice(page)).toContainText('Manutenção programada para');
     await expect(announcer(page)).toBeEmpty();
+    // and on the 404, which reads on the client: what its first check finds closed is not said
+    await page.goto('/pagina-que-nao-existe');
+    await expect(show).toBeVisible();
+    await expect(announcer(page)).toBeEmpty();
+    await page.goto('/plans');
     await show.click();
     await expect(close).toBeFocused();
     await expect(announcer(page)).toBeEmpty();
