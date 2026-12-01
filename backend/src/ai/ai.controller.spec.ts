@@ -1,6 +1,6 @@
-// HTTP contract of POST /api/ai/extract-params (TESTING §2): offices with the advisor plan only (#220, D-64), validates the message, and
-// answers the parameters with prices as money strings (AR-17), with NlpService stubbed so no LLM
-// is called (TS-07).
+// HTTP contract of POST /api/ai/extract-params (TESTING §2): offices with the advisor plan only
+// (#220, D-64), validates the message, and answers the parameters with prices as money strings
+// (AR-17), with NlpService stubbed so no LLM is called (TS-07).
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { INestApplication } from '@nestjs/common';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -96,6 +96,21 @@ describe('AiController over HTTP', () => {
       .send({ message: 'a'.repeat(MAX_LENGTH) })
       .expect(201);
 
+    expect(nlp.extractQueryParams).toHaveBeenCalledOnce();
+  });
+
+  it('BR-006-11: counts the maximum in characters, not UTF-16 units: N emoji pass, N+1 are refused', async () => {
+    // One emoji is one character and two UTF-16 units, so its length is 2 * N.
+    await request(app.getHttpServer())
+      .post('/api/ai/extract-params')
+      .send({ message: '🏠'.repeat(MAX_LENGTH) })
+      .expect(201);
+    expect(nlp.extractQueryParams).toHaveBeenCalledOnce();
+
+    await request(app.getHttpServer())
+      .post('/api/ai/extract-params')
+      .send({ message: '🏠'.repeat(MAX_LENGTH + 1) })
+      .expect(400);
     expect(nlp.extractQueryParams).toHaveBeenCalledOnce();
   });
 
