@@ -123,7 +123,7 @@ export class EmailService {
     await this.transporter.sendMail({
       from: emailFrom,
       to: email,
-      subject: 'Verifique seu email - Farol dos Leiloes',
+      subject: 'Verifique seu e-mail - Farol dos Leilões',
       html: getVerificationEmailTemplate(name, verificationUrl),
     });
 
@@ -144,7 +144,7 @@ export class EmailService {
     await this.transporter.sendMail({
       from: emailFrom,
       to: email,
-      subject: 'Redefinir Senha - Farol dos Leiloes',
+      subject: 'Redefinir Senha - Farol dos Leilões',
       html: getPasswordResetEmailTemplate(name, resetUrl),
     });
 
