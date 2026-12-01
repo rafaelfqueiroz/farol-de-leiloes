@@ -85,6 +85,14 @@ describe('office subscriptions over MongoDB (integration, SPEC-012)', () => {
       aProviderSubscription({ id, subscriptionRef: ref, priceId: 'price_5', ...overrides }),
     );
 
+  /** SC-11: when the ledger says the event was handled in full; null while it was not. */
+  async function processedAt(eventId: string): Promise<unknown> {
+    const row = await subscriptionModel.db
+      .collection('paymentEvents')
+      .findOne({ stripeEventId: eventId });
+    return row?.processedAt ?? null;
+  }
+
   beforeAll(async () => {
     harness = await createAuthTestApp(db, [], {}, (builder) =>
       builder
@@ -281,7 +289,7 @@ describe('office subscriptions over MongoDB (integration, SPEC-012)', () => {
       ).toBeNull();
     });
 
-    it('five parallel events while the provider keeps changing: none is refused, the final state is the provider last', async () => {
+    it('five parallel events while the provider keeps changing: only WEBHOOK_BUSY refuses one, its redelivery is handled, the final state is the provider last', async () => {
       const pending = await startCheckout(OFFICE);
       providerHas(pending.id);
       await service.handleProviderEvent(completed('evt_p0', pending.id));
@@ -303,19 +311,85 @@ describe('office subscriptions over MongoDB (integration, SPEC-012)', () => {
         reads += 1;
       };
 
+      const events = states.map((_, n) => changed(`evt_p${n + 1}`));
       const results = await Promise.allSettled(
-        states.map((_, n) => service.handleProviderEvent(changed(`evt_p${n + 1}`))),
+        events.map((event) => service.handleProviderEvent(event)),
       );
+
+      // SC-11, ADR-005: how the five interleave is up to the database. A lease holder that is
+      // asked to read again during each of its three reads (or a delivery that three times finds
+      // the lease taken and then free) is answered WEBHOOK_BUSY, a 503. No other refusal is
+      // legitimate, and a refused event is never stamped, so the provider delivers it again.
+      const refused = events.filter((_, index) => results[index]?.status === 'rejected');
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          expect(result.reason).toEqual(new DomainError('WEBHOOK_BUSY'));
+        }
+      }
+      expect(refused.length).toBeLessThan(events.length);
+      // The provider's redeliveries, one at a time (its backoff spaces them): each must be handled.
+      for (const event of refused) {
+        expect(await processedAt(event.id)).toBeNull();
+        await service.handleProviderEvent(event);
+        expect(await processedAt(event.id)).not.toBeNull();
+      }
       gateway.onRetrieve = undefined;
 
-      expect(results.filter((result) => result.status === 'rejected')).toEqual([]);
       // Whatever the interleaving, the stored state is the last state any read saw, which is the
       // provider's current one once the burst is over.
       const current = await gateway.retrieveSubscription('sub_1');
-      expect((await repository.findById(pending.id))?.status).toBe(
-        statusFromProvider(current.status, current.cancelAtPeriodEnd),
-      );
+      expect(await repository.findById(pending.id)).toMatchObject({
+        status: statusFromProvider(current.status, current.cancelAtPeriodEnd),
+        syncLeaseToken: null,
+      });
       expect(provisioner.offices.size).toBe(0); // the office was given at checkout: nothing to create
+    });
+
+    it('BR-012-13, SC-11: a holder asked to read again during each of its three reads answers WEBHOOK_BUSY; its redelivery stores the provider last state', async () => {
+      const pending = await startCheckout(OFFICE);
+      providerHas(pending.id);
+      await service.handleProviderEvent(completed('evt_h0', pending.id));
+      // After each of the holder's reads took its snapshot, the provider moves on and an event
+      // announces it. That delivery finds the lease taken, marks it and is acknowledged.
+      const changes = [
+        { status: 'past_due' as const },
+        { status: 'active' as const },
+        { cancelAtPeriodEnd: true },
+      ];
+      let reads = 0;
+      gateway.afterRetrieve = async () => {
+        const next = changes[reads];
+        reads += 1;
+        if (next === undefined) return;
+        providerHas(pending.id, next);
+        await service.handleProviderEvent(changed(`evt_covered_${reads}`));
+      };
+
+      await expect(service.handleProviderEvent(changed('evt_holder'))).rejects.toEqual(
+        new DomainError('WEBHOOK_BUSY'),
+      );
+      gateway.afterRetrieve = undefined;
+
+      // Three reads and no more. The record holds the third snapshot, one change behind: the
+      // holder's event stays unprocessed, so the provider delivers it again.
+      expect(reads).toBe(3);
+      expect(await repository.findById(pending.id)).toMatchObject({
+        status: 'ACTIVE',
+        syncLeaseToken: null,
+      });
+      expect(await processedAt('evt_holder')).toBeNull();
+
+      await service.handleProviderEvent(changed('evt_holder'));
+
+      expect(await repository.findById(pending.id)).toMatchObject({
+        status: 'CANCELING',
+        cancelAtPeriodEnd: true,
+        syncLeaseToken: null,
+      });
+      expect(await processedAt('evt_holder')).not.toBeNull();
+      expect(
+        await subscriptionModel.collection.findOne({ syncRequestedAt: { $exists: true } }),
+      ).toBeNull();
     });
 
     it('two different events for one subscription, in parallel, never lose the later provider state', async () => {
