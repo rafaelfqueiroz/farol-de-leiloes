@@ -56,6 +56,47 @@ describe('GET /api/search', () => {
       pageSize: '50',
     });
   });
+
+  it('forwards every SPEC-005 filter, the sort and the repeated keys, in order', async () => {
+    await search(
+      request(
+        '/api/search?state=RN&city=Natal&city=Parnamirim&neighborhood=Tirol&propertyType=Casa&propertyType=Apartamento' +
+          '&modality=SFI_AUCTION&modality=ONLINE_SALES&paymentMethods=FGTS&paymentMethods=FINANCING' +
+          '&occupancy=UNOCCUPIED&minPrice=100000.00&maxPrice=300000.00&minDiscount=40&sort=price_asc&page=2&pageSize=40',
+      ),
+    );
+
+    const { searchParams } = new URL(calledUrl());
+    expect(searchParams.getAll('city')).toEqual(['Natal', 'Parnamirim']);
+    expect(searchParams.getAll('propertyType')).toEqual(['Casa', 'Apartamento']);
+    expect(searchParams.getAll('paymentMethods')).toEqual(['FGTS', 'FINANCING']);
+    expect(searchParams.getAll('modality')).toEqual(['SFI_AUCTION', 'ONLINE_SALES']);
+    expect(searchParams.getAll('neighborhood')).toEqual(['Tirol']);
+    expect(searchParams.get('occupancy')).toBe('UNOCCUPIED');
+    expect(searchParams.get('minPrice')).toBe('100000.00');
+    expect(searchParams.get('maxPrice')).toBe('300000.00');
+    expect(searchParams.get('minDiscount')).toBe('40');
+    expect(searchParams.get('sort')).toBe('price_asc');
+    expect(searchParams.get('page')).toBe('2');
+    expect(searchParams.get('pageSize')).toBe('40');
+  });
+
+  it('drops unknown parameters, including ones that look like operators', async () => {
+    await search(request('/api/search?state=RN&role=ADMIN&city[$ne]=x&sort=price_asc&foo=bar'));
+
+    expect(Object.fromEntries(new URL(calledUrl()).searchParams)).toEqual({
+      state: 'RN',
+      sort: 'price_asc',
+    });
+  });
+
+  it('is public: no Authorization reaches the backend even with a session cookie', async () => {
+    await search(request('/api/search?state=RN', signedIn));
+
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(init.headers).not.toHaveProperty('Authorization');
+    expect(init.headers).not.toHaveProperty('Cookie');
+  });
 });
 
 // SPEC-012 BR-012-11: the billing history is paged too; `officeId` is the one other parameter
