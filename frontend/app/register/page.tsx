@@ -21,6 +21,7 @@ import TermsAcceptance from '@/app/components/account/TermsAcceptance';
 import { useCurrentLegal } from '@/app/components/account/use-current-legal';
 import { ApiError, useApiErrorMessage } from '@/lib/api-error';
 import { LEGAL_PATHS, versionsOf } from '@/lib/legal';
+import { rememberEmailLinkReturn } from '@/lib/email-link-return';
 import { safeNextPath, withNext } from '@/lib/safe-redirect';
 import {
   MAX_PASSWORD_LENGTH,
@@ -103,8 +104,11 @@ export default function RegisterPage() {
         ...versionsOf(legal.legal),
         whatsappConsent: whatsapp,
       });
-      // the e-mail confirmation comes first and carries `next`, so the person ends on it once done
-      router.push(withNext('/verify-email', next));
+      // BR-001-04: an unconfirmed account is signed in and may use the site, so it goes straight
+      // back to the page it came from (home when none). The e-mail link, opened later and maybe in
+      // another tab, finds that page again through localStorage (BR-005-03, SC-02)
+      rememberEmailLinkReturn(next);
+      router.push(next ?? '/');
     } catch (err: unknown) {
       if (err instanceof ApiError && err.code === 'TERMS_VERSION_OUTDATED') {
         // nothing was created: read the new documents and accept again

@@ -33,6 +33,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -138,13 +139,19 @@ describe('RegisterPage', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('SPEC-005 BR-005-03: carries a safe ?next through the e-mail confirmation step', async () => {
+  it('SPEC-001 BR-001-04, SPEC-005 BR-005-03: goes straight to a safe ?next once the account is made, keeping it for the e-mail link', async () => {
     const next = '/search?city=S%C3%A3o+Paulo&page=2';
     window.history.pushState({}, '', `/register?next=${encodeURIComponent(next)}`);
     env.register.mockResolvedValue(undefined);
     await fill();
 
-    expect(env.push).toHaveBeenCalledWith(`/verify-email?next=${encodeURIComponent(next)}`);
+    expect(env.push).toHaveBeenCalledTimes(1);
+    expect(env.push).toHaveBeenCalledWith(next);
+    // SC-02: a path with the time it was kept, nothing else; the e-mail link uses it later
+    expect(JSON.parse(window.localStorage.getItem('farol.emailLinkReturn') ?? '{}')).toEqual({
+      path: next,
+      at: expect.any(Number),
+    });
     expect(screen.getByRole('link', { name: 'Já tenho conta' })).toHaveAttribute(
       'href',
       `/login?next=${encodeURIComponent(next)}`,
@@ -152,14 +159,34 @@ describe('RegisterPage', () => {
     window.history.pushState({}, '', '/');
   });
 
+  it('goes home when there is no ?next, and keeps nothing for the e-mail link', async () => {
+    env.register.mockResolvedValue(undefined);
+    await fill();
+
+    expect(env.push).toHaveBeenCalledWith('/');
+    expect(window.localStorage.getItem('farol.emailLinkReturn')).toBeNull();
+  });
+
+  it('does not keep a return page when the registration fails', async () => {
+    window.history.pushState({}, '', `/register?next=${encodeURIComponent('/search')}`);
+    env.register.mockRejectedValue(new ApiError('EMAIL_ALREADY_REGISTERED', {}, 409));
+    await fill();
+
+    await screen.findByText(messages.errors.EMAIL_ALREADY_REGISTERED);
+    expect(env.push).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem('farol.emailLinkReturn')).toBeNull();
+    window.history.pushState({}, '', '/');
+  });
+
   it.each(['https://evil.example/', '//evil.example', '/api/auth/logout', '/\\evil'])(
-    'drops an unsafe ?next (%s): the confirmation step is plain',
+    'drops an unsafe ?next (%s): the account goes home and nothing is kept',
     async (next) => {
       window.history.pushState({}, '', `/register?next=${encodeURIComponent(next)}`);
       env.register.mockResolvedValue(undefined);
       await fill();
 
-      expect(env.push).toHaveBeenCalledWith('/verify-email');
+      expect(env.push).toHaveBeenCalledWith('/');
+      expect(window.localStorage.getItem('farol.emailLinkReturn')).toBeNull();
       expect(screen.getByRole('link', { name: 'Já tenho conta' })).toHaveAttribute(
         'href',
         '/login',
@@ -177,7 +204,7 @@ describe('RegisterPage', () => {
       privacyVersion: CURRENT_LEGAL.privacy.version,
       whatsappConsent: false,
     });
-    expect(env.push).toHaveBeenCalledWith('/verify-email');
+    expect(env.push).toHaveBeenCalledWith('/');
   });
 
   it('BR-010-27: sends whatsappConsent true only when the person ticked the box', async () => {
