@@ -39,12 +39,18 @@ export const FIXTURE_AUCTIONS = {
   RN_NATAL_PAYMENTS_UNKNOWN: '9000000000013',
   /** AC-10: Natal, Casa, occupancy unknown. */
   RN_NATAL_OCCUPANCY_UNKNOWN: '9000000000014',
+  /** AC-11: Natal, Casa, 39,90% off (R$ 120.200,00 of R$ 200.000,00), beside the 40,00% one. */
+  RN_NATAL_DISCOUNT_39_9: '9000000000015',
   /** AC-12: SFI, 1st round passed (R$ 192.622,00), 2nd current (R$ 140.000,00). */
   SFI_SECOND_ROUND_CURRENT: '9000000000021',
+  /** AC-12: SFI, 1st round still running (R$ 192.622,00), 2nd (R$ 140.000,00) later. */
+  SFI_FIRST_ROUND_RUNNING: '9000000000022',
   /** AC-17, AC-18: details not collected yet. */
   DETAILS_PENDING: '9000000000031',
   /** AC-20: unavailable, last seen 30 days before the reference date. */
   UNAVAILABLE_30_DAYS: '9000000000041',
   /** A round in the past, still available: no longer active (BR-004-16). */
   PAST_ROUND: '9000000000042',
+  /** AC-15: the only property of Natal's "Bairro Inativo", unavailable. */
+  RN_NATAL_INACTIVE_NEIGHBOURHOOD: '9000000000043',
 } as const;

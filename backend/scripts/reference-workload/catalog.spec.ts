@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fromStoredRound } from '../../src/auctions/auction.mapper.js';
 import { isActive } from '../../src/auctions/domain/active.js';
 import { copyKey } from '../../src/auctions/domain/copy-keys.js';
+import { currentRound, discountPercent } from '../../src/auctions/domain/rounds.js';
 import { PaymentMethod, PhaseModality } from '../../src/auctions/schemas/auction.schema.js';
 import { Decimal } from '../../src/common/money/money.js';
 import {
@@ -274,6 +275,44 @@ describe('SPEC-005: the named fixtures, with hand-written expected values (TS-04
     expect(f.rounds?.map((r) => price(r.minimumPrice))).toEqual(['192622', '140000']);
     expect(price(f.currentPhase?.minimumPrice)).toBe('140000');
     expect(f.available).toBe(true);
+  });
+
+  const discountOf = (f: ReturnType<typeof byCode>) =>
+    discountPercent(
+      new Decimal(String(f.appraisalPrice)),
+      new Decimal(String(f.rounds?.[0]?.minimumPrice)),
+    )
+      ?.toDecimalPlaces(2)
+      .toFixed(2);
+
+  it('discount: 39.90% beside the 40.00% one, so a 40% minimum splits them (AC-11)', () => {
+    // 200 000.00 appraisal: (200 000 - 120 200) / 200 000 = 0.399 -> 39.90%; (200 000 - 120 000) / 200 000 = 0.4 -> 40.00%.
+    expect(discountOf(byCode(FIXTURE_AUCTIONS.RN_NATAL_DISCOUNT_39_9))).toBe('39.90');
+    expect(discountOf(byCode(FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING))).toBe('40.00');
+    expect(byCode(FIXTURE_AUCTIONS.RN_NATAL_DISCOUNT_39_9).address?.city).toBe('Natal');
+  });
+
+  it('SFI: the 1st round is still running at R$ 192.622, the 2nd (R$ 140.000) comes later (AC-12)', () => {
+    const f = byCode(FIXTURE_AUCTIONS.SFI_FIRST_ROUND_RUNNING);
+    const rounds = (f.rounds ?? []).map(fromStoredRound);
+    expect(iso(rounds.map((r) => r.date))).toEqual([
+      '2026-03-04T13:00:00.000Z', // reference + 2 days, 10h00 Brasília
+      '2026-03-19T13:00:00.000Z', // reference + 17 days
+    ]);
+    expect(rounds.map((r) => price(r.minimumPrice))).toEqual(['192622', '140000']);
+    expect(currentRound(rounds, REFERENCE)?.label).toBe('1º Leilão');
+    // BR-004-07: the list's price is the running round's.
+    expect(price(f.currentPhase?.minimumPrice)).toBe('192622');
+  });
+
+  it('AC-15: one Natal neighbourhood holds only an inactive property', () => {
+    const inNeighbourhood = catalog(2_000).filter(
+      (a) => a.address?.city === 'Natal' && a.address.neighborhood === 'Bairro Inativo',
+    );
+    expect(inNeighbourhood.map((a) => a.code)).toEqual([
+      FIXTURE_AUCTIONS.RN_NATAL_INACTIVE_NEIGHBOURHOOD,
+    ]);
+    expect(inNeighbourhood.map((a) => activeAt(a, REFERENCE))).toEqual([false]);
   });
 
   it('details pending: nothing collected (AC-17, AC-18)', () => {

@@ -54,14 +54,32 @@ export const FULL_CATALOG_SIZE = 35_000;
  *   not collected (auction.mapper detailList), so its details are pending here.
  * - `RN_NATAL_OCCUPANCY_UNKNOWN`: Natal, Casa, occupancy unknown (null): passes the occupancy
  *   filters and reads "ocupação não informada", never "desocupado" (AC-10).
+ * - `RN_NATAL_DISCOUNT_39_9`: Natal, Casa, appraisal R$ 200.000,00 and 1st-round price
+ *   R$ 120.200,00: a 39,90% discount, which a 40% minimum excludes while `RN_NATAL_FGTS_FINANCING`
+ *   (R$ 120.000,00, exactly 40,00%) stays in (AC-11).
  * - `SFI_SECOND_ROUND_CURRENT`: SFI, 1st round (R$ 192.622,00) over yesterday, 2nd round
  *   (R$ 140.000,00) running, so the current price is the 2nd's (AC-12).
+ * - `SFI_FIRST_ROUND_RUNNING`: SFI, 1st round (R$ 192.622,00) still running (ends in 2 days),
+ *   2nd round (R$ 140.000,00) later: the other half of AC-12, out of a R$ 150.000 maximum.
  * - `DETAILS_PENDING`: details not collected: payment methods, occupancy, expense rules, photos
  *   and rounds unknown (AC-17, AC-18; the "not yet available" states).
  * - `PAST_ROUND`: available, its only collected round ended 5 days before the reference date, so
  *   it is no longer active (BR-004-16) and its page says so (AC-13's end state, without a clock).
  * - `UNAVAILABLE_30_DAYS`: marked unavailable, last seen 30 days before the reference date, still
  *   opens by URL with its last known data (AC-20).
+ * - `RN_NATAL_INACTIVE_NEIGHBOURHOOD`: Natal, "Bairro Inativo", unavailable: the only property of
+ *   its neighbourhood, so Natal's neighbourhood list must not offer it (AC-15).
+ *
+ * Deliberately not seeded:
+ * - AC-13 (an SFI 2nd round ending today at 10h00, in results at 09h59 and gone at 10h00) needs
+ *   the clock to cross a fixed instant; the seed's date is fixed when the stack is seeded, so no
+ *   fixture can sit there on a later run. It is held with a fake clock (AR-24) below the stack.
+ * - AC-1 to AC-6 and AC-21 are about access and routes, not data (any code works; an unknown one
+ *   is made up by the spec).
+ * - AC-14 (direct online sales last, paging without repeats) is held by the generated catalog,
+ *   whose direct online sales have no date.
+ * - AC-16 (last update after a failed import day) is held by the seeded Import Runs
+ *   (`import-runs.ts`), not by auctions.
  */
 export const FIXTURE_AUCTIONS = {
   BRASILIA_TEN_AM: '9000000000001',
@@ -69,10 +87,13 @@ export const FIXTURE_AUCTIONS = {
   RN_PARNAMIRIM_FGTS_ONLY: '9000000000012',
   RN_NATAL_PAYMENTS_UNKNOWN: '9000000000013',
   RN_NATAL_OCCUPANCY_UNKNOWN: '9000000000014',
+  RN_NATAL_DISCOUNT_39_9: '9000000000015',
   SFI_SECOND_ROUND_CURRENT: '9000000000021',
+  SFI_FIRST_ROUND_RUNNING: '9000000000022',
   DETAILS_PENDING: '9000000000031',
   UNAVAILABLE_30_DAYS: '9000000000041',
   PAST_ROUND: '9000000000042',
+  RN_NATAL_INACTIVE_NEIGHBOURHOOD: '9000000000043',
 } as const;
 
 /** A seeded auction as written to the `auctions` collection (the importer's shape). */
@@ -670,6 +691,23 @@ export function fixtureAuctions(reference: Date): SeededAuction[] {
       listSeenAt: reference,
     },
     {
+      // AC-11: 39,90% off, next to the 40,00% one: (200000 - 120200) / 200000 = 0.399.
+      code: FIXTURE_AUCTIONS.RN_NATAL_DISCOUNT_39_9,
+      kind: 'Casa',
+      neighborhood: 'Bairro 1',
+      ...natal,
+      modality: PhaseModality.OPEN_BIDDING,
+      appraisal: '200000.00',
+      listPrice: '120200.00',
+      phaseDates: [at(35)],
+      rounds: [{ label: 'Licitação', minimumPrice: new Decimal('120200.00'), date: at(35) }],
+      paymentMethods: [PaymentMethod.OWN_RESOURCES],
+      occupancy: 'UNOCCUPIED',
+      expenseRules: rules,
+      detailsCollectedAt: reference,
+      listSeenAt: reference,
+    },
+    {
       // AC-12: the 1st round (R$ 192.622,00) ended yesterday at 10h00; the 2nd (R$ 140.000,00)
       // is running; the list's price is the running round's.
       code: FIXTURE_AUCTIONS.SFI_SECOND_ROUND_CURRENT,
@@ -688,6 +726,29 @@ export function fixtureAuctions(reference: Date): SeededAuction[] {
       ],
       paymentMethods: [PaymentMethod.OWN_RESOURCES, PaymentMethod.FINANCING],
       occupancy: 'OCCUPIED',
+      expenseRules: rules,
+      detailsCollectedAt: reference,
+      listSeenAt: reference,
+    },
+    {
+      // AC-12, the other half: the 1st round (R$ 192.622,00) ends in 2 days and is the current one;
+      // the list's price is its price (BR-004-07).
+      code: FIXTURE_AUCTIONS.SFI_FIRST_ROUND_RUNNING,
+      kind: 'Apartamento',
+      neighborhood: 'Bairro 7',
+      city: 'São Paulo',
+      state: 'SP',
+      zipcode: '01000-000',
+      modality: PhaseModality.SFI_AUCTION,
+      appraisal: '250000.00',
+      listPrice: '192622.00',
+      phaseDates: [at(2), at(17)],
+      rounds: [
+        { label: '1º Leilão', minimumPrice: new Decimal('192622.00'), date: at(2) },
+        { label: '2º Leilão', minimumPrice: new Decimal('140000.00'), date: at(17) },
+      ],
+      paymentMethods: [PaymentMethod.OWN_RESOURCES, PaymentMethod.FINANCING],
+      occupancy: 'UNOCCUPIED',
       expenseRules: rules,
       detailsCollectedAt: reference,
       listSeenAt: reference,
@@ -746,6 +807,24 @@ export function fixtureAuctions(reference: Date): SeededAuction[] {
       available: false,
       photos: 2,
       documents: 'edital+matricula',
+    },
+    {
+      // AC-15: the only property of its Natal neighbourhood, and not for sale any more.
+      code: FIXTURE_AUCTIONS.RN_NATAL_INACTIVE_NEIGHBOURHOOD,
+      kind: 'Casa',
+      neighborhood: 'Bairro Inativo',
+      ...natal,
+      modality: PhaseModality.OPEN_BIDDING,
+      appraisal: '180000.00',
+      listPrice: '100000.00',
+      phaseDates: [at(-20)],
+      rounds: [{ label: 'Licitação', minimumPrice: new Decimal('100000.00'), date: at(-20) }],
+      paymentMethods: [PaymentMethod.OWN_RESOURCES],
+      occupancy: 'UNOCCUPIED',
+      expenseRules: rules,
+      detailsCollectedAt: new Date(reference.getTime() - 25 * DAY_MS),
+      listSeenAt: new Date(reference.getTime() - 5 * DAY_MS),
+      available: false,
     },
   ];
   return specs.map((spec) => fixtureAuction(spec, reference));
