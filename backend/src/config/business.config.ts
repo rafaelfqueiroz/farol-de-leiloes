@@ -20,6 +20,12 @@ export interface BusinessConfig {
     /** SPEC-012 BR-012-29: days after the first confirmed payment with a full refund. */
     refundWindowDays: number;
   };
+  aiSearch: {
+    /** #220, D-64, SPEC-006 BR-006-11: natural-language searches one paying account may make per window. */
+    rateLimit: number;
+    /** BR-006-11: the window of that limit, in minutes. */
+    rateWindowMinutes: number;
+  };
   privacy: {
     /** SPEC-010 BR-010-15: the legal ceiling for deleting a closed account's personal data. */
     accountPurgeMaxDays: number;
@@ -89,6 +95,10 @@ export function businessConfigFrom(env: Env): BusinessConfig {
     subscriptions: {
       graceDays: env.SUBSCRIPTION_GRACE_DAYS,
       refundWindowDays: env.REFUND_WINDOW_DAYS,
+    },
+    aiSearch: {
+      rateLimit: env.AI_SEARCH_RATE_LIMIT,
+      rateWindowMinutes: env.AI_SEARCH_RATE_WINDOW_MINUTES,
     },
     privacy: {
       accountPurgeMaxDays: env.ACCOUNT_PURGE_MAX_DAYS,
