@@ -48,7 +48,7 @@ export function roundStatus(round: Pick<AuctionRound, 'current' | 'past'>): Roun
   return round.past ? 'past' : 'upcoming';
 }
 
-/** Whether the property can still be bought (BR-005-17): the server's `active`. */
+/** Whether the property can still be bought (BR-005-23): the server's `active`. */
 export function forSale(auction: Pick<AuctionRecord, 'active'>): boolean {
   return auction.active;
 }
@@ -56,7 +56,7 @@ export function forSale(auction: Pick<AuctionRecord, 'active'>): boolean {
 /**
  * `25,0%` for the API's "25.00"; null when the discount is unknown. One place, cut and not rounded:
  * the backend filters and sorts on the discount rounded to two places, so 39.96 shows 39,9% and
- * never 40,0% under a "40% or more" filter (BR-005-09). Decimal arithmetic (AR-17).
+ * never 40,0% under a "40% or more" filter (BR-005-10). Decimal arithmetic (AR-17).
  */
 export function formatDiscount(auction: Pick<AuctionRecord, 'discountPercent'>): string | null {
   return auction.discountPercent === null ? null : formatPercentTruncated(auction.discountPercent);

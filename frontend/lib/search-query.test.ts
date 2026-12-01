@@ -227,7 +227,7 @@ describe('countApplied and withoutFilter', () => {
   it('removing the last city removes the neighborhoods that depended on it', () => {
     const one = { ...FULL, city: ['Natal'] };
     expect(withoutFilter(one, 'city', 'Natal')).toMatchObject({ city: [], neighborhood: [] });
-    // no list of valid neighborhoods passed: the neighborhood is cleared (BR-005-05)
+    // no list of valid neighborhoods passed: the neighborhood is cleared (BR-005-09)
     expect(withoutFilter(FULL, 'city', 'Natal')).toMatchObject({
       city: ['Parnamirim'],
       neighborhood: [],
@@ -241,7 +241,7 @@ describe('countApplied and withoutFilter', () => {
   });
 });
 
-describe('the state/city/neighborhood dependency (BR-005-05)', () => {
+describe('the state/city/neighborhood dependency (BR-005-09)', () => {
   it('a different state clears the cities and the neighborhoods', () => {
     const next = changeSearch(FULL, { state: 'SP' });
     expect(next).toMatchObject({ state: 'SP', city: [], neighborhood: [] });

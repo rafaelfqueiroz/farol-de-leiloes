@@ -199,7 +199,7 @@ export function toApiQuery(search: SearchState): string {
 }
 
 /**
- * The cities and neighborhoods only mean something inside their state and cities (BR-005-05): a
+ * The cities and neighborhoods only mean something inside their state and cities (BR-005-09): a
  * different state drops both, and a change of the city list keeps only the neighborhoods the
  * caller says still belong to it (`neighborhoodsOf`, the lookup for the new cities), or none.
  */
@@ -230,7 +230,7 @@ function keepDependents(
  * A change to the search. Changing a filter, the sort or the page size sends the person back to
  * page 1 (#46), whatever `page` the change carries; the page is honoured only when it is the one
  * thing that changes, and a change that leaves the search as it was keeps the page. `neighborhoodsOf` is the
- * list of valid neighborhoods of the resulting cities, when the caller has it (BR-005-05).
+ * list of valid neighborhoods of the resulting cities, when the caller has it (BR-005-09).
  */
 export function changeSearch(
   search: SearchState,
@@ -275,7 +275,7 @@ export function countApplied(search: SearchState): number {
 
 /**
  * The search without one filter (a chip's remove button): the whole group, or only `value` of a
- * list. Removing the state or a city follows the dependency rule of `changeSearch` (BR-005-05;
+ * list. Removing the state or a city follows the dependency rule of `changeSearch` (BR-005-09;
  * `neighborhoodsOf` is the lookup for the cities that remain). The page goes back to 1.
  */
 export function withoutFilter(
