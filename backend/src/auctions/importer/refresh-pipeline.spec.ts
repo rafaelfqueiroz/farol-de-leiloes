@@ -1,4 +1,4 @@
-// SC-10, SC-33 review P3-6: the refresh is an update pipeline, which Mongoose does not cast, so
+// SC-10: the refresh is an update pipeline, which Mongoose does not cast, so
 // every value it carries must already be a stored BSON type, wrapped in `$literal` so that a
 // string starting with `$` (a title) is never read as a field path.
 import { Types } from 'mongoose';
@@ -6,6 +6,36 @@ import { describe, expect, it } from 'vitest';
 import { refreshPipeline } from './list-applier.repository.js';
 
 const READ = new Date('2026-03-01T12:00:00.000Z');
+
+/** The document fields and system variables the pipeline reads itself (never a request value). */
+const READS = new Set([
+  '$phases',
+  '$currentPhase',
+  '$rounds',
+  '$detailsCollectedAt',
+  '$paymentMethods',
+  '$expenseRules',
+  '$occupancy',
+  '$detailsBaseline',
+  '$currentRoundLabel',
+  '$fulfilled',
+  '$$REMOVE',
+]);
+
+/** Every string value that starts with `$` and is NOT inside a `$literal`, however deep. */
+function stringsOutsideLiterals(node: unknown, out: string[] = []): string[] {
+  if (typeof node === 'string') {
+    if (node.startsWith('$')) out.push(node);
+  } else if (Array.isArray(node)) {
+    for (const item of node) stringsOutsideLiterals(item, out);
+  } else if (typeof node === 'object' && node !== null) {
+    if (Object.getPrototypeOf(node) !== Object.prototype) return out; // Date, ObjectId, Decimal128
+    for (const [key, value] of Object.entries(node)) {
+      if (key !== '$literal') stringsOutsideLiterals(value, out);
+    }
+  }
+  return out;
+}
 
 function isStoredType(value: unknown): boolean {
   if (value === null || ['string', 'boolean'].includes(typeof value)) return true;
@@ -40,8 +70,22 @@ describe('refreshPipeline', () => {
     expect(stage['title']).toEqual({ $literal: '$title' });
   });
 
-  it('refuses nothing silently: a number for money is not a stored type (the guard of this spec)', () => {
-    expect(isStoredType(150000)).toBe(false);
+  it('puts no `$`-string of a list value outside a $literal, whatever the title, the city or the street say', () => {
+    const hostile = {
+      ...set,
+      title: '$title',
+      address: { city: '$NATAL', state: 'RN', street: '$$REMOVE', neighborhood: '$set' },
+    };
+
+    const pipeline = refreshPipeline(hostile, READ);
+    const outside = stringsOutsideLiterals(pipeline);
+
+    // Outside a $literal the pipeline holds only the paths it reads itself ...
+    expect(outside.filter((text) => !READS.has(text))).toEqual([]);
+    // ... and every hostile value is inside one, whole.
+    const stage = pipeline[0]?.['$set'] as Record<string, unknown>;
+    expect(stage['title']).toEqual({ $literal: '$title' });
+    expect(stage['address']).toEqual({ $literal: hostile.address });
   });
 
   it('guards the drop with the collection date that was read, never the list fields', () => {

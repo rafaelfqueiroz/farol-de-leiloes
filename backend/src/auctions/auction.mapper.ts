@@ -13,7 +13,7 @@ import { fromDecimal128OrNull, toDecimal128OrNull } from '../common/money/decima
 import { isPrivateFileKey } from '../storage/storage.service.js';
 import { isActive } from './domain/active.js';
 import {
-  currentMinimumPrice,
+  priceWhileCurrent,
   currentRound,
   discountPercent,
   roundStandings,
@@ -128,7 +128,10 @@ export function toAuction(doc: AuctionRecord, now: Date): Auction {
   const currentPhase = doc.currentPhase
     ? fromStoredPhase(doc.currentPhase)
     : (phases[phases.length - 1] ?? null);
-  const price = currentMinimumPrice(rounds, currentPhase?.minimumPrice ?? null, now);
+  // One current round for the price, the standings and `currentRound`: `roundStandings` marks the
+  // current one by identity, so it must be an element of the SAME `rounds` array.
+  const current = currentRound(rounds, now);
+  const price = priceWhileCurrent(current, currentPhase?.minimumPrice ?? null);
   const collected = doc.detailsCollectedAt != null;
   const editalUrl = doc.edital?.publicUrl ?? null;
 
@@ -141,8 +144,8 @@ export function toAuction(doc: AuctionRecord, now: Date): Auction {
     currentPhase,
     propertyType: doc.propertyType ?? null,
     rounds,
-    roundStandings: roundStandings(rounds, now),
-    currentRound: currentRound(rounds, now),
+    roundStandings: roundStandings(rounds, now, current),
+    currentRound: current,
     paymentMethods: detailList<PaymentMethod>(
       doc.paymentMethods,
       currentPhase?.paymentMethods,

@@ -360,6 +360,19 @@ describe('roundStandings (BR-005-18)', () => {
     ]);
   });
 
+  it('takes the current round a caller already computed, the same one it would find', () => {
+    const now = new Date('2026-03-09T00:00:00Z');
+
+    expect(roundStandings([first, second], now, currentRound([first, second], now))).toEqual(
+      roundStandings([first, second], now),
+    );
+    // a caller that says none is current gets none, whatever the dates
+    expect(roundStandings([first, second], now, null).map((s) => s.current)).toEqual([
+      false,
+      false,
+    ]);
+  });
+
   it('counts a round whose date is exactly now as past, and the next as current', () => {
     expect(roundStandings([first, second], first.date)).toEqual([
       { round: first, current: false, past: true },

@@ -56,7 +56,8 @@ const SEEDS = [
     ],
     listSeenAt: NOW,
     detailsCollectedAt: at(-1),
-    // internal: what an earlier refresh cleared, never in a response
+    // internal, never in a response. A collection removes it, so a collected property would not
+    // hold one in production: it is seeded here only to prove it never leaves (the leak check).
     detailsBaseline: { paymentMethods: ['OWN_RESOURCES'], occupancy: 'UNOCCUPIED' },
     edital: {
       originalUrl: 'https://caixa.example.test/edital.pdf',
@@ -111,9 +112,9 @@ const SEEDS = [
     phases: [sfiPhase('90000')],
     currentPhase: sfiPhase('90000'),
     appraisalPrice: money('100000'),
-    occupancy: null,
+    // `occupancy` and `detailsCollectedAt` ABSENT: what the list apply writes for a new property
+    // (insertOp). An explicit null is what a refresh writes: P4 and the refresh spec cover it.
     listSeenAt: NOW,
-    detailsCollectedAt: null,
     updatedAt: at(0, 0),
   },
   {
@@ -123,7 +124,7 @@ const SEEDS = [
     currentPhase: { modality: 'ONLINE_SALES', minimumPrice: money('50000') },
     appraisalPrice: money('80000'),
     rounds: [{ label: 'Venda Online', minimumPrice: money('50000'), date: at(3) }],
-    occupancy: null,
+    occupancy: null, // explicit null, as a refresh writes it
     listSeenAt: NOW,
     detailsCollectedAt: at(-1),
     updatedAt: at(-1),
@@ -223,7 +224,7 @@ describe('GET /api/auctions/:code: SPEC-005 the property page (integration)', ()
     expect(text).not.toContain('detailsBaseline');
   });
 
-  // SC-33 review P3-5: the same DTO leaves through the search and the favorites.
+  // The same DTO leaves through the search and the favorites (AR-36).
   it('carries no private URL, storage key or signed link in the search list or the favorites', async () => {
     harness.clock.set(AUTH_TEST_START); // the session must outlive the real clock (createAuthTestApp)
     const registered = await request(server())

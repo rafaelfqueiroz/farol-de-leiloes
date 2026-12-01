@@ -280,7 +280,7 @@ export class AuctionResponseDto {
     isArray: true,
     nullable: true,
     description:
-      'Every sale round, in stored order; null = none known (rounds not collected yet, or a page that dated none): never an empty list. paymentMethods and expenseRules share one convention (BR-005-22): null = unknown (details not collected yet); [] = collected and Caixa published none (show "Não informado"); else the values. occupancy is the value or null = unknown. `detailsCollectedAt` null means the details were never collected (or were dropped for a new collection).',
+      'Every sale round, in stored order; null = none known (rounds not collected yet, or a page that dated none): never an empty list',
   })
   rounds: AuctionRoundDto[] | null;
 
@@ -304,7 +304,8 @@ export class AuctionResponseDto {
     enumName: 'PaymentMethod',
     isArray: true,
     nullable: true,
-    description: 'Accepted payment methods; null = unknown; [] = collected, Caixa published none',
+    description:
+      'Accepted payment methods (BR-005-22); null = unknown (details not collected yet); [] = collected and Caixa published none, or its page did not state them (show "Não informado"); else the values',
   })
   paymentMethods: PaymentMethod[] | null;
 
@@ -313,7 +314,7 @@ export class AuctionResponseDto {
     isArray: true,
     nullable: true,
     description:
-      'Expense rules as Caixa published them; null = unknown; [] = collected, Caixa published none',
+      'Expense rules as Caixa published them (BR-005-22); null = unknown (details not collected yet); [] = collected and Caixa published none, or its page did not state them; else the rules',
   })
   expenseRules: ExpenseRuleDto[] | null;
 
@@ -321,7 +322,8 @@ export class AuctionResponseDto {
     type: String,
     format: 'date-time',
     nullable: true,
-    description: 'When the details page was last collected; null = not collected yet',
+    description:
+      'When the details page was last collected; null = never collected, or dropped for a new collection (a returned property, a modality change)',
   })
   detailsCollectedAt: Date | null;
 

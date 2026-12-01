@@ -80,10 +80,15 @@ export interface RoundStanding {
 
 /**
  * BR-005-18: every round with whether it is the current one and whether it is over, at `now`
- * (BR-004-13: a round whose date is exactly `now` has passed). Stored order is kept.
+ * (BR-004-13: a round whose date is exactly `now` has passed). Stored order is kept. A caller that
+ * already holds the current round passes it, which must be an element of `rounds` (the match is by
+ * identity).
  */
-export function roundStandings(rounds: readonly Round[], now: Date): RoundStanding[] {
-  const current = currentRound(rounds, now);
+export function roundStandings(
+  rounds: readonly Round[],
+  now: Date,
+  current: Round | null = currentRound(rounds, now),
+): RoundStanding[] {
   return rounds.map((round) => ({
     round,
     current: round === current,
