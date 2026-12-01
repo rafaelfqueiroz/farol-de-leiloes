@@ -8,6 +8,7 @@ import MailOutlineIcon from '@mui/icons-material/MailOutline';
 import { LoadingScreen, ResultScreen } from '@/app/components/patterns/PublicScreens';
 import { useAuth } from '../contexts/AuthContext';
 import { useApiErrorMessage } from '@/lib/api-error';
+import { safeNextPath } from '@/lib/safe-redirect';
 
 export default function VerifyEmailPage() {
   const router = useRouter();
@@ -25,7 +26,8 @@ export default function VerifyEmailPage() {
       if (!isAuthenticated) {
         router.push('/login');
       } else if (emailVerified) {
-        router.push('/');
+        // SPEC-005 BR-005-03: back to the page the account prompt came from, when there is one
+        router.push(safeNextPath(new URLSearchParams(window.location.search).get('next')) ?? '/');
       }
     }
   }, [loading, isAuthenticated, emailVerified, router]);

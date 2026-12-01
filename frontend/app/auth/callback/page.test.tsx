@@ -389,6 +389,31 @@ describe('AuthCallbackPage', () => {
     expect(window.location.pathname).toBe('/auth/callback');
   });
 
+  it('SPEC-005 BR-005-03: returns to the page kept before leaving for Google, and forgets it', async () => {
+    window.sessionStorage.setItem('farol.signInReturn', '/search?city=S%C3%A3o+Paulo&page=2');
+    env.search = 'code=abc123';
+    env.fetch.mockResolvedValue(json({ status: 'signed_in', user: {} }));
+    render(<AuthCallbackPage />);
+
+    await waitFor(() =>
+      expect(env.replace).toHaveBeenCalledWith('/search?city=S%C3%A3o+Paulo&page=2'),
+    );
+    expect(window.sessionStorage.getItem('farol.signInReturn')).toBeNull();
+  });
+
+  it.each(['https://evil.example/', '//evil.example', '/api/auth/logout'])(
+    'drops an unsafe kept page (%s) and goes home',
+    async (kept) => {
+      window.sessionStorage.setItem('farol.signInReturn', kept);
+      env.search = 'code=abc123';
+      env.fetch.mockResolvedValue(json({ status: 'signed_in', user: {} }));
+      render(<AuthCallbackPage />);
+
+      await waitFor(() => expect(env.replace).toHaveBeenCalledWith('/'));
+      expect(window.sessionStorage.getItem('farol.signInReturn')).toBeNull();
+    },
+  );
+
   it('never pushes a history entry: every redirect replaces the callback', async () => {
     env.search = 'code=abc123';
     env.fetch.mockResolvedValue(json({ status: 'signed_in', user: {} }));

@@ -99,6 +99,24 @@ describe('VerifyEmailPage', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('SPEC-005 BR-005-03: sends a verified account to the page named by a safe ?next', () => {
+    window.history.pushState({}, '', '/verify-email?next=%2Fsearch%3Fcity%3DS%25C3%25A3o');
+    setAuth({ emailVerified: true });
+    render(<VerifyEmailPage />);
+
+    expect(env.push).toHaveBeenCalledWith('/search?city=S%C3%A3o');
+    window.history.pushState({}, '', '/');
+  });
+
+  it('SPEC-005: an unsafe ?next is ignored', () => {
+    window.history.pushState({}, '', '/verify-email?next=https%3A%2F%2Fevil.example');
+    setAuth({ emailVerified: true });
+    render(<VerifyEmailPage />);
+
+    expect(env.push).toHaveBeenCalledWith('/');
+    window.history.pushState({}, '', '/');
+  });
+
   it('resends the e-mail and confirms it', async () => {
     env.resend.mockResolvedValue(undefined);
     const user = userEvent.setup();

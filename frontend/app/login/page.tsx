@@ -18,7 +18,7 @@ import { AuthFormPage } from '@/app/components/patterns/PublicScreens';
 import DeactivatedAccountAlert from '@/app/components/account/DeactivatedAccountAlert';
 import GoogleSignInButton from '@/app/components/account/GoogleSignInButton';
 import { ApiError, useApiErrorMessage } from '@/lib/api-error';
-import { safeNextPath } from '@/lib/safe-redirect';
+import { safeNextPath, withNext } from '@/lib/safe-redirect';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -122,12 +122,12 @@ export default function LoginPage() {
         </Typography>
       </Divider>
 
-      <GoogleSignInButton />
+      <GoogleSignInButton next={next} />
 
       <Typography variant="body2" sx={{ color: 'text.secondary', textAlign: 'center' }}>
         {t.rich('noAccount', {
           link: (chunks) => (
-            <MuiLink component={Link} href="/register" variant="subtitle2">
+            <MuiLink component={Link} href={withNext('/register', next)} variant="subtitle2">
               {chunks}
             </MuiLink>
           ),

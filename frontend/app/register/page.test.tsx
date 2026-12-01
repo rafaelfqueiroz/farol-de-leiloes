@@ -138,6 +138,36 @@ describe('RegisterPage', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('SPEC-005 BR-005-03: carries a safe ?next through the e-mail confirmation step', async () => {
+    const next = '/search?city=S%C3%A3o+Paulo&page=2';
+    window.history.pushState({}, '', `/register?next=${encodeURIComponent(next)}`);
+    env.register.mockResolvedValue(undefined);
+    await fill();
+
+    expect(env.push).toHaveBeenCalledWith(`/verify-email?next=${encodeURIComponent(next)}`);
+    expect(screen.getByRole('link', { name: 'Já tenho conta' })).toHaveAttribute(
+      'href',
+      `/login?next=${encodeURIComponent(next)}`,
+    );
+    window.history.pushState({}, '', '/');
+  });
+
+  it.each(['https://evil.example/', '//evil.example', '/api/auth/logout', '/\\evil'])(
+    'drops an unsafe ?next (%s): the confirmation step is plain',
+    async (next) => {
+      window.history.pushState({}, '', `/register?next=${encodeURIComponent(next)}`);
+      env.register.mockResolvedValue(undefined);
+      await fill();
+
+      expect(env.push).toHaveBeenCalledWith('/verify-email');
+      expect(screen.getByRole('link', { name: 'Já tenho conta' })).toHaveAttribute(
+        'href',
+        '/login',
+      );
+      window.history.pushState({}, '', '/');
+    },
+  );
+
   it('BR-001-02, BR-010-01: sends the acceptance with the versions the form showed, WhatsApp false by default', async () => {
     env.register.mockResolvedValue(undefined);
     await fill();

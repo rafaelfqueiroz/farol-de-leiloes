@@ -1323,6 +1323,16 @@
       "rights": "Seus direitos continuam disponíveis: <link>ver meus dados, exportar ou excluir a conta</link>."
     }
   },
+  "accountPrompt": {
+    "title": "Entre ou crie sua conta",
+    "search": "Para favoritar imóveis, salvar filtros e receber alertas você precisa de uma conta. É grátis e você volta para esta busca com os mesmos filtros.",
+    "property": "Para favoritar imóveis, salvar filtros e receber alertas você precisa de uma conta. É grátis e você volta para este imóvel.",
+    "matricula": "A matrícula traz nomes de pessoas e só é aberta por quem tem uma conta. É grátis e você volta para este imóvel.",
+    "favorite": "Para favoritar imóveis você precisa de uma conta. É grátis e você volta para esta página.",
+    "signIn": "Entrar",
+    "register": "Criar conta",
+    "later": "Agora não"
+  },
   "privacy": {
     "title": "Privacidade e dados",
     "summary": "Veja o que aceitou, o que guardamos e exerça seus direitos sobre seus dados.",

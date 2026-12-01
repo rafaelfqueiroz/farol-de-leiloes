@@ -14,6 +14,7 @@ import { useAuth } from './AuthContext';
 import { useReloadOnUserChange } from './use-reload-on-user-change';
 import { apiFetch } from '@/lib/api-client';
 import { isEmailVerificationRequired, readApiError } from '@/lib/api-error';
+import { useAccountPrompt } from '@/app/components/account/AccountPrompt';
 import { reportClientError } from '@/lib/report-client-error';
 import type { Auction } from '@/lib/auction';
 
@@ -37,6 +38,7 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
   const codeSet = useMemo(() => new Set(favoriteCodes), [favoriteCodes]);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
+  const { show: showAccountPrompt, prompt: accountPrompt } = useAccountPrompt();
   // SC-02: "signed in" is the user AuthContext loaded; the session cookie is not readable here
   const { user } = useAuth();
 
@@ -90,8 +92,9 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
   const toggleFavorite = async (auction: Auction) => {
     // Check if user is authenticated
     if (!user) {
-      // Redirect to login if not authenticated
-      router.push('/login');
+      // SPEC-005 BR-005-02: a visitor is invited to sign in or create an account, and comes back
+      // here (BR-005-03); nothing is saved
+      showAccountPrompt('favorite');
       return;
     }
 
@@ -165,6 +168,7 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
       value={{ favoriteCodes, isFavorite, toggleFavorite, removeFavorite, loading }}
     >
       {children}
+      {accountPrompt}
     </FavoritesContext.Provider>
   );
 }

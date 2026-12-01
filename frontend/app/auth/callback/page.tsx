@@ -20,6 +20,7 @@ import { apiFetch } from '@/lib/api-client';
 import { readApiError } from '@/lib/api-error';
 import { LEGAL_PATHS, versionsOf } from '@/lib/legal';
 import { reportClientError } from '@/lib/report-client-error';
+import { takeSignInReturn } from '@/lib/sign-in-return';
 
 type Stage =
   | { name: 'loading' }
@@ -216,7 +217,8 @@ function AuthCallbackContent() {
   const signedIn = useCallback(async () => {
     // SC-02: the BFF has set the session cookie; the answer carries no token
     await loadUser();
-    router.replace('/');
+    // SPEC-005 BR-005-03: back to the page the account prompt came from (validated on read)
+    router.replace(takeSignInReturn() ?? '/');
   }, [loadUser, router]);
 
   useEffect(() => {
