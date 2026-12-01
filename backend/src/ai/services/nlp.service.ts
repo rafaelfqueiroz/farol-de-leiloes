@@ -1,6 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { LlmAdapter } from '../adapters/llm.adapter.js';
-import { MAX_PAGE_SIZE } from '../../common/pagination/pagination-query.dto.js';
+import {
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  MAX_RESULT_WINDOW,
+} from '../../common/pagination/pagination-query.dto.js';
 import { toCaixaText } from '../../common/text/caixa-text.js';
 import { PhaseModality } from '../../auctions/domain/modality.js';
 import { Decimal, isMoneyString } from '../../common/money/money.js';
@@ -192,10 +196,12 @@ export class NlpService {
     const state = nonEmptyString(values.state);
     if (state) params.state = STATE_ABBREVIATIONS[state.toLowerCase()] ?? state.toUpperCase();
 
-    const city = nonEmptyString(values.city);
+    // The search splits a list on commas, so a model answer like 'Natal, RN' would become two
+    // cities: only what comes before the first comma is the place.
+    const city = beforeComma(nonEmptyString(values.city));
     if (city) params.city = toCaixaText(city);
 
-    const neighborhood = nonEmptyString(values.neighborhood);
+    const neighborhood = beforeComma(nonEmptyString(values.neighborhood));
     if (neighborhood) params.neighborhood = toCaixaText(neighborhood);
 
     const modality = nonEmptyString(values.modality);
@@ -212,14 +218,22 @@ export class NlpService {
     if (maxPrice !== undefined) params.maxPrice = maxPrice;
 
     const page = positiveInteger(values.page);
-    if (page !== undefined) params.page = page;
-
     // "mostre 200 imóveis" asks for more than a page holds: the most a page can (AR-35).
     const pageSize = positiveInteger(values.pageSize);
     if (pageSize !== undefined) params.pageSize = Math.min(pageSize, MAX_PAGE_SIZE);
 
+    // SC-33: a page past the result window is a refused search; the model's page is dropped then
+    // (untrusted output, SC-23), judged against the page size the search will use.
+    const size = params.pageSize ?? DEFAULT_PAGE_SIZE;
+    if (page !== undefined && page * size <= MAX_RESULT_WINDOW) params.page = page;
+
     return params;
   }
+}
+
+function beforeComma(text: string | undefined): string | undefined {
+  const first = text?.split(',')[0]?.trim();
+  return first === '' ? undefined : first;
 }
 
 function nonEmptyString(value: unknown): string | undefined {

@@ -54,6 +54,35 @@ describe('NlpService.extractQueryParams', () => {
     await expect(ptBr.extractQueryParams('...')).resolves.toEqual({});
   });
 
+  it('SC-33: drops a page past the result window the search allows, keeps one inside it', async () => {
+    const far = serviceAnswering('{"page": 1000000000}');
+    await expect(far.extractQueryParams('...')).resolves.toEqual({});
+    // 501 x 100 passes 50 000; 500 x 100 is the last page of the window
+    const past = serviceAnswering('{"page": 501, "pageSize": 100}');
+    await expect(past.extractQueryParams('...')).resolves.toEqual({ pageSize: 100 });
+    const last = serviceAnswering('{"page": 500, "pageSize": 100}');
+    await expect(last.extractQueryParams('...')).resolves.toEqual({ page: 500, pageSize: 100 });
+    // the default page size of 20 applies when the model gives none
+    const byDefault = serviceAnswering('{"page": 2501}');
+    await expect(byDefault.extractQueryParams('...')).resolves.toEqual({});
+    // a pageSize over 100 is clamped to 100 first, then the window is checked with that
+    const clamped = serviceAnswering('{"page": 501, "pageSize": 250}');
+    await expect(clamped.extractQueryParams('...')).resolves.toEqual({ pageSize: 100 });
+  });
+
+  it('takes the part of a city or neighborhood before a comma, so "Natal, RN" is one city, not two', async () => {
+    const service = serviceAnswering(
+      '{"city": "São Gonçalo do Amarante, RN", "neighborhood": "Centro, Natal"}',
+    );
+    await expect(service.extractQueryParams('...')).resolves.toEqual({
+      city: 'SAO GONCALO DO AMARANTE',
+      neighborhood: 'CENTRO',
+    });
+
+    const empty = serviceAnswering('{"city": ", RN", "neighborhood": " , "}');
+    await expect(empty.extractQueryParams('...')).resolves.toEqual({});
+  });
+
   it('caps pageSize at the 100 a page can hold (AR-35)', async () => {
     const service = serviceAnswering('{"pageSize": 250}');
 
