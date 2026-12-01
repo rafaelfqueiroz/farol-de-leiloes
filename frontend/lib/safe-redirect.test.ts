@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { safeNextPath, withNext } from './safe-redirect';
 
 describe('safeNextPath', () => {
-  it.each(['/plans', '/search?view=favorites', '/office/plan', '/'])('follows %s', (path) => {
-    expect(safeNextPath(path)).toBe(path);
-  });
+  it.each(['/plans', '/search?view=favorites', '/office/plan', '/', '/plans/'])(
+    'follows %s',
+    (path) => {
+      expect(safeNextPath(path)).toBe(path);
+    },
+  );
 
   it.each([
     null,
@@ -36,6 +39,11 @@ describe('safeNextPath', () => {
     '/api?x=1',
     '/../etc/passwd',
     '/plans/../api/auth/logout',
+    '/./api/auth/logout',
+    '/./api/search?x=1',
+    '/.//evil.example',
+    '/a/./b',
+    '/a//b',
     `/${'a'.repeat(200)}`,
     `/search?q=${'a'.repeat(1000)}`,
     '/search?city=S%C3%A3o%2F%2Fevil#x',

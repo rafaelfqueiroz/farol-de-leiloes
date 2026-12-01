@@ -3,7 +3,7 @@
 // included). It comes from the address bar, so only a path inside this site is followed: anything
 // with a scheme, a host, a protocol-relative start, a backslash, whitespace or a control character
 // would be an open redirect, and so would anything percent-encoded in the PATH, which a router may
-// decode into one of those. The path is plain characters only, no `..` segment, and never the BFF
+// decode into one of those. The path is plain characters only, no `.`, `..` or empty segment, and never the BFF
 // (`/api/…` is not a page to land on). The QUERY may carry `%XX` escapes (an accented city is
 // `%C3%A9`), `,` and `+`, because a filtered search needs them; a query cannot change where the
 // browser goes, but an escaped control character (CR, LF, NUL) is still refused.
@@ -20,8 +20,15 @@ export function safeNextPath(raw: string | null): string | null {
   if (!SAFE_PATH.test(raw) || API_PREFIX.test(raw)) return null;
   const [path = '', query = ''] = raw.split('?');
   if (path.length > MAX_PATH_LENGTH || ESCAPED_CONTROL.test(query)) return null;
-  // `..` segments are refused, not resolved (a `.`-leading name such as `.well-known` is a name)
-  return path.split('/').includes('..') ? null : raw;
+  // `.` and `..` segments and empty ones (`//`) are refused, not resolved: a router or browser
+  // would collapse them and could land on `/api/…` or a protocol-relative host (SC-10). Only a
+  // trailing slash may end in an empty segment; a `.`-leading name such as `.well-known` is a name.
+  const segments = path.slice(1).split('/');
+  const last = segments.length - 1;
+  const unsafe = segments.some(
+    (segment, i) => segment === '.' || segment === '..' || (segment === '' && i !== last),
+  );
+  return unsafe ? null : raw;
 }
 
 /** `path` with `?next=` carrying `next`, or `path` alone when there is no safe `next`. */
