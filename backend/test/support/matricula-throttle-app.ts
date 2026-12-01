@@ -1,7 +1,9 @@
 // SPEC-005 BR-005-28 (D-65), SC-04: boots the matrícula link route over Testcontainers MongoDB, the
-// production guards and the throttler ENABLED (it stands down under NODE_ENV=test). Each spec file
-// boots one app: the throttler's counters are shared inside a worker, so two limits to try are two
-// spec files.
+// production guards and the throttler ENABLED (it stands down under NODE_ENV=test). Every call boots
+// an app with its own throttler storage (one ThrottlerStorageService per module instance, so apps do
+// not share counters, even inside one worker). What a spec file shares is its one app: every request
+// comes from the same client address (::1), so once a test spends the address limit, the later tests
+// of that app are refused too. A spec file therefore boots one app per limit it tries.
 import { Injectable, type INestApplication } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';

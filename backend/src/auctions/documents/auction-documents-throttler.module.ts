@@ -6,6 +6,9 @@ import { DomainError } from '../../common/errors/domain-error.js';
 import businessConfig from '../../config/business.config.js';
 import type { AppConfigService } from '../../config/env.js';
 
+/** The name of the per-address throttler; the search routes skip it. */
+export const ORIGIN_THROTTLER = 'origin';
+
 /**
  * SPEC-005 BR-005-28 (PRD D-65), SPEC-004 BR-004-22 (SC-04, SC-18): any signed-in account with a
  * confirmed e-mail may open a matrícula, and each call signs a URL for a private file, so two limits
@@ -19,9 +22,11 @@ import type { AppConfigService } from '../../config/env.js';
  *    feeds with a validated X-Forwarded-For.
  * The address is normalised as SC-04 asks (`normalizeOrigin`: IPv4-mapped to IPv4, IPv6 to its /64),
  * so a client rotating addresses inside its /64 keeps one counter.
- * Both named throttlers count a request before either refuses it, so a request refused by one still
- * spends the other's counter (with equal windows the per-account one runs first): a small lost
- * allowance, not a bypass, accepted to keep the stock ThrottlerGuard.
+ * The stock ThrottlerGuard runs the throttlers one after the other, ordered by ttl (equal windows keep
+ * the declaration order: the per-account one first), and stops at the first that refuses. With equal
+ * windows, a request the per-address limit refuses has already spent one account slot, and one the
+ * account limit refuses never reaches the address counter: a small lost allowance, not a bypass,
+ * accepted to keep the stock guard. With different windows the shorter one runs first.
  * The counters are in memory, per process (hosting #40: one instance, so the limits are exact; they
  * multiply with the instances).
  *
@@ -29,9 +34,6 @@ import type { AppConfigService } from '../../config/env.js';
  * override the `default` limit with `@Throttle` and opt out of `origin` with
  * `@SkipThrottle({ origin: true })` (search-rate-limit.ts), so their limits are the search's alone.
  */
-/** The name of the per-address throttler; the search routes skip it. */
-export const ORIGIN_THROTTLER = 'origin';
-
 export function auctionDocumentsThrottlerOptions(
   config: ConfigType<typeof businessConfig>,
   isTest: boolean,

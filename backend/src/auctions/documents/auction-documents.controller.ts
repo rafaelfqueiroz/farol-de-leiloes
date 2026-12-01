@@ -26,9 +26,11 @@ export class MatriculaLinkResponseDto {
 /**
  * SPEC-004 BR-004-22, SPEC-005 BR-005-28 (PRD D-65, DL-005-08), SC-18, SC-25: the matrícula copy is
  * linked per request, 60 seconds, to ANY signed-in account with a confirmed e-mail (any plan, any
- * persona; BR-001-04); a visitor gets 401 (SC-07: the route is not @Public, the global JwtAuthGuard denies by default). The document
- * names people, so the link is never public, never cached and never logged: only a counter is.
- * An unconfirmed account gets 403 before the limit counts it. Limited per account and per client address (SC-04, BR-005-28), see auction-documents-throttler.module.ts.
+ * persona; BR-001-04); a visitor gets 401 (SC-07: the route is not @Public, the global JwtAuthGuard
+ * denies by default). The document names people, so the link is never public, never cached and
+ * never logged: only a counter is. An unconfirmed account gets 403 before the limit counts it.
+ * Limited per account and per client address (SC-04, BR-005-28), see
+ * auction-documents-throttler.module.ts.
  */
 @ApiTags('auctions')
 @ApiErrorResponses()
