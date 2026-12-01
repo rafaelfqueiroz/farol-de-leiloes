@@ -31,6 +31,14 @@ const AUCTION: Auction = {
   discountPercent: new Decimal('40'),
   propertyType: 'Casa',
   rounds: [],
+  roundStandings: [],
+  currentRound: null,
+  paymentMethods: null,
+  expenseRules: null,
+  documents: {
+    edital: { available: false, url: null, retrievedAt: null },
+    matricula: { available: false, retrievedAt: null },
+  },
   occupancy: null,
   listSeenAt: null,
   detailsCollectedAt: null,
@@ -49,8 +57,8 @@ const AUCTION: Auction = {
 // AR-17: money leaves as strings of reais with two decimals.
 const PHASE_JSON = { modality: ONLINE_SALES, minimumPrice: '90000.50' };
 // The fields the API does not expose (AR-36): the collection bookkeeping of SPEC-004.
-const { rounds, occupancy, listSeenAt, detailsCollectedAt, ...EXPOSED } = AUCTION;
-void [rounds, occupancy, listSeenAt, detailsCollectedAt];
+const { rounds, roundStandings, listSeenAt, ...EXPOSED } = AUCTION;
+void [rounds, roundStandings, listSeenAt];
 const AUCTION_JSON = {
   ...EXPOSED,
   appraisalPrice: '150000.00',
@@ -58,6 +66,9 @@ const AUCTION_JSON = {
   discountPercent: '40.00',
   phases: [PHASE_JSON],
   currentPhase: PHASE_JSON,
+  // BR-005-22: nothing collected is unknown (null), never empty (SPEC-005).
+  rounds: null,
+  lastSeenAt: null,
   updatedAt: '2026-01-15T12:00:00.000Z',
 };
 

@@ -192,6 +192,12 @@ describe('the search computes what the domain computes (integration)', () => {
       discountPercent: value,
       phases: [],
       photoUrls: [],
+      roundStandings: [],
+      currentRound: null,
+      documents: {
+        edital: { available: false, url: null, retrievedAt: null },
+        matricula: { available: false, retrievedAt: null },
+      },
     } as unknown as ConstructorParameters<typeof AuctionResponseDto>[0]).discountPercent as string;
   }
 });

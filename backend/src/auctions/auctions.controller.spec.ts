@@ -295,7 +295,20 @@ describe('AuctionsController over HTTP (Express 5 query parsing)', () => {
         fulfilled: false,
         available: true,
         updatedAt: new Date('2026-01-15T12:00:00.000Z'),
+        roundStandings: [],
+        currentRound: null,
+        paymentMethods: null,
+        expenseRules: null,
+        occupancy: null,
+        detailsCollectedAt: null,
+        listSeenAt: null,
+        documents: {
+          edital: { available: false, url: null, retrievedAt: null },
+          matricula: { available: false, retrievedAt: null },
+        },
       };
+      const { roundStandings, listSeenAt, ...exposed } = auction;
+      void [roundStandings, listSeenAt];
       auctions.query.mockResolvedValue(paginated([auction], 41, { page: 2, pageSize: 20 }));
 
       const response = await request(app.getHttpServer()).get('/api/auctions?page=2').expect(200);
@@ -303,7 +316,9 @@ describe('AuctionsController over HTTP (Express 5 query parsing)', () => {
       expect(response.body).toEqual({
         items: [
           {
-            ...auction,
+            ...exposed,
+            rounds: null, // BR-005-22: unknown, not an empty list
+            lastSeenAt: null,
             // AR-17 / AR-19: strings of reais, rounded once at the edge, half-even.
             appraisalPrice: '100000.00',
             phases: [{ modality: 'SFI_AUCTION', minimumPrice: '0.12' }],
