@@ -32,6 +32,8 @@ export class AuctionsService {
   private readonly cacheEnabled: boolean;
   private readonly maxTimeMs: number;
   private cacheGeneration = 0;
+  /** The keys this process wrote under the current generation, to delete them on invalidation. */
+  private readonly cachedKeys = new Set<string>();
 
   constructor(
     @InjectModel(AuctionEntity.name) private readonly auctionRepository: Model<AuctionDocument>,
@@ -177,22 +179,18 @@ export class AuctionsService {
 
   /**
    * BR-005-09: the distinct neighborhoods of the ACTIVE properties of a state in any of the cities
-   * (the stored texts, exactly), sorted pt-BR.
+   * (as typed or in Caixa's form), sorted pt-BR.
    */
   async getNeighborhoods(state: string, cities: string[]): Promise<string[]> {
-    const upper = stringOf(state, 'state').toUpperCase();
-    const list = stringsOf(cities, 'city');
-    return this.options(
-      `neighborhoods:${upper}:${[...list].sort().join('|')}`,
-      { 'address.state': upper, 'address.city': { $in: caixaTextForms(list) } },
-      'address.neighborhood',
-    );
+    const scope = stateScope(state);
+    const wanted = stringsOf(cities, 'city');
+    return distinct(await this.optionRows(scope), wanted, (row) => row.neighborhood);
   }
 
   /** BR-005-09: the distinct cities of the active properties of a state, sorted pt-BR. */
   async getCities(state: string): Promise<string[]> {
-    const upper = stringOf(state, 'state').toUpperCase();
-    return this.options(`cities:${upper}`, { 'address.state': upper }, 'address.city');
+    const rows = await this.optionRows(stateScope(state));
+    return distinct(rows, undefined, (row) => row.city);
   }
 
   /**
@@ -200,76 +198,120 @@ export class AuctionsService {
    * any of some cities; a property whose type is unknown is not an option (BR-005-11).
    */
   async getPropertyTypes(state?: string, cities?: string[]): Promise<string[]> {
-    const upper = state === undefined ? undefined : stringOf(state, 'state').toUpperCase();
-    const list = cities === undefined ? undefined : stringsOf(cities, 'city');
-    const match: Record<string, unknown> = {};
-    if (upper !== undefined) match['address.state'] = upper;
-    if (list !== undefined) match['address.city'] = { $in: caixaTextForms(list) };
-    return this.options(
-      `propertyTypes:${upper ?? ''}:${[...(list ?? [])].sort().join('|')}`,
-      match,
-      'propertyType',
-    );
+    const scope = state === undefined ? ALL_STATES : stateScope(state);
+    const wanted = cities === undefined ? undefined : stringsOf(cities, 'city');
+    return distinct(await this.optionRows(scope), wanted, (row) => row.propertyType);
   }
 
   /**
-   * The distinct non-empty values of `field` among the active properties that match `match`,
-   * pt-BR sorted. Cached when the cache is on (#54: the key carries the generation that
-   * `invalidateNeighborhoodsCache` advances, so an invalidation really drops every entry; the
-   * entry TTL bounds what a round passing during the day leaves behind).
+   * What the options lists are made of: one row per city, neighborhood and property type of the
+   * ACTIVE properties of a state (or of all of them), BR-005-06. Cached ONE ENTRY PER STATE
+   * (SC-33): what a visitor sends (a city, a list of cities) never becomes a key, so the key space
+   * is the 27 states, one for all of them, and the lists are cut from the rows in memory. Entries
+   * live for the TTL, and `invalidateNeighborhoodsCache` drops them all (#54).
    */
-  private async options(
-    key: string,
-    match: Record<string, unknown>,
-    field: string,
-  ): Promise<string[]> {
-    const cacheKey = `${OPTIONS_CACHE_PREFIX}:${this.cacheGeneration}:${key}`;
+  private async optionRows(scope: string): Promise<OptionRow[]> {
+    const key = `${OPTIONS_CACHE_PREFIX}:${this.cacheGeneration}:${scope}`;
     if (this.cacheEnabled) {
-      const cached = await this.cacheManager.get<string[]>(cacheKey);
-      if (cached) {
-        this.logger.debug(`[options] Cache hit for ${cacheKey}`);
-        return cached;
-      }
+      const cached = await this.cacheManager.get<OptionRow[]>(key);
+      if (cached) return cached;
     }
 
-    // BR-005-06: only active properties are an option. `match` is built here from checked texts;
-    // an aggregation is not sanitized, so no request value is ever an operator.
+    // `scope` is a validated UF or the "all" marker; an aggregation is not sanitized, so no request
+    // value is ever an operator (SC-10).
     const rows = await this.withinTime(() =>
       this.auctionRepository
-        .aggregate<{ _id: string }>(
+        .aggregate<{ _id: { city: string; neighborhood?: unknown; propertyType?: unknown } }>(
           [
             {
               $match: {
                 $and: [
                   activeAuctionFilter(this.clock.now()),
-                  match,
-                  { [field]: { $type: 'string', $ne: '' } },
+                  scope === ALL_STATES ? {} : { 'address.state': scope },
+                  { 'address.city': { $type: 'string', $ne: '' } },
                 ],
               },
             },
-            { $group: { _id: `$${field}` } },
+            {
+              $group: {
+                _id: {
+                  city: '$address.city',
+                  neighborhood: '$address.neighborhood',
+                  propertyType: '$propertyType',
+                },
+              },
+            },
           ],
           { maxTimeMS: this.maxTimeMs },
         )
         .exec(),
     );
-    const values = rows.map((row) => row._id).sort(byPortuguese);
+    const options = rows.map(({ _id }) => ({
+      city: _id.city,
+      neighborhood: textOrNull(_id.neighborhood),
+      propertyType: textOrNull(_id.propertyType),
+    }));
 
-    if (this.cacheEnabled) await this.cacheManager.set(cacheKey, values);
-    return values;
+    // A state with nothing active is not worth a key.
+    if (this.cacheEnabled && options.length > 0) {
+      await this.cacheManager.set(key, options);
+      this.cachedKeys.add(key);
+    }
+    return options;
   }
 
   /**
    * Drops every cached options list (neighborhoods, cities, property types). Called after the list
    * is applied, so a new day's properties show at once. cache-manager 7 has no `reset()` on its
-   * stores (#54: the old call was a silent no-op), so the keys are versioned instead: the old
-   * generation is never read again and its entries expire with their TTL.
+   * stores (#54: the old call was a silent no-op), so the entries this service wrote are deleted
+   * by key (at most one per state) and the generation moves on, so an entry a racing read writes
+   * afterwards is never read either.
    */
-  invalidateNeighborhoodsCache(): Promise<void> {
+  async invalidateNeighborhoodsCache(): Promise<void> {
     this.cacheGeneration += 1;
-    this.logger.log('[invalidateNeighborhoodsCache] Options cache invalidated');
-    return Promise.resolve();
+    const keys = [...this.cachedKeys];
+    this.cachedKeys.clear();
+    await Promise.all(keys.map((key) => this.cacheManager.del(key)));
+    this.logger.log(`[invalidateNeighborhoodsCache] Options cache invalidated (${keys.length})`);
   }
+}
+
+/** One option: where a property is, and what it is. Unknown is null. */
+interface OptionRow {
+  city: string;
+  neighborhood: string | null;
+  propertyType: string | null;
+}
+
+const ALL_STATES = '*';
+
+/** SC-10: a UF, upper-cased. Anything else is a refused request, never a cache key. */
+function stateScope(state: unknown): string {
+  const text = stringOf(state, 'state').toUpperCase();
+  if (!/^[A-Z]{2}$/.test(text)) throw new DomainError('VALIDATION_FAILED', { fields: ['state'] });
+  return text;
+}
+
+function textOrNull(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+/**
+ * The distinct non-null values of a column of the rows of the cities asked for (any of them, as
+ * typed or in Caixa's form; all rows when `cities` is undefined), sorted pt-BR.
+ */
+function distinct(
+  rows: OptionRow[],
+  cities: string[] | undefined,
+  column: (row: OptionRow) => string | null,
+): string[] {
+  const wanted = cities === undefined ? undefined : new Set(caixaTextForms(cities));
+  const values = new Set<string>();
+  for (const row of rows) {
+    const value = column(row);
+    if (value !== null && (wanted === undefined || wanted.has(row.city))) values.add(value);
+  }
+  return [...values].sort(byPortuguese);
 }
 
 function isTimeLimit(error: unknown): boolean {

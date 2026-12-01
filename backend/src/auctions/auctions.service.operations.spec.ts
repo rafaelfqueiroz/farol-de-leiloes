@@ -151,65 +151,60 @@ describe('AuctionsService reads for other modules', () => {
 });
 
 describe('AuctionsService options lists (SPEC-005 BR-005-09)', () => {
-  const aggregateOf = (ids: unknown[]) => ({
-    aggregate: vi.fn().mockReturnValue(new FakeQuery(ids.map((_id) => ({ _id })))),
+  const rowsOf = (...rows: [string, string?, string?][]) => ({
+    aggregate: vi.fn().mockImplementation(
+      () =>
+        new FakeQuery(
+          rows.map(([city, neighborhood, propertyType]) => ({
+            _id: { city, neighborhood, propertyType },
+          })),
+        ),
+    ),
   });
   type Stage = { $match?: { $and: Record<string, unknown>[] }; $group?: unknown };
 
-  const pipelineOf = (repo: ReturnType<typeof aggregateOf>) =>
+  const pipelineOf = (repo: ReturnType<typeof rowsOf>) =>
     (repo.aggregate.mock.calls[0] as [Stage[]])[0];
 
-  it('lists the distinct neighborhoods of the active properties of the cities, exactly, sorted pt-BR', async () => {
-    const repo = aggregateOf(['JARDIM', 'ÁGUAS', 'CENTRO']);
+  it('reads the ACTIVE properties of the state, grouped by city, neighborhood and type', async () => {
+    const repo = rowsOf(['NATAL', 'JARDIM', 'Casa'], ['NATAL', 'ÁGUAS', 'Casa']);
 
-    const result = await build(repo).service.getNeighborhoods('sp', ['SAO PAULO (SP)', 'SANTOS']);
+    const result = await build(repo).service.getNeighborhoods('sp', ['NATAL']);
 
-    expect(result).toEqual(['ÁGUAS', 'CENTRO', 'JARDIM']);
+    expect(result).toEqual(['ÁGUAS', 'JARDIM']); // pt-BR order
     const [match, group] = pipelineOf(repo) as [Stage, Stage];
     expect(match.$match?.$and[0]).toEqual(activeAuctionFilter(NOW));
-    // The text is a value of `$in`, never a pattern: no regex survives (SC-10).
-    expect(match.$match?.$and[1]).toEqual({
-      'address.state': 'SP',
-      'address.city': { $in: ['SAO PAULO (SP)', 'SANTOS'] },
+    // The state is a validated UF, a value of the match; no regex survives (SC-10).
+    expect(match.$match?.$and[1]).toEqual({ 'address.state': 'SP' });
+    expect(group).toEqual({
+      $group: {
+        _id: {
+          city: '$address.city',
+          neighborhood: '$address.neighborhood',
+          propertyType: '$propertyType',
+        },
+      },
     });
-    expect(match.$match?.$and[2]).toEqual({
-      'address.neighborhood': { $type: 'string', $ne: '' },
-    });
-    expect(group).toEqual({ $group: { _id: '$address.neighborhood' } });
   });
 
-  it('lists the cities of a state and the property types, narrowed when asked', async () => {
-    const cities = aggregateOf(['PARNAMIRIM', 'NATAL']);
-    await expect(build(cities).service.getCities('rn')).resolves.toEqual(['NATAL', 'PARNAMIRIM']);
-    expect(pipelineOf(cities)[0]?.$match?.$and[1]).toEqual({ 'address.state': 'RN' });
+  it('reads every state for a property-types lookup without one', async () => {
+    const repo = rowsOf(['NATAL', undefined, 'Casa']);
 
-    const types = aggregateOf(['Casa', 'Apartamento']);
-    await expect(build(types).service.getPropertyTypes('rn', ['NATAL'])).resolves.toEqual([
-      'Apartamento',
-      'Casa',
-    ]);
-    expect(pipelineOf(types)[0]?.$match?.$and[1]).toEqual({
-      'address.state': 'RN',
-      'address.city': { $in: ['NATAL'] },
-    });
-    expect(pipelineOf(types)[0]?.$match?.$and[2]).toEqual({
-      propertyType: { $type: 'string', $ne: '' },
-    });
-
-    const everywhere = aggregateOf([]);
-    await build(everywhere).service.getPropertyTypes();
-    expect(pipelineOf(everywhere)[0]?.$match?.$and[1]).toEqual({});
+    await expect(build(repo).service.getPropertyTypes()).resolves.toEqual(['Casa']);
+    expect(pipelineOf(repo)[0]?.$match?.$and[1]).toEqual({});
   });
 
   it.each([
     ['getNeighborhoods', [{ $ne: null }, ['A']], 'state'],
+    ['getNeighborhoods', ['SPX', ['A']], 'state'],
     ['getNeighborhoods', ['SP', 'A'], 'city'],
     ['getNeighborhoods', ['SP', [{ $ne: null }]], 'city'],
     ['getCities', [{ $ne: null }], 'state'],
+    ['getCities', ['1A'], 'state'],
     ['getPropertyTypes', [7, undefined], 'state'],
     ['getPropertyTypes', ['SP', [{ $ne: null }]], 'city'],
   ] as const)('%s refuses a value that is not text (SC-10)', async (method, args, field) => {
-    const repo = aggregateOf([]);
+    const repo = rowsOf();
     const service = build(repo).service as unknown as Record<string, (...a: unknown[]) => unknown>;
 
     await expect(Promise.resolve().then(() => service[method]?.(...args))).rejects.toEqual(
@@ -221,66 +216,38 @@ describe('AuctionsService options lists (SPEC-005 BR-005-09)', () => {
   it('does not read or write the cache when it is disabled', async () => {
     const cache = { get: vi.fn(), set: vi.fn() };
 
-    await build(aggregateOf(['A']), cache, false).service.getNeighborhoods('SP', ['X']);
+    await build(rowsOf(['NATAL', 'A']), cache, false).service.getNeighborhoods('SP', ['NATAL']);
 
     expect(cache.get).not.toHaveBeenCalled();
     expect(cache.set).not.toHaveBeenCalled();
   });
 
   it('answers from the cache on a hit, without the database', async () => {
-    const repo = aggregateOf([]);
-    const cache = { get: vi.fn().mockResolvedValue(['CACHED']), set: vi.fn() };
+    const repo = rowsOf();
+    const cache = {
+      get: vi
+        .fn()
+        .mockResolvedValue([{ city: 'NATAL', neighborhood: 'CACHED', propertyType: null }]),
+      set: vi.fn(),
+    };
 
     await expect(
-      build(repo, cache, true).service.getNeighborhoods('sp', ['B', 'A']),
+      build(repo, cache, true).service.getNeighborhoods('sp', ['NATAL']),
     ).resolves.toEqual(['CACHED']);
 
-    // The key is stable across the order the cities came in.
-    expect(cache.get).toHaveBeenCalledWith('options:0:neighborhoods:SP:A|B');
+    expect(cache.get).toHaveBeenCalledWith('options:0:SP');
     expect(repo.aggregate).not.toHaveBeenCalled();
   });
 
-  it('queries and then caches on a miss', async () => {
-    const repo = aggregateOf(['CENTRO']);
+  it('queries and then caches the state on a miss', async () => {
     const cache = { get: vi.fn().mockResolvedValue(undefined), set: vi.fn() };
 
-    await expect(build(repo, cache, true).service.getNeighborhoods('sp', ['A'])).resolves.toEqual([
-      'CENTRO',
+    await expect(
+      build(rowsOf(['NATAL', 'CENTRO']), cache, true).service.getNeighborhoods('sp', ['NATAL']),
+    ).resolves.toEqual(['CENTRO']);
+
+    expect(cache.set).toHaveBeenCalledWith('options:0:SP', [
+      { city: 'NATAL', neighborhood: 'CENTRO', propertyType: null },
     ]);
-
-    expect(cache.set).toHaveBeenCalledWith('options:0:neighborhoods:SP:A', ['CENTRO']);
-  });
-
-  it('caches each list under its own key', async () => {
-    const cache = { get: vi.fn().mockResolvedValue(undefined), set: vi.fn() };
-    const { service } = build(aggregateOf(['X']), cache, true);
-
-    await service.getCities('rn');
-    await service.getPropertyTypes('rn', ['B', 'A']);
-    await service.getPropertyTypes();
-
-    expect(cache.set.mock.calls.map(([key]) => key)).toEqual([
-      'options:0:cities:RN',
-      'options:0:propertyTypes:RN:A|B',
-      'options:0:propertyTypes::',
-    ]);
-  });
-});
-
-describe('AuctionsService.invalidateNeighborhoodsCache (#54)', () => {
-  it('moves every options key to a new generation, so no earlier entry is read again', async () => {
-    const cache = { get: vi.fn().mockResolvedValue(undefined), set: vi.fn() };
-    const repo = { aggregate: vi.fn().mockImplementation(() => new FakeQuery([])) };
-    const { service } = build(repo, cache, true);
-
-    await service.getCities('RN');
-    await service.invalidateNeighborhoodsCache();
-    await service.getCities('RN');
-
-    expect(cache.get.mock.calls.map(([key]) => key)).toEqual([
-      'options:0:cities:RN',
-      'options:1:cities:RN',
-    ]);
-    expect(repo.aggregate).toHaveBeenCalledTimes(2);
   });
 });
