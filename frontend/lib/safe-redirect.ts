@@ -5,9 +5,10 @@
 // would be an open redirect, and so would anything percent-encoded in the PATH, which a router may
 // decode into one of those. The path is plain characters only, no `.`, `..` or empty segment, and never the BFF
 // (`/api/…` is not a page to land on). The QUERY may carry `%XX` escapes (an accented city is
-// `%C3%A9`), `,` and `+`, because a filtered search needs them; a query cannot change where the
-// browser goes, but an escaped control character (CR, LF, NUL) is still refused.
-const QUERY_CHAR = String.raw`[\w\-.~=&+,]|%[0-9A-Fa-f]{2}`;
+// `%C3%A9`), `,`, `+` and `*` (URLSearchParams writes it unescaped), because a filtered search
+// needs them; a query cannot change where the browser goes, but an escaped control character
+// (CR, LF, NUL) is still refused. `*` stays out of the path.
+const QUERY_CHAR = String.raw`[\w\-.~=&+,*]|%[0-9A-Fa-f]{2}`;
 const SAFE_PATH = new RegExp(String.raw`^\/(?![/\\])[\w\-./~]*(\?(?:${QUERY_CHAR})*)?$`);
 const ESCAPED_CONTROL = /%(?:[01][0-9A-Fa-f]|7[Ff])/;
 const API_PREFIX = /^\/api(?:[/?]|$)/i;

@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { safeNextPath, withNext } from './safe-redirect';
 
 describe('safeNextPath', () => {
+  // URLSearchParams writes `*` unescaped, so a filter value can carry one; in a query it cannot
+  // change where the browser goes, in the path it stays refused
+  it('accepts * in the query only', () => {
+    expect(safeNextPath('/search?q=a*b')).toBe('/search?q=a*b');
+    expect(safeNextPath('/se*arch')).toBeNull();
+    expect(safeNextPath('/search/*?q=a')).toBeNull();
+  });
+
   it.each(['/plans', '/search?view=favorites', '/office/plan', '/', '/plans/'])(
     'follows %s',
     (path) => {
