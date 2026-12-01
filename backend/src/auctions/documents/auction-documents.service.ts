@@ -17,8 +17,8 @@ import { AuctionsService } from '../auctions.service.js';
 @Injectable()
 export class AuctionDocumentsService {
   private readonly logger = new Logger(AuctionDocumentsService.name);
-  /** Links issued per property since the process started: the whole access log (SC-15). */
-  private readonly issued = new Map<string, number>();
+  /** Links issued since the process started: the whole access log (SC-15). */
+  private issued = 0;
 
   constructor(
     private readonly auctions: AuctionsService,
@@ -30,11 +30,10 @@ export class AuctionDocumentsService {
     const key = doc?.matricula?.storageKey;
     if (!isPrivateFileKey(key)) throw new DomainError('AUCTION_NOT_FOUND');
     const url = await this.storage.issuePrivateFileLink(key);
-    // A counter and the property number, nothing about who asked (SC-15): neither the account, nor
-    // the key, nor the link.
-    const count = (this.issued.get(code) ?? 0) + 1;
-    this.issued.set(code, count);
-    this.logger.log(`matricula.link property=${code} issued=${count}`);
+    // A bare counter (SC-15): no account, no property, no key, no link. The request's log context
+    // adds the hashed account to every line, so a line naming the property would tie the two.
+    this.issued += 1;
+    this.logger.log(`matricula.link issued=${this.issued}`);
     return { url, expiresInSeconds: PRIVATE_FILE_LINK_SECONDS };
   }
 }
