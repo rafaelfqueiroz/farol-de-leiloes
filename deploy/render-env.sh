@@ -93,7 +93,7 @@ readonly ENTRIES=(
   "SUBSCRIPTION_GRACE_DAYS      variable  backend  optional"
   "REFUND_WINDOW_DAYS           variable  backend  optional"
   "AI_SEARCH_RATE_LIMIT         variable  backend  optional"
-  "AI_SEARCH_RATE_WINDOW_MINUTES variable backend  optional"
+  "AI_SEARCH_RATE_WINDOW_MINUTES variable  backend  optional"
   "AI_SEARCH_MAX_LENGTH         variable  backend  optional"
   "IMPORT_MIN_ROW_RATIO         variable  backend  optional"
   "NATIONAL_HOLIDAYS            variable  backend  optional"
