@@ -1,13 +1,15 @@
-// HTTP contract of POST /api/ai/extract-params (TESTING §2): public, validates the message, and
+// HTTP contract of POST /api/ai/extract-params (TESTING §2): paying plans only (#220, D-64), validates the message, and
 // answers the parameters with prices as money strings (AR-17), with NlpService stubbed so no LLM
 // is called (TS-07).
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { INestApplication } from '@nestjs/common';
+import { ThrottlerModule } from '@nestjs/throttler';
 import request from 'supertest';
+import { AiSearchThrottlerGuard } from './ai-throttler.module.js';
 import { AiController } from './ai.controller.js';
 import { NlpService } from './services/nlp.service.js';
 import { Decimal } from '../common/money/money.js';
-import { createHttpApp } from '../../test/support/http-app.js';
+import { createHttpApp, TEST_USER } from '../../test/support/http-app.js';
 
 describe('AiController over HTTP', () => {
   const nlp = { extractQueryParams: vi.fn() };
@@ -15,8 +17,9 @@ describe('AiController over HTTP', () => {
 
   beforeAll(async () => {
     app = await createHttpApp({
+      imports: [ThrottlerModule.forRoot({ throttlers: [{ ttl: 60_000, limit: 1000 }] })],
       controllers: [AiController],
-      providers: [{ provide: NlpService, useValue: nlp }],
+      providers: [{ provide: NlpService, useValue: nlp }, AiSearchThrottlerGuard],
     });
   });
 
@@ -51,5 +54,27 @@ describe('AiController over HTTP', () => {
     await request(app.getHttpServer()).post('/api/ai/extract-params').send(body).expect(400);
 
     expect(nlp.extractQueryParams).not.toHaveBeenCalled();
+  });
+
+  it('#220, D-64: refuses a Free account with 403 PLAN_NOT_ALLOWED before the model is asked', async () => {
+    const free = await createHttpApp(
+      {
+        imports: [ThrottlerModule.forRoot({ throttlers: [{ ttl: 60_000, limit: 1000 }] })],
+        controllers: [AiController],
+        providers: [{ provide: NlpService, useValue: nlp }, AiSearchThrottlerGuard],
+      },
+      { user: { ...TEST_USER, role: 'free' } },
+    );
+    try {
+      const res = await request(free.getHttpServer())
+        .post('/api/ai/extract-params')
+        .send({ message: 'casas em Natal' })
+        .expect(403);
+
+      expect(res.body).toMatchObject({ code: 'PLAN_NOT_ALLOWED' });
+      expect(nlp.extractQueryParams).not.toHaveBeenCalled();
+    } finally {
+      await free.close();
+    }
   });
 });
