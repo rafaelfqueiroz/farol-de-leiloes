@@ -56,8 +56,11 @@ function BlockedBadge() {
 /** The weekday of the run's day, with "feriado" for a no-update national holiday. */
 function useDayName() {
   const t = useTranslations('adminImports');
+  // DS-20: the short names are also the maintenance notice's, so they live in `common`
+  const tShort = useTranslations('common.weekdayShort');
   return (run: ImportRun, length: 'weekdayShort' | 'weekdayLong') => {
-    const day = t(`${length}.${WEEKDAYS[weekdayOf(run.brasiliaDate)] ?? 'sun'}`);
+    const key = WEEKDAYS[weekdayOf(run.brasiliaDate)] ?? 'sun';
+    const day = length === 'weekdayShort' ? tShort(key) : t(`weekdayLong.${key}`);
     return run.nationalHoliday ? t('holiday', { day }) : day;
   };
 }

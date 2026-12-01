@@ -24,9 +24,16 @@ export const UPCOMING_LIMIT = 20;
 /**
  * How long the public list is reused, by the injected Clock. The banner is requested on page
  * loads by every visitor; the data changes a few times a month. Create and delete drop the
- * cache at once, so an admin sees their change immediately.
+ * cache and the read under way at once, so an admin sees their change immediately.
  */
 export const UPCOMING_CACHE_TTL_MS = 30_000;
+
+/**
+ * How old, by the injected Clock, a read under way may be for a caller who misses the cache to
+ * join it. A read can stay pending far longer than the query may execute (maxTimeMS bounds no
+ * wait for a server or a connection, and no lost reply), so an older one is replaced.
+ */
+export const UPCOMING_JOIN_MAX_AGE_MS = 1_000;
 
 export interface CreateMaintenanceInput {
   /** ISO 8601; without an offset it is read as Brasília time (AR-23). */
@@ -38,7 +45,13 @@ export interface CreateMaintenanceInput {
 @Injectable()
 export class MaintenanceService {
   private readonly logger = new Logger(MaintenanceService.name);
-  private cache: { loadedAt: number; records: MaintenanceRecord[] } | null = null;
+  /** `read` orders the reads: a replaced one that answers late must not replace a newer one. */
+  private cache: { read: number; loadedAt: number; records: MaintenanceRecord[] } | null = null;
+  /** The latest read under way: callers who miss the cache while it is young share it. */
+  private loading: { startedAt: number; promise: Promise<MaintenanceRecord[]> } | null = null;
+  private reads = 0;
+  /** Counts the changes made here: what was read before the latest one is stale. */
+  private generation = 0;
 
   constructor(
     private readonly store: MaintenanceStore,
@@ -67,7 +80,7 @@ export class MaintenanceService {
       announcedAt: now,
       createdBy: adminId,
     });
-    this.cache = null;
+    this.invalidate();
     // AR-46 / SC-15: the window id only. The operator is the request's hashed `userHash` in the
     // log context, never a raw account id inside the message; the text is not logged either.
     this.logger.log(`Maintenance window ${record.id} announced`);
@@ -90,16 +103,49 @@ export class MaintenanceService {
     ) {
       return cached.records.filter((record) => isUpcomingOrInProgress(record, now));
     }
-    const records = await this.store.findUpcoming(upcomingBounds(now), UPCOMING_LIMIT);
-    this.cache = { loadedAt: now.getTime(), records };
-    return records;
+    const age = this.loading ? now.getTime() - this.loading.startedAt : null;
+    if (this.loading && age !== null && age >= 0 && age < UPCOMING_JOIN_MAX_AGE_MS) {
+      return this.loading.promise;
+    }
+    return this.read(now);
+  }
+
+  /**
+   * One read for the concurrent misses: the banner is on every page view, so a slow database must
+   * not get a query per visitor. A failed read is not kept.
+   */
+  private read(now: Date): Promise<MaintenanceRecord[]> {
+    const generation = this.generation;
+    const read = ++this.reads;
+    const promise: Promise<MaintenanceRecord[]> = this.store
+      .findUpcoming(upcomingBounds(now), UPCOMING_LIMIT)
+      .then((records) => {
+        // the windows changed while this was read, or a newer read has answered already: it
+        // answers who asked for it, and no one else
+        if (generation === this.generation && read > (this.cache?.read ?? 0)) {
+          this.cache = { read, loadedAt: now.getTime(), records };
+        }
+        return records;
+      })
+      .finally(() => {
+        if (this.loading?.promise === promise) this.loading = null;
+      });
+    this.loading = { startedAt: now.getTime(), promise };
+    return promise;
+  }
+
+  /** A window was created or removed: nothing read before is cached or joined from now on. */
+  private invalidate(): void {
+    this.generation += 1;
+    this.cache = null;
+    this.loading = null;
   }
 
   /** Only a window that has not started can be removed; once started it is part of the record. */
   async remove(id: string): Promise<void> {
     const deleted = await this.store.deleteNotStarted(id, this.clock.now());
     if (deleted) {
-      this.cache = null;
+      this.invalidate();
       this.logger.log(`Maintenance window ${id} removed before it started`);
       return;
     }

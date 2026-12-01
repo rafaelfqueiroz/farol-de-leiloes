@@ -15,6 +15,12 @@ export interface PageShellProps {
   children: ReactNode;
 }
 
+/**
+ * Says which width a page took, for what the shell shows above it at the same width (the
+ * maintenance notice, a sibling of the page that cannot be told by a prop).
+ */
+export const PAGE_WIDTH_ATTRIBUTE = 'data-page-width';
+
 // DS-14: the only place a page's width, gutters and vertical rhythm are set. This renders a
 // plain container: inside the shell the layout owns the single <main> landmark, so nesting one
 // here would duplicate it; only the pages outside the shell ask for `component="main"`.
@@ -22,6 +28,7 @@ export default function PageShell({ width = 'app', component = 'div', children }
   return (
     <Box
       component={component}
+      {...{ [PAGE_WIDTH_ATTRIBUTE]: width }}
       sx={{
         width: '100%',
         // DS-04: the widths come from the theme (theme.layout), not from tokens.ts

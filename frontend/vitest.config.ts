@@ -7,6 +7,8 @@ const dateTests = [
   'app/components/DateField.dst.test.tsx',
   // BR-003-23: "(horário de Brasília)" and the Brasília day must not move with the device zone.
   'app/components/patterns/DateText.test.tsx',
+  // BR-003-23: the maintenance notice reads the same on any device.
+  'app/components/maintenance/MaintenanceBanner.dates.test.tsx',
 ];
 
 export default defineConfig({

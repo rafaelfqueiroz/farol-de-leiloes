@@ -12,6 +12,21 @@ export class InMemoryMaintenanceStore extends MaintenanceStore {
   records: MaintenanceRecord[] = [];
   upcomingReads = 0;
   private sequence = 0;
+  private gate: Promise<void> | null = null;
+
+  /**
+   * Holds the answer of the next `findUpcoming` only. As on a real database, the read sees the
+   * records as they were when it was asked, however late it answers.
+   */
+  holdNextUpcoming(): { release: () => void; fail: (error: Error) => void } {
+    let release: () => void = () => undefined;
+    let fail: (error: Error) => void = () => undefined;
+    this.gate = new Promise<void>((resolve, reject) => {
+      release = resolve;
+      fail = reject;
+    });
+    return { release: () => release(), fail: (error) => fail(error) };
+  }
 
   insert(record: NewMaintenanceRecord): Promise<MaintenanceRecord> {
     this.sequence += 1;
@@ -33,12 +48,13 @@ export class InMemoryMaintenanceStore extends MaintenanceStore {
 
   findUpcoming(bounds: UpcomingBounds, limit: number): Promise<MaintenanceRecord[]> {
     this.upcomingReads += 1;
-    return Promise.resolve(
-      this.records
-        .filter((r) => r.endsAt > bounds.endsAfter && r.startsAt <= bounds.startsBy)
-        .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
-        .slice(0, limit),
-    );
+    const found = this.records
+      .filter((r) => r.endsAt > bounds.endsAfter && r.startsAt <= bounds.startsBy)
+      .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
+      .slice(0, limit);
+    const gate = this.gate;
+    this.gate = null;
+    return gate ? gate.then(() => found) : Promise.resolve(found);
   }
 
   deleteNotStarted(id: string, startsAfter: Date): Promise<boolean> {

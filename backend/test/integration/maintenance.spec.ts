@@ -9,11 +9,11 @@ import { Injectable, type INestApplication } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
-import { getModelToken, MongooseModule } from '@nestjs/mongoose';
+import { getConnectionToken, getModelToken, MongooseModule } from '@nestjs/mongoose';
 import { PassportStrategy } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
 import { ExtractJwt, Strategy } from 'passport-jwt';
-import type { Model } from 'mongoose';
+import type { Connection, Model, mongo } from 'mongoose';
 import request from 'supertest';
 import { configureApp } from '../../src/app.setup.js';
 import { JwtAuthGuard } from '../../src/auth/guards/jwt-auth.guard.js';
@@ -54,6 +54,7 @@ describe('maintenance windows (integration, SPEC-003 BR-003-03)', () => {
   const db = useTestDatabase();
   const clock = new FakeClock(NOW);
   let app: INestApplication;
+  let connection: Connection;
   let windows: Model<MaintenanceWindowDocument>;
   let adminToken: string;
   let standardToken: string;
@@ -65,7 +66,8 @@ describe('maintenance windows (integration, SPEC-003 BR-003-03)', () => {
         // SPEC-012: AccessModule loads the subscriptions module (the real OFFICE_PLAN_SOURCE),
         // which reads the validated configuration.
         ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, validate: () => testEnv() }),
-        MongooseModule.forRoot(db.uri),
+        // the commands sent are watched below
+        MongooseModule.forRoot(db.uri, { monitorCommands: true }),
         JwtModule.register({ secret: SECRET }),
         AccessModule,
         MaintenanceModule,
@@ -84,6 +86,7 @@ describe('maintenance windows (integration, SPEC-003 BR-003-03)', () => {
     configureApp(app);
     await app.init();
     windows = moduleRef.get(getModelToken(MaintenanceWindowEntity.name));
+    connection = moduleRef.get(getConnectionToken());
     await windows.init(); // the startsAt index is built before the first query
     const jwt = moduleRef.get(JwtService);
     adminToken = jwt.sign({ sub: ADMIN_ID, isAdmin: true });
@@ -248,6 +251,24 @@ describe('maintenance windows (integration, SPEC-003 BR-003-03)', () => {
       expect((await http().get('/api/maintenance/upcoming').expect(200)).body.items).toHaveLength(
         1,
       );
+    });
+
+    it('gives the query a time limit under the web server’s 1 s (maxTimeMS)', async () => {
+      const finds: mongo.Document[] = [];
+      const record = (event: mongo.CommandStartedEvent) => {
+        if (event.commandName === 'find' && event.command['find'] === windows.collection.name) {
+          finds.push(event.command);
+        }
+      };
+      clock.set(new Date(NOW.getTime() + HOUR)); // past the cached read
+      connection.getClient().on('commandStarted', record);
+      try {
+        await http().get('/api/maintenance/upcoming').expect(200);
+      } finally {
+        connection.getClient().off('commandStarted', record);
+      }
+
+      expect(finds.map((command) => command['maxTimeMS'])).toEqual([800]);
     });
 
     it('answers an empty list when nothing is scheduled', async () => {
