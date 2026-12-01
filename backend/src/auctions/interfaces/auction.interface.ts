@@ -1,6 +1,6 @@
 import type { Types } from 'mongoose';
 import type { Decimal } from '../../common/money/money.js';
-import type { Round } from '../domain/rounds.js';
+import type { Round, RoundStanding } from '../domain/rounds.js';
 import {
   Address,
   AuctionFile,
@@ -8,6 +8,7 @@ import {
   PaymentMethod,
   PhaseModality,
   Occupancy,
+  StoredDocumentVersion,
   StoredPhase,
   StoredRound,
 } from '../schemas/auction.schema.js';
@@ -34,6 +35,22 @@ export interface Auction {
   propertyType: string | null;
   /** BR-004-13: empty = not collected yet = unknown (BR-004-15), never a default. */
   rounds: Round[];
+  /** BR-005-18: every round with its standing at the read's "now"; empty with `rounds`. */
+  roundStandings: RoundStanding[];
+  /** BR-004-13: the round running at the read's "now"; null = unknown or none left. */
+  currentRound: Round | null;
+  /**
+   * BR-005-22: null = unknown (details not collected yet); [] = collected and Caixa published
+   * none; else what it published. Never a default.
+   */
+  paymentMethods: PaymentMethod[] | null;
+  /** BR-005-20, BR-005-22: as `paymentMethods`; Caixa's own text, never a guessed default. */
+  expenseRules: ExpenseRule[] | null;
+  /** BR-005-21, SC-18: what the platform holds of each document; never a private URL or key. */
+  documents: {
+    edital: { available: boolean; url: string | null; retrievedAt: Date | null };
+    matricula: { available: boolean; retrievedAt: Date | null };
+  };
   /** BR-004-11: null = unknown, never "unoccupied" by default (BR-004-15). */
   occupancy: Occupancy | null;
   /** When a validated list last contained it; null before the first apply under SPEC-004. */
@@ -84,6 +101,9 @@ export interface AuctionRecord {
   occupancy?: Occupancy | null;
   listSeenAt?: Date | null;
   detailsCollectedAt?: Date | null;
+  paymentMethods?: PaymentMethod[] | null;
+  expenseRules?: ExpenseRule[] | null;
+  documentVersions?: StoredDocumentVersion[];
   detailsUrl?: string | null;
   image?: AuctionFile | null;
   photos?: AuctionFile[];

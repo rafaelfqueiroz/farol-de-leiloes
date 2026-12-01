@@ -111,7 +111,7 @@ export class AuctionsController {
   }
 
   @Get(':code')
-  @ApiOperation({ summary: 'One available auction by its Caixa code' })
+  @ApiOperation({ summary: 'One auction by its Caixa code, available or not (BR-004-17)' })
   @ApiOkResponse({ type: AuctionResponseDto })
   @ApiNotFoundResponse({ description: 'AUCTION_NOT_FOUND', type: ErrorResponseDto })
   async getAuction(@Param('code') code: string): Promise<AuctionResponseDto> {

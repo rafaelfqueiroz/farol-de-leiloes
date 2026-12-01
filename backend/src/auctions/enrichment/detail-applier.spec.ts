@@ -83,6 +83,102 @@ describe('DetailApplier', () => {
     ]);
   });
 
+  // BR-004-15 (and BR-005-22): unknown never replaces known. A page that does not state the
+  // sections (the extractor returned null) leaves the stored value as it is; "collected, none" is
+  // written only when the extractor itself found the section empty.
+  describe('payment methods and expense rules a page does not state', () => {
+    const rule = { type: 'Condomínio', description: 'Comprador.' };
+
+    it('keeps the stored value and records no entry when the page has no payment section', async () => {
+      const { repository, recorded, applier } = setup();
+
+      const entries = await applier.apply({
+        runId: 'run-1',
+        stored: aStoredProperty('0001', {
+          paymentMethods: [PaymentMethod.FINANCING],
+          expenseRules: [rule],
+          detailsCollectedAt: new Date('2026-11-20T12:00:00.000Z'),
+        }),
+        page: page({ paymentMethods: null, expenseRules: null }),
+        copies: noCopies(),
+        now: NOW,
+      });
+
+      expect(entries).toBe(0);
+      expect(recorded.flatMap((record) => record.drafts)).toEqual([]);
+      const write = repository.applied[0]?.write;
+      expect(write).not.toHaveProperty('paymentMethods');
+      expect(write).not.toHaveProperty('expenseRules');
+    });
+
+    it('records nothing and writes nothing for a stored null against a page with none', async () => {
+      const { repository, recorded, applier } = setup();
+
+      await applier.apply({
+        runId: 'run-1',
+        stored: aStoredProperty('0001', { paymentMethods: null }),
+        page: page({ paymentMethods: null }),
+        copies: noCopies(),
+        now: NOW,
+      });
+
+      expect(recorded.flatMap((record) => record.drafts)).toEqual([]);
+      expect(repository.applied[0]?.write).not.toHaveProperty('paymentMethods');
+    });
+
+    it('writes [] and records STOPPED_FINANCING when the extractor found the section empty', async () => {
+      const { repository, recorded, applier } = setup();
+
+      const entries = await applier.apply({
+        runId: 'run-1',
+        stored: aStoredProperty('0001', { paymentMethods: [PaymentMethod.FINANCING] }),
+        page: page({ paymentMethods: [], expenseRules: [] }),
+        copies: noCopies(),
+        now: NOW,
+      });
+
+      expect(entries).toBe(1);
+      expect(recorded[0]?.drafts.map((draft) => draft.type)).toEqual(['STOPPED_FINANCING']);
+      // the diff and the write used the same value
+      expect(repository.applied[0]?.write).toMatchObject({ paymentMethods: [], expenseRules: [] });
+    });
+
+    it('writes the page values and diffs them against the baseline of a refresh, not the cleared null', async () => {
+      const { repository, recorded, applier } = setup();
+
+      await applier.apply({
+        runId: 'run-1',
+        stored: aStoredProperty('0001', {
+          paymentMethods: null,
+          detailsBaseline: { paymentMethods: [PaymentMethod.FGTS] },
+        }),
+        page: page({ paymentMethods: [PaymentMethod.FGTS, PaymentMethod.FINANCING] }),
+        copies: noCopies(),
+        now: NOW,
+      });
+
+      expect(recorded[0]?.drafts.map((draft) => draft.type)).toEqual(['STARTED_FINANCING']);
+      expect(repository.applied[0]?.write.paymentMethods).toEqual(['FGTS', 'FINANCING']);
+    });
+
+    it('compares with null when the baseline has no payment methods (nothing was known)', async () => {
+      const { recorded, applier } = setup();
+
+      await applier.apply({
+        runId: 'run-1',
+        stored: aStoredProperty('0001', {
+          paymentMethods: null,
+          detailsBaseline: { occupancy: 'OCCUPIED' },
+        }),
+        page: page({ paymentMethods: [PaymentMethod.FINANCING] }),
+        copies: noCopies(),
+        now: NOW,
+      });
+
+      expect(recorded.flatMap((record) => record.drafts)).toEqual([]); // unknown before: the first collection, not a change
+    });
+  });
+
   it('writes the rounds by the list modality, with their prices, the current label and the phase mirror', async () => {
     const { repository, applier } = setup();
 

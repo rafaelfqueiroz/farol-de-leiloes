@@ -55,6 +55,8 @@ export interface StoredListState extends ListFields {
   phaseCount: number;
   /** The detail page was collected: its property type replaces the list's fallback. */
   detailsCollected: boolean;
+  /** When the details were collected (null = never): the write that drops them checks it (BR-004-19). */
+  detailsCollectedAt: Date | null;
   /**
    * Rounds were collected, none is open-ended and every date has passed, yet the list still has
    * the property: the dates are stale and the page must be collected again (BR-004-19).
@@ -76,6 +78,8 @@ export interface RowUpdate {
    * has no rounds, which is unknown and active, never "stuck inactive" on old dates.
    */
   refreshDetails: boolean;
+  /** The collection date that was read: the drop applies only to that collection (BR-004-19). */
+  detailsCollectedAt: Date | null;
   /** The stored property's phase count, to keep its last phase's price in step with the list's. */
   phaseCount: number;
   /** Only the fields that differ. */
@@ -222,6 +226,7 @@ export function diffListRow(existing: StoredListState | null, row: ListRow): Row
     changed,
     returned,
     refreshDetails: returned || existing.staleRounds,
+    detailsCollectedAt: existing.detailsCollectedAt,
     phaseCount: existing.phaseCount,
     fields,
   };

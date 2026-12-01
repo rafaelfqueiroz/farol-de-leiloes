@@ -145,6 +145,132 @@ describe('toAuction', () => {
   });
 });
 
+// BR-005-22: a detail list (payment methods, expense rules) is unknown (null), collected and none
+// ([]), or its values. The top level wins; a legacy document may hold only the phase mirror.
+describe('toAuction detail lists (BR-005-22)', () => {
+  const COLLECTED = new Date('2026-01-10T12:00:00.000Z');
+  const phaseOf = (mirror: Record<string, unknown>) => ({
+    modality: PhaseModality.SFI_AUCTION,
+    minimumPrice: d128('100000'),
+    ...mirror,
+  });
+  const methods = (doc: Record<string, unknown>) =>
+    read({ code: 'A1', updatedAt: UPDATED, ...doc } as Parameters<typeof toAuction>[0])
+      .paymentMethods;
+
+  it.each([
+    [
+      'no top level, a value in the mirror, not collected (a legacy document)',
+      { currentPhase: phaseOf({ paymentMethods: ['FGTS'] }) },
+      ['FGTS'],
+    ],
+    [
+      'a null top level, a value in the mirror',
+      { paymentMethods: null, currentPhase: phaseOf({ paymentMethods: ['FGTS'] }) },
+      ['FGTS'],
+    ],
+    [
+      'an empty top level, a value in the mirror',
+      { paymentMethods: [], currentPhase: phaseOf({ paymentMethods: ['FGTS'] }) },
+      ['FGTS'],
+    ],
+    [
+      'the top level over the mirror',
+      { paymentMethods: ['FINANCING'], currentPhase: phaseOf({ paymentMethods: ['FGTS'] }) },
+      ['FINANCING'],
+    ],
+    ['nothing anywhere, not collected: unknown', {}, null],
+    [
+      'an empty mirror and a null top level, not collected: unknown',
+      { paymentMethods: null, currentPhase: phaseOf({ paymentMethods: [] }) },
+      null,
+    ],
+    ['an empty top level, not collected: unknown', { paymentMethods: [] }, null],
+    ['nothing anywhere, collected: Caixa published none', { detailsCollectedAt: COLLECTED }, []],
+    [
+      'a null top level and an empty mirror, collected: none',
+      {
+        detailsCollectedAt: COLLECTED,
+        paymentMethods: null,
+        currentPhase: phaseOf({ paymentMethods: [] }),
+      },
+      [],
+    ],
+    [
+      'an empty top level, collected: none',
+      { detailsCollectedAt: COLLECTED, paymentMethods: [] },
+      [],
+    ],
+    [
+      'a value, collected',
+      { detailsCollectedAt: COLLECTED, paymentMethods: ['OWN_RESOURCES'] },
+      ['OWN_RESOURCES'],
+    ],
+  ])('%s', (_name, doc, expected) => {
+    expect(methods(doc)).toEqual(expected);
+  });
+
+  it('reads the expense rules the same way', () => {
+    const rule = { type: 'Condomínio', description: 'Comprador.' };
+    const rules = (doc: Record<string, unknown>) =>
+      read({ code: 'A1', updatedAt: UPDATED, ...doc } as Parameters<typeof toAuction>[0])
+        .expenseRules;
+
+    expect(rules({ currentPhase: phaseOf({ expenseRules: [rule] }) })).toEqual([rule]);
+    expect(rules({})).toBeNull();
+    expect(rules({ detailsCollectedAt: COLLECTED })).toEqual([]);
+    expect(rules({ detailsCollectedAt: COLLECTED, expenseRules: [rule] })).toEqual([rule]);
+  });
+
+  it('does not share the stored array with the auction', () => {
+    const stored = ['FGTS'];
+    const auction = read({ code: 'A1', paymentMethods: stored, updatedAt: UPDATED } as never);
+
+    auction.paymentMethods?.push(PaymentMethod.FINANCING);
+
+    expect(stored).toEqual(['FGTS']);
+  });
+});
+
+// BR-004-30: the document the public page shows is the LATEST stored version of its kind.
+describe('toAuction document versions', () => {
+  const version = (kind: 'EDITAL' | 'MATRICULA', retrievedAt: string) => ({
+    kind,
+    contentHash: `hash-${retrievedAt}`,
+    retrievedAt: new Date(retrievedAt),
+    checkedAt: new Date(retrievedAt),
+    publishedAt: null,
+    storageKey: `k-${retrievedAt}`,
+    originalUrl: 'https://venda-imoveis.caixa.gov.br/x.pdf',
+    mimeType: 'application/pdf',
+  });
+
+  it('takes the retrieval date of the latest version of each kind (versions are oldest first)', () => {
+    const auction = read({
+      code: 'A1',
+      documentVersions: [
+        version('EDITAL', '2026-01-02T00:00:00.000Z'),
+        version('MATRICULA', '2026-01-03T00:00:00.000Z'),
+        version('EDITAL', '2026-01-09T00:00:00.000Z'),
+      ],
+      updatedAt: UPDATED,
+    } as never);
+
+    expect(auction.documents.edital.retrievedAt).toEqual(new Date('2026-01-09T00:00:00.000Z'));
+    expect(auction.documents.matricula.retrievedAt).toEqual(new Date('2026-01-03T00:00:00.000Z'));
+  });
+
+  it('has no retrieval date without versions, or without a version of that kind', () => {
+    expect(read({ code: 'A1', updatedAt: UPDATED }).documents.edital.retrievedAt).toBeNull();
+    const onlyEdital = read({
+      code: 'A1',
+      documentVersions: [version('EDITAL', '2026-01-02T00:00:00.000Z')],
+      updatedAt: UPDATED,
+    } as never);
+    expect(onlyEdital.documents.matricula.retrievedAt).toBeNull();
+  });
+});
+
 // SPEC-004 BR-004-13, BR-004-14, BR-004-16, BR-004-17: what a read computes against "now".
 describe('toAuction read-time state', () => {
   const MARCH_10_10H = new Date('2026-03-10T13:00:00.000Z'); // 10h00 in Brasília

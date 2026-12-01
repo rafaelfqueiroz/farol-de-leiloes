@@ -69,6 +69,33 @@ export function currentRound(rounds: readonly Round[], now: Date): Round | null 
   return current;
 }
 
+/** One round as the property page shows it: where it stands at `now` (BR-005-18). */
+export interface RoundStanding {
+  round: Round;
+  /** The round running at `now` (`currentRound`); at most one. */
+  current: boolean;
+  /** Its date has passed at `now`; an open-ended round never has. */
+  past: boolean;
+}
+
+/**
+ * BR-005-18: every round with whether it is the current one and whether it is over, at `now`
+ * (BR-004-13: a round whose date is exactly `now` has passed). Stored order is kept. A caller that
+ * already holds the current round passes it, which must be an element of `rounds` (the match is by
+ * identity).
+ */
+export function roundStandings(
+  rounds: readonly Round[],
+  now: Date,
+  current: Round | null = currentRound(rounds, now),
+): RoundStanding[] {
+  return rounds.map((round) => ({
+    round,
+    current: round === current,
+    past: round.date !== null && round.date.getTime() <= now.getTime(),
+  }));
+}
+
 function endOf(round: Round): number {
   return round.date === null ? Number.POSITIVE_INFINITY : round.date.getTime();
 }

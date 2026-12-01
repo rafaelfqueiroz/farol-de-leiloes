@@ -39,6 +39,7 @@ const STORED: StoredListState = {
   previousRound: null,
   phaseCount: 1,
   detailsCollected: false,
+  detailsCollectedAt: null,
   staleRounds: false,
 };
 

@@ -270,6 +270,436 @@ describe('ListApplier, the review cases (integration)', () => {
       expect(p1).not.toHaveProperty('rounds');
     });
 
+    // #197 part 2, BR-004-13, BR-004-15: dropping the rounds leaves no dates and no current round
+    // behind. The mirrored phase dates and the round label are "unknown" again ([] / null), in the
+    // same write as the drop, so the public view shows no stale dates until the next collection.
+    describe('the mirrored dates and label when the rounds are dropped (#197)', () => {
+      async function collectedWithDates(code: string) {
+        await kit.auctionModel.collection.updateOne(
+          { code },
+          {
+            $set: {
+              rounds: staleRounds,
+              detailsCollectedAt: START,
+              fulfilled: true,
+              currentRoundLabel: '1º Leilão',
+              'currentPhase.phaseDates': [PAST],
+              'phases.0.phaseDates': [PAST],
+            },
+          },
+        );
+      }
+
+      async function expectUnknownDates(code: string) {
+        const doc = await raw(code);
+        expect(doc).not.toHaveProperty('rounds');
+        expect(doc?.['currentRoundLabel']).toBeNull();
+        const phases = doc?.['phases'] as { phaseDates?: Date[] }[];
+        expect((doc?.['currentPhase'] as { phaseDates?: Date[] }).phaseDates).toEqual([]);
+        expect(phases[phases.length - 1]?.phaseDates).toEqual([]);
+      }
+
+      it('a returned property shows no old dates and no current round', async () => {
+        const rows = [aRow('P1'), online('P2', '100')];
+        await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+        await collectedWithDates('P2');
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+        clock.advance(30 * DAY);
+
+        await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+
+        await expectUnknownDates('P2');
+      });
+
+      it('an available property whose rounds all passed shows no old dates and no current round', async () => {
+        const rows = [online('P2', '100')];
+        await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+        await collectedWithDates('P2');
+        clock.advance(30 * DAY);
+
+        await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+
+        await expectUnknownDates('P2');
+      });
+
+      it('drops the rounds and resets every mirror in ONE update, with the filter unchanged', async () => {
+        const rows = [online('P2', '100')];
+        await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+        await collectedWithDates('P2');
+        clock.advance(30 * DAY);
+        const written: { updateOne?: { filter?: unknown; update?: unknown } }[] = [];
+        const recording = new Proxy(kit.auctionModel, {
+          get(target, property) {
+            const value = Reflect.get(target, property, target) as unknown;
+            if (property !== 'bulkWrite') {
+              return typeof value === 'function' ? value.bind(target) : value;
+            }
+            return (ops: typeof written, ...rest: unknown[]) => {
+              written.push(...ops);
+              return (target.bulkWrite as (...args: unknown[]) => unknown)(ops, ...rest);
+            };
+          },
+        });
+        const applier = new ListApplier(
+          new ListApplierRepository(recording as typeof kit.auctionModel),
+          kit.changes,
+          clock,
+        );
+
+        await applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+
+        const forP2 = written.filter(
+          (op) => (op.updateOne?.filter as { code?: string } | undefined)?.code === 'P2',
+        );
+        expect(forP2).toHaveLength(1); // one operation: the drop and the mirror reset together
+        expect(forP2[0]?.updateOne?.filter).toEqual({ code: 'P2' });
+        const stages = forP2[0]?.updateOne?.update as Record<string, unknown>[];
+        expect(Array.isArray(stages)).toBe(true);
+        expect(stages).toHaveLength(1);
+        const set = stages[0]?.['$set'] as Record<string, unknown>;
+        // the drop and every mirror reset are fields of this one stage
+        expect(Object.keys(set)).toEqual(
+          expect.arrayContaining([
+            'rounds',
+            'phases',
+            'currentPhase',
+            'currentRoundLabel',
+            'paymentMethods',
+            'expenseRules',
+            'occupancy',
+          ]),
+        );
+        await expectUnknownDates('P2');
+      });
+
+      // A document with no `currentPhase` must not gain `{}`.
+      it.each([
+        ['has no currentPhase', {}],
+        ['has a null currentPhase', { currentPhase: null }],
+      ])('a property that %s keeps it so', async (_name, extra) => {
+        await kit.auctionModel.collection.insertOne({
+          code: 'M1',
+          available: true,
+          phases: [],
+          rounds: staleRounds,
+          detailsCollectedAt: START,
+          fulfilled: true,
+          ...extra,
+        });
+
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('M1', { modality: null })],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+
+        const doc = await raw('M1');
+        expect(doc).not.toHaveProperty('rounds');
+        expect(doc?.['currentPhase'] ?? null).toBeNull();
+      });
+
+      // A malformed `phases` must not stop the apply of the whole list.
+      it.each([
+        ['a scalar element', ['x']],
+        ['not an array', 'x'],
+      ])('a property whose phases are %s does not stop the apply', async (_name, phases) => {
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+        await kit.auctionModel.collection.insertOne({
+          code: 'M2',
+          available: true,
+          phases,
+          // the list's own price, so no price write touches the malformed phases (a separate op)
+          currentPhase: {
+            modality: PhaseModality.SFI_AUCTION,
+            minimumPrice: Types.Decimal128.fromString('150000'),
+          },
+          rounds: staleRounds,
+          detailsCollectedAt: START,
+          fulfilled: true,
+        });
+        clock.advance(DAY);
+
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1'), aRow('M2')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+
+        const doc = await raw('M2');
+        expect(doc).not.toHaveProperty('rounds');
+        expect(doc?.['phases']).toEqual(phases);
+        expect((await raw('P1'))?.['listSeenAt']).toEqual(clock.now());
+      });
+
+      // The drop applies only to the collection that was read (BR-004-19).
+      it('keeps the rounds a collection wrote between the read and the write, and still stamps the list', async () => {
+        const rows = [online('P2', '100')];
+        await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+        await collectedWithDates('P2');
+        clock.advance(30 * DAY);
+        const fresh = [{ label: 'Venda Online', minimumPrice: null, date: new Date('2099-01-01') }];
+        const collectorWrites = new Proxy(kit.auctionModel, {
+          get(target, property) {
+            const value = Reflect.get(target, property, target) as unknown;
+            if (property !== 'bulkWrite') {
+              return typeof value === 'function' ? value.bind(target) : value;
+            }
+            return async (...args: unknown[]) => {
+              await target.collection.updateOne(
+                { code: 'P2' },
+                { $set: { rounds: fresh, detailsCollectedAt: clock.now(), fulfilled: true } },
+              );
+              return (target.bulkWrite as (...a: unknown[]) => unknown)(...args);
+            };
+          },
+        });
+        const applier = new ListApplier(
+          new ListApplierRepository(collectorWrites as typeof kit.auctionModel),
+          kit.changes,
+          clock,
+        );
+
+        await applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+
+        const doc = await raw('P2');
+        expect(doc?.['rounds']).toEqual(fresh);
+        expect(doc).toMatchObject({ fulfilled: true, detailsCollectedAt: clock.now() });
+        expect(doc?.['listSeenAt']).toEqual(clock.now()); // the list's stamp is unconditional
+      });
+
+      it('a modality change leaves the new phase with no dates and no current round', async () => {
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+        await collectedWithDates('P1');
+
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1', { modality: PhaseModality.DIRECT_ONLINE_SALES })],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+
+        await expectUnknownDates('P1');
+      });
+    });
+
+    // BR-005-22: what a refresh clears is kept as an internal baseline, as the document itself
+    // held it (never from the request), for the next collection's diff. The stored value is
+    // `$isArray`-known (a collected `[]` counts); with nothing known there is no baseline.
+    describe('the baseline of a refresh', () => {
+      const RULES = [{ type: 'Condomínio', description: 'Comprador.' }];
+
+      /** A property that left the list with `details`, then returned: a refresh by the return. */
+      async function returnedWith(code: string, details: Record<string, unknown>) {
+        const rows = [aRow('P1'), online(code, '100')];
+        await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+        await kit.auctionModel.collection.updateOne(
+          { code },
+          { $set: { detailsCollectedAt: START, fulfilled: true, ...details } },
+        );
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+        clock.advance(30 * DAY);
+        await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+        return raw(code);
+      }
+
+      it('keeps the payment methods, the expense rules and the occupancy it clears', async () => {
+        const doc = await returnedWith('B1', {
+          paymentMethods: ['FGTS'],
+          expenseRules: RULES,
+          occupancy: 'OCCUPIED',
+        });
+
+        expect(doc).toMatchObject({
+          paymentMethods: null,
+          expenseRules: null,
+          occupancy: null,
+          detailsBaseline: {
+            paymentMethods: ['FGTS'],
+            expenseRules: RULES,
+            occupancy: 'OCCUPIED',
+          },
+        });
+      });
+
+      it('keeps only the values that were known: no key for an unknown one, occupancy included', async () => {
+        const onlyMethods = await returnedWith('B2', { paymentMethods: ['FGTS'], occupancy: null });
+        expect(onlyMethods?.['detailsBaseline']).toEqual({ paymentMethods: ['FGTS'] });
+
+        const onlyOccupancy = await returnedWith('B3', {
+          paymentMethods: null,
+          expenseRules: null,
+          occupancy: 'UNOCCUPIED',
+        });
+        expect(onlyOccupancy?.['detailsBaseline']).toEqual({ occupancy: 'UNOCCUPIED' });
+
+        const onlyRules = await returnedWith('B4', { expenseRules: RULES });
+        expect(onlyRules?.['detailsBaseline']).toEqual({ expenseRules: RULES });
+      });
+
+      it('keeps a collected "none" ([]) as known, so the next collection can diff against it', async () => {
+        const doc = await returnedWith('B5', { paymentMethods: [], expenseRules: [] });
+
+        expect(doc?.['detailsBaseline']).toEqual({ paymentMethods: [], expenseRules: [] });
+      });
+
+      it.each([
+        ['null values', { paymentMethods: null, expenseRules: null, occupancy: null }],
+        ['absent values', {}],
+      ])('writes no baseline when nothing was known (%s)', async (_name, details) => {
+        const doc = await returnedWith('B6', details);
+
+        expect(doc).not.toHaveProperty('detailsBaseline');
+        expect(doc).toMatchObject({ paymentMethods: null, detailsCollectedAt: null });
+      });
+
+      it('the first baseline wins: an existing one is kept while top-level values are known', async () => {
+        // Hand-seeded: the refresh clears the top level, so a baseline and known values together
+        // only come from older data. The earlier baseline is the one the collection diffs against.
+        const doc = await returnedWith('B7', {
+          paymentMethods: ['FINANCING'],
+          expenseRules: RULES,
+          occupancy: 'OCCUPIED',
+          detailsBaseline: { paymentMethods: ['OWN_RESOURCES'] },
+        });
+
+        expect(doc?.['detailsBaseline']).toEqual({ paymentMethods: ['OWN_RESOURCES'] });
+        expect(doc).toMatchObject({ paymentMethods: null, occupancy: null });
+      });
+
+      it('a second refresh with nothing known in between keeps the first baseline', async () => {
+        await returnedWith('B8', { paymentMethods: ['FGTS'] });
+        // leaves and returns again, still never collected
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+        clock.advance(30 * DAY);
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1'), online('B8', '100')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+
+        expect((await raw('B8'))?.['detailsBaseline']).toEqual({ paymentMethods: ['FGTS'] });
+      });
+
+      it('a modality change stashes the same baseline, in its one atomic write', async () => {
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('B9')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+        await kit.auctionModel.collection.updateOne(
+          { code: 'B9' },
+          {
+            $set: {
+              detailsCollectedAt: START,
+              paymentMethods: ['FGTS'],
+              expenseRules: RULES,
+              occupancy: 'OCCUPIED',
+            },
+          },
+        );
+
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('B9', { modality: PhaseModality.DIRECT_ONLINE_SALES })],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+
+        expect(await raw('B9')).toMatchObject({
+          paymentMethods: null,
+          expenseRules: null,
+          occupancy: null,
+          detailsBaseline: { paymentMethods: ['FGTS'], expenseRules: RULES, occupancy: 'OCCUPIED' },
+        });
+      });
+
+      it('a modality change with nothing known writes no baseline', async () => {
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('B10')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('B10', { modality: PhaseModality.DIRECT_ONLINE_SALES })],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+
+        expect(await raw('B10')).not.toHaveProperty('detailsBaseline');
+      });
+
+      it('a collection that landed since the read is neither cleared nor stashed (guard false)', async () => {
+        const rows = [online('B11', '100')];
+        await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+        await kit.auctionModel.collection.updateOne(
+          { code: 'B11' },
+          { $set: { rounds: staleRounds, detailsCollectedAt: START, paymentMethods: ['FGTS'] } },
+        );
+        clock.advance(30 * DAY); // every round has passed: the next apply refreshes
+        const collectorWrites = new Proxy(kit.auctionModel, {
+          get(target, property) {
+            const value = Reflect.get(target, property, target) as unknown;
+            if (property !== 'bulkWrite') {
+              return typeof value === 'function' ? value.bind(target) : value;
+            }
+            return async (...args: unknown[]) => {
+              await target.collection.updateOne(
+                { code: 'B11' },
+                { $set: { detailsCollectedAt: clock.now(), paymentMethods: ['FINANCING'] } },
+              );
+              return (target.bulkWrite as (...a: unknown[]) => unknown)(...args);
+            };
+          },
+        });
+        const applier = new ListApplier(
+          new ListApplierRepository(collectorWrites as typeof kit.auctionModel),
+          kit.changes,
+          clock,
+        );
+
+        await applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+
+        const doc = await raw('B11');
+        expect(doc).toMatchObject({
+          paymentMethods: ['FINANCING'],
+          detailsCollectedAt: clock.now(),
+        });
+        expect(doc).not.toHaveProperty('detailsBaseline');
+      });
+    });
+
     // Review of #187: an unordered bulk write may land any subset of its operations, so the
     // modality transition and the reset of the old modality's rounds must be ONE operation. Only
     // the operations of a chunk that rewrite the phases land here, the others do not, and then
@@ -283,8 +713,13 @@ describe('ListApplier, the review cases (integration)', () => {
                 const value = Reflect.get(target, property, target) as unknown;
                 return typeof value === 'function' ? value.bind(target) : value;
               }
-              return async (ops: { updateOne?: { update?: Record<string, unknown> } }[]) => {
-                const landing = ops.filter((op) => op.updateOne?.update?.['$push'] !== undefined);
+              return async (ops: { updateOne?: { filter?: unknown; update?: unknown } }[]) => {
+                const landing = ops.filter(
+                  (op) =>
+                    (op.updateOne?.filter as Record<string, unknown> | undefined)?.[
+                      'currentPhase.modality'
+                    ] !== undefined,
+                );
                 await target.bulkWrite(landing as never, { ordered: false });
                 throw new Error('the bulk write failed after part of it landed');
               };

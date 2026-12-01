@@ -7,10 +7,13 @@
 // Calendar (Brasília, no DST): 2026-11-23 Monday ... Friday 2026-11-27; the rounds below end in
 // December, so every property stays active throughout.
 import { createHash } from 'node:crypto';
+import { Types } from 'mongoose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { CaixaUnreachableError } from '../../src/auctions/caixa/caixa-access.js';
 import { toAuction } from '../../src/auctions/auction.mapper.js';
 import { brasiliaInstant } from '../../src/auctions/domain/import-schedule.js';
+import { toListRows } from '../../src/auctions/importer/list-rows.js';
+import { normalizeRows, parseCaixaList } from '../../src/auctions/importer/parser.js';
 import { AuctionDocumentsService } from '../../src/auctions/documents/auction-documents.service.js';
 import { DetailApplier } from '../../src/auctions/enrichment/detail-applier.js';
 import type { AuctionsService } from '../../src/auctions/auctions.service.js';
@@ -87,6 +90,16 @@ describe('what a collection writes, records and copies (integration)', () => {
     h.caixa.serveFile(`${SITE}${path}`, { body, contentType });
   /** Five properties, so one may leave the list without the list being refused as truncated. */
   const five = (modality: string = MODALITY.sfi) => properties(5, modality);
+  /** A list apply on its own, with nothing collected: what a refresh of a returned property is. */
+  const refresh = async (day: string, rows: ReturnType<typeof five>) => {
+    h.clock.set(brasiliaInstant(day, HH(6)));
+    await h.kit.applier.apply({
+      runId: new Types.ObjectId().toHexString(),
+      generatedOn: day,
+      rows: toListRows(normalizeRows(parseCaixaList(csvList(day, rows)).rows)).rows,
+      minRowRatio: 0,
+    });
+  };
 
   const sfiPage = (overrides: PageSpec = {}): PageSpec => ({
     sfiDates: SFI_DATES,
@@ -324,6 +337,59 @@ describe('what a collection writes, records and copies (integration)', () => {
       expect((await entriesOf(h, '0001', 'LIST')).map((entry) => entry.type)).toEqual(
         expect.arrayContaining(['NEW', 'BECAME_UNAVAILABLE', 'RETURNED']),
       );
+    });
+
+    // BR-005-22: a refresh clears the earlier sale's details, and keeps what they were as
+    // an internal baseline (never in a response) that the next collection diffs against.
+    it('diffs against the first baseline after a second refresh, and removes the baseline once collected', async () => {
+      // The refreshes are list applies on their own: nothing is collected in between.
+      serve('0001', sfiPage({ methods: ['own'] }));
+      await runDay(h, MON, csvList(MON, five()), { env: DAILY });
+      await refresh(TUE, five().slice(1));
+      await refresh(WED, five()); // refresh 1: it returned
+      await refresh(THU, five().slice(1));
+      await refresh('2026-11-27', five()); // refresh 2: it returned again, still not collected
+
+      const refreshed = await stored(h, '0001');
+      expect(refreshed?.paymentMethods).toBeNull();
+      expect(refreshed?.detailsBaseline).toMatchObject({ paymentMethods: ['OWN_RESOURCES'] }); // the first one, kept
+
+      serve('0001', sfiPage({ methods: ['own', 'financing'] }));
+      const collecting = await runDay(h, '2026-11-30', csvList('2026-11-30', five()), {
+        env: DAILY,
+      });
+
+      const entries = await entriesOf(h, '0001', 'DETAILS');
+      expect(entries.map((entry) => [entry.type, entry.importRunId.toString()])).toEqual([
+        ['STARTED_FINANCING', collecting?.id],
+      ]);
+      const collected = await stored(h, '0001');
+      expect(collected).not.toHaveProperty('detailsBaseline');
+      expect(collected?.paymentMethods).toEqual(['OWN_RESOURCES', 'FINANCING']);
+    });
+
+    it('a collected "none" ([]) is a known value: after a refresh the next collection records STARTED_FINANCING', async () => {
+      serve('0001', sfiPage({ methods: ['own'] }));
+      await runDay(h, MON, csvList(MON, five()), { env: DAILY });
+      // What a collection leaves when Caixa listed no payment method: the collected "none".
+      await h.kit.auctionModel.collection.updateOne(
+        { code: '0001' },
+        { $set: { paymentMethods: [] } },
+      );
+      await refresh(TUE, five().slice(1));
+      await refresh(WED, five()); // it returned: the refresh clears the top level
+
+      const refreshed = await stored(h, '0001');
+      expect(refreshed?.paymentMethods).toBeNull();
+      expect(refreshed?.detailsBaseline).toMatchObject({ paymentMethods: [] });
+
+      serve('0001', sfiPage({ methods: ['financing'] }));
+      const collecting = await runDay(h, THU, csvList(THU, five()), { env: DAILY });
+
+      const entries = await entriesOf(h, '0001', 'DETAILS');
+      expect(entries.map((entry) => [entry.type, entry.importRunId.toString()])).toEqual([
+        ['STARTED_FINANCING', collecting?.id],
+      ]);
     });
   });
 
