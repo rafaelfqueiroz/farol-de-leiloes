@@ -1,7 +1,9 @@
 import { Public } from '../auth/decorators/public.decorator.js';
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuctionsService } from './auctions.service.js';
+import { SEARCH_RATE_LIMIT } from './search-rate-limit.js';
 import { LastUpdateResponseDto } from './import-runs/import-run-response.dto.js';
 import { ImportRunService } from './import-runs/import-run.service.js';
 import { AuctionResponseDto } from './dto/auction-response.dto.js';
@@ -34,6 +36,8 @@ export class AuctionsController {
   ) {}
 
   @Get()
+  @UseGuards(ThrottlerGuard) // SC-04, SC-33
+  @Throttle({ default: SEARCH_RATE_LIMIT })
   // SPEC-005 BR-005-01, BR-005-05: public and identical for visitors and every account.
   @ApiOperation({
     summary:
@@ -60,6 +64,8 @@ export class AuctionsController {
   // AR-35 exemption (ARCHITECTURE §8): a lookup of a filter's options, needed whole. The options
   // are declared before `:code`, which would otherwise read "options" as a property number.
   @Get('options/cities')
+  @UseGuards(ThrottlerGuard) // SC-04, SC-33
+  @Throttle({ default: SEARCH_RATE_LIMIT })
   @ApiOperation({ summary: 'Distinct cities of the active auctions of a state (BR-005-09)' })
   @ApiOkResponse({ type: CitiesResponseDto })
   async getCities(@Query() query: CitiesOptionsQueryDto): Promise<CitiesResponseDto> {
@@ -68,6 +74,8 @@ export class AuctionsController {
 
   // AR-35 exemption (ARCHITECTURE §8): a lookup of a filter's options, needed whole.
   @Get('options/property-types')
+  @UseGuards(ThrottlerGuard) // SC-04, SC-33
+  @Throttle({ default: SEARCH_RATE_LIMIT })
   @ApiOperation({
     summary: 'Distinct property types of the active auctions, optionally of a state and cities',
   })
@@ -82,6 +90,8 @@ export class AuctionsController {
 
   // AR-35 exemption (ARCHITECTURE §8): a lookup of a filter's options, needed whole.
   @Get('neighborhoods')
+  @UseGuards(ThrottlerGuard) // SC-04, SC-33
+  @Throttle({ default: SEARCH_RATE_LIMIT })
   @ApiOperation({
     summary: 'Distinct neighborhoods of active auctions in a state and any of several cities',
   })

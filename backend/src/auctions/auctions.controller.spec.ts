@@ -13,6 +13,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
+import { ThrottlerModule } from '@nestjs/throttler';
 import request from 'supertest';
 import { AuctionsController } from './auctions.controller.js';
 import { AuctionsService } from './auctions.service.js';
@@ -36,6 +37,10 @@ describe('AuctionsController over HTTP (Express 5 query parsing)', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
+      // The routes take ThrottlerGuard (auctions-throttler.spec.ts holds the limit itself).
+      imports: [
+        ThrottlerModule.forRoot({ throttlers: [{ limit: 1, ttl: 1 }], skipIf: () => true }),
+      ],
       controllers: [AuctionsController],
       providers: [
         { provide: AuctionsService, useValue: auctions },
