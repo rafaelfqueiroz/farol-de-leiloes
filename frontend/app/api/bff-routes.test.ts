@@ -147,7 +147,7 @@ const routes: RouteCase[] = [
   publicRoute('GET', '/api/auctions/options/cities', cityOptions),
   publicRoute('GET', '/api/auctions/options/property-types', propertyTypeOptions),
   publicRoute('GET', '/api/auctions/neighborhoods', neighborhoods),
-  // SPEC-005 BR-005-28: any signed-in account
+  // SPEC-005 BR-005-28: the BFF grants nothing; the backend decides who may open the link
   signedInRoute('GET', '/api/auctions/1444400000001/matricula-link', matriculaLink, {
     code: '1444400000001',
   }),
@@ -448,7 +448,6 @@ describe.each(routes)('$name', (route) => {
 
 describe('dynamic segments', () => {
   it.each([
-    ['GET /api/auctions/[code]', auctionByCode, 'GET', 'a/b?c', '/auctions/a%2Fb%3Fc'],
     ['DELETE /api/favorites/[code]', deleteFavorite, 'DELETE', 'a/b', '/favorites/a%2Fb'],
     [
       'PATCH /api/coupons/[id]/invalidate',

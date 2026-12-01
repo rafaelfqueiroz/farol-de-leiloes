@@ -152,3 +152,13 @@ export interface MatriculaLink {
   url: string;
   expiresInSeconds: number;
 }
+
+// A Caixa property number: digits only (the importer reads it from the list or from `hdnimovel=\d+`
+// of the details link; every real one has 10 to 14). The bound is looser than that on purpose and
+// tight enough that the value cannot be `.`, `..`, a slash or an encoded dot.
+const AUCTION_CODE = /^\d{6,20}$/;
+
+/** SC-10: a route that puts the code into a backend path lets only this shape through. */
+export function isAuctionCode(value: unknown): value is string {
+  return typeof value === 'string' && AUCTION_CODE.test(value);
+}

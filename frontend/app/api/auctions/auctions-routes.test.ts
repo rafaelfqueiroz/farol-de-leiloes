@@ -2,6 +2,7 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionCookie } from '@/test/bff-requests';
+import { GET as auctionByCode } from './[code]/route';
 import { GET as matriculaLink } from './[code]/matricula-link/route';
 import { GET as lastUpdate } from './last-update/route';
 import { GET as neighborhoods } from './neighborhoods/route';
@@ -113,13 +114,53 @@ describe('GET /api/auctions/:code/matricula-link', () => {
     expect(response.headers.get('Cache-Control')).toBe('no-store');
   });
 
-  it('encodes the code into the backend path', async () => {
-    fetchMock.mockResolvedValue(reply(404, { code: 'AUCTION_NOT_FOUND', context: {} }));
+  it('forwards a real code, as a path segment of its own', async () => {
+    fetchMock.mockResolvedValue(reply(200, { url: 'https://x', expiresInSeconds: 60 }));
 
-    await call('../a b', sessionCookie('token-a'));
+    await call('1444400000001', sessionCookie('token-a'));
 
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
-      'http://backend:3000/api/auctions/..%2Fa%20b/matricula-link',
+      'http://backend:3000/api/auctions/1444400000001/matricula-link',
     );
   });
+
+  it.each(['..', '.', '../a b', 'a/b', '%2e%2e', '1444400000001/x', ''])(
+    'answers 404 AUCTION_NOT_FOUND, no-store, to %j without calling the backend',
+    async (code) => {
+      const response = await call(code, sessionCookie('token-a'));
+
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ code: 'AUCTION_NOT_FOUND', context: {} });
+      expect(response.headers.get('Cache-Control')).toBe('no-store');
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('GET /api/auctions/:code', () => {
+  const call = (code: string) =>
+    auctionByCode(request(`/api/auctions/${encodeURIComponent(code)}`), {
+      params: Promise.resolve({ code }),
+    });
+
+  it('forwards a real code, as a path segment of its own', async () => {
+    fetchMock.mockResolvedValue(reply(200));
+
+    await call('1444400000001');
+
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      'http://backend:3000/api/auctions/1444400000001',
+    );
+  });
+
+  it.each(['..', '.', '../a b', 'a/b', '%2e%2e', ''])(
+    'answers 404 AUCTION_NOT_FOUND to %j without calling the backend',
+    async (code) => {
+      const response = await call(code);
+
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ code: 'AUCTION_NOT_FOUND', context: {} });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
 });
