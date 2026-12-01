@@ -1,7 +1,7 @@
 import type { PipelineStage } from 'mongoose';
 import { DomainError } from '../../common/errors/domain-error.js';
 import { caixaTextForms } from '../../common/text/caixa-text.js';
-import { decimalFilter } from '../../common/mongo/query-safety.js';
+import { decimalFilter, stringOf, stringsOf } from '../../common/mongo/query-safety.js';
 import type { Decimal } from '../../common/money/money.js';
 import { type PageRequest, skipOf } from '../../common/pagination/paginated.js';
 import { AuctionSort } from '../domain/search.js';
@@ -70,31 +70,17 @@ const SORT_PROJECTION = {
 
 const missing = (path: string) => ({ $ifNull: [path, null] });
 
-/** SC-10: a filter value that must be text. Anything else is a refused request, never a query. */
-function stringFilter(value: unknown, field: string): string {
-  if (typeof value !== 'string') {
-    throw new DomainError('VALIDATION_FAILED', { fields: [field] });
-  }
-  return value;
-}
-
-/** SC-10: one or several texts; every element is checked, so no object slips in through a list. */
-function stringFilters(value: unknown, field: string): string[] {
-  const values: unknown[] = Array.isArray(value) ? value : [value];
-  return values.map((item) => stringFilter(item, field));
-}
-
 /** The stored fields a filter reads, so every index-served filter is one `$match` condition. */
 function indexedMatch(filters: QueryFilters): Record<string, unknown>[] {
   const conditions: Record<string, unknown>[] = [];
   if (filters.state) {
-    conditions.push({ 'address.state': stringFilter(filters.state, 'state').toUpperCase() });
+    conditions.push({ 'address.state': stringOf(filters.state, 'state').toUpperCase() });
   }
   // BR-005-07: any-of over the stored text. A property whose value is unknown (null, absent)
   // matches none of them: BR-005-11 for the property type.
   const anyOf = (field: string, value: unknown, name: string, caixaText = false) => {
     if (value === undefined) return;
-    const texts = stringFilters(value, name);
+    const texts = stringsOf(Array.isArray(value) ? value : [value], name);
     conditions.push({ [field]: { $in: caixaText ? caixaTextForms(texts) : texts } });
   };
   // A city or neighborhood matches as typed and in Caixa's form, so a saved filter or an old URL
@@ -106,13 +92,18 @@ function indexedMatch(filters: QueryFilters): Record<string, unknown>[] {
   if (filters.paymentMethods !== undefined) {
     // BR-005-07, BR-005-11: `$all` needs every method; no list at all (unknown) holds none.
     conditions.push({
-      paymentMethods: { $all: stringFilters(filters.paymentMethods, 'paymentMethods') },
+      paymentMethods: {
+        $all: stringsOf(
+          Array.isArray(filters.paymentMethods) ? filters.paymentMethods : [filters.paymentMethods],
+          'paymentMethods',
+        ),
+      },
     });
   }
   if (filters.occupancy !== undefined) {
     // BR-005-11, D-51: the property is of the occupancy asked, or its occupancy is unknown. `null`
     // in `$in` also matches an absent field.
-    conditions.push({ occupancy: { $in: [stringFilter(filters.occupancy, 'occupancy'), null] } });
+    conditions.push({ occupancy: { $in: [stringOf(filters.occupancy, 'occupancy'), null] } });
   }
   return conditions;
 }

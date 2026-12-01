@@ -12,5 +12,8 @@ export enum AuctionSort {
   DISCOUNT_DESC = 'discount_desc',
 }
 
+/** A UF as the search takes it (any case): the one pattern of the DTOs, the service and the AI search. */
+export const UF_PATTERN = /^[A-Za-z]{2}$/;
+
 /** BR-005-11: the occupancies a search can ask for (`Occupancy` of detail-data.ts). */
 export const OCCUPANCY_FILTERS = ['OCCUPIED', 'UNOCCUPIED'] as const;

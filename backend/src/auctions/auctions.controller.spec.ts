@@ -114,6 +114,35 @@ describe('AuctionsController over HTTP (Express 5 query parsing)', () => {
       expect(lastQueryFilters()[name]).toEqual([one]);
     });
 
+    it('splits the commas of every repeated key too: city=A,B&city=C is three cities', async () => {
+      await request(app.getHttpServer()).get('/api/auctions?city=A,B&city=C').expect(200);
+
+      expect(lastQueryFilters().city).toEqual(['A', 'B', 'C']);
+    });
+
+    it.each(['%20', '%20%20', ',', 'A,%20', '%CC%81'])(
+      'refuses a blank text (city=%s): no text, or one that Caixa form leaves empty, matches nothing',
+      async (value) => {
+        await request(app.getHttpServer())
+          .get(`/api/auctions?city=${value}`)
+          .expect(400, { code: 'VALIDATION_FAILED', context: { fields: ['city'] } });
+
+        expect(auctions.query).not.toHaveBeenCalled();
+      },
+    );
+
+    it('refuses a minimum price above the maximum, and accepts equal bounds (BR-005-10)', async () => {
+      await request(app.getHttpServer())
+        .get('/api/auctions?minPrice=200000&maxPrice=100000')
+        .expect(400, { code: 'VALIDATION_FAILED', context: { fields: ['minPrice'] } });
+      expect(auctions.query).not.toHaveBeenCalled();
+
+      await request(app.getHttpServer())
+        .get('/api/auctions?minPrice=100000.00&maxPrice=100000')
+        .expect(200);
+      expect(lastQueryFilters().minPrice).toEqual(new Decimal('100000.00'));
+    });
+
     it('decodes percent-encoded values before splitting', async () => {
       // "São Paulo,Santo André" percent-encoded, as URLSearchParams sends it from the frontend.
       await request(app.getHttpServer())
@@ -225,7 +254,7 @@ describe('AuctionsController over HTTP (Express 5 query parsing)', () => {
       }
     });
 
-    it('takes 30 values of a list and refuses 31, never cutting the list (input limits)', async () => {
+    it('takes 30 values of a list and refuses 31, never cutting the list (AR-34)', async () => {
       const values = (count: number) =>
         Array.from({ length: count }, (_, index) => `C${index}`).join(',');
 

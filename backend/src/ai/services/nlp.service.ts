@@ -7,6 +7,7 @@ import {
 } from '../../common/pagination/pagination-query.dto.js';
 import { toCaixaText } from '../../common/text/caixa-text.js';
 import { PhaseModality } from '../../auctions/domain/modality.js';
+import { UF_PATTERN } from '../../auctions/domain/search.js';
 import { Decimal, isMoneyString } from '../../common/money/money.js';
 
 // State abbreviations mapping (full names → 2-letter codes)
@@ -194,7 +195,11 @@ export class NlpService {
     const params: AuctionQueryParams = {};
 
     const state = nonEmptyString(values.state);
-    if (state) params.state = STATE_ABBREVIATIONS[state.toLowerCase()] ?? state.toUpperCase();
+    // GET /api/auctions takes a UF only; a place the model made up ("Brasil", "Nordeste") is dropped.
+    const uf = state
+      ? (STATE_ABBREVIATIONS[state.toLowerCase()] ?? state.toUpperCase())
+      : undefined;
+    if (uf !== undefined && UF_PATTERN.test(uf)) params.state = uf;
 
     // The search splits a list on commas, so a model answer like 'Natal, RN' would become two
     // cities: only what comes before the first comma is the place.

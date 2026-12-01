@@ -30,4 +30,10 @@ describe('caixaTextForms', () => {
     expect(caixaTextForms(['NATAL'])).toEqual(['NATAL']);
     expect(caixaTextForms([])).toEqual([]);
   });
+
+  it('drops the forms that are empty or blank: a text with nothing in it matches nothing', () => {
+    expect(caixaTextForms([' ', '\u0301'])).toEqual(['\u0301']); // a lone accent has no Caixa form
+    expect(caixaTextForms([''])).toEqual([]);
+    expect(caixaTextForms(['Natal', '  '])).toEqual(['Natal', 'NATAL']);
+  });
 });
