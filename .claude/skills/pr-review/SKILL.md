@@ -77,7 +77,7 @@ If other PRs are stacked on this one, tell the user they need this branch merged
 
 ## 5. Publish
 
-After the fixes are pushed (nothing to fix: after triage), post **one comment per report** with `gh pr comment <n> --body-file <file>`:
+After the fixes are pushed (nothing to fix: after triage), post **one comment per report** with `gh pr comment <n> --body-file <file>` (`.claude/settings.json` asks the user to approve each one):
 
 - Start with `## Security review (SC-33), before the fixes` or `## Code review (correctness and quality), before the fixes`.
 - Then map every finding to its outcome: the fix commit, the decision, the issue, or why it was rejected.
