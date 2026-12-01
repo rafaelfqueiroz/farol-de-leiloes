@@ -22,6 +22,15 @@ export function rememberEmailLinkReturn(next: string | null, now: number = Date.
   }
 }
 
+/** Drops the kept path: it belongs to the session that kept it (SC-02). */
+export function forgetEmailLinkReturn(): void {
+  try {
+    window.localStorage.removeItem(KEY);
+  } catch {
+    // storage unavailable: nothing was kept
+  }
+}
+
 /** The kept path when it is safe and under 24 h old, else null. It is removed either way. */
 export function takeEmailLinkReturn(now: number = Date.now()): string | null {
   try {
