@@ -26,7 +26,7 @@ export const BRASILIA_TEN_AM_AUCTION = '9000000000001';
 /**
  * The named SPEC-005 fixtures of backend/scripts/reference-workload/catalog.ts (FIXTURE_AUCTIONS,
  * where each one's data and the acceptance criteria it serves are documented); change both
- * together. Dates are relative to the seed's reference date, i.e. the day the stack was seeded.
+ * together: test/structural/fixture-auctions.test.ts fails when they differ. Dates are relative to the seed's reference date, i.e. the day the stack was seeded.
  */
 export const FIXTURE_AUCTIONS = {
   /** AC-22: the published "26/01/2026 - 10h00" date, now a typical active page (no round collected). */
