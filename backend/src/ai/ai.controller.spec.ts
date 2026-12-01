@@ -14,7 +14,7 @@ import { fakeAccessSources } from '../../test/fakes/fake-access-sources.js';
 import businessConfig from '../config/business.config.js';
 import { createHttpApp } from '../../test/support/http-app.js';
 
-const MAX_LENGTH = 20;
+const MAX_LENGTH = 100;
 
 describe('AiController over HTTP', () => {
   const nlp = { extractQueryParams: vi.fn() };
