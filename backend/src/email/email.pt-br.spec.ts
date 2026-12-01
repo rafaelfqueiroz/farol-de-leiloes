@@ -1,7 +1,9 @@
 // #136 / BR-003-18, BR-003-22: every email the API sends is correct pt-BR ("e-mail", accents,
 // <html lang="pt-BR">) and reaches the wire as UTF-8. The copy is pinned block by block, then each
 // message is composed by nodemailer itself (stream transport, nothing leaves the process, TS-07).
-// The reminder email has its own spec. Fake values only (TS-27).
+// The reminder's html copy is covered by reminder.template.spec.ts; its subject and wire form are
+// pinned here. Fake values only (TS-27).
+import * as cheerio from 'cheerio';
 import * as nodemailer from 'nodemailer';
 import { describe, expect, it } from 'vitest';
 import { testConfigService } from '../../test/support/test-env.js';
@@ -35,9 +37,10 @@ const alert = {
 
 /** The text of each heading, paragraph and link of an html body, in document order. */
 function blocks(html: string): string[] {
-  return [...html.matchAll(/<(h2|p|a)\b[^>]*>([\s\S]*?)<\/\1>/g)].map((match) =>
-    (match[2] ?? '').replace(/<[^>]+>/g, '').trim(),
-  );
+  const $ = cheerio.load(html);
+  return $('h2, p, a')
+    .toArray()
+    .map((element) => $(element).text().trim());
 }
 
 const COPY: [string, () => string, string[]][] = [
@@ -143,9 +146,20 @@ describe.each(COPY)('the %s email copy (#136, BR-003-18, BR-003-22)', (_kind, re
 });
 
 describe('the text part of the support confirmation (#136, BR-009-07)', () => {
-  it('says "e-mail"', () => {
-    expect(getSupportConfirmationEmail(support).text).toContain(
-      '\nNossa equipe responde por e-mail, fora do produto.\n',
+  it('says exactly this', () => {
+    expect(getSupportConfirmationEmail(support).text).toBe(
+      [
+        'Recebemos sua solicitação de suporte',
+        '',
+        'Protocolo: FL-2026-000001',
+        'Assunto: Assunto ficticio',
+        '',
+        'Sua mensagem:',
+        'Mensagem ficticia',
+        '',
+        'Nossa equipe responde por e-mail, fora do produto.',
+        '',
+      ].join('\n'),
     );
   });
 });
@@ -248,6 +262,23 @@ const WIRE: [string, (service: EmailService) => Promise<void>, string, string[],
     '[Suporte] Nova solicitação FL-2026-000001',
     ['text/plain', 'text/html'],
     'Nova solicitação de suporte',
+  ],
+  [
+    'reminder',
+    (service) =>
+      service.sendReminderEmail(ADDRESS, {
+        userName: NAME,
+        auctionTitle: null,
+        auctionCode: 'A-1',
+        auctionCity: null,
+        auctionState: null,
+        auctionDetailsUrl: null,
+        description: null,
+        scheduledAt: new Date('2026-12-15T13:00:00Z'),
+      }),
+    'Lembrete: leilão A-1 - Farol dos Leilões',
+    ['text/html'],
+    'Você recebeu este e-mail porque configurou um lembrete no Farol dos Leilões.',
   ],
   [
     'payment failed',
