@@ -502,8 +502,8 @@ export interface AppShellProps {
   banner?: ReactNode;
   /**
    * A notice about the platform itself, for every visitor (SPEC-003 BR-003-03, #3): inside
-   * `<main>`, above the page, so "Pular para o conteúdo" does not skip it. It renders its own
-   * width and gutters, and nothing at all when it has nothing to say.
+   * `<main>`, above the page, so "Pular para o conteúdo" does not skip it. It sets its own
+   * width and gutters, and takes no space when it has nothing to say.
    */
   notice?: ReactNode;
 }

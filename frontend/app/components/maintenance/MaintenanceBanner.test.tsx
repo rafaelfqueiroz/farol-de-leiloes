@@ -1,6 +1,7 @@
-import { act, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import PageShell from '@/app/components/patterns/PageShell';
 import { theme } from '@/app/theme/theme';
 import type { MaintenanceSnapshot } from '@/lib/maintenance';
 import { maintenanceSnapshot, maintenanceWindow, OVERNIGHT } from '@/test/maintenance-fixtures';
@@ -35,9 +36,22 @@ const render = (
   scheme: 'light' | 'dark' = 'light',
 ) => renderWithProviders(<MaintenanceBanner initial={initial} />, { scheme });
 
-const notice = () => screen.getByRole('status');
-/** The notice's words, one entry per line of the screen. */
-const text = () => (notice().textContent ?? '').replace(/\s+/g, ' ').trim();
+/** The banner's one live region: always there, empty while there is nothing to say. */
+const region = () => screen.getByRole('status');
+/** The full notice, labelled by its title. */
+const notice = () => screen.getByRole('group');
+/** The words of the notice or of the closed line, one entry per line of the screen. */
+const text = () => (region().textContent ?? '').replace(/\s+/g, ' ').trim();
+/** Nothing to announce: the region holds nothing and takes no space. */
+function expectNothingShown() {
+  expect(region()).toBeEmptyDOMElement();
+  const style = getComputedStyle(region());
+  expect(
+    [style.paddingTop, style.paddingBottom, style.marginTop, style.marginBottom, style.minHeight]
+      .join('')
+      .replace(/0px|0/g, ''),
+  ).toBe('');
+}
 const CLOSE = { name: 'Fechar aviso de manutenção' };
 const closeButton = () => screen.getByRole('button', CLOSE);
 const noCloseButton = () => screen.queryByRole('button', CLOSE);
@@ -86,7 +100,7 @@ describe('MaintenanceBanner — wording', () => {
       'sáb., 05/12/2026, 23:00 até dom., 06/12/2026, 01:00 (horário de Brasília).',
     ]);
     expect(text()).toContain('O sistema pode ficar indisponível nesses períodos.');
-    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(screen.getAllByRole('group')).toHaveLength(1);
   });
 
   it('does not call a list "programadas" when one of them had short notice (BR-003-03)', () => {
@@ -141,11 +155,108 @@ describe('MaintenanceBanner — wording', () => {
   it.each([
     ['nothing was read', null],
     ['there is no window', maintenanceSnapshot([])],
-  ])('renders nothing at all when %s', (_label, initial) => {
-    const { container } = render(initial);
+  ])('shows nothing and takes no space when %s', (_label, initial) => {
+    render(initial);
 
-    // no element, so no space is reserved
-    expect(container).toBeEmptyDOMElement();
+    expectNothingShown();
+  });
+});
+
+// BR-003-14, DS-21: a screen reader announces what changes inside a live region that already
+// exists, so the region is mounted before there is anything to say.
+describe('MaintenanceBanner — the live region', () => {
+  const before = maintenanceSnapshot([], '2026-11-21T05:59:00.000Z');
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(before.checkedAt));
+  });
+
+  it('is there before there is anything to say, and a window found later lands in it', async () => {
+    fetchMock.mockImplementation(() =>
+      answer(maintenanceSnapshot([maintenanceWindow({ inProgress: true })], DURING)),
+    );
+    render(before);
+    const first = region();
+    expectNothingShown();
+
+    await pass(60_000);
+
+    expect(region()).toBe(first);
+    expect(first).toHaveTextContent('Manutenção em andamento');
+  });
+
+  it('is the same one when a window starts while the notice is closed', async () => {
+    window.sessionStorage.setItem(DISMISSED_STORAGE_KEY, maintenanceWindow().id);
+    fetchMock.mockImplementation(() => answer(maintenanceSnapshot([inProgress], DURING)));
+    render(maintenanceSnapshot([maintenanceWindow()], before.checkedAt));
+    const first = region();
+    expect(first).toHaveTextContent('Ver aviso');
+
+    await pass(60_000);
+
+    expect(region()).toBe(first);
+    expect(first).toHaveTextContent('Manutenção em andamento');
+  });
+
+  it('holds the notice as a labelled group: no alert and no second status', () => {
+    render(maintenanceSnapshot([maintenanceWindow()]));
+
+    expect(screen.getByRole('group', { name: 'Manutenção programada' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+  });
+
+  it.each([
+    ['full', maintenanceSnapshot([maintenanceWindow()], before.checkedAt), ''],
+    [
+      'closed',
+      maintenanceSnapshot([maintenanceWindow()], before.checkedAt),
+      maintenanceWindow().id,
+    ],
+    ['under way', maintenanceSnapshot([inProgress], DURING), ''],
+  ])('is not touched by a check that finds the same (%s)', async (_label, state, closed) => {
+    window.sessionStorage.setItem(DISMISSED_STORAGE_KEY, closed);
+    vi.setSystemTime(new Date(state.checkedAt));
+    // the server's clock moves on between two checks; nothing shown does
+    fetchMock.mockImplementation(() =>
+      answer({ ...state, checkedAt: new Date(Date.now()).toISOString() }),
+    );
+    render(state);
+    const mutations: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => mutations.push(...records));
+    observer.observe(region(), {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true,
+    });
+
+    await pass(60_000);
+    await pass(60_000);
+
+    mutations.push(...observer.takeRecords());
+    observer.disconnect();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(mutations).toEqual([]);
+  });
+});
+
+// The approved frame (#3, DS-30): the notice has the page's own width and margins.
+describe('MaintenanceBanner — width', () => {
+  it.each([
+    ['app', '1200px'],
+    ['reading', '720px'],
+  ] as const)('follows a %s-width page (%s)', (width, expected) => {
+    renderWithProviders(
+      <main>
+        <MaintenanceBanner initial={maintenanceSnapshot([maintenanceWindow()])} />
+        <PageShell width={width}>Página</PageShell>
+      </main>,
+    );
+
+    expect(getComputedStyle(region().firstElementChild as Element).maxWidth).toBe(expected);
   });
 });
 
@@ -295,6 +406,113 @@ describe('MaintenanceBanner — focus when a window gets under way', () => {
   });
 });
 
+// DS-21: a check may take the focused part away or replace it. Focus never falls to <body>, and a
+// check never puts it on the button that would close a notice nobody has read.
+describe('MaintenanceBanner — focus when a check changes what is shown', () => {
+  const NOW = '2026-11-18T15:00:00.000Z';
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const main = () => screen.getByRole('main');
+  const renderInMain = (initial: MaintenanceSnapshot) =>
+    renderWithProviders(
+      <main tabIndex={-1}>
+        <MaintenanceBanner initial={initial} />
+      </main>,
+    );
+  /** The next check finds these windows. */
+  const next = (windows: MaintenanceSnapshot['windows'], checkedAt = NOW) =>
+    fetchMock.mockImplementation(() => answer(maintenanceSnapshot(windows, checkedAt)));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(NOW));
+  });
+
+  it('goes to the page when the window behind the close button is cancelled', async () => {
+    next([]);
+    renderInMain(maintenanceSnapshot([maintenanceWindow()], NOW));
+    act(() => closeButton().focus());
+    const focus = vi.spyOn(main(), 'focus');
+
+    await pass(60_000);
+
+    expectNothingShown();
+    expect(main()).toHaveFocus();
+    // a check must not scroll the page being read
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  it('goes to the page when the window behind "Ver aviso" is cancelled', async () => {
+    window.sessionStorage.setItem(DISMISSED_STORAGE_KEY, maintenanceWindow().id);
+    next([]);
+    renderInMain(maintenanceSnapshot([maintenanceWindow()], NOW));
+    act(() => showButton().focus());
+
+    await pass(60_000);
+
+    expect(main()).toHaveFocus();
+  });
+
+  it('goes to the page when the notice that holds it ends', async () => {
+    next([]);
+    renderInMain(maintenanceSnapshot([inProgress], DURING));
+    vi.setSystemTime(new Date(DURING));
+    act(() => notice().focus());
+
+    await pass(60_000);
+
+    expect(main()).toHaveFocus();
+  });
+
+  it('goes to "Ver aviso" when the focused notice gives way to the closed line', async () => {
+    window.sessionStorage.setItem(DISMISSED_STORAGE_KEY, OVERNIGHT.id);
+    next([OVERNIGHT]);
+    renderInMain(maintenanceSnapshot([inProgress, OVERNIGHT], NOW));
+    act(() => notice().focus());
+
+    await pass(60_000);
+
+    expect(showButton()).toHaveFocus();
+  });
+
+  it('goes to the notice, not the close button, when a check reopens it', async () => {
+    window.sessionStorage.setItem(DISMISSED_STORAGE_KEY, maintenanceWindow().id);
+    next([maintenanceWindow(), OVERNIGHT]);
+    renderInMain(maintenanceSnapshot([maintenanceWindow()], NOW));
+    act(() => showButton().focus());
+
+    await pass(60_000);
+
+    expect(closeButton()).not.toHaveFocus();
+    expect(notice()).toHaveFocus();
+  });
+
+  it('is still kept when the browser window had lost focus', async () => {
+    next([]);
+    renderInMain(maintenanceSnapshot([maintenanceWindow()], NOW));
+    act(() => closeButton().focus());
+    // leaving the browser window blurs the element, which stays the active one
+    fireEvent.blur(closeButton());
+    expect(closeButton()).toHaveFocus();
+
+    await pass(60_000);
+
+    expect(main()).toHaveFocus();
+  });
+
+  it('is not taken from someone who had moved elsewhere', async () => {
+    next([]);
+    renderInMain(maintenanceSnapshot([maintenanceWindow()], NOW));
+    act(() => {
+      closeButton().focus();
+      closeButton().blur();
+    });
+
+    await pass(60_000);
+
+    expect(document.body).toHaveFocus();
+  });
+});
+
 describe('MaintenanceBanner — closing', () => {
   it('leaves one line with "Ver aviso", moves focus to it, and reopens', async () => {
     const user = userEvent.setup();
@@ -417,14 +635,14 @@ describe('MaintenanceBanner — re-checking an open page', () => {
   it('inserts a window found while the page is open, once', async () => {
     fetchMock.mockImplementation(() => answer(fresh()));
     render(fresh([]));
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expectNothingShown();
 
     await pass(60_000);
     const inserted = notice();
     await pass(60_000);
 
     expect(notice()).toBe(inserted);
-    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(screen.getAllByRole('group')).toHaveLength(1);
     expect(document.body).toHaveFocus();
   });
 
@@ -434,7 +652,7 @@ describe('MaintenanceBanner — re-checking an open page', () => {
 
     await pass(60_000);
 
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expectNothingShown();
   });
 
   it.each([
@@ -511,7 +729,7 @@ describe('MaintenanceBanner — re-checking an open page', () => {
     await pass(0);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expectNothingShown();
   });
 
   it('drops the request in flight and stops when it leaves the page', async () => {

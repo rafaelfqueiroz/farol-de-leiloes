@@ -50,6 +50,7 @@ describe('(shell) layout', () => {
     await renderLayout();
 
     expect(screen.getByRole('heading', { name: 'Página' })).toBeInTheDocument();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    // the banner's live region waits, empty, for the next check
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 });

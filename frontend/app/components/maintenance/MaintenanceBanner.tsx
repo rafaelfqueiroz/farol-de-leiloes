@@ -9,8 +9,9 @@ import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type FocusEvent, type ReactNode } from 'react';
 import DateText from '@/app/components/patterns/DateText';
+import { PAGE_WIDTH_ATTRIBUTE } from '@/app/components/patterns/PageShell';
 import { weekdayOf } from '@/lib/dates';
 import {
   brasiliaDay,
@@ -129,17 +130,23 @@ function InProgressMessage({
   );
 }
 
-/** The notice's place: `PageShell`'s width and gutters, above the page (#3, DS-30). */
+/**
+ * The notice's place above the page, with the page's own width and gutters (#3, DS-30): the `app`
+ * width, or the reading width when the page under the same `<main>` is a reading `PageShell`.
+ */
 function Slot({ children }: { children: ReactNode }) {
   return (
     <Box
-      sx={{
+      sx={(theme) => ({
         width: '100%',
-        maxWidth: (theme) => theme.layout.containerWidth,
+        maxWidth: theme.layout.containerWidth,
+        [`main:has([${PAGE_WIDTH_ATTRIBUTE}="reading"]) &`]: {
+          maxWidth: theme.layout.readingWidth,
+        },
         mx: 'auto',
         px: { xs: 2, sm: 3 },
         pt: { xs: 2, sm: 3 },
-      }}
+      })}
     >
       {children}
     </Box>
@@ -153,10 +160,14 @@ export interface MaintenanceBannerProps {
 
 /**
  * SPEC-003 BR-003-03 (#3, approved frame DS-30): the maintenance announced in the product, at the
- * top of the shell's content. It renders nothing, and takes no space, when there is nothing to
- * announce or it cannot be read. The state is always in words, never colour alone (BR-003-15), and
+ * top of the shell's content. With nothing to announce, or when it cannot be read, it shows
+ * nothing and takes no space. The state is always in words, never colour alone (BR-003-15), and
  * every time of day is Brasília's (BR-003-23). Closing it leaves one line behind for the session;
  * a window in progress cannot be closed.
+ *
+ * BR-003-14, DS-21: one `role="status"` region is mounted from the first render and everything is
+ * shown inside it, because a screen reader announces what changes in a region that already exists,
+ * not one inserted already filled.
  */
 export default function MaintenanceBanner({ initial }: MaintenanceBannerProps) {
   const t = useTranslations('maintenance.banner');
@@ -171,142 +182,160 @@ export default function MaintenanceBanner({ initial }: MaintenanceBannerProps) {
     upcoming.length > 0 &&
     upcoming.every((window) => dismissed.has(window.id));
 
-  // DS-21: the control that was used goes away, so focus moves to the one that undoes it. A window
-  // under way has no control: the notice takes the focus then, also when a check removes the
-  // control that held it. Otherwise a check or a page load never takes focus.
+  // DS-21: the control that was used goes away, so focus moves to the one that undoes it. A check
+  // may also take away or replace what holds the focus: it then goes to "Ver aviso" or to the
+  // notice, and to the page when nothing is left, never to <body> and never onto the close button
+  // of a notice nobody asked to see. Otherwise a check or a page load never takes focus.
   const showRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
+  const regionRef = useRef<HTMLDivElement>(null);
   const moveFocus = useRef(false);
-  // React reports no blur for an element it removes, so this stays true when that happens
-  const controlFocused = useRef(false);
+  const titleId = useId();
+  // Whether the focus is somewhere in the region. React reports no blur for an element it removes,
+  // so this stays true when that happens.
+  const focusInside = useRef(false);
   const trackFocus = {
     onFocus: () => {
-      controlFocused.current = true;
+      focusInside.current = true;
     },
-    onBlur: () => {
-      controlFocused.current = false;
+    onBlur: (event: FocusEvent) => {
+      // an element still active was blurred with the browser window: the focus has not left it
+      if (document.activeElement !== event.target) focusInside.current = false;
     },
   };
   useEffect(() => {
-    const lost = controlFocused.current && document.activeElement === document.body;
-    if (!moveFocus.current && !lost) return;
+    const pressed = moveFocus.current;
+    const lost = focusInside.current && document.activeElement === document.body;
+    if (!pressed && !lost) return;
     moveFocus.current = false;
-    controlFocused.current = false;
-    const control = (closed ? showRef : closeRef).current;
-    (control ?? noticeRef.current)?.focus();
+    focusInside.current = false;
+    const control = closed ? showRef.current : pressed ? closeRef.current : null;
+    const target = control ?? noticeRef.current;
+    if (target) target.focus();
+    // a check must not scroll the page being read
+    else regionRef.current?.closest('main')?.focus({ preventScroll: true });
   });
 
   const [next] = upcoming;
-  if (!snapshot || windows.length === 0) return null;
   const ids = upcoming.map((window) => window.id);
 
-  if (closed && next) {
-    return (
-      <Slot>
-        <Box
-          role="status"
-          sx={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            columnGap: 1,
-            minHeight: (theme) => theme.spacing(5.5),
-            color: 'text.secondary',
-          }}
-        >
-          {/* the icon stays with its sentence; only "Ver aviso" moves to another line */}
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-            <InfoOutlined
-              aria-hidden
-              sx={{ flexShrink: 0, fontSize: (theme) => theme.spacing(2.25) }}
-            />
-            <Typography variant="body2" sx={{ minWidth: 0 }}>
-              {t.rich(`closed.${kindOf(upcoming)}`, {
-                count: upcoming.length,
-                day: () => <Day value={next.startsAt} />,
-              })}
-            </Typography>
-          </Box>
-          <Button
-            ref={showRef}
-            {...trackFocus}
-            variant="text"
-            onClick={() => {
-              moveFocus.current = true;
-              restore(ids);
-            }}
-            sx={{ textDecoration: 'underline', '&:hover': { textDecoration: 'underline' } }}
-          >
-            {t('show')}
-          </Button>
-        </Box>
-      </Slot>
-    );
-  }
+  const content = () => {
+    if (!snapshot || windows.length === 0) return null;
 
-  const inProgress = current.length > 0;
-  const severity = inProgress ? 'warning' : 'info';
-  return (
-    <Slot>
-      <Alert
-        ref={noticeRef}
-        tabIndex={-1}
-        severity={severity}
-        variant="standard"
-        // polite: nothing the visitor did failed
-        role="status"
-        action={
-          inProgress ? undefined : (
-            <IconButton
-              ref={closeRef}
-              {...trackFocus}
-              color="inherit"
-              aria-label={t('close')}
+    if (closed && next) {
+      return (
+        <Slot>
+          <Box
+            sx={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              columnGap: 1,
+              minHeight: (theme) => theme.spacing(5.5),
+              color: 'text.secondary',
+            }}
+          >
+            {/* the icon stays with its sentence; only "Ver aviso" moves to another line */}
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+              <InfoOutlined
+                aria-hidden
+                sx={{ flexShrink: 0, fontSize: (theme) => theme.spacing(2.25) }}
+              />
+              <Typography variant="body2" sx={{ minWidth: 0 }}>
+                {t.rich(`closed.${kindOf(upcoming)}`, {
+                  count: upcoming.length,
+                  day: () => <Day value={next.startsAt} />,
+                })}
+              </Typography>
+            </Box>
+            <Button
+              ref={showRef}
+              variant="text"
               onClick={() => {
                 moveFocus.current = true;
-                dismiss(ids);
+                restore(ids);
               }}
+              sx={{ textDecoration: 'underline', '&:hover': { textDecoration: 'underline' } }}
             >
-              <CloseOutlined fontSize="small" />
-            </IconButton>
-          )
-        }
-        // the approved frame's colours and corners, on this notice only
-        slotProps={{ icon: { sx: { opacity: 1 } } }}
-        sx={(theme) => ({
-          bgcolor: `${severity}.soft`,
-          color: 'text.primary',
-          borderRadius: `${theme.shape.panelRadius}px`,
-          '& .MuiAlert-icon': { color: `${severity}.main` },
-          // DS-21: the notice takes focus when it has no control to give it to
-          '&:focus-visible': {
-            outline: 2,
-            outlineStyle: 'solid',
-            outlineColor: theme.vars?.palette.focus,
-            outlineOffset: 2,
-          },
-          '& .MuiAlert-message': { flex: 1, minWidth: 0 },
-          // the 44px target sits in the corner without making the notice taller (DS-16)
-          '& .MuiAlert-action': { pt: 0, mt: -0.25, mr: -1 },
-        })}
-      >
-        {/* 14px/600 is the h6 variant (DS-11); it styles the text and adds no heading */}
-        <AlertTitle sx={{ typography: 'h6', mt: 0, mb: 0.25 }}>
-          {inProgress
-            ? t('title.inProgress')
-            : t(`title.${kindOf(upcoming)}`, { count: upcoming.length })}
-        </AlertTitle>
-        {inProgress ? (
-          <InProgressMessage
-            current={current}
-            upcoming={upcoming}
-            today={brasiliaDay(snapshot.checkedAt)}
-          />
-        ) : (
-          <UpcomingMessage windows={upcoming} />
-        )}
-      </Alert>
-    </Slot>
+              {t('show')}
+            </Button>
+          </Box>
+        </Slot>
+      );
+    }
+
+    const inProgress = current.length > 0;
+    const severity = inProgress ? 'warning' : 'info';
+    return (
+      <Slot>
+        <Alert
+          ref={noticeRef}
+          tabIndex={-1}
+          severity={severity}
+          variant="standard"
+          // not MUI's default "alert": the region around it announces it, politely, as nothing the
+          // visitor did failed. A group, so the focus it can take lands on something with a name
+          role="group"
+          aria-labelledby={titleId}
+          action={
+            inProgress ? undefined : (
+              <IconButton
+                ref={closeRef}
+                color="inherit"
+                aria-label={t('close')}
+                onClick={() => {
+                  moveFocus.current = true;
+                  dismiss(ids);
+                }}
+              >
+                <CloseOutlined fontSize="small" />
+              </IconButton>
+            )
+          }
+          // the approved frame's colours and corners, on this notice only
+          slotProps={{ icon: { sx: { opacity: 1 } } }}
+          sx={(theme) => ({
+            bgcolor: `${severity}.soft`,
+            color: 'text.primary',
+            borderRadius: `${theme.shape.panelRadius}px`,
+            '& .MuiAlert-icon': { color: `${severity}.main` },
+            // DS-21: the notice takes focus when it has no control to give it to
+            '&:focus-visible': {
+              outline: 2,
+              outlineStyle: 'solid',
+              outlineColor: theme.vars?.palette.focus,
+              outlineOffset: 2,
+            },
+            '& .MuiAlert-message': { flex: 1, minWidth: 0 },
+            // the 44px target sits in the corner without making the notice taller (DS-16)
+            '& .MuiAlert-action': { pt: 0, mt: -0.25, mr: -1 },
+          })}
+        >
+          {/* 14px/600 is the h6 variant (DS-11); it styles the text and adds no heading */}
+          <AlertTitle id={titleId} sx={{ typography: 'h6', mt: 0, mb: 0.25 }}>
+            {inProgress
+              ? t('title.inProgress')
+              : t(`title.${kindOf(upcoming)}`, { count: upcoming.length })}
+          </AlertTitle>
+          {inProgress ? (
+            <InProgressMessage
+              current={current}
+              upcoming={upcoming}
+              today={brasiliaDay(snapshot.checkedAt)}
+            />
+          ) : (
+            <UpcomingMessage windows={upcoming} />
+          )}
+        </Alert>
+      </Slot>
+    );
+  };
+
+  // unstyled: empty, it has no height and no margin
+  return (
+    <div role="status" ref={regionRef} {...trackFocus}>
+      {content()}
+    </div>
   );
 }

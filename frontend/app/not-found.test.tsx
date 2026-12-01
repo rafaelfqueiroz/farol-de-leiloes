@@ -70,6 +70,10 @@ describe('root NotFound', () => {
 
     renderWithProviders(<NotFound />);
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Manutenção programada');
+    expect(await screen.findByRole('group', { name: 'Manutenção programada' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Manutenção programada');
+    // the approved frame (#3, DS-30): the notice is as wide as this reading-width page
+    const slot = screen.getByRole('status').firstElementChild as Element;
+    expect(getComputedStyle(slot).maxWidth).toBe('720px');
   });
 });
