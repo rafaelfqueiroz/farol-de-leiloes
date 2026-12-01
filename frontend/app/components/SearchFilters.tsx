@@ -466,8 +466,10 @@ export default function SearchFilters({
   const tAuction = useTranslations('auctionCard');
   const tCommon = useTranslations('common');
   const tLoadFailed = useTranslations('loadFailed.savedFilters');
-  // SPEC-002 BR-002-23: plan tiers only; the admin capability is no plan. UX only (AR-51).
-  const canUseAISearch = hasMinimumPlan(role, 'premium');
+  // SPEC-002 BR-002-23: plan tiers only; the admin capability is no plan. #220, D-64, SPEC-006
+  // BR-006-01: the AI search is for paying subscribers, Standard and Premium. UX only (AR-51): the
+  // backend refuses everyone else.
+  const canUseAISearch = hasMinimumPlan(role, 'standard');
   const canUseSavedFilters = hasMinimumPlan(role, 'standard');
 
   // Saved filters state

@@ -4,16 +4,24 @@ import {
   backendUnavailable,
   forwardBackendResponse,
   refuseForeignOrigin,
+  unauthenticated,
 } from '@/lib/backend';
 import { clientAddressHeaders } from '@/lib/forwarded-for';
 import type { AuctionQueryParams } from '@/lib/constants';
 import { reportClientError } from '@/lib/report-client-error';
+import { sessionTokenOf } from '@/lib/session-cookie';
 
 export async function POST(request: NextRequest) {
-  // SC-02: a state-changing request needs a same-site Origin. This route sends no cookie, but a
-  // foreign page could otherwise make visitors' browsers spend the AI extraction quota.
+  // SC-02: a state-changing request needs a same-site Origin, or a foreign page could make a
+  // subscriber's browser spend their AI extraction quota.
   const refused = refuseForeignOrigin(request);
   if (refused) return refused;
+
+  // #220, D-64: the extraction is a paid model call, for signed-in Standard and Premium accounts. No
+  // session cookie: 401 here without calling the backend; the backend alone checks the plan (403) and
+  // the account's limit (429), and its answer passes through untouched (AR-38).
+  const token = sessionTokenOf(request);
+  if (!token) return unauthenticated();
 
   const body = await request.text();
 
@@ -22,7 +30,11 @@ export async function POST(request: NextRequest) {
     // so the backend alone validates `message` and answers with its own code (AR-38).
     const extractResponse = await backendFetch('/ai/extract-params', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...clientAddressHeaders(request) },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        ...clientAddressHeaders(request),
+      },
       body,
     });
     if (!extractResponse.ok) return forwardBackendResponse(extractResponse);

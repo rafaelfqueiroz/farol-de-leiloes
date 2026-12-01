@@ -619,8 +619,8 @@
       "placeholder": "Ex: apartamento em santos até 300 mil",
       "searching": "Buscando…",
       "locked": {
-        "title": "Recurso disponível no plano Premium",
-        "description": "Assine o plano Premium para usar a busca por IA",
+        "title": "Recurso disponível nos planos Standard e Premium",
+        "description": "Assine o plano Standard ou Premium para usar a busca por IA",
         "action": "Assine agora"
       }
     },

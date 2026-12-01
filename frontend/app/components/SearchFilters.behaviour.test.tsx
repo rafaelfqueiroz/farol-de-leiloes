@@ -6,7 +6,7 @@ import messages from '@/messages/pt-BR.json';
 import { renderWithProviders as render } from '@/test/render';
 import SearchFilters from './SearchFilters';
 
-// SPEC-005, SPEC-007: the search form. Which sections a plan unlocks (AI search: Premium; saved
+// SPEC-005, SPEC-007: the search form. Which sections a plan unlocks (AI search: Standard and up, #220 D-64; saved
 // filters: Standard and up), what the form sends to the search, the neighbourhoods it asks the API
 // for, and the saved-filter flows. The price range, the load-failure state and the save dialog's
 // basics are in SearchFilters.test.tsx.
@@ -66,8 +66,9 @@ const sentBySearch = async (user: ReturnType<typeof userEvent.setup>, onSearch: 
 };
 
 describe('SearchFilters AI search', () => {
-  it('offers the AI field to a Premium account', () => {
-    env.auth = { role: 'premium' };
+  // #220, PRD D-64, SPEC-006 BR-006-01: the AI search is for paying subscribers, Standard and Premium.
+  it.each(['standard', 'premium'])('offers the AI field to a %s account', (role) => {
+    env.auth = { role };
     render(<SearchFilters onSearch={vi.fn()} onAISearchResults={vi.fn()} />);
 
     expect(screen.getByPlaceholderText(messages.searchFilters.ai.placeholder)).toBeVisible();
@@ -75,19 +76,16 @@ describe('SearchFilters AI search', () => {
   });
 
   // SPEC-002 BR-002-23: the legacy role 'admin' is no plan, so it gets no paid feature.
-  it.each(['free', 'standard', 'admin'])(
-    'locks it behind the plans page for a %s account',
-    (role) => {
-      env.auth = { role };
-      render(<SearchFilters onSearch={vi.fn()} onAISearchResults={vi.fn()} />);
+  it.each(['free', 'admin'])('locks it behind the plans page for a %s account', (role) => {
+    env.auth = { role };
+    render(<SearchFilters onSearch={vi.fn()} onAISearchResults={vi.fn()} />);
 
-      expect(screen.getByText(messages.searchFilters.ai.locked.title)).toBeVisible();
-      expect(screen.getByRole('link', { name: 'Assine agora' })).toHaveAttribute('href', '/plans');
-      expect(
-        screen.queryByPlaceholderText(messages.searchFilters.ai.placeholder),
-      ).not.toBeInTheDocument();
-    },
-  );
+    expect(screen.getByText(messages.searchFilters.ai.locked.title)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Assine agora' })).toHaveAttribute('href', '/plans');
+    expect(
+      screen.queryByPlaceholderText(messages.searchFilters.ai.placeholder),
+    ).not.toBeInTheDocument();
+  });
 
   it('sends the description to the BFF and hands the results to the page', async () => {
     const results = { items: [{ code: '1' }], total: 1, page: 1, pageSize: 20 };
