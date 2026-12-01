@@ -7,7 +7,7 @@ export const getPaymentFailedEmailTemplate = (
   planUrl: string,
 ): string => `
 <!DOCTYPE html>
-<html>
+<html lang="pt-BR">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -56,7 +56,7 @@ export const getPaymentFailedEmailTemplate = (
 
       <div class="footer">
         <p>Todos os membros do escritório recebem este aviso.</p>
-        <p>Este email foi enviado automaticamente, por favor não responda.</p>
+        <p>Este e-mail foi enviado automaticamente, por favor não responda.</p>
       </div>
     </div>
   </div>

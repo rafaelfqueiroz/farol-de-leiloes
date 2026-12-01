@@ -34,7 +34,7 @@ describe.each([
   it('keeps its link and its layout', () => {
     const html = template('Fulana Ficticia', url);
 
-    expect(html).toContain('<p>Ola, <strong>Fulana Ficticia</strong>!</p>');
+    expect(html).toContain('<p>Olá, <strong>Fulana Ficticia</strong>!</p>');
     expect(html).toContain(`href="${url}"`);
     expect(html).toContain(`<p class="link-text">${url}</p>`);
   });

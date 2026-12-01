@@ -3,7 +3,7 @@ import { escapeHtml } from '../../common/html/escape-html.js';
 
 export const getVerificationEmailTemplate = (name: string, verificationUrl: string): string => `
 <!DOCTYPE html>
-<html>
+<html lang="pt-BR">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -68,13 +68,13 @@ export const getVerificationEmailTemplate = (name: string, verificationUrl: stri
 <body>
   <div class="container">
     <div class="card">
-      <h2>Verifique seu email</h2>
-      <p>Ola, <strong>${escapeHtml(name)}</strong>!</p>
-      <p>Obrigado por se cadastrar no Farol dos Leiloes.</p>
-      <p>Para completar seu cadastro e ter acesso completo a plataforma, por favor verifique seu email clicando no botao abaixo:</p>
+      <h2>Verifique seu e-mail</h2>
+      <p>Olá, <strong>${escapeHtml(name)}</strong>!</p>
+      <p>Obrigado por se cadastrar no Farol dos Leilões.</p>
+      <p>Para completar seu cadastro e ter acesso completo à plataforma, por favor verifique seu e-mail clicando no botão abaixo:</p>
 
       <div style="text-align: center;">
-        <a href="${verificationUrl}" class="button">Verificar Email</a>
+        <a href="${verificationUrl}" class="button">Verificar E-mail</a>
       </div>
 
       <p>Ou copie e cole o link abaixo no seu navegador:</p>
@@ -83,8 +83,8 @@ export const getVerificationEmailTemplate = (name: string, verificationUrl: stri
       <p class="expiry">Este link expira em 24 horas.</p>
 
       <div class="footer">
-        <p>Se voce nao criou uma conta no Farol dos Leiloes, por favor ignore este email.</p>
-        <p>Este email foi enviado automaticamente, por favor nao responda.</p>
+        <p>Se você não criou uma conta no Farol dos Leilões, por favor ignore este e-mail.</p>
+        <p>Este e-mail foi enviado automaticamente, por favor não responda.</p>
       </div>
     </div>
   </div>
@@ -94,7 +94,7 @@ export const getVerificationEmailTemplate = (name: string, verificationUrl: stri
 
 export const getPasswordResetEmailTemplate = (name: string, resetUrl: string): string => `
 <!DOCTYPE html>
-<html>
+<html lang="pt-BR">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -157,9 +157,9 @@ export const getPasswordResetEmailTemplate = (name: string, resetUrl: string): s
   <div class="container">
     <div class="card">
       <h2>Redefinir Senha</h2>
-      <p>Ola, <strong>${escapeHtml(name)}</strong>!</p>
-      <p>Recebemos uma solicitacao para redefinir a senha da sua conta no Farol dos Leiloes.</p>
-      <p>Clique no botao abaixo para criar uma nova senha:</p>
+      <p>Olá, <strong>${escapeHtml(name)}</strong>!</p>
+      <p>Recebemos uma solicitação para redefinir a senha da sua conta no Farol dos Leilões.</p>
+      <p>Clique no botão abaixo para criar uma nova senha:</p>
 
       <div style="text-align: center;">
         <a href="${resetUrl}" class="button">Redefinir Senha</a>
@@ -171,8 +171,8 @@ export const getPasswordResetEmailTemplate = (name: string, resetUrl: string): s
       <p class="expiry">Este link expira em 1 hora.</p>
 
       <div class="footer">
-        <p>Se voce nao solicitou a redefinicao de senha, por favor ignore este email. Sua senha permanecera a mesma.</p>
-        <p>Este email foi enviado automaticamente, por favor nao responda.</p>
+        <p>Se você não solicitou a redefinição de senha, por favor ignore este e-mail. Sua senha permanecerá a mesma.</p>
+        <p>Este e-mail foi enviado automaticamente, por favor não responda.</p>
       </div>
     </div>
   </div>
