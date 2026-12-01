@@ -5,7 +5,7 @@ import { fetchMaintenanceSnapshot } from '@/lib/maintenance-server';
 
 // SPEC-003 BR-003-03: what an open page re-checks for the maintenance banner. Public (SC-07): the
 // windows carry no account data. Of the browser's request only the validated X-Forwarded-For chain
-// goes on (AR-02, SC-04): no cookie and no other header.
+// goes on (SC-04): no cookie and no other header.
 // Which window is in progress is decided by the server's clock, so the answer is never stored.
 export const dynamic = 'force-dynamic';
 

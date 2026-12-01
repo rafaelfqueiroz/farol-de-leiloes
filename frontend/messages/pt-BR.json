@@ -240,7 +240,16 @@
     "no": "Não",
     "notInformed": "Não informado",
     "retryAgain": "Tentar de novo",
-    "brasiliaTimeNote": "Horário de Brasília."
+    "brasiliaTimeNote": "Horário de Brasília.",
+    "weekdayShort": {
+      "sun": "dom",
+      "mon": "seg",
+      "tue": "ter",
+      "wed": "qua",
+      "thu": "qui",
+      "fri": "sex",
+      "sat": "sáb"
+    }
   },
   "meta": {
     "title": "Farol dos Leilões",
@@ -1759,15 +1768,6 @@
     "blockedBadge": "Bloqueado",
     "notBlocked": "Sem bloqueio",
     "noData": "sem dado",
-    "weekdayShort": {
-      "sun": "dom",
-      "mon": "seg",
-      "tue": "ter",
-      "wed": "qua",
-      "thu": "qui",
-      "fri": "sex",
-      "sat": "sáb"
-    },
     "weekdayLong": {
       "sun": "domingo",
       "mon": "segunda-feira",

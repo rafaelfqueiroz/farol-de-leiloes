@@ -26,7 +26,7 @@ const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 /** `sáb., 21/11/2026`, the Brasília day of an instant (BR-003-23, DS-29). */
 function Day({ value }: { value: string }) {
   const t = useTranslations('maintenance.banner');
-  const tWeekday = useTranslations('adminImports.weekdayShort');
+  const tWeekday = useTranslations('common.weekdayShort');
   const weekday = tWeekday(WEEKDAYS[weekdayOf(brasiliaDay(value))] ?? 'sun');
   return t.rich('day', { weekday, date: () => <DateText value={value} /> });
 }

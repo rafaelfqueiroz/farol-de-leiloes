@@ -1,7 +1,7 @@
 // Server-side only (it reads serverEnv() through backendFetch). The maintenance banner's data
 // (SPEC-003 BR-003-03), read by the shell layout, so it is on the page at first paint, and by the
 // BFF route the open page re-checks. The backend endpoint is public: no cookie is read or sent.
-// The route passes the caller's validated X-Forwarded-For (AR-02, SC-04); the layout passes nothing.
+// The route passes the caller's validated X-Forwarded-For (SC-04); the layout passes nothing.
 //
 // The banner must never hold the app back: the call is bounded and never throws.
 import { backendFetch } from '@/lib/backend';

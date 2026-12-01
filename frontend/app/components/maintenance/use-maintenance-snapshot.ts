@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api-client';
 import { maintenanceSnapshotSchema, type MaintenanceSnapshot } from '@/lib/maintenance';
+import { reportClientError } from '@/lib/report-client-error';
 
 /** SPEC-003 BR-003-03: how often an open page re-checks, never more often. */
 export const RECHECK_MS = 60_000;
@@ -12,8 +13,10 @@ const hidden = () => document.visibilityState === 'hidden';
 /**
  * The windows to announce, kept current while the page is open. `initial` is what the server read
  * for this page: `null` when it could not (the next check is a minute later), `undefined` when
- * nobody read it (the check runs at once). A failed check keeps what is shown and reports nothing
- * here: the server side of the BFF already did (DV-11).
+ * nobody read it (the check runs at once). A failed check keeps what is shown. Offline, an abort
+ * and a 502 are silent here: the BFF's server side reports what it cannot get from the API. A 200
+ * that cannot be read is known only to the browser, so it is reported, once per mounted page
+ * (DV-11), with a fixed label and none of the answer (SC-15).
  */
 export function useMaintenanceSnapshot(
   initial: MaintenanceSnapshot | null | undefined,
@@ -31,6 +34,13 @@ export function useMaintenanceSnapshot(
     let lastCheck = stale ? Number.NEGATIVE_INFINITY : Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let request: AbortController | undefined;
+    let reported = false;
+
+    const reportUnreadable = (label: string) => {
+      if (reported) return;
+      reported = true;
+      reportClientError(new Error(label), { where: 'useMaintenanceSnapshot' });
+    };
 
     const schedule = (delay: number) => {
       clearTimeout(timer);
@@ -49,10 +59,16 @@ export function useMaintenanceSnapshot(
           signal: current.signal,
         });
         if (!response.ok) return;
-        const parsed = maintenanceSnapshotSchema.safeParse(await response.json());
-        if (parsed.success && !current.signal.aborted) setSnapshot(parsed.data);
-      } catch {
-        // offline, aborted or not an answer: what is on screen stays
+        const body: unknown = await response.json();
+        if (current.signal.aborted) return;
+        const parsed = maintenanceSnapshotSchema.safeParse(body);
+        if (parsed.success) setSnapshot(parsed.data);
+        else reportUnreadable('The BFF answered an unexpected body');
+      } catch (error: unknown) {
+        // offline or aborted: what is on screen stays. Only a body that is not JSON is a fault.
+        if (error instanceof SyntaxError) {
+          reportUnreadable('The BFF answered a body that is not JSON');
+        }
       }
     };
 

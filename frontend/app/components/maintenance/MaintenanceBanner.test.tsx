@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PageShell from '@/app/components/patterns/PageShell';
 import { theme } from '@/app/theme/theme';
 import type { MaintenanceSnapshot } from '@/lib/maintenance';
+import { reportClientError } from '@/lib/report-client-error';
 import { maintenanceSnapshot, maintenanceWindow, OVERNIGHT } from '@/test/maintenance-fixtures';
 import { axe, renderWithProviders } from '@/test/render';
 import MaintenanceBanner from './MaintenanceBanner';
@@ -11,6 +12,8 @@ import { DISMISSED_STORAGE_KEY } from './use-dismissed-windows';
 
 // SPEC-003 BR-003-03, BR-003-15, BR-003-23 (#3, approved frame DS-30). The network is the only
 // fake (TS-03): `fetch` is what the BFF answers.
+// Sentry has no port: the one reporting function is replaced to see what is sent (SC-15).
+vi.mock('@/lib/report-client-error', () => ({ reportClientError: vi.fn() }));
 const fetchMock = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>();
 const answer = (snapshot: MaintenanceSnapshot) => Promise.resolve(Response.json(snapshot));
 const never = () => new Promise<Response>(() => undefined);
@@ -21,6 +24,7 @@ beforeEach(() => {
   fetchMock.mockReset().mockImplementation(never);
   vi.stubGlobal('fetch', fetchMock);
   window.sessionStorage.clear();
+  vi.mocked(reportClientError).mockReset();
   visibility = 'visible';
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
 });
@@ -129,15 +133,28 @@ describe('MaintenanceBanner — wording', () => {
     expect(text()).toContain('Previsão de término: dom., 06/12/2026, 01:00 (horário de Brasília).');
   });
 
-  it('uses the latest end of overlapping windows under way', () => {
-    const longer = maintenanceWindow({
-      id: '64b7f0000000000000000a03',
-      endsAt: '2026-11-21T08:00:00.000Z',
-      inProgress: true,
-    });
-    render(maintenanceSnapshot([inProgress, longer], DURING));
+  it.each(['first', 'last'])(
+    'uses the latest end of overlapping windows under way (the longest listed %s)',
+    (place) => {
+      const longer = maintenanceWindow({
+        id: '64b7f0000000000000000a03',
+        endsAt: '2026-11-21T08:00:00.000Z',
+        inProgress: true,
+      });
+      const windows = place === 'first' ? [longer, inProgress] : [inProgress, longer];
 
-    expect(text()).toContain('Previsão de término: 05:00 (horário de Brasília).');
+      render(maintenanceSnapshot(windows, DURING));
+
+      expect(text()).toContain('Previsão de término: 05:00 (horário de Brasília).');
+    },
+  );
+
+  // E2: "today" is the day of the check, not the day the window started on
+  it('gives the time alone once the day of the end has begun in Brasília', () => {
+    // checked 06/12/2026 00:30 in Brasília: started yesterday, ends today at 01:00
+    render(maintenanceSnapshot([{ ...OVERNIGHT, inProgress: true }], '2026-12-06T03:30:00.000Z'));
+
+    expect(text()).toContain('Previsão de término: 01:00 (horário de Brasília).');
   });
 
   it.each([
@@ -580,6 +597,15 @@ describe('MaintenanceBanner — closing', () => {
     expect(screen.queryByRole('button', { name: 'Ver aviso' })).not.toBeInTheDocument();
   });
 
+  it('shows a window under way in full although the later ones were closed', () => {
+    window.sessionStorage.setItem(DISMISSED_STORAGE_KEY, OVERNIGHT.id);
+
+    render(maintenanceSnapshot([inProgress, OVERNIGHT], DURING));
+
+    expect(screen.getByText('Manutenção em andamento')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ver aviso' })).not.toBeInTheDocument();
+  });
+
   // last in this block: the in-memory fallback lives as long as the module
   it('still closes and reopens when the storage is blocked', async () => {
     const blocked = () => {
@@ -730,6 +756,103 @@ describe('MaintenanceBanner — re-checking an open page', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expectNothingShown();
+  });
+
+  // E3, E4: one check at a time; the one before is given up and its answer never applied
+  it('gives up the check before when a new one starts', async () => {
+    render(fresh());
+
+    await pass(60_000);
+    const first = fetchMock.mock.calls[0]?.[1]?.signal;
+    expect(first?.aborted).toBe(false);
+
+    await pass(60_000);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(first?.aborted).toBe(true);
+    expect(fetchMock.mock.calls[1]?.[1]?.signal?.aborted).toBe(false);
+  });
+
+  it('does not apply the answer of a check it gave up, however late it arrives', async () => {
+    let finishBody: (body: unknown) => void = () => undefined;
+    const body = new Promise((resolve) => (finishBody = resolve));
+    fetchMock.mockImplementationOnce(() =>
+      Promise.resolve({ ok: true, status: 200, json: () => body } as Response),
+    );
+    render(fresh());
+    await pass(60_000);
+    // the next check starts while the body of this one is still arriving
+    await pass(60_000);
+
+    await act(async () => {
+      finishBody(fresh([]));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByText('Manutenção programada')).toBeInTheDocument();
+  });
+
+  // E5: how old the server's snapshot may be before it is read again at once
+  it.each([
+    [60_000, 0],
+    [61_000, 1],
+  ])('takes a snapshot %i ms old as fresh enough or not (%i check at once)', async (age, calls) => {
+    render(maintenanceSnapshot([maintenanceWindow()], new Date(NOW.getTime() - age).toISOString()));
+
+    await pass(0);
+
+    expect(fetchMock).toHaveBeenCalledTimes(calls);
+  });
+
+  // H (DV-11): the BFF's server side reports what it cannot get from the API; an answer the browser
+  // cannot read is known only here
+  it.each([
+    [
+      'the body is not a snapshot',
+      () => Promise.resolve(Response.json({ items: [{ message: 'texto sigiloso' }] })),
+      'The BFF answered an unexpected body',
+    ],
+    [
+      'the body is not JSON',
+      () => Promise.resolve(new Response('<html>texto sigiloso')),
+      'The BFF answered a body that is not JSON',
+    ],
+  ])('reports once, with a fixed label and no payload, when %s', async (_label, bad, message) => {
+    fetchMock.mockImplementation(bad);
+    render(fresh());
+
+    await pass(60_000);
+    await pass(60_000);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const calls = vi.mocked(reportClientError).mock.calls;
+    expect(calls.map(([error, context]) => [(error as Error).message, context?.where])).toEqual([
+      [message, 'useMaintenanceSnapshot'],
+    ]);
+    expect((calls[0]?.[0] as Error).cause).toBeUndefined();
+    expect((calls[0]?.[0] as Error).message).not.toContain('sigiloso');
+  });
+
+  const unreadable = (error: Error) => () =>
+    Promise.resolve({ ok: true, status: 200, json: () => Promise.reject(error) } as Response);
+
+  it.each([
+    ['the network fails', () => Promise.reject(new TypeError('fetch failed'))],
+    ['the request is aborted', () => Promise.reject(new DOMException('aborted', 'AbortError'))],
+    [
+      'the BFF answers 502',
+      () => Promise.resolve(Response.json({ code: 'BACKEND_UNAVAILABLE' }, { status: 502 })),
+    ],
+    ['the connection drops during the body', unreadable(new TypeError('terminated'))],
+    ['the body read is aborted', unreadable(new DOMException('aborted', 'AbortError'))],
+  ])('reports nothing when %s', async (_label, failure) => {
+    fetchMock.mockImplementation(failure);
+    render(fresh());
+
+    await pass(60_000);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(reportClientError).not.toHaveBeenCalled();
   });
 
   it('drops the request in flight and stops when it leaves the page', async () => {

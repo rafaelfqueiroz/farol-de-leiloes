@@ -35,7 +35,7 @@ describe('GET /api/maintenance/upcoming', () => {
     expect(sentHeaders()).toEqual({ Accept: 'application/json' });
   });
 
-  it("passes the caller's X-Forwarded-For chain on, and nothing else of the browser's (AR-02, SC-04)", async () => {
+  it("passes the caller's X-Forwarded-For chain on, and nothing else of the browser's (SC-04)", async () => {
     fetchMock.mockResolvedValue(Response.json({ items: [] }));
 
     await GET(
