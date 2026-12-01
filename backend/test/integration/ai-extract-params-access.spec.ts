@@ -233,6 +233,16 @@ describe('natural-language search is for offices with the advisor plan (#220, D-
     await extract(second).expect(201);
   });
 
+  it('BR-006-11, SC-04: an over-length refusal counts against the limit, because the throttler runs before the length check', async () => {
+    const member = await memberOf(await officeWith('ACTIVE'), 'sonda');
+    for (let i = 0; i < LIMIT; i += 1) await extract(member, 'a'.repeat(501)).expect(400);
+
+    const refused = await extract(member).expect(429);
+
+    expect(refused.body).toEqual({ code: 'TOO_MANY_REQUESTS', context: {} });
+    expect(nlp.extractQueryParams).not.toHaveBeenCalled();
+  });
+
   it('does not count a refused request against the account (a refused account is not limited, only refused)', async () => {
     const as = await account('recusado', { role: 'premium' });
 
