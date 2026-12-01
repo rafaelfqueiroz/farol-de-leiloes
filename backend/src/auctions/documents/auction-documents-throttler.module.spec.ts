@@ -6,7 +6,6 @@ import { testBusinessConfig } from '../../../test/support/test-env.js';
 import {
   auctionDocumentsThrottlerOptions,
   MatriculaLinkThrottlerGuard,
-  normaliseAddress,
 } from './auction-documents-throttler.module.js';
 
 /** getTracker is protected and reads only the request; the guard's collaborators are not used. */
@@ -75,17 +74,17 @@ describe('the per-address counter key (SC-04)', () => {
     )().generateKey({ switchToHttp: () => ({ getRequest: () => ({ ip }) }) }, 'account:u1', name);
 
   it('keys the origin throttler by the normalised address, not by the account', () => {
-    expect(key('::ffff:203.0.113.7', 'origin')).toBe('matricula-link-origin-203.0.113.7');
-    expect(key('203.0.113.7', 'origin')).toBe(key('::ffff:203.0.113.7', 'origin'));
+    expect(key('203.0.113.7', 'origin')).toBe('matricula-link-origin-203.0.113.7');
+    expect(key('::ffff:203.0.113.7', 'origin')).toBe(key('203.0.113.7', 'origin'));
     expect(key(undefined, 'origin')).toBe('matricula-link-origin-unknown');
+  });
+
+  it('counts an IPv6 client by its /64, not by its address', () => {
+    expect(key('2001:db8:1:2::a', 'origin')).toBe(key('2001:db8:1:2:ffff::b', 'origin'));
+    expect(key('2001:db8:1:2::a', 'origin')).not.toBe(key('2001:db8:1:3::a', 'origin'));
   });
 
   it('keeps the per-account key for the default throttler', () => {
     expect(key('203.0.113.7', 'default')).toBe('matricula-link-default-account:u1');
-  });
-
-  it('normalises IPv4-mapped and upper-case addresses', () => {
-    expect(normaliseAddress('::FFFF:10.0.0.1')).toBe('10.0.0.1');
-    expect(normaliseAddress('2001:DB8::1')).toBe('2001:db8::1');
   });
 });
