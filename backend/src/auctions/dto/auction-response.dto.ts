@@ -158,7 +158,7 @@ export class AuctionMatriculaDto {
   @ApiProperty({
     type: Boolean,
     description:
-      'A matrícula is available: the platform’s private copy (its download link is issued per request, for platform admins only) or, for a legacy record, Caixa’s own link',
+      'A matrícula is available: the platform’s private copy (its download link is issued per request to any signed-in account with a confirmed e-mail) or, for a legacy record, Caixa’s own link',
   })
   available: boolean;
 

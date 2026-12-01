@@ -1,8 +1,8 @@
-// SPEC-004 BR-004-22, SC-07, SC-15, SC-18: `GET /api/auctions/:code/matricula-link` at the HTTP level
-// (Testcontainers MongoDB, the app's own setup and the production guards; only the JWT strategy and
-// the R2 bucket are stand-ins). Admin only: 401 without a token, 403 for a signed-in account that is
-// not an admin, 404 for a property with no private copy, 200 with a 60-second link; the access log
-// holds a counter and the property number, never who asked.
+// SPEC-004 BR-004-22, SPEC-005 BR-005-28 (D-65), SC-07, SC-15, SC-18, SC-25: `GET
+// /api/auctions/:code/matricula-link` at the HTTP level (Testcontainers MongoDB, the app's own
+// setup and the production guards; only the JWT strategy and the R2 bucket are stand-ins). Any
+// signed-in account with a confirmed e-mail, whatever its plan or persona: 403 with an unconfirmed one, 401 without a token, 404 for a property with no
+// private copy, 200 with a 60-second link; the access log holds a bare counter, never who asked, the property nor the link. The per-account limit is in auction-documents-throttle.spec.ts.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Injectable, type INestApplication } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -38,8 +38,12 @@ class SpecJwtStrategy extends PassportStrategy(Strategy) {
     super({ jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(), secretOrKey: SECRET });
   }
 
-  validate(payload: { sub: string; isAdmin: boolean }) {
-    return { userId: payload.sub, isAdmin: payload.isAdmin, emailVerified: true };
+  validate(payload: { sub: string; isAdmin: boolean; emailVerified?: boolean }) {
+    return {
+      userId: payload.sub,
+      isAdmin: payload.isAdmin,
+      emailVerified: payload.emailVerified ?? true,
+    };
   }
 }
 
@@ -108,9 +112,34 @@ describe('GET /api/auctions/:code/matricula-link (integration)', () => {
     expect(storage.linkRequests).toEqual([]);
   });
 
-  it('answers 403 to a signed-in account that is not an admin, and issues nothing', async () => {
-    await get('0001', standardToken).expect(403);
+  it('answers 200 with a 60-second link to a signed-in account that is not an admin and has no office (BR-005-28, D-65)', async () => {
+    const response = await get('0001', standardToken).expect(200);
+
+    expect(response.body).toEqual({
+      url: expect.stringContaining('X-Amz-Expires=60'),
+      expiresInSeconds: 60,
+    });
+    expect(response.headers['cache-control']).toMatch(/no-store/);
+    expect(storage.linkRequests).toHaveLength(1);
+  });
+
+  it('answers 403 EMAIL_VERIFICATION_REQUIRED to an account with an unconfirmed e-mail and signs nothing (BR-001-04, BR-005-28)', async () => {
+    const unconfirmed = new JwtService({ secret: SECRET }).sign({
+      sub: STANDARD_ID,
+      isAdmin: false,
+      emailVerified: false,
+    });
+
+    const response = await get('0001', unconfirmed).expect(403);
+
+    expect(response.body).toMatchObject({ code: 'EMAIL_VERIFICATION_REQUIRED' });
     expect(storage.linkRequests).toEqual([]);
+  });
+
+  it('answers 404 AUCTION_NOT_FOUND to a signed-in account for an unknown code', async () => {
+    const response = await get('9999', standardToken).expect(404);
+
+    expect(response.body).toMatchObject({ code: 'AUCTION_NOT_FOUND' });
   });
 
   it.each(['0002', '9999'])(
@@ -123,13 +152,13 @@ describe('GET /api/auctions/:code/matricula-link (integration)', () => {
     },
   );
 
-  it('answers 200 to an admin with a 60-second link, and logs a counter and the property only', async () => {
+  it('answers 200 to an admin and to another account with a 60-second link, and logs a bare counter only', async () => {
     const capture = captureAllLogOutput();
     let first;
     let second;
     try {
       first = await get('0001', adminToken).expect(200);
-      second = await get('0001', adminToken).expect(200);
+      second = await get('0001', standardToken).expect(200);
     } finally {
       capture.restore();
     }
@@ -140,9 +169,19 @@ describe('GET /api/auctions/:code/matricula-link (integration)', () => {
     });
     expect(second.body.expiresInSeconds).toBe(60);
     const text = capture.text();
-    expect(text).toContain('matricula.link property=0001 issued=1');
-    expect(text).toContain('matricula.link property=0001 issued=2');
-    for (const secret of [ADMIN_ID, KEY, 'private-files.example.test', 'X-Amz']) {
+    // the counter lives as long as the process, so earlier specs' links are already counted
+    const counts = [...text.matchAll(/matricula\.link issued=(\d+)/g)].map((m) => Number(m[1]));
+    expect(counts).toHaveLength(2);
+    expect(counts[1]).toBe((counts[0] as number) + 1);
+    for (const secret of [
+      ADMIN_ID,
+      STANDARD_ID,
+      first.body.url,
+      second.body.url,
+      KEY,
+      'private-files.example.test',
+      'X-Amz',
+    ]) {
       expect(text).not.toContain(secret);
     }
   });
