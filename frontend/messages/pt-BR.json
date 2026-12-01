@@ -425,8 +425,10 @@
     "token": {
       "loadingTitle": "Verificando e-mail...",
       "loadingHint": "Aguarde enquanto verificamos seu e-mail.",
-      "successTitle": "E-mail verificado!",
-      "successHint": "Seu e-mail foi verificado com sucesso. Você será redirecionado para o login.",
+      "successTitle": "E-mail confirmado",
+      "successHint": "Pronto: sua conta está confirmada e todos os recursos estão liberados.",
+      "backToPage": "Voltar para onde eu estava",
+      "goToSearch": "Buscar imóveis",
       "errorTitle": "Erro na verificação",
       "errorHint": "O link de verificação pode estar expirado ou ser inválido. Entre na sua conta para solicitar um novo e-mail de verificação.",
       "goToLogin": "Ir para o login"
@@ -1322,6 +1324,16 @@
       "signOut": "Sair da conta",
       "rights": "Seus direitos continuam disponíveis: <link>ver meus dados, exportar ou excluir a conta</link>."
     }
+  },
+  "accountPrompt": {
+    "title": "Entre ou crie sua conta",
+    "search": "Para favoritar imóveis, salvar filtros e receber alertas você precisa de uma conta. É grátis e você volta para esta busca com os mesmos filtros.",
+    "property": "Para favoritar imóveis, salvar filtros e receber alertas você precisa de uma conta. É grátis e você volta para este imóvel.",
+    "matricula": "A matrícula traz nomes de pessoas e só é aberta por quem tem uma conta. É grátis e você volta para este imóvel.",
+    "favorite": "Para favoritar imóveis você precisa de uma conta. É grátis e você volta para esta página.",
+    "signIn": "Entrar",
+    "register": "Criar conta",
+    "later": "Agora não"
   },
   "privacy": {
     "title": "Privacidade e dados",

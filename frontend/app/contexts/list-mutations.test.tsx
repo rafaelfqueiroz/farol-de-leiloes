@@ -15,7 +15,7 @@ const env = vi.hoisted(() => {
   const push = vi.fn();
   type Auth = { user: { _id: string } | null; loading: boolean };
   const signedIn: Auth = { user: { _id: 'u1' }, loading: false };
-  return { push, router: { push }, report: vi.fn(), signedIn, auth: signedIn };
+  return { push, router: { push }, report: vi.fn(), signedIn, auth: signedIn, showPrompt: vi.fn() };
 });
 const signedOut = { user: null, loading: false };
 
@@ -23,6 +23,10 @@ vi.mock('next/navigation', () => ({ useRouter: () => env.router }));
 // SC-02: nothing in the browser can read the session; "signed in" is the user AuthContext holds
 vi.mock('./AuthContext', () => ({ useAuth: () => env.auth }));
 vi.mock('@/lib/report-client-error', () => ({ reportClientError: env.report }));
+// the prompt itself is tested in AccountPrompt.test.tsx and FavoritesContext.prompt.test.tsx
+vi.mock('@/app/components/account/AccountPrompt', () => ({
+  useAccountPrompt: () => ({ show: env.showPrompt, prompt: null }),
+}));
 
 type Answer = { status: number; body?: unknown } | Error;
 type Router = (url: string, method: string) => Answer | undefined;
@@ -38,6 +42,7 @@ let calls: Array<{
 
 beforeEach(() => {
   env.push.mockReset();
+  env.showPrompt.mockReset();
   env.report.mockReset();
   calls = [];
   route = () => undefined;
@@ -125,7 +130,7 @@ describe('FavoritesProvider', () => {
     });
   });
 
-  it('sends a visitor who favourites a property to the login, calling nothing', async () => {
+  it('asks a visitor who favourites a property to sign in or sign up, calling nothing (BR-005-02)', async () => {
     const { result, rerender } = await mounted();
     env.auth = signedOut;
     rerender();
@@ -133,7 +138,8 @@ describe('FavoritesProvider', () => {
 
     await act(() => result.current.toggleFavorite(auction('A')));
 
-    expect(env.push).toHaveBeenCalledWith('/login');
+    expect(env.showPrompt).toHaveBeenCalledWith('favorite');
+    expect(env.push).not.toHaveBeenCalled();
     expect(calls).toHaveLength(0);
   });
 
@@ -184,6 +190,27 @@ describe('FavoritesProvider', () => {
     expect(env.push).toHaveBeenCalledWith('/login');
     expect(result.current.isFavorite('A')).toBe(true);
   });
+
+  // BR-005-03: a session that ended mid-action returns to the page the person was on
+  it.each([
+    ['an add', []],
+    ['a removal', ['A']],
+  ])(
+    'keeps the page and its query for the login when %s finds the session ended',
+    async (_n, held) => {
+      window.history.replaceState(null, '', '/search?city=Rio&page=2');
+      try {
+        const { result } = await mounted(held);
+        route = () => ({ status: 401, body: { code: 'UNAUTHENTICATED', context: {} } });
+
+        await act(() => result.current.toggleFavorite(auction('A')));
+
+        expect(env.push).toHaveBeenCalledWith('/login?next=%2Fsearch%3Fcity%3DRio%26page%3D2');
+      } finally {
+        window.history.replaceState(null, '', '/');
+      }
+    },
+  );
 
   const unconfirmed = { status: 403, body: { code: 'EMAIL_VERIFICATION_REQUIRED', context: {} } };
 

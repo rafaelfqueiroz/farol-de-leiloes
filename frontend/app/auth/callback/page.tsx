@@ -20,6 +20,7 @@ import { apiFetch } from '@/lib/api-client';
 import { readApiError } from '@/lib/api-error';
 import { LEGAL_PATHS, versionsOf } from '@/lib/legal';
 import { reportClientError } from '@/lib/report-client-error';
+import { takeSignInReturn } from '@/lib/sign-in-return';
 
 type Stage =
   | { name: 'loading' }
@@ -28,7 +29,7 @@ type Stage =
   // the person declined: nothing was stored (BR-010-01)
   | { name: 'declined' }
   // the code lived past its time (60 s to 15 min): start again from Google
-  | { name: 'expired' }
+  | { name: 'expired'; next: string | null }
   | { name: 'error' };
 
 // SPEC-001 BR-001-20: the return from Google carries a one-time `code`, never a session. The page
@@ -207,6 +208,9 @@ function AuthCallbackContent() {
   // The code is single use: React's development double-run of effects must not spend it twice. It
   // is read before it is stripped from the address bar, and the terms step needs it afterwards.
   const exchanged = useRef(false);
+  // BR-005-03: the kept return page, taken (and so forgotten) before the exchange starts, so no
+  // outcome leaves it in sessionStorage; only a successful sign-in uses it.
+  const returnTo = useRef<string | null>(null);
 
   const fail = useCallback((error?: unknown) => {
     if (error !== undefined) reportClientError(error, { where: 'auth/callback' });
@@ -216,7 +220,8 @@ function AuthCallbackContent() {
   const signedIn = useCallback(async () => {
     // SC-02: the BFF has set the session cookie; the answer carries no token
     await loadUser();
-    router.replace('/');
+    // SPEC-005 BR-005-03: back to the page the account prompt came from (validated on read)
+    router.replace(returnTo.current ?? '/');
   }, [loadUser, router]);
 
   useEffect(() => {
@@ -227,10 +232,12 @@ function AuthCallbackContent() {
 
     if (!received) {
       // No code, redirect to login. `replace` everywhere: this page never stays in the history.
+      takeSignInReturn();
       router.replace('/login');
       return;
     }
     exchanged.current = true;
+    returnTo.current = takeSignInReturn();
     // The code is a credential in the making: take it out of the address bar (and so out of the
     // history entry and any later copy of the URL) as soon as it is read.
     window.history.replaceState(null, '', window.location.pathname);
@@ -280,7 +287,7 @@ function AuthCallbackContent() {
         code={stage.code}
         onSignedIn={signedIn}
         onDeclined={() => setStage({ name: 'declined' })}
-        onExpired={() => setStage({ name: 'expired' })}
+        onExpired={() => setStage({ name: 'expired', next: returnTo.current })}
         onDeactivated={() => router.replace('/login?error=ACCOUNT_DEACTIVATED')}
         onFailed={fail}
       />
@@ -312,7 +319,7 @@ function AuthCallbackContent() {
         description={t('expired.text')}
         focusTitle
       >
-        <GoogleSignInButton variant="contained" label={t('expired.action')} />
+        <GoogleSignInButton variant="contained" label={t('expired.action')} next={stage.next} />
       </ResultScreen>
     );
   }

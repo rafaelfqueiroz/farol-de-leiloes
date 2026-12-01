@@ -23,6 +23,7 @@ import {
 import { forgetSearch } from '@/app/components/admin/last-search';
 import { goToDeactivatedSignIn } from '@/lib/deactivated-session';
 import type { AcceptedVersions } from '@/lib/legal';
+import { forgetEmailLinkReturn } from '@/lib/email-link-return';
 import { reportClientError } from '@/lib/report-client-error';
 
 interface User {
@@ -277,6 +278,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       json: { email, password },
     });
     bumpAuthGeneration(); // BR-001-18: calls started before this sign-in are stale now
+    forgetEmailLinkReturn(); // SC-02: a page kept by an earlier session is not this account's
     setUser(data.user);
     await mergeAccountState(data.user._id);
   };
@@ -306,6 +308,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       reportClientError(error, { where: 'AuthContext.logout' });
     } finally {
       bumpAuthGeneration(); // BR-001-18: calls started under the ended session are stale now
+      forgetEmailLinkReturn(); // SC-02, BR-005-03: the e-mail link return page ends with the session
       setUser(null);
     }
   };
@@ -315,22 +318,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const checkVerificationStatus = async () => {
+    // BR-001-18: the answer is for the session it was asked under; a later sign-out or sign-in
+    // makes it stale, and it must not bring a signed-out user back or change another account.
+    const generation = currentAuthGeneration();
+    const startedFor = user?._id;
     const response = await apiFetch('/api/auth/verification-status');
+    if (currentAuthGeneration() !== generation) return;
 
     if (response.ok) {
-      const data = await response.json();
-      if (user) {
-        const updates: Partial<User> = {};
-        if (data.emailVerified !== user.emailVerified) {
-          updates.emailVerified = data.emailVerified;
-        }
-        if (JSON.stringify(data.providers) !== JSON.stringify(user.providers)) {
-          updates.providers = data.providers;
-        }
-        if (Object.keys(updates).length > 0) {
-          setUser({ ...user, ...updates });
-        }
-      }
+      const data: { emailVerified: boolean; providers: string[] } = await response.json();
+      if (currentAuthGeneration() !== generation) return;
+      setUser((current) => {
+        if (!current || current._id !== startedFor) return current;
+        // an unchanged answer keeps the same object, so nothing re-renders
+        const same =
+          data.emailVerified === current.emailVerified &&
+          JSON.stringify(data.providers) === JSON.stringify(current.providers);
+        return same
+          ? current
+          : { ...current, emailVerified: data.emailVerified, providers: data.providers };
+      });
     }
   };
 

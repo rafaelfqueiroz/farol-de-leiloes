@@ -2,6 +2,7 @@ import { act, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import messages from '@/messages/pt-BR.json';
 import { axe, renderWithProviders as render } from '@/test/render';
+import { rememberEmailLinkReturn } from '@/lib/email-link-return';
 import VerifyEmailTokenPage from './page';
 
 // SPEC-001: opening the link of the confirmation email verifies the address on arrival.
@@ -39,6 +40,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  window.localStorage.clear();
   fetchMock.mockReset();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -75,7 +77,7 @@ describe('VerifyEmailTokenPage', () => {
     expect(env.auth.refreshUser).not.toHaveBeenCalled();
   });
 
-  it('switches the h1 to "verified" and offers the sign-in link', async () => {
+  it('switches the h1 to "confirmed" and offers the way on', async () => {
     answer(200, {});
     const { container } = render(<VerifyEmailTokenPage />);
 
@@ -83,7 +85,7 @@ describe('VerifyEmailTokenPage', () => {
       await screen.findByRole('heading', { level: 1, name: t.successTitle }),
     ).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(screen.getByRole('link', { name: t.goToLogin })).toHaveAttribute('href', '/login');
+    expect(screen.getByRole('link', { name: t.goToSearch })).toHaveAttribute('href', '/search');
     expect(await axe(container)).toHaveNoViolations();
   });
 
@@ -112,50 +114,65 @@ describe('VerifyEmailTokenPage', () => {
     });
   });
 
-  it('confirms the verification and offers the login', async () => {
-    answer(200, {});
-    const { container } = render(<VerifyEmailTokenPage />);
+  it.each(['light', 'dark'] as const)(
+    'TS-19: the confirmed screen has no accessibility violations (%s)',
+    async (scheme) => {
+      answer(200, {});
+      const { container } = render(<VerifyEmailTokenPage />, { scheme });
 
-    expect(await screen.findByRole('heading', { name: 'E-mail verificado!' })).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Ir para o login' })).toHaveAttribute('href', '/login');
-    expect(await axe(container)).toHaveNoViolations();
-  });
+      expect(await screen.findByRole('heading', { name: 'E-mail confirmado' })).toBeVisible();
+      expect(await axe(container)).toHaveNoViolations();
+    },
+  );
 
-  it('goes to the login after three seconds', async () => {
-    // TS-06: a fake clock, never a real wait
+  it('BR-001-04: says the e-mail is confirmed and goes to /search, never to a bare /login, by itself or by link', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     answer(200, {});
     render(<VerifyEmailTokenPage />);
-    await screen.findByRole('heading', { name: 'E-mail verificado!' });
-    // the redirect is scheduled by an effect: let it commit before moving the clock
+    await screen.findByRole('heading', { level: 1, name: 'E-mail confirmado' });
     await act(async () => {});
 
-    // the polling of findByRole already moved the clock a little, so keep a margin
     act(() => {
-      vi.advanceTimersByTime(2000);
-    });
-    expect(env.push).not.toHaveBeenCalled();
-    act(() => {
-      vi.advanceTimersByTime(1000);
+      vi.advanceTimersByTime(10_000);
     });
 
-    expect(env.push).toHaveBeenCalledWith('/login');
+    expect(env.push).not.toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: t.goToSearch })).toHaveAttribute('href', '/search');
+    expect(screen.queryByRole('link', { name: t.goToLogin })).not.toBeInTheDocument();
   });
 
-  it('does not redirect after the page is left before the three seconds', async () => {
-    // a timer outliving the component would navigate a user who already left
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+  it('BR-005-03: the button goes back to the page kept at sign-up, once', async () => {
+    rememberEmailLinkReturn('/search?city=Rio&page=2');
     answer(200, {});
-    const { unmount } = render(<VerifyEmailTokenPage />);
-    await screen.findByRole('heading', { name: 'E-mail verificado!' });
-    await act(async () => {});
+    const { container } = render(<VerifyEmailTokenPage />);
 
-    unmount();
-    act(() => {
-      vi.advanceTimersByTime(5000);
-    });
+    const back = await screen.findByRole('link', { name: t.backToPage });
+    expect(back).toHaveAttribute('href', '/search?city=Rio&page=2');
+    expect(window.localStorage.getItem('farol.emailLinkReturn')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
 
-    expect(env.push).not.toHaveBeenCalled();
+  it('keeps the page when the link is refused, for the next try', async () => {
+    rememberEmailLinkReturn('/plans');
+    answer(400, { code: 'INVALID_VERIFICATION_TOKEN', context: {} });
+    render(<VerifyEmailTokenPage />);
+
+    await screen.findByRole('heading', { level: 1, name: t.errorTitle });
+    expect(window.localStorage.getItem('farol.emailLinkReturn')).not.toBeNull();
+  });
+
+  it('falls back to /search when the kept page is unsafe or older than 24 h', async () => {
+    window.localStorage.setItem(
+      'farol.emailLinkReturn',
+      JSON.stringify({ path: '/plans', at: Date.now() - 25 * 60 * 60 * 1000 }),
+    );
+    answer(200, {});
+    render(<VerifyEmailTokenPage />);
+
+    expect(await screen.findByRole('link', { name: t.goToSearch })).toHaveAttribute(
+      'href',
+      '/search',
+    );
   });
 
   it('shows the catalogue message of the code when the link is invalid or expired', async () => {
