@@ -64,12 +64,24 @@ describe('BR-003-08: seedReferenceWorkload', () => {
     expect(auction.available).toBe(true);
   });
 
+  const read = async (code: string) => {
+    const stored = await connection.collection<AuctionRecord>('auctions').findOne({ code });
+    if (!stored) throw new Error(`fixture ${code} missing`);
+    return toAuction(stored, new Date('2026-03-02T12:00:00.000Z'));
+  };
+
+  it('BR-005-22, AC-9, AC-10, AC-17: unknown reads null, collected-with-none reads []', async () => {
+    // pending: the list never wrote a payment method, the detail page was not read
+    expect((await read(FIXTURE_AUCTIONS.RN_NATAL_PAYMENTS_UNKNOWN)).paymentMethods).toBeNull();
+    // collected, occupancy not stated by Caixa
+    expect((await read(FIXTURE_AUCTIONS.RN_NATAL_OCCUPANCY_UNKNOWN)).occupancy).toBeNull();
+    // collected, Caixa published nothing: an empty list, not unknown
+    const none = await read(FIXTURE_AUCTIONS.COLLECTED_NO_LISTS);
+    expect(none.paymentMethods).toEqual([]);
+    expect(none.expenseRules).toEqual([]);
+  });
+
   it('SPEC-005: the API reads the fixtures back in their three states', async () => {
-    const read = async (code: string) => {
-      const stored = await connection.collection<AuctionRecord>('auctions').findOne({ code });
-      if (!stored) throw new Error(`fixture ${code} missing`);
-      return toAuction(stored, new Date('2026-03-02T12:00:00.000Z'));
-    };
     const sfi = await read(FIXTURE_AUCTIONS.SFI_SECOND_ROUND_CURRENT);
     expect(sfi.currentRound?.label).toBe('2º Leilão');
     expect(sfi.currentMinimumPrice?.toFixed(2)).toBe('140000.00');

@@ -342,6 +342,13 @@ describe('SPEC-005: the named fixtures, with hand-written expected values (TS-04
     expect(inNeighbourhood.map((a) => activeAt(a, REFERENCE))).toEqual([false]);
   });
 
+  it('collected with no payment method and no expense rule: both [], never absent (BR-005-22)', () => {
+    const f = byCode(FIXTURE_AUCTIONS.COLLECTED_NO_LISTS);
+    expect(f.detailsCollectedAt).toEqual(REFERENCE);
+    expect([f.paymentMethods, f.expenseRules]).toEqual([[], []]);
+    expect(f.currentPhase?.paymentMethods).toEqual([]);
+  });
+
   it('details pending: nothing collected (AC-17, AC-18)', () => {
     const f = byCode(FIXTURE_AUCTIONS.DETAILS_PENDING);
     expect(f.detailsCollectedAt).toBeNull();

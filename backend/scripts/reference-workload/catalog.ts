@@ -70,10 +70,17 @@ export const FULL_CATALOG_SIZE = 35_000;
  * - `RN_NATAL_INACTIVE_NEIGHBOURHOOD`: Natal, "Bairro Inativo", unavailable: the only property of
  *   its neighbourhood, so Natal's neighbourhood list must not offer it (AC-15).
  *
+ * - `COLLECTED_NO_LISTS`: details collected and Caixa published no payment method and no expense
+ *   rule: both read [] ("none"), the contrast to the null ("unknown") of a pending property
+ *   (BR-005-22; AC-9, AC-17).
+ *
  * Deliberately not seeded:
  * - AC-13 (an SFI 2nd round ending today at 10h00, in results at 09h59 and gone at 10h00) needs
  *   the clock to cross a fixed instant; the seed's date is fixed when the stack is seeded, so no
  *   fixture can sit there on a later run. It is held with a fake clock (AR-24) below the stack.
+ * - AC-9's wording ("collected today with payment methods unknown") cannot be produced: a
+ *   collected property with no list reads [] (BR-005-22), so `RN_NATAL_PAYMENTS_UNKNOWN` is a
+ *   pending property.
  * - AC-1 to AC-6 and AC-21 are about access and routes, not data (any code works; an unknown one
  *   is made up by the spec).
  * - AC-14 (direct online sales last, paging without repeats) is held by the generated catalog,
@@ -94,6 +101,7 @@ export const FIXTURE_AUCTIONS = {
   UNAVAILABLE_30_DAYS: '9000000000041',
   PAST_ROUND: '9000000000042',
   RN_NATAL_INACTIVE_NEIGHBOURHOOD: '9000000000043',
+  COLLECTED_NO_LISTS: '9000000000051',
 } as const;
 
 /** A seeded auction as written to the `auctions` collection (the importer's shape). */
@@ -833,6 +841,24 @@ export function fixtureAuctions(reference: Date): SeededAuction[] {
       detailsCollectedAt: new Date(reference.getTime() - 25 * DAY_MS),
       listSeenAt: new Date(reference.getTime() - 5 * DAY_MS),
       available: false,
+    },
+    {
+      // BR-005-22: collected, with an empty list of each: "none published", not "unknown".
+      code: FIXTURE_AUCTIONS.COLLECTED_NO_LISTS,
+      kind: 'Casa',
+      neighborhood: 'Bairro 8',
+      city: 'Niterói',
+      state: 'RJ',
+      zipcode: '24000-000',
+      modality: PhaseModality.DIRECT_ONLINE_SALES,
+      appraisal: '160000.00',
+      listPrice: '100000.00',
+      rounds: [{ label: 'Venda Direta', minimumPrice: new Decimal('100000.00'), date: null }],
+      paymentMethods: [],
+      occupancy: 'OCCUPIED',
+      expenseRules: [],
+      detailsCollectedAt: reference,
+      listSeenAt: reference,
     },
   ];
   return specs.map((spec) => fixtureAuction(spec, reference));

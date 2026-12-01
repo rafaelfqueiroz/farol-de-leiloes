@@ -53,4 +53,6 @@ export const FIXTURE_AUCTIONS = {
   PAST_ROUND: '9000000000042',
   /** AC-15: the only property of Natal's "Bairro Inativo", unavailable. */
   RN_NATAL_INACTIVE_NEIGHBOURHOOD: '9000000000043',
+  /** AC-9, AC-17: collected, with no payment method and no expense rule published ([]). */
+  COLLECTED_NO_LISTS: '9000000000051',
 } as const;
