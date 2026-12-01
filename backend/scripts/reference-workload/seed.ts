@@ -91,9 +91,11 @@ export async function seedReferenceWorkload(options: SeedOptions): Promise<SeedR
   }
 }
 
-/** The detail fields the importer sets only once an auction's details are collected. */
+/**
+ * The detail fields the importer sets only once an auction's details are collected. Not
+ * `propertyType`: the list writes it on insert, so a pending property keeps it (BR-004-15).
+ */
 const DETAIL_KEYS = [
-  'propertyType',
   'occupancy',
   'paymentMethods',
   'expenseRules',

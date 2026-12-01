@@ -458,11 +458,12 @@ function generatedAuction(
     updatedAt: reference,
     listSeenAt: reference,
     detailsCollectedAt: null,
+    // The list applier writes the type on insert (BR-004-15), so a pending property has it.
+    propertyType: kind,
   };
   if (!collected) return auction;
 
   auction.detailsCollectedAt = new Date(reference.getTime() - collectedDaysAgo * DAY_MS);
-  auction.propertyType = kind;
   // About one in five collected properties does not say whether it is occupied (null, BR-004-15).
   auction.occupancy = occupancyRoll < 0.2 ? null : occupancyRoll < 0.6 ? 'OCCUPIED' : 'UNOCCUPIED';
   auction.paymentMethods = paymentMethods ?? [];
@@ -511,8 +512,6 @@ interface FixtureSpec {
   photos?: number;
   documents?: 'edital' | 'edital+matricula';
   description?: string;
-  /** Written even while the details are pending (the list's description gives it). */
-  propertyType?: string;
 }
 
 function fixtureAuction(spec: FixtureSpec, reference: Date): SeededAuction {
@@ -544,8 +543,9 @@ function fixtureAuction(spec: FixtureSpec, reference: Date): SeededAuction {
     updatedAt: spec.listSeenAt,
     listSeenAt: spec.listSeenAt,
     detailsCollectedAt: spec.detailsCollectedAt ?? null,
+    // As on a generated property: the list writes the type, collected or not (BR-004-15).
+    propertyType: spec.kind,
   };
-  if (spec.propertyType !== undefined) auction.propertyType = spec.propertyType;
   if (spec.occupancy !== undefined) auction.occupancy = spec.occupancy;
   if (spec.rounds !== undefined) auction.rounds = spec.rounds.map(toStoredRound);
   if (spec.paymentMethods !== undefined) auction.paymentMethods = spec.paymentMethods;
@@ -591,7 +591,6 @@ export function fixtureAuctions(reference: Date): SeededAuction[] {
       rounds: [{ label: '1º Leilão', minimumPrice: new Decimal('180000.00'), date: tenAm }],
       paymentMethods: [PaymentMethod.OWN_RESOURCES, PaymentMethod.FINANCING],
       occupancy: 'UNOCCUPIED',
-      propertyType: 'Casa',
       expenseRules: rules,
       detailsCollectedAt: reference,
       listSeenAt: reference,
@@ -612,7 +611,6 @@ export function fixtureAuctions(reference: Date): SeededAuction[] {
       ],
       paymentMethods: fgtsFinancing,
       occupancy: 'UNOCCUPIED',
-      propertyType: 'Casa',
       expenseRules: rules,
       detailsCollectedAt: reference,
       listSeenAt: reference,
@@ -633,7 +631,6 @@ export function fixtureAuctions(reference: Date): SeededAuction[] {
       rounds: [{ label: 'Licitação', minimumPrice: new Decimal('130000.00'), date: at(20, 14) }],
       paymentMethods: [PaymentMethod.FGTS],
       occupancy: 'OCCUPIED',
-      propertyType: 'Casa',
       expenseRules: rules,
       detailsCollectedAt: reference,
       listSeenAt: reference,
@@ -648,8 +645,6 @@ export function fixtureAuctions(reference: Date): SeededAuction[] {
       modality: PhaseModality.DIRECT_ONLINE_SALES,
       appraisal: '200000.00',
       listPrice: '110000.00',
-      occupancy: 'UNOCCUPIED',
-      propertyType: 'Casa',
       listSeenAt: reference,
     },
     {
@@ -664,7 +659,6 @@ export function fixtureAuctions(reference: Date): SeededAuction[] {
       rounds: [{ label: 'Licitação', minimumPrice: new Decimal('140000.00'), date: at(30) }],
       paymentMethods: fgtsFinancing,
       occupancy: null,
-      propertyType: 'Casa',
       expenseRules: rules,
       detailsCollectedAt: reference,
       listSeenAt: reference,
@@ -688,7 +682,6 @@ export function fixtureAuctions(reference: Date): SeededAuction[] {
       ],
       paymentMethods: [PaymentMethod.OWN_RESOURCES, PaymentMethod.FINANCING],
       occupancy: 'OCCUPIED',
-      propertyType: 'Apartamento',
       expenseRules: rules,
       detailsCollectedAt: reference,
       listSeenAt: reference,
@@ -721,7 +714,6 @@ export function fixtureAuctions(reference: Date): SeededAuction[] {
       rounds: [{ label: 'Licitação', minimumPrice: new Decimal('90000.00'), date: at(-45) }],
       paymentMethods: [PaymentMethod.OWN_RESOURCES],
       occupancy: 'UNOCCUPIED',
-      propertyType: 'Casa',
       expenseRules: rules,
       detailsCollectedAt: new Date(reference.getTime() - 40 * DAY_MS),
       listSeenAt: new Date(reference.getTime() - 30 * DAY_MS),

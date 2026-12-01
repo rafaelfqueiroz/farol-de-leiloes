@@ -26,7 +26,7 @@ describe('BR-003-08: the reference catalog', () => {
 
   it('carries the fixtures first, then exactly `size` generated auctions with unique codes', () => {
     const auctions = catalog(500);
-    const fixtures = Object.keys(FIXTURE_AUCTIONS).length;
+    const fixtures = FIXTURE_COUNT;
     expect(auctions).toHaveLength(500 + fixtures);
     expect(auctions[0]?.code).toBe(FIXTURE_AUCTIONS.BRASILIA_TEN_AM);
     expect(new Set(auctions.map((auction) => auction.code)).size).toBe(500 + fixtures);
@@ -121,9 +121,18 @@ describe('SPEC-005: the fields the generated auctions carry', () => {
       expect(auction.currentPhase?.paymentMethods).toBeUndefined();
       expect(auction.expenseRules).toBeUndefined();
       expect(auction.rounds).toBeUndefined();
-      expect(auction.propertyType).toBeUndefined();
       expect(auction.occupancy).toBeUndefined();
       expect(auction.photos).toBeUndefined();
+    }
+  });
+
+  it('gives every pending property, fixtures included, the type the list wrote and no occupancy (BR-004-15, BR-005-22)', () => {
+    // The list applier writes propertyType on insert; only the detail collection writes occupancy.
+    const pendingAll = catalog(300).filter((auction) => auction.detailsCollectedAt === null);
+    expect(pendingAll.length).toBeGreaterThan(3);
+    for (const auction of pendingAll) {
+      expect(auction.propertyType, auction.code).toEqual(expect.any(String));
+      expect(auction.occupancy ?? null, auction.code).toBeNull();
     }
   });
 
@@ -249,7 +258,7 @@ describe('SPEC-005: the named fixtures, with hand-written expected values (TS-04
     expect(f.detailsCollectedAt).toBeNull();
     expect(f.paymentMethods).toBeUndefined();
     expect(f.occupancy).toBeUndefined();
-    expect(f.propertyType).toBeUndefined();
+    expect(f.propertyType).toBe('Casa');
     expect(f.expenseRules).toBeUndefined();
     expect(f.rounds).toBeUndefined();
     expect(f.photos).toBeUndefined();
