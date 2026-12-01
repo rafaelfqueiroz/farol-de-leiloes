@@ -6,17 +6,26 @@ import businessConfig from '../../config/business.config.js';
 import type { AppConfigService } from '../../config/env.js';
 
 /**
- * SPEC-005 BR-005-28 (PRD D-65), SPEC-004 BR-004-22 (SC-04, SC-18): any signed-in account may open
- * a matrícula, and each call signs a URL for a private file, so every account has its own limit per
- * window, configurable (MATRICULA_LINK_RATE_LIMIT requests in MATRICULA_LINK_RATE_WINDOW_MINUTES,
- * default 60 an hour, AR-43). It is per ACCOUNT, not per address: behind the BFF every visitor
- * shares one address, and one account must not spend another's share. The counter is in memory, per
- * process (hosting #40: one instance, so the limit is exact; it multiplies with the instances).
+ * SPEC-005 BR-005-28 (PRD D-65), SPEC-004 BR-004-22 (SC-04, SC-18): any signed-in account with a
+ * confirmed e-mail may open a matrícula, and each call signs a URL for a private file, so two limits
+ * apply and a request is refused when either is spent:
+ *  - `default`: per ACCOUNT, MATRICULA_LINK_RATE_LIMIT requests in MATRICULA_LINK_RATE_WINDOW_MINUTES
+ *    (60 an hour by default, AR-43), so one account cannot spend another's share;
+ *  - `origin`: per client ADDRESS, MATRICULA_LINK_ORIGIN_RATE_LIMIT in
+ *    MATRICULA_LINK_ORIGIN_RATE_WINDOW_MINUTES (60 an hour by default), whatever the accounts behind
+ *    it: many accounts from one address cannot multiply the allowance. The address is `req.ip`, the
+ *    real client behind Caddy and the BFF because of TRUST_PROXY_HOPS (app.setup.ts), which the BFF
+ *    feeds with a validated X-Forwarded-For.
+ * The counters are in memory, per process (hosting #40: one instance, so the limits are exact; they
+ * multiply with the instances).
  *
- * AuctionsModule imports this one throttler module; the public search routes take the stock guard
- * and override the `default` limit with `@Throttle` (search-rate-limit.ts), so this module's limit
- * is the matrícula link's alone.
+ * AuctionsModule imports this one throttler module; the public search routes take the stock guard,
+ * override the `default` limit with `@Throttle` and opt out of `origin` with
+ * `@SkipThrottle({ origin: true })` (search-rate-limit.ts), so their limits are the search's alone.
  */
+/** The name of the per-address throttler; the search routes skip it. */
+export const ORIGIN_THROTTLER = 'origin';
+
 export function auctionDocumentsThrottlerOptions(
   config: ConfigType<typeof businessConfig>,
   isTest: boolean,
@@ -27,6 +36,11 @@ export function auctionDocumentsThrottlerOptions(
         name: 'default',
         limit: config.matriculaLink.rateLimit,
         ttl: config.matriculaLink.rateWindowMinutes * 60 * 1000,
+      },
+      {
+        name: ORIGIN_THROTTLER,
+        limit: config.matriculaLink.originRateLimit,
+        ttl: config.matriculaLink.originRateWindowMinutes * 60 * 1000,
       },
     ],
     skipIf: () => isTest, // the limit has its own spec that runs with another NODE_ENV
@@ -41,8 +55,9 @@ export const AuctionDocumentsThrottlerModule = ThrottlerModule.forRootAsync({
 });
 
 /**
- * The throttler keyed by the authenticated account. With no authenticated user it fails closed
- * (SC-07, 401) rather than sharing one address-wide counter.
+ * The throttler keyed by the authenticated account (`default`) and by the client address
+ * (`origin`). With no authenticated user it fails closed (SC-07, 401) rather than sharing one
+ * address-wide counter.
  */
 @Injectable()
 export class MatriculaLinkThrottlerGuard extends ThrottlerGuard {
@@ -52,12 +67,20 @@ export class MatriculaLinkThrottlerGuard extends ThrottlerGuard {
     return Promise.resolve(`account:${user.userId}`);
   }
 
-  /** One counter per account for the matrícula link (the default key adds the handler). */
-  protected override generateKey(
-    _context: ExecutionContext,
-    tracker: string,
-    name: string,
-  ): string {
+  /**
+   * One counter per account and one per address for the matrícula link (the default key adds the
+   * handler). The address key is built from the request, whatever the tracker says.
+   */
+  protected override generateKey(context: ExecutionContext, tracker: string, name: string): string {
+    if (name === ORIGIN_THROTTLER) {
+      const req = context.switchToHttp().getRequest<{ ip?: string }>();
+      return `matricula-link-${name}-${normaliseAddress(req.ip)}`;
+    }
     return `matricula-link-${name}-${tracker}`;
   }
+}
+
+/** `::ffff:203.0.113.7` and `203.0.113.7` are one client; no address counts as one shared bucket. */
+export function normaliseAddress(ip: string | undefined): string {
+  return (ip ?? 'unknown').replace(/^::ffff:/i, '').toLowerCase();
 }

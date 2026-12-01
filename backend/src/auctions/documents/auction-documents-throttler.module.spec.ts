@@ -6,6 +6,7 @@ import { testBusinessConfig } from '../../../test/support/test-env.js';
 import {
   auctionDocumentsThrottlerOptions,
   MatriculaLinkThrottlerGuard,
+  normaliseAddress,
 } from './auction-documents-throttler.module.js';
 
 /** getTracker is protected and reads only the request; the guard's collaborators are not used. */
@@ -39,16 +40,52 @@ describe('the matrícula link throttler options (AR-43)', () => {
       testBusinessConfig({
         MATRICULA_LINK_RATE_LIMIT: '5',
         MATRICULA_LINK_RATE_WINDOW_MINUTES: '2',
+        MATRICULA_LINK_ORIGIN_RATE_LIMIT: '7',
+        MATRICULA_LINK_ORIGIN_RATE_WINDOW_MINUTES: '3',
       }),
       false,
     );
 
-    expect(defaults).toMatchObject({ throttlers: [{ limit: 60, ttl: 60 * 60 * 1000 }] });
-    expect(custom).toMatchObject({ throttlers: [{ limit: 5, ttl: 2 * 60 * 1000 }] });
+    expect(defaults).toMatchObject({
+      throttlers: [
+        { name: 'default', limit: 60, ttl: 60 * 60 * 1000 },
+        { name: 'origin', limit: 60, ttl: 60 * 60 * 1000 },
+      ],
+    });
+    expect(custom).toMatchObject({
+      throttlers: [
+        { name: 'default', limit: 5, ttl: 2 * 60 * 1000 },
+        { name: 'origin', limit: 7, ttl: 3 * 60 * 1000 },
+      ],
+    });
   });
 
   it('is switched off only in tests', () => {
     expect(skipIf(auctionDocumentsThrottlerOptions(testBusinessConfig(), true))).toBe(true);
     expect(skipIf(auctionDocumentsThrottlerOptions(testBusinessConfig(), false))).toBe(false);
+  });
+});
+
+describe('the per-address counter key (SC-04)', () => {
+  const key = (ip: string | undefined, name: string) =>
+    new (
+      MatriculaLinkThrottlerGuard as unknown as new () => {
+        generateKey(c: unknown, t: string, n: string): string;
+      }
+    )().generateKey({ switchToHttp: () => ({ getRequest: () => ({ ip }) }) }, 'account:u1', name);
+
+  it('keys the origin throttler by the normalised address, not by the account', () => {
+    expect(key('::ffff:203.0.113.7', 'origin')).toBe('matricula-link-origin-203.0.113.7');
+    expect(key('203.0.113.7', 'origin')).toBe(key('::ffff:203.0.113.7', 'origin'));
+    expect(key(undefined, 'origin')).toBe('matricula-link-origin-unknown');
+  });
+
+  it('keeps the per-account key for the default throttler', () => {
+    expect(key('203.0.113.7', 'default')).toBe('matricula-link-default-account:u1');
+  });
+
+  it('normalises IPv4-mapped and upper-case addresses', () => {
+    expect(normaliseAddress('::FFFF:10.0.0.1')).toBe('10.0.0.1');
+    expect(normaliseAddress('2001:DB8::1')).toBe('2001:db8::1');
   });
 });

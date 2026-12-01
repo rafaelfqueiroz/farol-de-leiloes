@@ -94,6 +94,8 @@ readonly ENTRIES=(
   "REFUND_WINDOW_DAYS           variable  backend  optional"
   "MATRICULA_LINK_RATE_LIMIT    variable  backend  optional"
   "MATRICULA_LINK_RATE_WINDOW_MINUTES variable backend optional"
+  "MATRICULA_LINK_ORIGIN_RATE_LIMIT variable backend optional"
+  "MATRICULA_LINK_ORIGIN_RATE_WINDOW_MINUTES variable backend optional"
   "AI_SEARCH_RATE_LIMIT         variable  backend  optional"
   "AI_SEARCH_RATE_WINDOW_MINUTES variable  backend  optional"
   "AI_SEARCH_MAX_LENGTH         variable  backend  optional"

@@ -227,6 +227,10 @@ export const envSchema = z
     // (MATRICULA_LINK_RATE_WINDOW_MINUTES). 60 an hour is far above reading a few properties.
     MATRICULA_LINK_RATE_LIMIT: positiveInt.default(60),
     MATRICULA_LINK_RATE_WINDOW_MINUTES: positiveInt.default(60),
+    // The same route, per client address (SPEC-005 BR-005-28, D-65, SC-04): links one address may
+    // ask for in each window of this many minutes, whatever the accounts behind it.
+    MATRICULA_LINK_ORIGIN_RATE_LIMIT: positiveInt.default(60),
+    MATRICULA_LINK_ORIGIN_RATE_WINDOW_MINUTES: positiveInt.default(60),
     // #220, PRD D-64, SPEC-006 BR-006-11 (SC-04): natural-language search calls a paid model, so each
     // account may make this many requests (AI_SEARCH_RATE_LIMIT) in each window of this many
     // minutes (AI_SEARCH_RATE_WINDOW_MINUTES). 30 an hour is far above a person refining a search by

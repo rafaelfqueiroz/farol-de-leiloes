@@ -40,7 +40,7 @@ jobs:
       matrix:
         include:
           - package: backend
-            build-args: ''
+            build-args: ""
           - package: frontend
             # Public values only (SC-16): NEXT_PUBLIC_* is inlined into the browser bundle.
             build-args: |
@@ -151,6 +151,8 @@ jobs:
           REFUND_WINDOW_DAYS: ${{ vars.REFUND_WINDOW_DAYS }}
           MATRICULA_LINK_RATE_LIMIT: ${{ vars.MATRICULA_LINK_RATE_LIMIT }}
           MATRICULA_LINK_RATE_WINDOW_MINUTES: ${{ vars.MATRICULA_LINK_RATE_WINDOW_MINUTES }}
+          MATRICULA_LINK_ORIGIN_RATE_LIMIT: ${{ vars.MATRICULA_LINK_ORIGIN_RATE_LIMIT }}
+          MATRICULA_LINK_ORIGIN_RATE_WINDOW_MINUTES: ${{ vars.MATRICULA_LINK_ORIGIN_RATE_WINDOW_MINUTES }}
           AI_SEARCH_RATE_LIMIT: ${{ vars.AI_SEARCH_RATE_LIMIT }}
           AI_SEARCH_RATE_WINDOW_MINUTES: ${{ vars.AI_SEARCH_RATE_WINDOW_MINUTES }}
           AI_SEARCH_MAX_LENGTH: ${{ vars.AI_SEARCH_MAX_LENGTH }}
