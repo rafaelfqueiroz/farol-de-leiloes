@@ -500,6 +500,12 @@ export interface AppShellProps {
    * gets it; the shell knows nothing about what the banner says (a `ShellBanner`).
    */
   banner?: ReactNode;
+  /**
+   * A notice about the platform itself, for every visitor (SPEC-003 BR-003-03, #3): inside
+   * `<main>`, above the page, so "Pular para o conteúdo" does not skip it. It renders its own
+   * width and gutters, and nothing at all when it has nothing to say.
+   */
+  notice?: ReactNode;
 }
 
 /**
@@ -507,7 +513,7 @@ export interface AppShellProps {
  * sidebar / rail / drawer navigation and the single `<main>`. Signed out it is the guest top bar
  * (logo, theme, "Entrar") with no navigation.
  */
-export default function AppShell({ children, banner }: AppShellProps) {
+export default function AppShell({ children, banner, notice }: AppShellProps) {
   const t = useTranslations('patterns.appShell');
   const theme = useTheme();
   const router = useRouter();
@@ -711,6 +717,7 @@ export default function AppShell({ children, banner }: AppShellProps) {
         <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
           {status === 'member' && !signingOut ? banner : null}
           <Box component="main" id={MAIN_CONTENT_ID} tabIndex={-1} sx={{ flex: 1, minWidth: 0 }}>
+            {notice}
             {signingOut ? null : children}
           </Box>
           {/* BR-010-02: the legal links end every page in the shell, at the end of the content */}

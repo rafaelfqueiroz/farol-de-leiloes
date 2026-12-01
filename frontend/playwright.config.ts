@@ -8,6 +8,17 @@ const CI = Boolean(process.env.CI);
 
 // The specs that run per viewport; the time-zone check runs only in its own projects.
 const TIME_ZONE_SPECS = /brasilia-time\.spec\.ts/;
+// SPEC-003 BR-003-03: an announced window puts a notice on every shell page, so the specs that
+// announce one run alone, after all the others, one viewport at a time.
+const MAINTENANCE_SPECS = /maintenance-journey\.spec\.ts/;
+const DESKTOP = { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } };
+const PHONE_360 = {
+  ...devices['Desktop Chrome'],
+  viewport: { width: 360, height: 740 },
+  isMobile: true,
+  hasTouch: true,
+  deviceScaleFactor: 2,
+};
 
 export default defineConfig({
   testDir: './e2e',
@@ -29,22 +40,8 @@ export default defineConfig({
   },
   projects: [
     // TS-23 / BR-003-12: every page on a desktop viewport and a 360 px phone.
-    {
-      name: 'desktop',
-      testIgnore: TIME_ZONE_SPECS,
-      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
-    },
-    {
-      name: 'phone-360',
-      testIgnore: TIME_ZONE_SPECS,
-      use: {
-        ...devices['Desktop Chrome'],
-        viewport: { width: 360, height: 740 },
-        isMobile: true,
-        hasTouch: true,
-        deviceScaleFactor: 2,
-      },
-    },
+    { name: 'desktop', testIgnore: [TIME_ZONE_SPECS, MAINTENANCE_SPECS], use: DESKTOP },
+    { name: 'phone-360', testIgnore: [TIME_ZONE_SPECS, MAINTENANCE_SPECS], use: PHONE_360 },
     // BR-003-23: the property page shows Brasília time whatever the browser's zone.
     {
       name: 'tz-manaus',
@@ -55,6 +52,18 @@ export default defineConfig({
       name: 'tz-lisbon',
       testMatch: TIME_ZONE_SPECS,
       use: { ...devices['Desktop Chrome'], timezoneId: 'Europe/Lisbon' },
+    },
+    {
+      name: 'maintenance-desktop',
+      testMatch: MAINTENANCE_SPECS,
+      dependencies: ['desktop', 'phone-360', 'tz-manaus', 'tz-lisbon'],
+      use: DESKTOP,
+    },
+    {
+      name: 'maintenance-phone-360',
+      testMatch: MAINTENANCE_SPECS,
+      dependencies: ['maintenance-desktop'],
+      use: PHONE_360,
     },
   ],
 });

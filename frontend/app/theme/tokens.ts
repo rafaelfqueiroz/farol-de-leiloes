@@ -75,7 +75,8 @@ export function colorToken(name: ColorTokenName, scheme: SchemeName): string {
 
 // DS-08: the contrast promises. Text tokens -> grounds they are used on, checked at 4.5:1.
 export const textPairs: Partial<Record<ColorTokenName, readonly ColorTokenName[]>> = {
-  ink: ['bg', 'surface', 'surface-raised', 'surface-muted'],
+  // `info-soft` and `warning-soft`: the body of the maintenance notice (#3)
+  ink: ['bg', 'surface', 'surface-raised', 'surface-muted', 'info-soft', 'warning-soft'],
   'ink-muted': ['bg', 'surface', 'surface-raised'],
   primary: ['bg', 'surface', 'primary-soft'],
   'on-primary': ['primary', 'primary-hover'],

@@ -1,0 +1,528 @@
+import { act, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { theme } from '@/app/theme/theme';
+import type { MaintenanceSnapshot } from '@/lib/maintenance';
+import { maintenanceSnapshot, maintenanceWindow, OVERNIGHT } from '@/test/maintenance-fixtures';
+import { axe, renderWithProviders } from '@/test/render';
+import MaintenanceBanner from './MaintenanceBanner';
+import { DISMISSED_STORAGE_KEY } from './use-dismissed-windows';
+
+// SPEC-003 BR-003-03, BR-003-15, BR-003-23 (#3, approved frame DS-30). The network is the only
+// fake (TS-03): `fetch` is what the BFF answers.
+const fetchMock = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>();
+const answer = (snapshot: MaintenanceSnapshot) => Promise.resolve(Response.json(snapshot));
+const never = () => new Promise<Response>(() => undefined);
+
+let visibility: DocumentVisibilityState = 'visible';
+
+beforeEach(() => {
+  fetchMock.mockReset().mockImplementation(never);
+  vi.stubGlobal('fetch', fetchMock);
+  window.sessionStorage.clear();
+  visibility = 'visible';
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const render = (
+  initial: MaintenanceSnapshot | null | undefined,
+  scheme: 'light' | 'dark' = 'light',
+) => renderWithProviders(<MaintenanceBanner initial={initial} />, { scheme });
+
+const notice = () => screen.getByRole('status');
+/** The notice's words, one entry per line of the screen. */
+const text = () => (notice().textContent ?? '').replace(/\s+/g, ' ').trim();
+const CLOSE = { name: 'Fechar aviso de manutenção' };
+const closeButton = () => screen.getByRole('button', CLOSE);
+const noCloseButton = () => screen.queryByRole('button', CLOSE);
+const showButton = () => screen.getByRole('button', { name: 'Ver aviso' });
+
+const inProgress = maintenanceWindow({ inProgress: true });
+// 21/11/2026 03:00 in Brasília, in the middle of that window
+const DURING = '2026-11-21T06:00:00.000Z';
+
+describe('MaintenanceBanner — wording', () => {
+  it('announces one window as scheduled, with start, end and the Brasília zone', () => {
+    render(maintenanceSnapshot([maintenanceWindow()]));
+
+    expect(text()).toBe(
+      'Manutenção programada' +
+        'sáb., 21/11/2026 das 02:00 às 04:00 (horário de Brasília). ' +
+        'O sistema pode ficar indisponível neste período.',
+    );
+    expect(notice()).toHaveClass('MuiAlert-colorInfo');
+    expect(closeButton()).toBeInTheDocument();
+  });
+
+  it('shows both dates of a window that crosses midnight', () => {
+    render(maintenanceSnapshot([OVERNIGHT]));
+
+    expect(text()).toBe(
+      'Manutenção programada' +
+        'De sáb., 05/12/2026, 23:00 até dom., 06/12/2026, 01:00 (horário de Brasília). ' +
+        'O sistema pode ficar indisponível neste período.',
+    );
+  });
+
+  it('calls a window announced with less than 48 h notice "prevista" (BR-003-03)', () => {
+    render(maintenanceSnapshot([maintenanceWindow({ announcedInTime: false })]));
+
+    expect(screen.getByText('Manutenção prevista')).toBeInTheDocument();
+    expect(text()).not.toContain('programada');
+  });
+
+  it('lists several windows in one notice, in the order given (soonest first)', () => {
+    render(maintenanceSnapshot([maintenanceWindow(), OVERNIGHT]));
+
+    expect(screen.getByText('Manutenções programadas')).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'sáb., 21/11/2026 das 02:00 às 04:00 (horário de Brasília).',
+      'sáb., 05/12/2026, 23:00 até dom., 06/12/2026, 01:00 (horário de Brasília).',
+    ]);
+    expect(text()).toContain('O sistema pode ficar indisponível nesses períodos.');
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+  });
+
+  it('does not call a list "programadas" when one of them had short notice (BR-003-03)', () => {
+    render(maintenanceSnapshot([maintenanceWindow(), { ...OVERNIGHT, announcedInTime: false }]));
+
+    expect(screen.getByText('Manutenções previstas')).toBeInTheDocument();
+    expect(text()).not.toContain('programada');
+  });
+
+  it('warns while a window is under way, with its expected end and no close button', () => {
+    render(maintenanceSnapshot([inProgress], DURING));
+
+    expect(text()).toBe(
+      'Manutenção em andamento' +
+        'Previsão de término: 04:00 (horário de Brasília). ' +
+        'O sistema pode ficar indisponível até lá.',
+    );
+    expect(notice()).toHaveClass('MuiAlert-colorWarning');
+    expect(noCloseButton()).not.toBeInTheDocument();
+  });
+
+  it('gives the date of the expected end when it is not today in Brasília', () => {
+    // 05/12/2026 23:30 in Brasília; the end is at 01:00 the next day
+    render(maintenanceSnapshot([{ ...OVERNIGHT, inProgress: true }], '2026-12-06T02:30:00.000Z'));
+
+    expect(text()).toContain('Previsão de término: dom., 06/12/2026, 01:00 (horário de Brasília).');
+  });
+
+  it('uses the latest end of overlapping windows under way', () => {
+    const longer = maintenanceWindow({
+      id: '64b7f0000000000000000a03',
+      endsAt: '2026-11-21T08:00:00.000Z',
+      inProgress: true,
+    });
+    render(maintenanceSnapshot([inProgress, longer], DURING));
+
+    expect(text()).toContain('Previsão de término: 05:00 (horário de Brasília).');
+  });
+
+  it.each([
+    [[OVERNIGHT], 'Próxima manutenção:'],
+    [[OVERNIGHT, maintenanceWindow({ id: '64b7f0000000000000000a04' })], 'Próximas manutenções:'],
+  ])('lists what comes next under the window in progress (%#)', (upcoming, lead) => {
+    render(maintenanceSnapshot([inProgress, ...upcoming], DURING));
+
+    expect(screen.getByText('Manutenção em andamento')).toBeInTheDocument();
+    expect(screen.getByText(lead)).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(upcoming.length);
+    expect(noCloseButton()).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['nothing was read', null],
+    ['there is no window', maintenanceSnapshot([])],
+  ])('renders nothing at all when %s', (_label, initial) => {
+    const { container } = render(initial);
+
+    // no element, so no space is reserved
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('MaintenanceBanner — accessibility (TS-19, DS-22)', () => {
+  it.each(['light', 'dark'] as const)('passes axe in every state (%s)', async (scheme) => {
+    const user = userEvent.setup();
+    const states: MaintenanceSnapshot[] = [
+      maintenanceSnapshot([maintenanceWindow()]),
+      maintenanceSnapshot([maintenanceWindow(), OVERNIGHT]),
+      maintenanceSnapshot([inProgress, OVERNIGHT], DURING),
+    ];
+    for (const state of states) {
+      const view = render(state, scheme);
+      expect(await axe(view.container)).toHaveNoViolations();
+      view.unmount();
+    }
+
+    const { container } = render(maintenanceSnapshot([maintenanceWindow()]), scheme);
+    await user.click(closeButton());
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+// Approved frame (DS-30, #3). jsdom resolves no `var()`, so what is asserted is which theme token
+// each part takes; the tokens' values and contrast in each scheme are DS-08's test.
+
+/** The value a property ends with in the CSS emitted for the element's own class: jsdom's computed
+ * style drops a margin written as `calc(var(...))`. */
+function declared(element: HTMLElement, property: string): string | undefined {
+  const own = [...element.classList].find((name) => name.startsWith('css-'));
+  const css = [...document.querySelectorAll('style')].map((style) => style.textContent).join('');
+  const rules = css.match(new RegExp(`\\.${own}\\{[^}]*\\}`, 'g')) ?? [];
+  const values = rules.join('').matchAll(new RegExp(`[{;]${property}:([^;}]+)`, 'g'));
+  return [...values].at(-1)?.[1];
+}
+
+describe('MaintenanceBanner — the approved look', () => {
+  const token = (name: string) => expect.stringMatching(`var\\(--mui-palette-${name}[,)]`);
+
+  it.each([
+    ['light', 'info', maintenanceSnapshot([maintenanceWindow()]), 'Manutenção programada'],
+    ['dark', 'info', maintenanceSnapshot([maintenanceWindow()]), 'Manutenção programada'],
+    ['light', 'warning', maintenanceSnapshot([inProgress], DURING), 'Manutenção em andamento'],
+    ['dark', 'warning', maintenanceSnapshot([inProgress], DURING), 'Manutenção em andamento'],
+  ] as const)('takes the frame styles (%s, %s)', (scheme, severity, state, heading) => {
+    render(state, scheme);
+    const box = getComputedStyle(notice());
+    // the first child of an Alert is its icon
+    const icon = getComputedStyle(notice().firstElementChild as HTMLElement);
+    const titleElement = screen.getByText(heading);
+    const title = getComputedStyle(titleElement);
+
+    expect({
+      background: box.backgroundColor,
+      text: box.color,
+      radius: box.borderRadius,
+      icon: icon.color,
+      iconOpacity: icon.opacity,
+      titleSize: title.fontSize,
+      titleWeight: title.fontWeight,
+      titleAbove: declared(titleElement, 'margin-top'),
+      titleGap: declared(titleElement, 'margin-bottom'),
+    }).toEqual({
+      background: token(`${severity}-soft`),
+      text: token('text-primary'),
+      radius: `${theme.shape.panelRadius}px`,
+      icon: token(`${severity}-main`),
+      iconOpacity: '1',
+      titleSize: theme.typography.h6.fontSize,
+      titleWeight: '600',
+      titleAbove: '0',
+      // 2px: a quarter of the 8px unit
+      titleGap: expect.stringContaining('calc(0.25 * var(--mui-spacing'),
+    });
+  });
+});
+
+// DS-21: a check that finds a window under way takes the controls away; focus must not go with them.
+describe('MaintenanceBanner — focus when a window gets under way', () => {
+  const started = maintenanceSnapshot([inProgress], DURING);
+  // a minute before DURING, so that check is the first one due
+  const before = maintenanceSnapshot([maintenanceWindow()], '2026-11-21T05:59:00.000Z');
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const press = (button: HTMLElement) =>
+    act(() => {
+      button.focus();
+      button.click();
+    });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(before.checkedAt));
+    window.sessionStorage.setItem(DISMISSED_STORAGE_KEY, maintenanceWindow().id);
+    fetchMock.mockImplementation(() => answer(started));
+  });
+
+  const expectNoticeFocused = () => {
+    expect(screen.getByText('Manutenção em andamento')).toBeInTheDocument();
+    expect(noCloseButton()).not.toBeInTheDocument();
+    expect(notice()).toHaveFocus();
+    expect(notice()).toHaveAttribute('tabindex', '-1');
+  };
+
+  it('focuses the notice when the check lands together with "Ver aviso"', async () => {
+    render(before);
+
+    // one act: the check's answer and the press are rendered at once
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+      showButton().focus();
+      showButton().click();
+    });
+
+    expectNoticeFocused();
+  });
+
+  it('focuses the notice when the close button "Ver aviso" led to goes away', async () => {
+    render(before);
+    await press(showButton());
+    expect(closeButton()).toHaveFocus();
+
+    await pass(60_000);
+
+    expectNoticeFocused();
+  });
+
+  it('focuses the notice when "Ver aviso" itself goes away while focused', async () => {
+    render(before);
+    act(() => showButton().focus());
+
+    await pass(60_000);
+
+    expectNoticeFocused();
+  });
+
+  it('takes no focus from someone who had left the notice', async () => {
+    render(before);
+    act(() => {
+      showButton().focus();
+      showButton().blur();
+    });
+
+    await pass(60_000);
+
+    expect(screen.getByText('Manutenção em andamento')).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  });
+});
+
+describe('MaintenanceBanner — closing', () => {
+  it('leaves one line with "Ver aviso", moves focus to it, and reopens', async () => {
+    const user = userEvent.setup();
+    render(maintenanceSnapshot([maintenanceWindow()]));
+    expect(document.body).toHaveFocus();
+
+    await user.click(closeButton());
+
+    expect(text()).toBe('Manutenção programada para sáb., 21/11/2026.Ver aviso');
+    expect(showButton()).toHaveFocus();
+    expect(window.sessionStorage.getItem(DISMISSED_STORAGE_KEY)).toBe(maintenanceWindow().id);
+
+    await user.keyboard('{Enter}');
+
+    expect(screen.getByText('Manutenção programada')).toBeInTheDocument();
+    expect(closeButton()).toHaveFocus();
+    expect(window.sessionStorage.getItem(DISMISSED_STORAGE_KEY)).toBe('');
+  });
+
+  it.each([
+    [true, '2 manutenções programadas, a próxima em sáb., 21/11/2026.'],
+    [false, '2 manutenções previstas, a próxima em sáb., 21/11/2026.'],
+  ])('counts several closed windows (announced in time: %s)', async (announcedInTime, line) => {
+    const user = userEvent.setup();
+    render(maintenanceSnapshot([maintenanceWindow({ announcedInTime }), OVERNIGHT]));
+
+    await user.click(closeButton());
+
+    expect(text()).toBe(`${line}Ver aviso`);
+  });
+
+  it('says "prevista" on the closed line of a short-notice window', async () => {
+    const user = userEvent.setup();
+    render(maintenanceSnapshot([maintenanceWindow({ announcedInTime: false })]));
+
+    await user.click(closeButton());
+
+    expect(text()).toBe('Manutenção prevista para sáb., 21/11/2026.Ver aviso');
+  });
+
+  it('stays closed when the page is mounted again in the same session, without taking focus', () => {
+    window.sessionStorage.setItem(DISMISSED_STORAGE_KEY, maintenanceWindow().id);
+
+    render(maintenanceSnapshot([maintenanceWindow()]));
+
+    expect(showButton()).not.toHaveFocus();
+    expect(noCloseButton()).not.toBeInTheDocument();
+  });
+
+  it('opens again for a window that was not closed', () => {
+    window.sessionStorage.setItem(DISMISSED_STORAGE_KEY, maintenanceWindow().id);
+
+    render(maintenanceSnapshot([maintenanceWindow(), OVERNIGHT]));
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    expect(closeButton()).toBeInTheDocument();
+  });
+
+  it('shows a closed window in full once it is under way', () => {
+    window.sessionStorage.setItem(DISMISSED_STORAGE_KEY, inProgress.id);
+
+    render(maintenanceSnapshot([inProgress], DURING));
+
+    expect(screen.getByText('Manutenção em andamento')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ver aviso' })).not.toBeInTheDocument();
+  });
+
+  // last in this block: the in-memory fallback lives as long as the module
+  it('still closes and reopens when the storage is blocked', async () => {
+    const blocked = () => {
+      throw new DOMException('denied', 'SecurityError');
+    };
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
+    const user = userEvent.setup();
+    render(maintenanceSnapshot([maintenanceWindow()]));
+
+    await user.click(closeButton());
+    expect(showButton()).toBeInTheDocument();
+
+    await user.click(showButton());
+    expect(closeButton()).toBeInTheDocument();
+  });
+});
+
+describe('MaintenanceBanner — re-checking an open page', () => {
+  const NOW = new Date('2026-11-18T15:00:00.000Z');
+  const fresh = (windows = [maintenanceWindow()]) =>
+    maintenanceSnapshot(windows, NOW.toISOString());
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const see = (state: DocumentVisibilityState) =>
+    act(async () => {
+      visibility = state;
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+
+  it('asks the BFF once a minute and no more often', async () => {
+    fetchMock.mockImplementation(() => answer(fresh()));
+    render(fresh());
+
+    await pass(59_999);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await pass(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/maintenance/upcoming');
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ cache: 'no-store' });
+
+    await pass(60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('inserts a window found while the page is open, once', async () => {
+    fetchMock.mockImplementation(() => answer(fresh()));
+    render(fresh([]));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    await pass(60_000);
+    const inserted = notice();
+    await pass(60_000);
+
+    expect(notice()).toBe(inserted);
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(document.body).toHaveFocus();
+  });
+
+  it('takes the notice away when the window is gone', async () => {
+    fetchMock.mockImplementation(() => answer(fresh([])));
+    render(fresh());
+
+    await pass(60_000);
+
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['the network fails', () => Promise.reject(new TypeError('fetch failed'))],
+    [
+      'the BFF answers an error',
+      () => Promise.resolve(Response.json({ code: 'BACKEND_UNAVAILABLE' }, { status: 502 })),
+    ],
+    ['the body is not a snapshot', () => Promise.resolve(Response.json({ items: [] }))],
+    ['the body is not JSON', () => Promise.resolve(new Response('<html>'))],
+  ])('keeps what it shows when %s, and tries again', async (_label, failure) => {
+    fetchMock.mockImplementation(failure);
+    render(fresh());
+
+    await pass(60_000);
+    expect(screen.getByText('Manutenção programada')).toBeInTheDocument();
+
+    await pass(60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks nothing while hidden and checks when seen again after a minute', async () => {
+    fetchMock.mockImplementation(() => answer(fresh()));
+    render(fresh());
+
+    await see('hidden');
+    await pass(300_000);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await see('visible');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits out the minute when seen again early', async () => {
+    fetchMock.mockImplementation(() => answer(fresh()));
+    render(fresh());
+
+    await pass(20_000);
+    await see('hidden');
+    await pass(10_000);
+    await see('visible');
+    await pass(29_999);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await pass(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits a minute after the server could not read the windows', async () => {
+    fetchMock.mockImplementation(() => answer(fresh()));
+    render(null);
+
+    await pass(59_999);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await pass(1);
+    expect(notice()).toBeInTheDocument();
+  });
+
+  it('checks at once when nobody read them for the page', async () => {
+    fetchMock.mockImplementation(() => answer(fresh()));
+    render(undefined);
+
+    await pass(0);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(notice()).toBeInTheDocument();
+  });
+
+  it('checks at once when the snapshot is old, as one served from a cache is', async () => {
+    fetchMock.mockImplementation(() => answer(fresh([])));
+    render(maintenanceSnapshot([maintenanceWindow()], '2026-11-18T14:50:00.000Z'));
+
+    await pass(0);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('drops the request in flight and stops when it leaves the page', async () => {
+    const { unmount } = render(fresh());
+    await pass(60_000);
+    const signal = fetchMock.mock.calls[0]?.[1]?.signal;
+
+    unmount();
+    await pass(300_000);
+
+    expect(signal?.aborted).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

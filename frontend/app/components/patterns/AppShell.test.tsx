@@ -741,3 +741,46 @@ describe('AppShell — guest', () => {
     expect(screen.queryByRole('link', { name: 'Entrar' })).not.toBeInTheDocument();
   });
 });
+
+// SPEC-003 BR-003-03 (#3, approved frame DS-30): the platform notice is in the content column of
+// every shell page, inside <main>, so the skip link does not jump over it.
+describe('AppShell — the platform notice slot', () => {
+  const renderWithNotice = () =>
+    renderWithProviders(
+      <AppShell
+        banner={<div data-testid="account-banner" />}
+        notice={<div data-testid="platform-notice" />}
+      >
+        <h1>Conteúdo da página</h1>
+      </AppShell>,
+    );
+  const expectNoticeFirstInMain = () => {
+    const main = screen.getByRole('main');
+    expect(main).toHaveAttribute('id', MAIN_CONTENT_ID);
+    expect(main.firstElementChild).toBe(screen.getByTestId('platform-notice'));
+  };
+
+  it.each([DESKTOP, PHONE])('is the first thing in <main> for a member (%i px)', (width) => {
+    setViewport(width);
+    renderWithNotice();
+
+    expectNoticeFirstInMain();
+    // the account banner stays outside, before it
+    expect(screen.getByRole('main')).not.toContainElement(screen.getByTestId('account-banner'));
+  });
+
+  it('is shown to a guest', () => {
+    signOut();
+    setViewport(PHONE);
+    renderWithNotice();
+
+    expectNoticeFirstInMain();
+  });
+
+  it('is shown while the session is still being checked', () => {
+    env.setAuth({ user: null, loading: true, isAuthenticated: false, role: '', logout });
+    renderWithNotice();
+
+    expectNoticeFirstInMain();
+  });
+});

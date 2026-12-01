@@ -7,6 +7,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import ErrorOutlineOutlined from '@mui/icons-material/ErrorOutlineOutlined';
 import EmailVerificationBanner from '@/app/components/account/EmailVerificationBanner';
 import BillingBanner from '@/app/components/plans/BillingBanner';
+import MaintenanceBanner from '@/app/components/maintenance/MaintenanceBanner';
 import AppShell from '@/app/components/patterns/AppShell';
 import EmptyState from '@/app/components/patterns/EmptyState';
 import PageShell from '@/app/components/patterns/PageShell';
@@ -24,6 +25,8 @@ export default function NotFound() {
           <EmailVerificationBanner />
         </BillingBanner>
       }
+      // SPEC-003 BR-003-03: this page cannot read it on the server, so it checks once mounted
+      notice={<MaintenanceBanner />}
     >
       <PageShell width="reading">
         <EmptyState

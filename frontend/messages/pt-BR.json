@@ -1847,5 +1847,29 @@
       "title": "Não foi possível carregar as importações"
     },
     "dash": "—"
+  },
+  "maintenance": {
+    "banner": {
+      "title": {
+        "scheduled": "{count, plural, one {Manutenção programada} other {Manutenções programadas}}",
+        "expected": "{count, plural, one {Manutenção prevista} other {Manutenções previstas}}",
+        "inProgress": "Manutenção em andamento"
+      },
+      "day": "{weekday}., <date></date>",
+      "dayAndTime": "<day></day>, <time></time>",
+      "sameDay": "<day></day> das <from></from> às <to></to>.",
+      "acrossDays": "<start></start> até <end></end>.",
+      "single": "<window></window> O sistema pode ficar indisponível neste período.",
+      "singleAcrossDays": "De <window></window> O sistema pode ficar indisponível neste período.",
+      "unavailableMany": "O sistema pode ficar indisponível nesses períodos.",
+      "expectedEnd": "Previsão de término: <end></end>. O sistema pode ficar indisponível até lá.",
+      "next": "{count, plural, one {Próxima manutenção:} other {Próximas manutenções:}}",
+      "close": "Fechar aviso de manutenção",
+      "show": "Ver aviso",
+      "closed": {
+        "scheduled": "{count, plural, one {Manutenção programada para <day></day>.} other {# manutenções programadas, a próxima em <day></day>.}}",
+        "expected": "{count, plural, one {Manutenção prevista para <day></day>.} other {# manutenções previstas, a próxima em <day></day>.}}"
+      }
+    }
   }
 }
