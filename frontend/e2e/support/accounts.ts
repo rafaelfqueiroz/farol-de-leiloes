@@ -29,7 +29,7 @@ export const BRASILIA_TEN_AM_AUCTION = '9000000000001';
  * together. Dates are relative to the seed's reference date, i.e. the day the stack was seeded.
  */
 export const FIXTURE_AUCTIONS = {
-  /** AC-22: the published "26/01/2026 - 10h00" date, now a past round (no longer active). */
+  /** AC-22: the published "26/01/2026 - 10h00" date, now a typical active page (no round collected). */
   BRASILIA_TEN_AM: BRASILIA_TEN_AM_AUCTION,
   /** AC-7, AC-8, AC-10: Natal, Casa, FGTS + financing, unoccupied; photos, edital, matrícula. */
   RN_NATAL_FGTS_FINANCING: '9000000000011',
@@ -45,4 +45,6 @@ export const FIXTURE_AUCTIONS = {
   DETAILS_PENDING: '9000000000031',
   /** AC-20: unavailable, last seen 30 days before the reference date. */
   UNAVAILABLE_30_DAYS: '9000000000041',
+  /** A round in the past, still available: no longer active (BR-004-16). */
+  PAST_ROUND: '9000000000042',
 } as const;

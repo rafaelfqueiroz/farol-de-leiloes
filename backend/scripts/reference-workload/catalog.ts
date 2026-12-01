@@ -43,7 +43,8 @@ export const FULL_CATALOG_SIZE = 35_000;
  *
  * - `BRASILIA_TEN_AM`: published as "26/01/2026 - 10h00", Brasília time (SPEC-003 BR-003-25): the
  *   property page must show `26/01/2026 10:00` whatever the browser's zone (BR-003-23; SPEC-005
- *   AC-22). Its round is in the past, so it is a no longer active property, still reachable by URL.
+ *   AC-22). The shared page of the axe, 360 px and performance runs: details not collected and no
+ *   round, so it is active (BR-004-16) whatever the date of the run. Keep it so.
  * - `RN_NATAL_FGTS_FINANCING`: Natal, Casa, FGTS + financing, unoccupied, photos, edital and
  *   matrícula, expense rules (AC-1, AC-5, AC-7, AC-8, AC-10, AC-15, AC-19).
  * - `RN_PARNAMIRIM_FGTS_ONLY`: Parnamirim, Casa, FGTS only, occupied: the one the FGTS +
@@ -57,6 +58,8 @@ export const FULL_CATALOG_SIZE = 35_000;
  *   (R$ 140.000,00) running, so the current price is the 2nd's (AC-12).
  * - `DETAILS_PENDING`: details not collected: payment methods, occupancy, expense rules, photos
  *   and rounds unknown (AC-17, AC-18; the "not yet available" states).
+ * - `PAST_ROUND`: available, its only collected round ended 5 days before the reference date, so
+ *   it is no longer active (BR-004-16) and its page says so (AC-13's end state, without a clock).
  * - `UNAVAILABLE_30_DAYS`: marked unavailable, last seen 30 days before the reference date, still
  *   opens by URL with its last known data (AC-20).
  */
@@ -69,6 +72,7 @@ export const FIXTURE_AUCTIONS = {
   SFI_SECOND_ROUND_CURRENT: '9000000000021',
   DETAILS_PENDING: '9000000000031',
   UNAVAILABLE_30_DAYS: '9000000000041',
+  PAST_ROUND: '9000000000042',
 } as const;
 
 /** A seeded auction as written to the `auctions` collection (the importer's shape). */
@@ -578,8 +582,10 @@ export function fixtureAuctions(reference: Date): SeededAuction[] {
 
   const specs: FixtureSpec[] = [
     {
-      // The published date, now in the past: the round is over, the property no longer active
-      // (BR-004-16), and the page must still show the date in Brasília time (AC-22).
+      // The published date, as the list gives it, with the details not collected: no round, so the
+      // property stays active (BR-004-16) however long ago 26/01/2026 is, and its page stays the
+      // typical one the axe, 360 px and performance runs open. The page must show the date in
+      // Brasília time (AC-22).
       code: FIXTURE_AUCTIONS.BRASILIA_TEN_AM,
       kind: 'Casa',
       neighborhood: 'Bairro 1',
@@ -590,11 +596,6 @@ export function fixtureAuctions(reference: Date): SeededAuction[] {
       appraisal: '250000.00',
       listPrice: '180000.00',
       phaseDates: [tenAm],
-      rounds: [{ label: '1º Leilão', minimumPrice: new Decimal('180000.00'), date: tenAm }],
-      paymentMethods: [PaymentMethod.OWN_RESOURCES, PaymentMethod.FINANCING],
-      occupancy: 'UNOCCUPIED',
-      expenseRules: rules,
-      detailsCollectedAt: reference,
       listSeenAt: reference,
       description: 'Imóvel fixo do catálogo de referência, publicado para 26/01/2026 - 10h00.',
     },
@@ -702,6 +703,26 @@ export function fixtureAuctions(reference: Date): SeededAuction[] {
       modality: PhaseModality.ONLINE_SALES,
       appraisal: '180000.00',
       listPrice: '100000.00',
+      listSeenAt: reference,
+    },
+    {
+      // The one round collected ended 5 days before the reference and the property is still
+      // available: no longer active (BR-004-16, AC-13's end state without a moving clock).
+      code: FIXTURE_AUCTIONS.PAST_ROUND,
+      kind: 'Casa',
+      neighborhood: 'Bairro 7',
+      city: 'Niterói',
+      state: 'RJ',
+      zipcode: '24000-000',
+      modality: PhaseModality.OPEN_BIDDING,
+      appraisal: '200000.00',
+      listPrice: '140000.00',
+      phaseDates: [at(-5)],
+      rounds: [{ label: 'Licitação', minimumPrice: new Decimal('140000.00'), date: at(-5) }],
+      paymentMethods: [PaymentMethod.OWN_RESOURCES],
+      occupancy: 'OCCUPIED',
+      expenseRules: rules,
+      detailsCollectedAt: reference,
       listSeenAt: reference,
     },
     {

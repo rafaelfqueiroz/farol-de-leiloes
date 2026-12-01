@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { fromStoredRound } from '../../src/auctions/auction.mapper.js';
+import { isActive } from '../../src/auctions/domain/active.js';
 import { copyKey } from '../../src/auctions/domain/copy-keys.js';
 import { PaymentMethod, PhaseModality } from '../../src/auctions/schemas/auction.schema.js';
 import { Decimal } from '../../src/common/money/money.js';
@@ -184,12 +186,28 @@ describe('SPEC-005: the fields the generated auctions carry', () => {
 
 describe('SPEC-005: the named fixtures, with hand-written expected values (TS-04)', () => {
   // The reference is 2026-03-02 09:00 Brasília; every date below is at 10h00 Brasília = 13:00 UTC.
-  it('BRASILIA_TEN_AM keeps its published date, now as a round', () => {
+  const activeAt = (f: ReturnType<typeof byCode>, now: Date) =>
+    isActive(
+      { available: f.available ?? true, rounds: (f.rounds ?? []).map(fromStoredRound) },
+      now,
+    );
+
+  it('BRASILIA_TEN_AM keeps its published date and stays an active, typical property page (AC-22)', () => {
     const f = byCode(FIXTURE_AUCTIONS.BRASILIA_TEN_AM);
     expect(f.currentPhase?.phaseDates).toEqual([new Date('2026-01-26T13:00:00.000Z')]);
-    expect(f.rounds?.map((r) => r.label)).toEqual(['1º Leilão']);
-    expect(iso(f.rounds?.map((r) => r.date) ?? [])).toEqual(['2026-01-26T13:00:00.000Z']);
-    expect(price(f.rounds?.[0]?.minimumPrice)).toBe('180000');
+    // The axe and performance routes open this page: it has no collected round, so it is active
+    // (BR-004-16) whatever the date of the run, and the page keeps no "no longer available" notice.
+    expect(f.rounds).toBeUndefined();
+    expect(activeAt(f, REFERENCE)).toBe(true);
+  });
+
+  it('PAST_ROUND: available, its only round ended 5 days before the reference, so inactive', () => {
+    const f = byCode(FIXTURE_AUCTIONS.PAST_ROUND);
+    expect(f.available).toBe(true);
+    expect(f.rounds?.map((r) => r.label)).toEqual(['Licitação']);
+    // 2026-03-02 minus 5 days = 2026-02-25, 10h00 Brasília = 13:00 UTC.
+    expect(iso(f.rounds?.map((r) => r.date) ?? [])).toEqual(['2026-02-25T13:00:00.000Z']);
+    expect(activeAt(f, REFERENCE)).toBe(false);
   });
 
   it('SC-18, TS-27: stored files use the importer key layout (copyKey)', () => {

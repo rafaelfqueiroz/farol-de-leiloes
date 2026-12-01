@@ -89,8 +89,10 @@ describe('BR-003-08: seedReferenceWorkload', () => {
     const gone = await read(FIXTURE_AUCTIONS.UNAVAILABLE_30_DAYS);
     expect([gone.available, gone.active]).toEqual([false, false]);
     expect(gone.listSeenAt).toEqual(new Date('2026-01-31T12:00:00.000Z'));
-    const old = await read(FIXTURE_AUCTIONS.BRASILIA_TEN_AM);
-    expect(old.active).toBe(false);
+    // The shared page of the axe and performance runs stays active; a past round is what ends it.
+    expect((await read(FIXTURE_AUCTIONS.BRASILIA_TEN_AM)).active).toBe(true);
+    const past = await read(FIXTURE_AUCTIONS.PAST_ROUND);
+    expect([past.available, past.active]).toEqual([true, false]);
   });
 
   it('seeds the accounts, verified or not as stated, with passwords that verify as UsersService hashes them', async () => {
