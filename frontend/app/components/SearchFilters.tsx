@@ -460,14 +460,16 @@ export default function SearchFilters({
   const [loadingNeighborhoods, setLoadingNeighborhoods] = useState(false);
 
   // Auth state for feature gating
-  const { role } = useAuth();
+  const { role, personas } = useAuth();
   const apiErrorMessage = useApiErrorMessage();
   const t = useTranslations('searchFilters');
   const tAuction = useTranslations('auctionCard');
   const tCommon = useTranslations('common');
   const tLoadFailed = useTranslations('loadFailed.savedFilters');
-  // SPEC-002 BR-002-23: plan tiers only; the admin capability is no plan. UX only (AR-51).
-  const canUseAISearch = hasMinimumPlan(role, 'premium');
+  // #220, D-64, SPEC-006 BR-006-01: the AI search is for members of an office with the advisor plan,
+  // which /api/auth/me reports as the advisor persona (SPEC-002 BR-002-14); the legacy plan tier and
+  // the admin capability grant nothing (BR-002-23). UX only (AR-51): the backend refuses everyone else.
+  const canUseAISearch = personas.includes('advisor');
   const canUseSavedFilters = hasMinimumPlan(role, 'standard');
 
   // Saved filters state

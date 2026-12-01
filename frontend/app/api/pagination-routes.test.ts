@@ -171,7 +171,7 @@ describe('POST /api/chat', () => {
       request('/api/chat', {
         method: 'POST',
         body: JSON.stringify({ message: 'casa em Natal' }),
-        headers: sameSite,
+        headers: { ...sameSite, ...sessionCookie('token-a') },
       }),
     );
 
@@ -194,7 +194,13 @@ describe('POST /api/chat', () => {
       )
       .mockResolvedValueOnce(new Response('{}', { status: 200 }));
 
-    await chat(request('/api/chat', { method: 'POST', body: '{}', headers: sameSite }));
+    await chat(
+      request('/api/chat', {
+        method: 'POST',
+        body: '{}',
+        headers: { ...sameSite, ...sessionCookie('token-a') },
+      }),
+    );
 
     expect(Object.fromEntries(new URL(calledUrl(1)).searchParams)).toEqual({ state: 'RN' });
   });
@@ -211,7 +217,11 @@ describe('POST /api/chat', () => {
     );
 
     const response = await chat(
-      request('/api/chat', { method: 'POST', body: '{}', headers: sameSite }),
+      request('/api/chat', {
+        method: 'POST',
+        body: '{}',
+        headers: { ...sameSite, ...sessionCookie('token-a') },
+      }),
     );
 
     expect(response.status).toBe(400);

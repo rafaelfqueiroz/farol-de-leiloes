@@ -227,6 +227,15 @@ export const envSchema = z
     // (MATRICULA_LINK_RATE_WINDOW_MINUTES). 60 an hour is far above reading a few properties.
     MATRICULA_LINK_RATE_LIMIT: positiveInt.default(60),
     MATRICULA_LINK_RATE_WINDOW_MINUTES: positiveInt.default(60),
+    // #220, PRD D-64, SPEC-006 BR-006-11 (SC-04): natural-language search calls a paid model, so each
+    // account may make this many requests (AI_SEARCH_RATE_LIMIT) in each window of this many
+    // minutes (AI_SEARCH_RATE_WINDOW_MINUTES). 30 an hour is far above a person refining a search by
+    // hand and bounds what one account (or a stolen session) can spend.
+    AI_SEARCH_RATE_LIMIT: positiveInt.default(30),
+    AI_SEARCH_RATE_WINDOW_MINUTES: positiveInt.default(60),
+    // SPEC-006 BR-006-11: the longest description a natural-language search accepts, in characters;
+    // a longer one is refused (400) before any model call.
+    AI_SEARCH_MAX_LENGTH: positiveInt.default(500),
 
     // Privacy (SPEC-010 BR-010-05): whether an account that has not accepted the current terms and
     // privacy policy is refused the account features (403 TERMS_ACCEPTANCE_REQUIRED). Recording

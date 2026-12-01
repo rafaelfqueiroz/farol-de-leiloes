@@ -26,6 +26,14 @@ export interface BusinessConfig {
     /** BR-005-28: the window of that limit, in minutes. */
     rateWindowMinutes: number;
   };
+  aiSearch: {
+    /** #220, D-64, SPEC-006 BR-006-11: natural-language searches one account may make per window. */
+    rateLimit: number;
+    /** BR-006-11: the window of that limit, in minutes. */
+    rateWindowMinutes: number;
+    /** BR-006-11: the longest description, in characters, accepted before the model is asked. */
+    maxLength: number;
+  };
   privacy: {
     /** SPEC-010 BR-010-15: the legal ceiling for deleting a closed account's personal data. */
     accountPurgeMaxDays: number;
@@ -99,6 +107,11 @@ export function businessConfigFrom(env: Env): BusinessConfig {
     matriculaLink: {
       rateLimit: env.MATRICULA_LINK_RATE_LIMIT,
       rateWindowMinutes: env.MATRICULA_LINK_RATE_WINDOW_MINUTES,
+    },
+    aiSearch: {
+      rateLimit: env.AI_SEARCH_RATE_LIMIT,
+      rateWindowMinutes: env.AI_SEARCH_RATE_WINDOW_MINUTES,
+      maxLength: env.AI_SEARCH_MAX_LENGTH,
     },
     privacy: {
       accountPurgeMaxDays: env.ACCOUNT_PURGE_MAX_DAYS,

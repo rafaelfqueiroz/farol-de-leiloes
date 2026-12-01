@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sessionCookie } from '@/test/bff-requests';
 import { POST } from './route';
 
 // SPEC-006: the AI search is two backend calls: extract the filters from the sentence, then search
@@ -34,7 +35,11 @@ const chat = (body = JSON.stringify({ message: 'casa em Natal' }), headers?: Hea
     new NextRequest('http://localhost:3001/api/chat', {
       method: 'POST',
       body,
-      headers: { 'Sec-Fetch-Site': 'same-origin', ...(headers as Record<string, string>) },
+      headers: {
+        'Sec-Fetch-Site': 'same-origin',
+        ...sessionCookie('token-a'),
+        ...(headers as Record<string, string>),
+      },
     }),
   );
 
@@ -62,8 +67,87 @@ describe('POST /api/chat', () => {
     expect(url).toBe('http://backend:3000/api/ai/extract-params');
     expect(init).toMatchObject({
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-a' },
       body: '{"message":"casa"}',
+    });
+  });
+
+  // #220, PRD D-64: the extraction is a paid model call, so it needs the session.
+  it('answers 401 UNAUTHENTICATED without a session cookie and calls no backend', async () => {
+    const response = await POST(
+      new NextRequest('http://localhost:3001/api/chat', {
+        method: 'POST',
+        body: JSON.stringify({ message: 'casa em Natal' }),
+        headers: { 'Sec-Fetch-Site': 'same-origin' },
+      }),
+    );
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ code: 'UNAUTHENTICATED', context: {} });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [403, 'PLAN_NOT_ALLOWED'],
+    [429, 'TOO_MANY_REQUESTS'],
+  ])("passes the backend's %s %s through and searches nothing", async (status, code) => {
+    fetchMock.mockResolvedValueOnce(json({ code, context: {} }, status));
+
+    const response = await chat();
+
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual({ code, context: {} });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  // SC-02, SC-15: a signed-in route's answer is never stored, by the browser or by anything between.
+  describe('Cache-Control: no-store on every answer (the signed-in route convention of lib/backend.ts)', () => {
+    it.each([
+      [403, 'PLAN_NOT_ALLOWED'],
+      [403, 'OFFICE_READ_ONLY'],
+      [429, 'TOO_MANY_REQUESTS'],
+    ])("on the backend's %s %s, passed through", async (status, code) => {
+      fetchMock.mockResolvedValueOnce(json({ code, context: {} }, status));
+
+      const response = await chat();
+
+      expect(response.status).toBe(status);
+      expect(response.headers.get('Cache-Control')).toBe('no-store');
+    });
+
+    it('on the search results', async () => {
+      fetchMock
+        .mockResolvedValueOnce(json({ city: 'Natal' }))
+        .mockResolvedValueOnce(json({ items: [], total: 0, page: 1, pageSize: 20 }));
+
+      const response = await chat();
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Cache-Control')).toBe('no-store');
+    });
+
+    it('on the 401 without a session, the foreign-origin 403 and the 502', async () => {
+      const noSession = await POST(
+        new NextRequest('http://localhost:3001/api/chat', {
+          method: 'POST',
+          body: '{}',
+          headers: { 'Sec-Fetch-Site': 'same-origin' },
+        }),
+      );
+      const foreign = await POST(
+        new NextRequest('http://localhost:3001/api/chat', {
+          method: 'POST',
+          body: '{}',
+          headers: { Origin: 'https://attacker.example' },
+        }),
+      );
+      fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'));
+      const unreachable = await chat();
+
+      expect([noSession.status, foreign.status, unreachable.status]).toEqual([401, 403, 502]);
+      for (const response of [noSession, foreign, unreachable]) {
+        expect(response.headers.get('Cache-Control')).toBe('no-store');
+      }
     });
   });
 

@@ -20,7 +20,7 @@ const env = vi.hoisted(() => ({
 
 vi.mock('@/lib/report-client-error', () => ({ reportClientError: vi.fn() }));
 vi.mock('../contexts/SavedFiltersContext', () => ({ useSavedFilters: () => env.saved }));
-vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ role: 'standard' }) }));
+vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ role: 'standard', personas: [] }) }));
 
 beforeEach(() => {
   env.saved = {
