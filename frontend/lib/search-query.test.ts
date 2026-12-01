@@ -83,6 +83,12 @@ describe('parseSearchParams', () => {
     const many = Array.from({ length: 40 }, (_, i) => `city=C${i}`).join('&');
     expect(parse(many).city).toHaveLength(30);
     expect(parse(`city=${'x'.repeat(101)}`).city).toEqual([]);
+    expect(parse(`city=${'x'.repeat(100)}`).city).toHaveLength(1);
+  });
+
+  it('drops a name with a comma: the backend would split it in two', () => {
+    expect(parse('city=Natal&city=Santos%2C%20SP&neighborhood=A%2CB').city).toEqual(['Natal']);
+    expect(parse('neighborhood=A%2CB').neighborhood).toEqual([]);
   });
 });
 

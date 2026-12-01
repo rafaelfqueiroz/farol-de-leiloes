@@ -45,6 +45,11 @@ const MAX_RESULT_WINDOW = 50_000;
 // The backend's UF_PATTERN.
 const UF = /^[A-Za-z]{2}$/;
 
+/**
+ * What the URL can say is bounded by what the backend accepts: a text over 100 characters (or with
+ * a comma, which the backend reads as a list separator) is dropped, and a list over 30 values is
+ * cut to its first 30, so the call never ends in a 400 for something the person only typed over.
+ */
 export interface SearchState {
   /** UF, upper case. */
   state: string | null;
@@ -87,7 +92,8 @@ function textList(source: ParamSource, name: string): string[] {
   const seen = new Set<string>();
   for (const raw of source.getAll(name)) {
     const value = raw.trim();
-    if (value !== '' && value.length <= MAX_TEXT_LENGTH) seen.add(value);
+    // the backend splits a list value on commas, so a name with one would become two names
+    if (value !== '' && value.length <= MAX_TEXT_LENGTH && !value.includes(',')) seen.add(value);
   }
   return [...seen].slice(0, MAX_LIST_VALUES);
 }
