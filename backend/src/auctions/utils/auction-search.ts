@@ -54,7 +54,7 @@ export interface SearchPipelines {
 }
 
 /**
- * What the page sort carries (SC-33): the id, the code and the computed sort keys, never the whole
+ * What the page sort carries (AR-35): the id, the code and the computed sort keys, never the whole
  * document (phases, rounds, photos, description). The full documents of the page are loaded by id
  * afterwards, in this order (`AuctionsService.query`). The helper fields never leave the pipeline.
  */

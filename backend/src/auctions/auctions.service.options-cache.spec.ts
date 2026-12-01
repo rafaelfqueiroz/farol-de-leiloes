@@ -1,4 +1,4 @@
-// SPEC-005 review (SC-33) P2-3, P2-4, P3-1: the options lists are cached ONE ENTRY PER STATE (every
+// SPEC-005 (AR-35): the options lists are cached ONE ENTRY PER STATE (every
 // city and its neighborhoods and property types), so what a visitor sends can never make a key:
 // the key space is bounded by the states, a `|` in a city cannot collide two requests, and no
 // visitor text reaches a log line. The cache is an in-memory stand-in that counts its keys.

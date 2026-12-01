@@ -1,5 +1,6 @@
 import { registerAs } from '@nestjs/config';
 import { validateEnv, type Env } from './env.js';
+import { DEFAULT_SEARCH_MAX_TIME_MS } from './env.schema.js';
 
 export interface SchedulerCleanupConfig {
   onStartup: boolean;
@@ -59,12 +60,12 @@ export interface CacheConfig {
 }
 
 export interface SearchConfig {
-  /** SEARCH_MAX_TIME_MS: maxTimeMS of every search and options query (SC-33). */
+  /** SEARCH_MAX_TIME_MS: maxTimeMS of every search and options query (AR-35). */
   maxTimeMs: number;
 }
 
-/** What the search uses when no configuration is injected (unit specs). */
-export const DEFAULT_SEARCH_MAX_TIME_MS = 5_000;
+/** What the search uses when no configuration is injected (unit specs): the schema's default. */
+export { DEFAULT_SEARCH_MAX_TIME_MS };
 
 export const KEY = 'SchedulerConfig';
 

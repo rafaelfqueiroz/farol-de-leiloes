@@ -222,7 +222,7 @@ export class NlpService {
     const pageSize = positiveInteger(values.pageSize);
     if (pageSize !== undefined) params.pageSize = Math.min(pageSize, MAX_PAGE_SIZE);
 
-    // SC-33: a page past the result window is a refused search; the model's page is dropped then
+    // AR-35: a page past the result window is a refused search; the model's page is dropped then
     // (untrusted output, SC-23), judged against the page size the search will use.
     const size = params.pageSize ?? DEFAULT_PAGE_SIZE;
     if (page !== undefined && page * size <= MAX_RESULT_WINDOW) params.page = page;

@@ -88,7 +88,7 @@ export class AuctionsService {
   }
 
   /**
-   * SC-33: a query that passes its time limit (MongoDB's MaxTimeMSExpired) is `SEARCH_BUSY`, a
+   * AR-35: a query that passes its time limit (MongoDB's MaxTimeMSExpired) is `SEARCH_BUSY`, a
    * catalogued 503 the client may retry, logged as a warning: never an unhandled fault. No request
    * value reaches the log line.
    */
@@ -206,7 +206,7 @@ export class AuctionsService {
   /**
    * What the options lists are made of: one row per city, neighborhood and property type of the
    * ACTIVE properties of a state (or of all of them), BR-005-06. Cached ONE ENTRY PER STATE
-   * (SC-33): what a visitor sends (a city, a list of cities) never becomes a key, so the key space
+   * (AR-35): what a visitor sends (a city, a list of cities) never becomes a key, so the key space
    * is the 27 states, one for all of them, and the lists are cut from the rows in memory. Entries
    * live for the TTL, and `invalidateNeighborhoodsCache` drops them all (#54).
    */

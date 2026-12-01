@@ -1,5 +1,5 @@
 /**
- * SPEC-005 (SC-04, SC-33): the per-origin limit of the public search and its options lists, a flood
+ * SPEC-005 (SC-04): the per-origin limit of the public search and its options lists, a flood
  * guard only: every search computes over the active set, so one script must not saturate the
  * shared database. 300 a minute is far above a person filtering and paging by hand (a page a
  * second). The origin is `req.ip`, the real client behind Caddy and the BFF because of

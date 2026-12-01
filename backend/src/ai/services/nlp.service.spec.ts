@@ -54,7 +54,7 @@ describe('NlpService.extractQueryParams', () => {
     await expect(ptBr.extractQueryParams('...')).resolves.toEqual({});
   });
 
-  it('SC-33: drops a page past the result window the search allows, keeps one inside it', async () => {
+  it('AR-35: drops a page past the result window the search allows, keeps one inside it', async () => {
     const far = serviceAnswering('{"page": 1000000000}');
     await expect(far.extractQueryParams('...')).resolves.toEqual({});
     // 501 x 100 passes 50 000; 500 x 100 is the last page of the window

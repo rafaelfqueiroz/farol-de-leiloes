@@ -328,7 +328,7 @@ describe('AuctionsController over HTTP (Express 5 query parsing)', () => {
       },
     );
 
-    // SC-33 P2-1: the result window (page x pageSize) is capped; a deeper page is refused, never run.
+    // AR-35: the result window (page x pageSize) is capped; a deeper page is refused, never run.
     it.each([
       ['1e18', '20'],
       ['501', '100'],

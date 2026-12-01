@@ -1,4 +1,4 @@
-// SPEC-005 review (SC-33) P2-1, P3-3: the search is bounded in work and in time. The slim page
+// SPEC-005 (AR-35): the search is bounded in work and in time. The slim page
 // (ids and sort keys only), the full documents fetched by id in the sorted order, maxTimeMS on every
 // query, and a query that runs out of time answers SEARCH_BUSY instead of an unhandled fault.
 import { describe, expect, it, vi } from 'vitest';

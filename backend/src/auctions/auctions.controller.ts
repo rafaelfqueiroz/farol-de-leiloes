@@ -36,7 +36,7 @@ export class AuctionsController {
   ) {}
 
   @Get()
-  @UseGuards(ThrottlerGuard) // SC-04, SC-33
+  @UseGuards(ThrottlerGuard) // SC-04
   @Throttle({ default: SEARCH_RATE_LIMIT })
   // SPEC-005 BR-005-01, BR-005-05: public and identical for visitors and every account.
   @ApiOperation({
@@ -64,7 +64,7 @@ export class AuctionsController {
   // AR-35 exemption (ARCHITECTURE §8): a lookup of a filter's options, needed whole. The options
   // are declared before `:code`, which would otherwise read "options" as a property number.
   @Get('options/cities')
-  @UseGuards(ThrottlerGuard) // SC-04, SC-33
+  @UseGuards(ThrottlerGuard) // SC-04
   @Throttle({ default: SEARCH_RATE_LIMIT })
   @ApiOperation({ summary: 'Distinct cities of the active auctions of a state (BR-005-09)' })
   @ApiOkResponse({ type: CitiesResponseDto })
@@ -74,7 +74,7 @@ export class AuctionsController {
 
   // AR-35 exemption (ARCHITECTURE §8): a lookup of a filter's options, needed whole.
   @Get('options/property-types')
-  @UseGuards(ThrottlerGuard) // SC-04, SC-33
+  @UseGuards(ThrottlerGuard) // SC-04
   @Throttle({ default: SEARCH_RATE_LIMIT })
   @ApiOperation({
     summary: 'Distinct property types of the active auctions, optionally of a state and cities',
@@ -90,7 +90,7 @@ export class AuctionsController {
 
   // AR-35 exemption (ARCHITECTURE §8): a lookup of a filter's options, needed whole.
   @Get('neighborhoods')
-  @UseGuards(ThrottlerGuard) // SC-04, SC-33
+  @UseGuards(ThrottlerGuard) // SC-04
   @Throttle({ default: SEARCH_RATE_LIMIT })
   @ApiOperation({
     summary: 'Distinct neighborhoods of active auctions in a state and any of several cities',

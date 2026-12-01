@@ -7,7 +7,7 @@
 // normalise both to a list, and auctions.controller.spec.ts pins that contract.
 //
 // SPEC-005: every list is capped (MAX_LIST_VALUES) and every text bounded (MAX_TEXT_LENGTH); a
-// request over a limit is refused with VALIDATION_FAILED, never silently cut (SC input limits).
+// request over a limit is refused with VALIDATION_FAILED, never silently cut (AR-34, AR-35).
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, type TransformFnParams } from 'class-transformer';
 import {
@@ -30,7 +30,7 @@ import { PaymentMethod } from '../domain/detail-data.js';
 import { PhaseModality } from '../domain/modality.js';
 import { AuctionSort, OCCUPANCY_FILTERS } from '../domain/search.js';
 
-/** Most values one list filter takes (ARCHITECTURE: input limits). */
+/** Most values one list filter takes (AR-34). */
 export const MAX_LIST_VALUES = 30;
 /** Longest text of a city, neighborhood or property type. */
 export const MAX_TEXT_LENGTH = 100;
