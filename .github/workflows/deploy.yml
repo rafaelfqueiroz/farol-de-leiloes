@@ -40,7 +40,7 @@ jobs:
       matrix:
         include:
           - package: backend
-            build-args: ""
+            build-args: ''
           - package: frontend
             # Public values only (SC-16): NEXT_PUBLIC_* is inlined into the browser bundle.
             build-args: |
