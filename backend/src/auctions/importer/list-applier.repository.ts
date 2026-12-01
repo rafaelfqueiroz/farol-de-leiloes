@@ -249,10 +249,25 @@ function updateOps(
     set.detailsCollectedAt = null;
     set.fulfilled = false;
     unguarded.$unset = { rounds: '' };
+    // #197, BR-004-15: the dates and the round label mirrored from the dropped rounds are unknown
+    // again with them ([] / null, as a phase the list appends), or the public view would show
+    // past dates until the next collection. `currentPhase` goes in this same write; the last
+    // entry of `phases` follows in a second write guarded by the phase count that was read.
+    set.currentRoundLabel = null;
+    if (diff.phaseCount > 0) set['currentPhase.phaseDates'] = [];
   }
   const ops: AnyBulkWriteOperation<AuctionEntity>[] = [
     { updateOne: { filter: { code }, update: unguarded, timestamps: false } },
   ];
+  if (diff.refreshDetails && !diff.modalityChange && diff.phaseCount > 0) {
+    ops.push({
+      updateOne: {
+        filter: { code, phases: serverOperators({ $size: diff.phaseCount }) },
+        update: { $set: { [`phases.${diff.phaseCount - 1}.phaseDates`]: [] } },
+        timestamps: false,
+      },
+    });
+  }
 
   if (diff.modalityChange) {
     const phase = toStoredPhase({
@@ -276,6 +291,7 @@ function updateOps(
             lastChangedRunId: runId,
             detailsCollectedAt: null,
             fulfilled: false,
+            currentRoundLabel: null, // #197: the new phase's `phaseDates` is [] already
           },
           $push: { phases: phase },
           $unset: { rounds: '' },

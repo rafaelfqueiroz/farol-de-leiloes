@@ -530,4 +530,29 @@ describe('the public view after the detail collection (integration)', () => {
       }
     });
   });
+  describe('the rounds dropped for a new collection (#197, BR-004-15, BR-005-22)', () => {
+    it('shows unknown dates, no rounds and no current round, not the past ones, after the drop', async () => {
+      h.caixa.serveDetailPage(pageUrl(CODE), sfiPage([FIRST_DATE, SECOND_DATE]));
+      await runDay(h, MON, csvList(MON, [sfi()]), { env: DAILY });
+      const dates = [new Date('2026-11-30T13:00:00.000Z'), new Date('2026-12-09T13:00:00.000Z')];
+      const before = await view();
+      expect(before.currentPhase?.phaseDates).toEqual(dates);
+
+      // Every round has passed; the list still has the property, so its rounds are dropped and it
+      // is collected again. The page dates nothing this time: nothing is made of it (BR-004-15).
+      h.caixa.serveDetailPage(pageUrl(CODE), sfiPage([undefined, undefined]));
+      const LATE = '2026-12-15';
+      await runDay(h, LATE, csvList(LATE, [sfi()]), { env: DAILY });
+
+      const after = await view();
+      expect(after).toMatchObject({
+        active: true,
+        rounds: null,
+        currentRound: null,
+        currentPhase: { phaseDates: [] },
+        phases: [{ phaseDates: [] }],
+      });
+      expect((await stored(h, CODE))?.currentRoundLabel ?? null).toBeNull();
+    });
+  });
 });

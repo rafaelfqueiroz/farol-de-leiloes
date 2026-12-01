@@ -270,6 +270,83 @@ describe('ListApplier, the review cases (integration)', () => {
       expect(p1).not.toHaveProperty('rounds');
     });
 
+    // #197 part 2, BR-004-13, BR-004-15: dropping the rounds leaves no dates and no current round
+    // behind. The mirrored phase dates and the round label are "unknown" again ([] / null), in the
+    // same write as the drop, so the public view shows no stale dates until the next collection.
+    describe('the mirrored dates and label when the rounds are dropped (#197)', () => {
+      async function collectedWithDates(code: string) {
+        await kit.auctionModel.collection.updateOne(
+          { code },
+          {
+            $set: {
+              rounds: staleRounds,
+              detailsCollectedAt: START,
+              fulfilled: true,
+              currentRoundLabel: '1º Leilão',
+              'currentPhase.phaseDates': [PAST],
+              'phases.0.phaseDates': [PAST],
+            },
+          },
+        );
+      }
+
+      async function expectUnknownDates(code: string) {
+        const doc = await raw(code);
+        expect(doc).not.toHaveProperty('rounds');
+        expect(doc?.['currentRoundLabel']).toBeNull();
+        const phases = doc?.['phases'] as { phaseDates?: Date[] }[];
+        expect((doc?.['currentPhase'] as { phaseDates?: Date[] }).phaseDates).toEqual([]);
+        expect(phases[phases.length - 1]?.phaseDates).toEqual([]);
+      }
+
+      it('a returned property shows no old dates and no current round', async () => {
+        const rows = [aRow('P1'), online('P2', '100')];
+        await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+        await collectedWithDates('P2');
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+        clock.advance(30 * DAY);
+
+        await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+
+        await expectUnknownDates('P2');
+      });
+
+      it('an available property whose rounds all passed shows no old dates and no current round', async () => {
+        const rows = [online('P2', '100')];
+        await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+        await collectedWithDates('P2');
+        clock.advance(30 * DAY);
+
+        await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+
+        await expectUnknownDates('P2');
+      });
+
+      it('a modality change leaves the new phase with no dates and no current round', async () => {
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+        await collectedWithDates('P1');
+
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1', { modality: PhaseModality.DIRECT_ONLINE_SALES })],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+
+        await expectUnknownDates('P1');
+      });
+    });
+
     // Review of #187: an unordered bulk write may land any subset of its operations, so the
     // modality transition and the reset of the old modality's rounds must be ONE operation. Only
     // the operations of a chunk that rewrite the phases land here, the others do not, and then
