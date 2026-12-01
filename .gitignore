@@ -49,3 +49,6 @@ next-env.d.ts
 Thumbs.db
 
 .mcp.json
+
+# Claude Code personal settings, per machine
+.claude/settings.local.json
