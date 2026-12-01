@@ -510,6 +510,8 @@ interface FixtureSpec {
   listSeenAt: Date;
   available?: boolean;
   photos?: number;
+  /** The Caixa listing the page links to (AC-19): a fake `.test` address, never a real one. */
+  detailsUrl?: string;
   documents?: 'edital' | 'edital+matricula';
   description?: string;
 }
@@ -535,7 +537,7 @@ function fixtureAuction(spec: FixtureSpec, reference: Date): SeededAuction {
     appraisalPrice: toDecimal128(new Decimal(spec.appraisal)),
     phases: [stored],
     currentPhase: stored,
-    detailsUrl: null,
+    detailsUrl: spec.detailsUrl ?? null,
     description:
       spec.description ?? `${spec.kind} fixo do catálogo de referência (SPEC-005 E2E fixtures).`,
     fulfilled: true,
@@ -616,6 +618,9 @@ export function fixtureAuctions(reference: Date): SeededAuction[] {
       listSeenAt: reference,
       photos: 3,
       documents: 'edital+matricula',
+      // TS-07: the link is never followed in the E2E stack (its scraper is off); a `.test` host
+      // cannot resolve, so nothing real is reached.
+      detailsUrl: `https://caixa.example.test/imovel/${FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING}`,
     },
     {
       code: FIXTURE_AUCTIONS.RN_PARNAMIRIM_FGTS_ONLY,

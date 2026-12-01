@@ -218,6 +218,11 @@ describe('SPEC-005: the named fixtures, with hand-written expected values (TS-04
     expect(f.documentVersions?.map((v) => v.kind)).toEqual(['EDITAL', 'MATRICULA']);
   });
 
+  it('links to a fake Caixa listing on a .test host, never a real address (AC-19, TS-07)', () => {
+    const f = byCode(FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING);
+    expect(f.detailsUrl).toBe('https://caixa.example.test/imovel/9000000000011');
+  });
+
   it('RN Parnamirim: FGTS only, occupied', () => {
     const f = byCode(FIXTURE_AUCTIONS.RN_PARNAMIRIM_FGTS_ONLY);
     expect([f.address?.city, f.address?.state]).toEqual(['Parnamirim', 'RN']);
