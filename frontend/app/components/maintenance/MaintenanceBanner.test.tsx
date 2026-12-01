@@ -1,12 +1,13 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PageShell from '@/app/components/patterns/PageShell';
 import { theme } from '@/app/theme/theme';
 import type { MaintenanceSnapshot } from '@/lib/maintenance';
 import { reportClientError } from '@/lib/report-client-error';
 import { maintenanceSnapshot, maintenanceWindow, OVERNIGHT } from '@/test/maintenance-fixtures';
-import { axe, renderWithProviders } from '@/test/render';
+import { axe, Providers, renderWithProviders } from '@/test/render';
 import MaintenanceBanner from './MaintenanceBanner';
 import { DISMISSED_STORAGE_KEY } from './use-dismissed-windows';
 
@@ -40,16 +41,18 @@ const render = (
   scheme: 'light' | 'dark' = 'light',
 ) => renderWithProviders(<MaintenanceBanner initial={initial} />, { scheme });
 
-/** The banner's one live region: always there, empty while there is nothing to say. */
-const region = () => screen.getByRole('status');
+/** Where the notice or the closed line goes: always there, empty while there is nothing to show. */
+const banner = () => document.querySelector('[data-maintenance-banner]') as HTMLElement;
 /** The full notice, labelled by its title. */
 const notice = () => screen.getByRole('group');
 /** The words of the notice or of the closed line, one entry per line of the screen. */
-const text = () => (region().textContent ?? '').replace(/\s+/g, ' ').trim();
-/** Nothing to announce: the region holds nothing and takes no space. */
+const text = () => (banner().textContent ?? '').replace(/\s+/g, ' ').trim();
+/** Nothing to announce: nothing shown or said, and no space taken. */
 function expectNothingShown() {
-  expect(region()).toBeEmptyDOMElement();
-  const style = getComputedStyle(region());
+  expect(banner()).toBeEmptyDOMElement();
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  expect(getComputedStyle(screen.getByRole('status')).position).toBe('absolute');
+  const style = getComputedStyle(banner());
   expect(
     [style.paddingTop, style.paddingBottom, style.marginTop, style.marginBottom, style.minHeight]
       .join('')
@@ -179,9 +182,241 @@ describe('MaintenanceBanner — wording', () => {
   });
 });
 
-// BR-003-14, DS-21: a screen reader announces what changes inside a live region that already
-// exists, so the region is mounted before there is anything to say.
-describe('MaintenanceBanner — the live region', () => {
+// BR-003-14, DS-21: a screen reader speaks what changes in a live region that already exists. The
+// notice is not one: a hidden announcer, there from the first render, gets a short sentence only
+// when something found after the page loaded changes what there is to say.
+describe('MaintenanceBanner — what a screen reader is told', () => {
+  const LOADED = '2026-11-21T05:59:00.000Z';
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const announcer = () => screen.getByRole('status');
+  const said = () => (announcer().textContent ?? '').replace(/\s+/g, ' ').trim();
+  const loaded = (windows: MaintenanceSnapshot['windows']) => maintenanceSnapshot(windows, LOADED);
+  /** The next checks find these windows. */
+  const find = (windows: MaintenanceSnapshot['windows'], checkedAt = LOADED) =>
+    fetchMock.mockImplementation(() => answer(maintenanceSnapshot(windows, checkedAt)));
+  const observe = (target: Element) => {
+    const records: MutationRecord[] = [];
+    const observer = new MutationObserver((found) => records.push(...found));
+    observer.observe(target, { subtree: true, childList: true, characterData: true });
+    return () => {
+      records.push(...observer.takeRecords());
+      return records;
+    };
+  };
+  const SOON = 'sáb., 21/11/2026 das 02:00 às 04:00 (horário de Brasília).';
+  const LATER = 'De sáb., 05/12/2026, 23:00 até dom., 06/12/2026, 01:00';
+  const OVERNIGHT_PERIOD = `${LATER.slice(3)} (horário de Brasília).`;
+  const UNDER_WAY =
+    'Manutenção em andamento. Previsão de término: 04:00 (horário de Brasília). ' +
+    'O sistema pode ficar indisponível até lá.';
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(LOADED));
+  });
+
+  it.each([
+    ['the full notice', '', () => notice()],
+    ['the closed line', maintenanceWindow().id, () => showButton()],
+  ])('says nothing of %s the page came with, which is in no live region', (_label, ids, shown) => {
+    window.sessionStorage.setItem(DISMISSED_STORAGE_KEY, ids);
+
+    render(loaded([maintenanceWindow()]));
+
+    expect(announcer()).toBeEmptyDOMElement();
+    expect(shown().closest('[role="status"], [aria-live]')).toBeNull();
+  });
+
+  it('says nothing when the page of a closed notice is hydrated', async () => {
+    const ui = <MaintenanceBanner initial={loaded([maintenanceWindow()])} />;
+    const container = document.body.appendChild(document.createElement('div'));
+    container.innerHTML = renderToString(<Providers>{ui}</Providers>);
+    window.sessionStorage.setItem(DISMISSED_STORAGE_KEY, maintenanceWindow().id);
+    const live = container.querySelector('[role="status"]') as Element;
+    const changes = observe(live);
+
+    await act(async () => {
+      renderWithProviders(ui, { container, hydrate: true });
+    });
+
+    expect(showButton()).toBeInTheDocument();
+    expect(announcer()).toBe(live);
+    expect(changes()).toEqual([]);
+    container.remove();
+  });
+
+  it('says nothing when the visitor closes or reopens the notice', () => {
+    render(loaded([maintenanceWindow()]));
+    const changes = observe(announcer());
+
+    act(() => closeButton().click());
+    expect(showButton()).toBeInTheDocument();
+    act(() => showButton().click());
+
+    expect(closeButton()).toBeInTheDocument();
+    expect(changes()).toEqual([]);
+  });
+
+  it.each([
+    ['announced in time', true, `Manutenção programada. ${SOON}`],
+    ['of short notice (BR-003-03)', false, `Manutenção prevista. ${SOON}`],
+  ])('says the window a check finds, %s', async (_label, announcedInTime, sentence) => {
+    find([maintenanceWindow({ announcedInTime })]);
+    render(loaded([]));
+    const first = announcer();
+    expect(first).toBeEmptyDOMElement();
+
+    await pass(60_000);
+
+    expect(announcer()).toBe(first);
+    expect(said()).toBe(sentence);
+  });
+
+  it('says only the window that is new', async () => {
+    find([maintenanceWindow(), OVERNIGHT]);
+    render(loaded([maintenanceWindow()]));
+
+    await pass(60_000);
+
+    expect(said()).toBe(`Manutenção programada. ${OVERNIGHT_PERIOD}`);
+  });
+
+  it('says every window one check finds', async () => {
+    find([maintenanceWindow(), OVERNIGHT]);
+    render(loaded([]));
+
+    await pass(60_000);
+
+    expect(said()).toBe(`Manutenções programadas. ${SOON} ${OVERNIGHT_PERIOD}`);
+  });
+
+  it.each([
+    ['shown in full', ''],
+    ['closed', maintenanceWindow().id],
+  ])('says that a window %s has started', async (_label, ids) => {
+    window.sessionStorage.setItem(DISMISSED_STORAGE_KEY, ids);
+    find([inProgress], DURING);
+    render(loaded([maintenanceWindow()]));
+
+    await pass(60_000);
+
+    expect(said()).toBe(UNDER_WAY);
+  });
+
+  it('says both when one check finds a window under way and a later one', async () => {
+    find([inProgress, OVERNIGHT], DURING);
+    render(loaded([]));
+
+    await pass(60_000);
+
+    expect(said()).toBe(`${UNDER_WAY} Manutenção programada. ${OVERNIGHT_PERIOD}`);
+  });
+
+  it.each([
+    ['the server could not read the windows', null, 60_000],
+    ['nobody read them for the page, as on the 404', undefined, 0],
+  ])('says what the first check finds when %s', async (_label, initial, after) => {
+    find([maintenanceWindow()]);
+    render(initial);
+    expect(announcer()).toBeEmptyDOMElement();
+
+    await pass(after);
+
+    expect(said()).toBe(`Manutenção programada. ${SOON}`);
+  });
+
+  it('does not repeat itself on a check that finds the same, past Brasília midnight too', async () => {
+    const underWay = { ...OVERNIGHT, inProgress: true };
+    // 05/12/2026 23:59 in Brasília, then 06/12/2026 00:00
+    find([underWay], '2026-12-06T02:59:00.000Z');
+    render(null);
+    await pass(60_000);
+    expect(said()).toContain('Previsão de término: dom., 06/12/2026, 01:00');
+    const changes = observe(announcer());
+
+    find([underWay], '2026-12-06T03:00:00.000Z');
+    await pass(60_000);
+
+    // the notice itself drops the day, which is no news
+    expect(notice()).toHaveTextContent('Previsão de término: 01:00');
+    expect(changes()).toEqual([]);
+  });
+
+  it.each([
+    [
+      'on the same day',
+      { startsAt: '2026-11-21T08:00:00.000Z', endsAt: '2026-11-21T09:00:00.000Z' },
+      'Manutenção programada. sáb., 21/11/2026 das 05:00 às 06:00 (horário de Brasília).',
+    ],
+    ['at the very same times', {}, `Manutenção programada. ${SOON}`],
+  ])('speaks again when another window takes its place %s', async (_label, times, sentence) => {
+    find([maintenanceWindow()]);
+    render(loaded([]));
+    await pass(60_000);
+    const changes = observe(announcer());
+
+    find([maintenanceWindow({ id: '64b7f0000000000000000a05', ...times })]);
+    await pass(60_000);
+
+    expect(said()).toBe(sentence);
+    // something was added to the region, or a screen reader would stay silent
+    expect(changes().length).toBeGreaterThan(0);
+  });
+
+  it('speaks again of a second window under way that ends when the first does', async () => {
+    find([inProgress], DURING);
+    render(loaded([maintenanceWindow()]));
+    await pass(60_000);
+    const changes = observe(announcer());
+
+    find([inProgress, { ...inProgress, id: '64b7f0000000000000000a06' }], DURING);
+    await pass(60_000);
+
+    expect(said()).toBe(UNDER_WAY);
+    expect(changes().length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['every window it spoke of is gone', []],
+    ['one of the windows it spoke of is gone', [OVERNIGHT]],
+  ])('is emptied when %s', async (_label, left) => {
+    find([maintenanceWindow(), OVERNIGHT]);
+    render(loaded([]));
+    await pass(60_000);
+    expect(said()).not.toBe('');
+
+    find(left);
+    await pass(60_000);
+
+    expect(announcer()).toBeEmptyDOMElement();
+  });
+
+  it('keeps its sentence when a window it did not speak of is gone', async () => {
+    find([maintenanceWindow(), OVERNIGHT]);
+    render(loaded([maintenanceWindow()]));
+    await pass(60_000);
+
+    find([OVERNIGHT]);
+    await pass(60_000);
+
+    expect(said()).toBe(`Manutenção programada. ${OVERNIGHT_PERIOD}`);
+  });
+
+  it('is emptied when the visitor closes the notice, and stays so on "Ver aviso"', async () => {
+    find([maintenanceWindow()]);
+    render(loaded([]));
+    await pass(60_000);
+
+    act(() => closeButton().click());
+    expect(announcer()).toBeEmptyDOMElement();
+
+    act(() => showButton().click());
+    expect(announcer()).toBeEmptyDOMElement();
+  });
+});
+
+// BR-003-14: the notice's own place, there before there is anything to show.
+describe('MaintenanceBanner — the place of the notice', () => {
   const before = maintenanceSnapshot([], '2026-11-21T05:59:00.000Z');
   const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
@@ -190,17 +425,17 @@ describe('MaintenanceBanner — the live region', () => {
     vi.setSystemTime(new Date(before.checkedAt));
   });
 
-  it('is there before there is anything to say, and a window found later lands in it', async () => {
+  it('is there before there is anything to show, and a window found later lands in it', async () => {
     fetchMock.mockImplementation(() =>
       answer(maintenanceSnapshot([maintenanceWindow({ inProgress: true })], DURING)),
     );
     render(before);
-    const first = region();
+    const first = banner();
     expectNothingShown();
 
     await pass(60_000);
 
-    expect(region()).toBe(first);
+    expect(banner()).toBe(first);
     expect(first).toHaveTextContent('Manutenção em andamento');
   });
 
@@ -208,16 +443,16 @@ describe('MaintenanceBanner — the live region', () => {
     window.sessionStorage.setItem(DISMISSED_STORAGE_KEY, maintenanceWindow().id);
     fetchMock.mockImplementation(() => answer(maintenanceSnapshot([inProgress], DURING)));
     render(maintenanceSnapshot([maintenanceWindow()], before.checkedAt));
-    const first = region();
+    const first = banner();
     expect(first).toHaveTextContent('Ver aviso');
 
     await pass(60_000);
 
-    expect(region()).toBe(first);
+    expect(banner()).toBe(first);
     expect(first).toHaveTextContent('Manutenção em andamento');
   });
 
-  it('holds the notice as a labelled group: no alert and no second status', () => {
+  it('holds the notice as a labelled group: no alert, and the announcer the one status', () => {
     render(maintenanceSnapshot([maintenanceWindow()]));
 
     expect(screen.getByRole('group', { name: 'Manutenção programada' })).toBeInTheDocument();
@@ -243,12 +478,14 @@ describe('MaintenanceBanner — the live region', () => {
     render(state);
     const mutations: MutationRecord[] = [];
     const observer = new MutationObserver((records) => mutations.push(...records));
-    observer.observe(region(), {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      characterData: true,
-    });
+    for (const target of [banner(), screen.getByRole('status')]) {
+      observer.observe(target, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        characterData: true,
+      });
+    }
 
     await pass(60_000);
     await pass(60_000);
@@ -273,7 +510,7 @@ describe('MaintenanceBanner — width', () => {
       </main>,
     );
 
-    expect(getComputedStyle(region().firstElementChild as Element).maxWidth).toBe(expected);
+    expect(getComputedStyle(banner().firstElementChild as Element).maxWidth).toBe(expected);
   });
 });
 

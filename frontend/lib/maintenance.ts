@@ -63,6 +63,16 @@ export function toMaintenanceSnapshot(
   };
 }
 
+/** BR-003-03: "programada" only when every window named was announced 48 h or more ahead. */
+export const kindOf = (windows: MaintenanceWindowView[]) =>
+  windows.every((window) => window.announcedInTime) ? 'scheduled' : 'expected';
+
+/** Windows under way together end when the last of them does; at least one is given. */
+export const latestEnd = (windows: MaintenanceWindowView[]) =>
+  windows.reduce((latest, window) =>
+    Date.parse(window.endsAt) > Date.parse(latest.endsAt) ? window : latest,
+  ).endsAt;
+
 /** The Brasília calendar day (`YYYY-MM-DD`) an instant falls on (AR-23, BR-003-26). */
 export function brasiliaDay(value: string): string {
   return wallClockToCalendar(instantToWallClock(value));

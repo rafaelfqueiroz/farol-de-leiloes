@@ -1867,6 +1867,7 @@
       "next": "{count, plural, one {Próxima manutenção:} other {Próximas manutenções:}}",
       "close": "Fechar aviso de manutenção",
       "show": "Ver aviso",
+      "announcement": "{title}. <detail></detail>",
       "closed": {
         "scheduled": "{count, plural, one {Manutenção programada para <day></day>.} other {# manutenções programadas, a próxima em <day></day>.}}",
         "expected": "{count, plural, one {Manutenção prevista para <day></day>.} other {# manutenções previstas, a próxima em <day></day>.}}"

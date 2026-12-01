@@ -38,10 +38,12 @@ describe('(shell) layout', () => {
 
     await renderLayout();
 
-    expect(screen.getByRole('status')).toHaveTextContent('Manutenção programada');
-    expect(screen.getByRole('status').compareDocumentPosition(screen.getByRole('heading'))).toBe(
+    const notice = screen.getByRole('group', { name: 'Manutenção programada' });
+    expect(notice.compareDocumentPosition(screen.getByRole('heading'))).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
+    // it was in the page that loaded: nothing to say (BR-003-14)
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
   it('shows the page alone when the windows cannot be read', async () => {
@@ -50,7 +52,8 @@ describe('(shell) layout', () => {
     await renderLayout();
 
     expect(screen.getByRole('heading', { name: 'Página' })).toBeInTheDocument();
-    // the banner's live region waits, empty, for the next check
+    // nothing shown, and the announcer waits, empty, for the next check
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 });

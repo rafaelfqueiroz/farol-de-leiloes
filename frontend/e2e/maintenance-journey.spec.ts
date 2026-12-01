@@ -43,8 +43,10 @@ function twoInTheMorning(days: number): number {
 const brasiliaDate = (instant: number) =>
   new Date(instant).toISOString().slice(0, 10).split('-').reverse().join('/');
 
-/** The banner's live region: on every shell page, empty while there is nothing to say. */
-const notice = (page: Page) => page.locator('#app-content > [role="status"]');
+/** The notice's place: on every shell page, empty while there is nothing to show. */
+const notice = (page: Page) => page.locator('#app-content > [data-maintenance-banner]');
+/** The hidden announcer beside it: what a screen reader is told (BR-003-14). */
+const announcer = (page: Page) => page.locator('#app-content > [role="status"]');
 
 /** The approved frame (#3, DS-30): the notice is as wide as the page under it, edge to edge. */
 async function expectPageWidth(page: Page, width: 'app' | 'reading') {
@@ -92,7 +94,9 @@ test('an announced maintenance window is shown, closed, reopened and ends', asyn
     await page.clock.install();
     await page.goto('/plans');
     await expect(page.getByRole('heading', { level: 1, name: 'Planos' })).toBeVisible();
-    // mounted before there is anything to say, and taking no space (BR-003-14)
+    // both mounted before there is anything to say, and taking no space (BR-003-14)
+    await expect(announcer(page)).toHaveCount(1);
+    await expect(announcer(page)).toBeEmpty();
     await expect(notice(page)).toBeEmpty();
     expect((await notice(page).boundingBox())?.height).toBe(0);
 
@@ -104,6 +108,10 @@ test('an announced maintenance window is shown, closed, reopened and ends', asyn
     await expect(notice(page)).toContainText(
       `${brasiliaDate(planned)} das 02:00 às 04:00 (horário de Brasília).`,
     );
+    // found while the page was open, so it is said; the notice itself is in no live region
+    await expect(announcer(page)).toContainText('Manutenção programada.');
+    await expect(announcer(page)).toContainText(brasiliaDate(planned));
+    await expect(page.locator('[role="status"] [role="group"]')).toHaveCount(0);
 
     // and it is part of the first paint of the next load: the server's HTML, which no script has
     // run on, already holds the date as the notice words it (the data handed to the browser holds
@@ -114,6 +122,8 @@ test('an announced maintenance window is shown, closed, reopened and ends', asyn
     // above the page's title
     await page.reload();
     await expect(notice(page)).toContainText('Manutenção programada');
+    // it came with the page: nothing to say
+    await expect(announcer(page)).toBeEmpty();
     const noticeBox = await notice(page).boundingBox();
     const titleBox = await page.getByRole('heading', { level: 1 }).boundingBox();
     expect(noticeBox && titleBox && noticeBox.y + noticeBox.height <= titleBox.y).toBe(true);
@@ -131,13 +141,16 @@ test('an announced maintenance window is shown, closed, reopened and ends', asyn
     await close.click();
     const show = page.getByRole('button', { name: 'Ver aviso' });
     await expect(show).toBeFocused();
+    await expect(announcer(page)).toBeEmpty();
     await check(page);
 
     // closed for the session, also after a new load
     await page.reload();
     await expect(notice(page)).toContainText('Manutenção programada para');
+    await expect(announcer(page)).toBeEmpty();
     await show.click();
     await expect(close).toBeFocused();
+    await expect(announcer(page)).toBeEmpty();
     await close.click();
 
     // a new window with less than 48 h notice reopens it, soonest first
@@ -174,6 +187,8 @@ test('an announced maintenance window is shown, closed, reopened and ends', asyn
     await expect(notice(page)).toContainText('Previsão de término:');
     await expect(notice(page)).toContainText('Próximas manutenções:');
     await expect(close).toHaveCount(0);
+    // the 404 reads on the client, so what its first check finds is said
+    await expect(announcer(page)).toContainText('Manutenção em andamento.');
     await expectPageWidth(page, 'reading'); // the 404 page
     await check(page);
 
@@ -190,6 +205,7 @@ test('an announced maintenance window is shown, closed, reopened and ends', asyn
     }
     await page.clock.fastForward('01:01');
     await expect(notice(page)).toBeEmpty();
+    await expect(announcer(page)).toBeEmpty();
     await expect(page.locator('#app-content')).toBeFocused();
   } finally {
     for (const id of created) {

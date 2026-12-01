@@ -15,26 +15,36 @@ interface RenderWithProvidersOptions extends Omit<RenderOptions, 'wrapper'> {
 
 // TS-19: the real theme in a forced scheme and the real pt-BR catalogue. A missing key throws
 // instead of rendering the key as text.
+export function Providers({
+  scheme = 'light',
+  children,
+}: {
+  scheme?: SchemeName;
+  children: ReactNode;
+}) {
+  return (
+    <ThemeProvider theme={theme} defaultMode={scheme} storageManager={null} noSsr>
+      <CssBaseline />
+      <NextIntlClientProvider
+        locale={LOCALE}
+        timeZone={TIME_ZONE}
+        messages={messages}
+        onError={(error) => {
+          throw error;
+        }}
+      >
+        {children}
+      </NextIntlClientProvider>
+    </ThemeProvider>
+  );
+}
+
 export function renderWithProviders(
   ui: ReactElement,
   { scheme = 'light', ...options }: RenderWithProvidersOptions = {},
 ) {
   function Wrapper({ children }: { children: ReactNode }) {
-    return (
-      <ThemeProvider theme={theme} defaultMode={scheme} storageManager={null} noSsr>
-        <CssBaseline />
-        <NextIntlClientProvider
-          locale={LOCALE}
-          timeZone={TIME_ZONE}
-          messages={messages}
-          onError={(error) => {
-            throw error;
-          }}
-        >
-          {children}
-        </NextIntlClientProvider>
-      </ThemeProvider>
-    );
+    return <Providers scheme={scheme}>{children}</Providers>;
   }
   return render(ui, { wrapper: Wrapper, ...options });
 }

@@ -17,7 +17,7 @@ function textFor(startsAt: string, endsAt: string): string {
   renderWithProviders(
     <MaintenanceBanner initial={maintenanceSnapshot([maintenanceWindow({ startsAt, endsAt })])} />,
   );
-  return (screen.getByRole('status').textContent ?? '')
+  return (screen.getByRole('group').textContent ?? '')
     .replace('Manutenção programada', '')
     .replace(' O sistema pode ficar indisponível neste período.', '');
 }
@@ -65,7 +65,7 @@ describe('MaintenanceBanner — Brasília time', () => {
     textFor('2026-11-21T05:00:00.000Z', '2026-11-21T07:00:00.000Z');
 
     expect(
-      Array.from(screen.getByRole('status').querySelectorAll('time'), (element) => [
+      Array.from(screen.getByRole('group').querySelectorAll('time'), (element) => [
         element.textContent,
         element.getAttribute('datetime'),
       ]),

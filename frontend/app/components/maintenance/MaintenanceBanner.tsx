@@ -8,16 +8,20 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
+import { visuallyHidden } from '@mui/utils';
 import { useTranslations } from 'next-intl';
-import { useEffect, useId, useRef, type FocusEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useRef, type FocusEvent, type ReactNode } from 'react';
 import DateText from '@/app/components/patterns/DateText';
 import { PAGE_WIDTH_ATTRIBUTE } from '@/app/components/patterns/PageShell';
 import { weekdayOf } from '@/lib/dates';
 import {
   brasiliaDay,
+  kindOf,
+  latestEnd,
   type MaintenanceSnapshot,
   type MaintenanceWindowView,
 } from '@/lib/maintenance';
+import { useAnnouncement, type Announcement } from './use-announcement';
 import { useDismissedWindows } from './use-dismissed-windows';
 import { useMaintenanceSnapshot } from './use-maintenance-snapshot';
 
@@ -74,10 +78,6 @@ function PeriodList({ windows }: { windows: MaintenanceWindowView[] }) {
   );
 }
 
-const kindOf = (windows: MaintenanceWindowView[]) =>
-  // BR-003-03: "programada" only when every window shown was announced 48 h or more ahead
-  windows.every((window) => window.announcedInTime) ? 'scheduled' : 'expected';
-
 function UpcomingMessage({ windows }: { windows: MaintenanceWindowView[] }) {
   const t = useTranslations('maintenance.banner');
   const [first] = windows;
@@ -94,6 +94,15 @@ function UpcomingMessage({ windows }: { windows: MaintenanceWindowView[] }) {
   );
 }
 
+/** The expected end of what is under way: the time alone when it is today in Brasília. */
+function ExpectedEnd({ end, today }: { end: string; today: string }) {
+  const t = useTranslations('maintenance.banner');
+  return t.rich('expectedEnd', {
+    end: () =>
+      brasiliaDay(end) === today ? <Time value={end} marked /> : <DayAndTime value={end} marked />,
+  });
+}
+
 function InProgressMessage({
   current,
   upcoming,
@@ -104,21 +113,10 @@ function InProgressMessage({
   today: string;
 }) {
   const t = useTranslations('maintenance.banner');
-  // windows that overlap end when the last of them does
-  const end = current.reduce((latest, window) =>
-    Date.parse(window.endsAt) > Date.parse(latest.endsAt) ? window : latest,
-  ).endsAt;
   return (
     <>
       <div>
-        {t.rich('expectedEnd', {
-          end: () =>
-            brasiliaDay(end) === today ? (
-              <Time value={end} marked />
-            ) : (
-              <DayAndTime value={end} marked />
-            ),
-        })}
+        <ExpectedEnd end={latestEnd(current)} today={today} />
       </div>
       {upcoming.length > 0 && (
         <Box sx={{ mt: 1 }}>
@@ -126,6 +124,29 @@ function InProgressMessage({
           <PeriodList windows={upcoming} />
         </Box>
       )}
+    </>
+  );
+}
+
+/** The sentences the announcer holds: a title and its time, for what was found. */
+function Spoken({ said }: { said: Announcement }) {
+  const t = useTranslations('maintenance.banner');
+  const sentence = (title: string, detail: ReactNode) =>
+    t.rich('announcement', { title, detail: () => detail });
+  return (
+    <>
+      {said.end && (
+        <>{sentence(t('title.inProgress'), <ExpectedEnd end={said.end} today={said.today} />)} </>
+      )}
+      {said.upcoming.length > 0 &&
+        sentence(
+          t(`title.${said.kind}`, { count: said.upcoming.length }),
+          said.upcoming.map((window) => (
+            <Fragment key={window.id}>
+              <Period window={window} />{' '}
+            </Fragment>
+          )),
+        )}
     </>
   );
 }
@@ -165,13 +186,14 @@ export interface MaintenanceBannerProps {
  * every time of day is Brasília's (BR-003-23). Closing it leaves one line behind for the session;
  * a window in progress cannot be closed.
  *
- * BR-003-14, DS-21: one `role="status"` region is mounted from the first render and everything is
- * shown inside it, because a screen reader announces what changes in a region that already exists,
- * not one inserted already filled.
+ * BR-003-14, DS-21: the notice is not a live region. A hidden `role="status"` announcer beside it,
+ * mounted from the first render, says in a short sentence what was found after the page loaded
+ * (`useAnnouncement`), so a page load or a press on close or "Ver aviso" says nothing.
  */
 export default function MaintenanceBanner({ initial }: MaintenanceBannerProps) {
   const t = useTranslations('maintenance.banner');
   const snapshot = useMaintenanceSnapshot(initial);
+  const [said, silence] = useAnnouncement(snapshot);
   const { dismissed, dismiss, restore } = useDismissedWindows();
   const windows = snapshot?.windows ?? [];
   const current = windows.filter((window) => window.inProgress);
@@ -189,10 +211,10 @@ export default function MaintenanceBanner({ initial }: MaintenanceBannerProps) {
   const showRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
-  const regionRef = useRef<HTMLDivElement>(null);
+  const bannerRef = useRef<HTMLDivElement>(null);
   const moveFocus = useRef(false);
   const titleId = useId();
-  // Whether the focus is somewhere in the region. React reports no blur for an element it removes,
+  // Whether the focus is somewhere in the banner. React reports no blur for an element it removes,
   // so this stays true when that happens.
   const focusInside = useRef(false);
   const trackFocus = {
@@ -214,7 +236,7 @@ export default function MaintenanceBanner({ initial }: MaintenanceBannerProps) {
     const target = control ?? noticeRef.current;
     if (target) target.focus();
     // a check must not scroll the page being read
-    else regionRef.current?.closest('main')?.focus({ preventScroll: true });
+    else bannerRef.current?.closest('main')?.focus({ preventScroll: true });
   });
 
   const [next] = upcoming;
@@ -274,8 +296,8 @@ export default function MaintenanceBanner({ initial }: MaintenanceBannerProps) {
           tabIndex={-1}
           severity={severity}
           variant="standard"
-          // not MUI's default "alert": the region around it announces it, politely, as nothing the
-          // visitor did failed. A group, so the focus it can take lands on something with a name
+          // not MUI's default "alert": nothing the visitor did failed, and the announcer says what is
+          // new. A group, so the focus it can take lands on something with a name
           role="group"
           aria-labelledby={titleId}
           action={
@@ -286,6 +308,7 @@ export default function MaintenanceBanner({ initial }: MaintenanceBannerProps) {
                 aria-label={t('close')}
                 onClick={() => {
                   moveFocus.current = true;
+                  silence();
                   dismiss(ids);
                 }}
               >
@@ -332,10 +355,21 @@ export default function MaintenanceBanner({ initial }: MaintenanceBannerProps) {
     );
   };
 
-  // unstyled: empty, it has no height and no margin
   return (
-    <div role="status" ref={regionRef} {...trackFocus}>
-      {content()}
-    </div>
+    <>
+      {/* unstyled: empty, it has no height and no margin. It stays when what is in it goes, so the
+          focus handlers keep an element to be on */}
+      <div ref={bannerRef} data-maintenance-banner="" {...trackFocus}>
+        {content()}
+      </div>
+      <Box role="status" sx={visuallyHidden}>
+        {/* keyed by the windows: a new node is said even when its words equal the last ones */}
+        {said && (
+          <span key={said.ids.join()}>
+            <Spoken said={said} />
+          </span>
+        )}
+      </Box>
+    </>
   );
 }
