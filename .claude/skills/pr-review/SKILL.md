@@ -24,7 +24,7 @@ gh pr view $ARGUMENTS --json number,title,body,state,url,baseRefName,headRefName
 
 The range is `origin/<baseRefName>...<head>`. For a stacked PR the base is the parent PR's branch, so the range holds only this PR's own changes; never review it against `main`. Note the PRs stacked on this one (`gh pr list --base <headRefName>`).
 
-**Which passes (DV-38).** Decide from `git diff --name-only origin/<baseRefName>...<head>`:
+**Which passes (DV-38).** Decide from `git diff --name-only --no-renames origin/<baseRefName>...<head>` (both sides of a rename count, so code moved into a `.md` is still seen):
 
 - Only Markdown outside `.claude/`: exempt from both. Tell the user and stop, unless they asked for a review of it anyway.
 - Only dependency manifests and lockfiles, and the diff of each `package.json` changes nothing but dependency versions: the security pass only.
@@ -82,6 +82,10 @@ After the fixes are pushed (nothing to fix: after triage), post **one comment pe
 - Start with `## Security review (SC-33), before the fixes` or `## Code review (correctness and quality), before the fixes`.
 - Then map every finding to its outcome: the fix commit, the decision, the issue, or why it was rejected.
 - Then the report.
+
+Remove from the posted copy everything step 3 keeps private: the finding's section and every other mention of it (verdict, "Checked and fine", `vulnerabilities_on_main`, which then reads "reported privately"). When unsure whether a security finding already on `main` is exploitable, treat it as exploitable.
+
+When the PR changes `.claude/agents/` or this skill, say in each comment that the reviewers ran the PR's own version of them.
 
 Check the body before posting: the repository is public. No personal data or secrets (SC-15, SC-32); nothing step 3 keeps private (SC-34); every `@` word inside backticks; under 65,536 characters (split if not).
 
