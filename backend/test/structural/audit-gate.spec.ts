@@ -253,7 +253,7 @@ describe('committed waiver file', () => {
 
   it('waives only GHSA-fc5q-39xc-vjpf, through issue 162', () => {
     expect(parseWaivers(text).waivers).toMatchObject([
-      { id: ID, issue: 162, expires: '2026-12-01' },
+      { id: ID, issue: 162, expires: '2027-01-01' },
     ]);
   });
 });
