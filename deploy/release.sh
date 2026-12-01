@@ -19,7 +19,9 @@
 #           else, because the migration reads them too. Then pulls, runs the gated migration
 #           (DV-34), replaces the single backend, starts frontend and Caddy, reloads Caddy and
 #           waits for the backend's Docker health check (AR-48). Writes the SHA to
-#           /srv/farol/.release, and the files to /srv/farol/.released, only on success.
+#           /srv/farol/.release, and the files to /srv/farol/.released, only on success. After that
+#           it removes the app's older images (best effort, see prune_old_images): only the new
+#           release's and the previous one's (the SHA .release held until now) stay on the disk.
 # rollback  Restores the files, env files included, from /srv/farol/.previous and redeploys the
 #           given (previous) SHA without migrations: they are forward-only and expand/contract
 #           (AR-28, DV-33).
@@ -56,6 +58,7 @@ readonly HEALTH_WAIT_SECONDS=300
 
 log() { printf '==> %s\n' "$*" >&2; }
 error() { printf '::error::%s\n' "$*" >&2; }
+warn() { printf '::warning::%s\n' "$*" >&2; }
 
 is_sha() { [[ "$1" =~ ^[0-9a-f]{40}$ ]]; }
 
@@ -256,6 +259,45 @@ back_up_set() {
   fi
 }
 
+# prune_old_images <new sha> <previous sha or empty>: removes every local image of the app's
+# frontend and backend repositories whose tag is neither of the two SHAs, so the disk does not fill
+# with one pair of images per deploy. Run only after a successful deploy, never by prepare or
+# rollback. Best effort: the caller ignores the result, because the release is already live and a
+# cleanup problem must not turn it into a failed deploy, so every failure here is a warning.
+#
+# The repositories come from the compose file for the new SHA (the images that carry it), not from
+# a constant, so a renamed image is followed. Images go one by one by exact repository:tag, never
+# `docker image prune -a`, so Caddy and anything else on the host stay. An image a container still
+# uses is refused by docker and left. A rollback does not need a removed image: it runs `dc pull`
+# from GHCR, which holds every SHA. The final prune takes dangling layers only (no tag at all).
+prune_old_images() {
+  local new="$1" previous="$2" image repo ref tag
+  local repos=() keep=("$new")
+  if is_sha "$previous"; then
+    keep+=("$previous")
+  fi
+  while IFS= read -r image; do
+    if [[ "$image" == *":$new" ]]; then
+      repos+=("${image%":$new"}")
+    fi
+  done < <(dc config --images) || true
+  if ((${#repos[@]} == 0)); then
+    warn "Image cleanup skipped: no image for $new in the compose file"
+    return 0
+  fi
+  log "Removing the app's images other than ${keep[*]}"
+  for repo in $(printf '%s\n' "${repos[@]}" | sort -u); do
+    while IFS= read -r ref; do
+      tag="${ref##*:}"
+      if [[ -z "$tag" || "$tag" == "<none>" || " ${keep[*]} " == *" $tag "* ]]; then
+        continue
+      fi
+      docker image rm "$ref" >/dev/null || warn "Could not remove image $ref"
+    done < <(docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' || true)
+  done
+  docker image prune -f >/dev/null || warn "Could not prune dangling image layers"
+}
+
 prepare() {
   install -d -m 700 "$INCOMING_DIR"
   chmod 700 "$INCOMING_DIR"
@@ -297,8 +339,13 @@ deploy() {
     error "Release $sha failed after the backend was replaced"
     return 2
   fi
+  # The last successful release, read before record_release overwrites it: it stays, so a
+  # rollback finds its images locally. Empty or invalid (first deploy) keeps the new SHA alone.
+  local previous=""
+  [[ -f "$RELEASE_FILE" ]] && previous="$(head -n 1 "$RELEASE_FILE" || true)"
   record_release "$sha"
   log "Released $sha"
+  prune_old_images "$sha" "$previous" || warn "Image cleanup failed; the release is live"
 }
 
 # Puts back the files of the running version, env files included, after a failure before the
