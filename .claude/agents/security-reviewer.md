@@ -42,6 +42,8 @@ You review one change for security holes and race conditions. You did not write 
 
 **Migrations (AR-28, AR-29).** Idempotent, forward-only, no data write nobody asked for, safe while the old code is still running.
 
+**Dependencies and CI (SECURITY §6, SC-19 to SC-21).** What a new or upgraded package brings, its install scripts, audit waivers added or extended, Actions pins and workflow permissions.
+
 **Payments, uploads, AI, scraper.** When touched, the rules of SECURITY §4, §5, §7 and §8: among them SC-22 and SC-23 for model input and output, and SC-24 for Caixa.
 
 ## Severity

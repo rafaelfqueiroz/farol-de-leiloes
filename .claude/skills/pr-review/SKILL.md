@@ -24,6 +24,12 @@ gh pr view $ARGUMENTS --json number,title,body,state,url,baseRefName,headRefName
 
 The range is `origin/<baseRefName>...<head>`. For a stacked PR the base is the parent PR's branch, so the range holds only this PR's own changes; never review it against `main`. Note the PRs stacked on this one (`gh pr list --base <headRefName>`).
 
+**Which passes (DV-38).** Decide from `git diff --name-only origin/<baseRefName>...<head>`:
+
+- Only Markdown outside `.claude/`: exempt from both. Tell the user and stop, unless they asked for a review of it anyway.
+- Only dependency manifests and lockfiles, and the diff of each `package.json` changes nothing but dependency versions: the security pass only.
+- Anything else: both.
+
 ## 2. Run the passes, one at a time
 
 Order: **security**, then its triage and fixes (steps 3 and 4), then **code**, so the second pass also reviews the first pass's fixes, then its triage and fixes.
