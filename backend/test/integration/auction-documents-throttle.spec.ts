@@ -39,8 +39,12 @@ class SpecJwtStrategy extends PassportStrategy(Strategy) {
     super({ jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(), secretOrKey: SECRET });
   }
 
-  validate(payload: { sub: string; isAdmin: boolean }) {
-    return { userId: payload.sub, isAdmin: payload.isAdmin, emailVerified: true };
+  validate(payload: { sub: string; isAdmin: boolean; emailVerified?: boolean }) {
+    return {
+      userId: payload.sub,
+      isAdmin: payload.isAdmin,
+      emailVerified: payload.emailVerified ?? true,
+    };
   }
 }
 
@@ -106,6 +110,20 @@ describe('GET /api/auctions/:code/matricula-link limit (integration)', () => {
     expect(refused.body).toMatchObject({ code: 'TOO_MANY_REQUESTS' });
     // another account, from the very same address, still has its own share
     await get(other).expect(200);
+  });
+
+  it('does not count an unconfirmed account’s refusals against its limit (BR-001-04, SC-04)', async () => {
+    const id = '64b7f0000000000000000013';
+    const unconfirmed = jwt.sign({ sub: id, isAdmin: false, emailVerified: false });
+    const confirmed = jwt.sign({ sub: id, isAdmin: false });
+    for (let i = 0; i < LIMIT + 2; i += 1) {
+      const refused = await get(unconfirmed).expect(403);
+      expect(refused.body).toMatchObject({ code: 'EMAIL_VERIFICATION_REQUIRED' });
+    }
+
+    // once confirmed, the account still has its whole share
+    for (let i = 0; i < LIMIT; i += 1) await get(confirmed).expect(200);
+    await get(confirmed).expect(429);
   });
 
   it('answers 401, not a shared address counter, without a token (SC-07)', async () => {
