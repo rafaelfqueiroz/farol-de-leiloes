@@ -208,6 +208,9 @@ function AuthCallbackContent() {
   // The code is single use: React's development double-run of effects must not spend it twice. It
   // is read before it is stripped from the address bar, and the terms step needs it afterwards.
   const exchanged = useRef(false);
+  // BR-005-03: the kept return page, taken (and so forgotten) before the exchange starts, so no
+  // outcome leaves it in sessionStorage; only a successful sign-in uses it.
+  const returnTo = useRef<string | null>(null);
 
   const fail = useCallback((error?: unknown) => {
     if (error !== undefined) reportClientError(error, { where: 'auth/callback' });
@@ -218,7 +221,7 @@ function AuthCallbackContent() {
     // SC-02: the BFF has set the session cookie; the answer carries no token
     await loadUser();
     // SPEC-005 BR-005-03: back to the page the account prompt came from (validated on read)
-    router.replace(takeSignInReturn() ?? '/');
+    router.replace(returnTo.current ?? '/');
   }, [loadUser, router]);
 
   useEffect(() => {
@@ -229,10 +232,12 @@ function AuthCallbackContent() {
 
     if (!received) {
       // No code, redirect to login. `replace` everywhere: this page never stays in the history.
+      takeSignInReturn();
       router.replace('/login');
       return;
     }
     exchanged.current = true;
+    returnTo.current = takeSignInReturn();
     // The code is a credential in the making: take it out of the address bar (and so out of the
     // history entry and any later copy of the URL) as soon as it is read.
     window.history.replaceState(null, '', window.location.pathname);

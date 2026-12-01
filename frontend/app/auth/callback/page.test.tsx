@@ -401,6 +401,16 @@ describe('AuthCallbackPage', () => {
     expect(window.sessionStorage.getItem('farol.signInReturn')).toBeNull();
   });
 
+  it('BR-005-03: a failed exchange leaves no kept page behind in the session', async () => {
+    window.sessionStorage.setItem('farol.signInReturn', '/search');
+    env.search = 'code=abc123';
+    env.fetch.mockResolvedValue(json({ code: 'INVALID_GOOGLE_CODE', context: {} }, 400));
+    render(<AuthCallbackPage />);
+
+    await screen.findByRole('heading', { level: 1, name: 'Não foi possível entrar com o Google' });
+    expect(window.sessionStorage.getItem('farol.signInReturn')).toBeNull();
+  });
+
   it.each(['https://evil.example/', '//evil.example', '/api/auth/logout'])(
     'drops an unsafe kept page (%s) and goes home',
     async (kept) => {
