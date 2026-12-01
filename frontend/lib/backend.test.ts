@@ -9,6 +9,7 @@ import {
   backendUnavailable,
   forbidden,
   forwardBackendResponse,
+  listQuery,
   pageQuery,
   proxyToBackend,
   routeLabelOf,
@@ -526,5 +527,22 @@ describe('pageQuery', () => {
 
   it('is empty when the request has no pagination', () => {
     expect(pageQuery(requestTo('/api/reminders'))).toBe('');
+  });
+});
+
+describe('listQuery', () => {
+  const names = { single: ['state', 'page'], list: ['city'] };
+
+  it('keeps every value of a list name, repeated, and the first of a single', () => {
+    const request = requestTo('/x?state=RN&city=Natal&city=Parnamirim&page=2&page=3');
+    expect(listQuery(request, names)).toBe('state=RN&page=2&city=Natal&city=Parnamirim');
+  });
+
+  it('drops unknown names and empty values', () => {
+    expect(listQuery(requestTo('/x?role=admin&city=&city=Natal&state='), names)).toBe('city=Natal');
+  });
+
+  it('is empty when nothing known is sent', () => {
+    expect(listQuery(requestTo('/x'), names)).toBe('');
   });
 });

@@ -56,6 +56,42 @@ describe('GET /api/search', () => {
       pageSize: '50',
     });
   });
+
+  it('forwards every SPEC-005 filter, the sort and the repeated keys, in order', async () => {
+    await search(
+      request(
+        '/api/search?state=RN&city=Natal&city=Parnamirim&neighborhood=Tirol&propertyType=Casa&propertyType=Apartamento' +
+          '&modality=SFI_AUCTION&modality=ONLINE_SALES&paymentMethods=FGTS&paymentMethods=FINANCING' +
+          '&occupancy=UNOCCUPIED&minPrice=100000.00&maxPrice=300000.00&minDiscount=40&sort=price_asc&page=2&pageSize=40',
+      ),
+    );
+
+    // the exact query the backend gets: the single values first, then every list value in the
+    // order it came, one key per value
+    expect(new URL(calledUrl()).search).toBe(
+      '?state=RN&occupancy=UNOCCUPIED&minPrice=100000.00&maxPrice=300000.00&minDiscount=40' +
+        '&sort=price_asc&page=2&pageSize=40&city=Natal&city=Parnamirim&neighborhood=Tirol' +
+        '&propertyType=Casa&propertyType=Apartamento&modality=SFI_AUCTION&modality=ONLINE_SALES' +
+        '&paymentMethods=FGTS&paymentMethods=FINANCING',
+    );
+  });
+
+  it('drops unknown parameters, including ones that look like operators', async () => {
+    await search(request('/api/search?state=RN&role=ADMIN&city[$ne]=x&sort=price_asc&foo=bar'));
+
+    expect(Object.fromEntries(new URL(calledUrl()).searchParams)).toEqual({
+      state: 'RN',
+      sort: 'price_asc',
+    });
+  });
+
+  it('is public: no Authorization reaches the backend even with a session cookie', async () => {
+    await search(request('/api/search?state=RN', signedIn));
+
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(init.headers).not.toHaveProperty('Authorization');
+    expect(init.headers).not.toHaveProperty('Cookie');
+  });
 });
 
 // SPEC-012 BR-012-11: the billing history is paged too; `officeId` is the one other parameter

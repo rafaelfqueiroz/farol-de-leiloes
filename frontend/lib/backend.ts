@@ -156,6 +156,29 @@ export function pickQuery(request: NextRequest, names: readonly string[]): strin
   return params.toString();
 }
 
+/**
+ * The query of a public search request (SPEC-005): `single` names are forwarded with the first
+ * value, `list` names with EVERY value, as repeated keys (`city=A&city=B`, read with `getAll`).
+ * Anything else is dropped; the backend alone validates what is forwarded.
+ */
+export function listQuery(
+  request: NextRequest,
+  { single = [], list = [] }: { single?: readonly string[]; list?: readonly string[] },
+): string {
+  const { searchParams } = request.nextUrl;
+  const params = new URLSearchParams();
+  for (const name of single) {
+    const value = searchParams.get(name);
+    if (value) params.set(name, value);
+  }
+  for (const name of list) {
+    for (const value of searchParams.getAll(name)) {
+      if (value) params.append(name, value);
+    }
+  }
+  return params.toString();
+}
+
 /** `/reminders/64b7f0…/x` → `api/reminders/:id/x`: the path without anything that identifies a record. */
 export function routeLabelOf(path: string): string {
   const fixed = path
