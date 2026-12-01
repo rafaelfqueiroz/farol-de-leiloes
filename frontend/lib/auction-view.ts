@@ -13,7 +13,7 @@ export function detailsPending(auction: Pick<AuctionRecord, 'detailsCollectedAt'
 export type ListState<T> = { kind: 'unknown' } | { kind: 'none' } | { kind: 'value'; value: T };
 
 /** null -> unknown ("em coleta"), [] -> Caixa published none ("Não informado"), else the values. */
-function listState<T>(list: readonly T[] | null): ListState<readonly T[]> {
+function listState<L extends readonly unknown[]>(list: L | null): ListState<L> {
   if (list === null) return { kind: 'unknown' };
   if (list.length === 0) return { kind: 'none' };
   return { kind: 'value', value: list };
@@ -22,15 +22,13 @@ function listState<T>(list: readonly T[] | null): ListState<readonly T[]> {
 export function paymentState(
   auction: Pick<AuctionRecord, 'paymentMethods'>,
 ): ListState<NonNullable<AuctionRecord['paymentMethods']>> {
-  return listState(auction.paymentMethods) as ListState<
-    NonNullable<AuctionRecord['paymentMethods']>
-  >;
+  return listState(auction.paymentMethods);
 }
 
 export function expenseState(
   auction: Pick<AuctionRecord, 'expenseRules'>,
 ): ListState<NonNullable<AuctionRecord['expenseRules']>> {
-  return listState(auction.expenseRules) as ListState<NonNullable<AuctionRecord['expenseRules']>>;
+  return listState(auction.expenseRules);
 }
 
 /** null -> unknown; never read as "unoccupied". */
