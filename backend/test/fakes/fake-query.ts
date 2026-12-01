@@ -37,6 +37,10 @@ export class FakeQuery<T> implements PromiseLike<T> {
     return this.record('limit', args);
   }
 
+  maxTimeMS(...args: unknown[]): this {
+    return this.record('maxTimeMS', args);
+  }
+
   select(...args: unknown[]): this {
     return this.record('select', args);
   }

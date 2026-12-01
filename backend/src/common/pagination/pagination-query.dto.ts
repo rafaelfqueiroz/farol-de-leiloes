@@ -3,10 +3,47 @@
 // at most 100 instead of silently paging wrong.
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsInt, IsOptional, Max, Min } from 'class-validator';
+import {
+  IsInt,
+  IsOptional,
+  Max,
+  Min,
+  registerDecorator,
+  type ValidationArguments,
+} from 'class-validator';
 
 export const DEFAULT_PAGE_SIZE = 20;
 export const MAX_PAGE_SIZE = 100;
+
+/**
+ * AR-35: the deepest result a search may reach, `page x pageSize`, refused (never clamped) beyond
+ * it. A public, unauthenticated search sorts on fields computed at read time, so no index serves
+ * the order and a deep page costs a sort of everything before it. The cap must stay ABOVE the
+ * active catalogue (tens of thousands of properties; AR-35 sets 50 000), so that paging through
+ * the whole result set still reaches every property exactly once (SPEC-005 BR-005-15). Raise it together with the catalogue, never above what one query can sort.
+ */
+export const MAX_RESULT_WINDOW = 50_000;
+
+/**
+ * AR-35: `page x pageSize` may not pass MAX_RESULT_WINDOW. Reported on `page`, the field the caller
+ * moves; an unreadable page or pageSize is left to their own validators.
+ */
+function MaxResultWindow(): PropertyDecorator {
+  return (target, propertyKey) =>
+    registerDecorator({
+      name: 'maxResultWindow',
+      target: target.constructor,
+      propertyName: String(propertyKey),
+      validator: {
+        validate: (value: unknown, args?: ValidationArguments) => {
+          const pageSize = (args?.object as { pageSize?: unknown } | undefined)?.pageSize;
+          if (!Number.isFinite(value) || !Number.isFinite(pageSize)) return true;
+          return (value as number) * (pageSize as number) <= MAX_RESULT_WINDOW;
+        },
+        defaultMessage: () => `$property x pageSize must not pass ${MAX_RESULT_WINDOW} results`,
+      },
+    });
+}
 
 export class PaginationQueryDto {
   @ApiPropertyOptional({ type: 'integer', minimum: 1, default: 1, description: '1-based page' })
@@ -14,6 +51,7 @@ export class PaginationQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @MaxResultWindow()
   page: number = 1;
 
   @ApiPropertyOptional({

@@ -8,6 +8,9 @@
 import { z } from 'zod';
 import { isCalendarDate } from '../common/domain/business-day.js';
 
+/** What a search or options query may run, in ms, when SEARCH_MAX_TIME_MS is not set (one source). */
+export const DEFAULT_SEARCH_MAX_TIME_MS = 5_000;
+
 const required = z.string().min(1);
 const url = z.url();
 const flag = z.stringbool();
@@ -202,6 +205,9 @@ export const envSchema = z
     NEIGHBORHOODS_CACHE_ENABLED: flag.default(false),
     // Milliseconds; 600000 = 10 minutes.
     NEIGHBORHOODS_CACHE_TTL: positiveInt.default(600_000),
+    // AR-35: the time MongoDB may spend on one search or options query (maxTimeMS), in
+    // milliseconds; past it the request answers SEARCH_BUSY. 5000 = 5 seconds.
+    SEARCH_MAX_TIME_MS: positiveInt.default(DEFAULT_SEARCH_MAX_TIME_MS),
 
     // Business settings (AR-43): product decisions that change without a code change. The
     // defaults are the values the code carried as constants before (#74).

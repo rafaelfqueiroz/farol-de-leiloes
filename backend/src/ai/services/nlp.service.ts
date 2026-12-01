@@ -1,6 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { LlmAdapter } from '../adapters/llm.adapter.js';
-import { MAX_PAGE_SIZE } from '../../common/pagination/pagination-query.dto.js';
+import {
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  MAX_RESULT_WINDOW,
+} from '../../common/pagination/pagination-query.dto.js';
+import { toCaixaText } from '../../common/text/caixa-text.js';
+import { PhaseModality } from '../../auctions/domain/modality.js';
+import { UF_PATTERN } from '../../auctions/domain/search.js';
 import { Decimal, isMoneyString } from '../../common/money/money.js';
 
 // State abbreviations mapping (full names → 2-letter codes)
@@ -188,16 +195,26 @@ export class NlpService {
     const params: AuctionQueryParams = {};
 
     const state = nonEmptyString(values.state);
-    if (state) params.state = STATE_ABBREVIATIONS[state.toLowerCase()] ?? state.toUpperCase();
+    // GET /api/auctions takes a UF only; a place the model made up ("Brasil", "Nordeste") is dropped.
+    const uf = state
+      ? (STATE_ABBREVIATIONS[state.toLowerCase()] ?? state.toUpperCase())
+      : undefined;
+    if (uf !== undefined && UF_PATTERN.test(uf)) params.state = uf;
 
-    const city = nonEmptyString(values.city);
-    if (city) params.city = city;
+    // The search splits a list on commas, so a model answer like 'Natal, RN' would become two
+    // cities: only what comes before the first comma is the place.
+    const city = beforeComma(nonEmptyString(values.city));
+    if (city) params.city = toCaixaText(city);
 
-    const neighborhood = nonEmptyString(values.neighborhood);
-    if (neighborhood) params.neighborhood = neighborhood;
+    const neighborhood = beforeComma(nonEmptyString(values.neighborhood));
+    if (neighborhood) params.neighborhood = toCaixaText(neighborhood);
 
     const modality = nonEmptyString(values.modality);
-    if (modality) params.modality = MODALITY_MAPPINGS[modality.toLowerCase()] ?? modality;
+    // GET /api/auctions takes a known modality only; one the model made up is dropped, not asked for.
+    const mapped = modality ? (MODALITY_MAPPINGS[modality.toLowerCase()] ?? modality) : undefined;
+    if (mapped !== undefined && (Object.values(PhaseModality) as string[]).includes(mapped)) {
+      params.modality = mapped;
+    }
 
     const minPrice = moneyFromModel(values.minPrice);
     if (minPrice !== undefined) params.minPrice = minPrice;
@@ -206,14 +223,22 @@ export class NlpService {
     if (maxPrice !== undefined) params.maxPrice = maxPrice;
 
     const page = positiveInteger(values.page);
-    if (page !== undefined) params.page = page;
-
     // "mostre 200 imóveis" asks for more than a page holds: the most a page can (AR-35).
     const pageSize = positiveInteger(values.pageSize);
     if (pageSize !== undefined) params.pageSize = Math.min(pageSize, MAX_PAGE_SIZE);
 
+    // AR-35: a page past the result window is a refused search; the model's page is dropped then
+    // (untrusted output, SC-23), judged against the page size the search will use.
+    const size = params.pageSize ?? DEFAULT_PAGE_SIZE;
+    if (page !== undefined && page * size <= MAX_RESULT_WINDOW) params.page = page;
+
     return params;
   }
+}
+
+function beforeComma(text: string | undefined): string | undefined {
+  const first = text?.split(',')[0]?.trim();
+  return first === '' ? undefined : first;
 }
 
 function nonEmptyString(value: unknown): string | undefined {

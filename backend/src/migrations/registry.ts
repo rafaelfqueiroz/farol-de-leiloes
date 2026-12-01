@@ -15,6 +15,7 @@ import { eraseLegacyProfileFieldsMigration } from './0011-erase-legacy-profile-f
 import { auctionImportModel } from './0012-auction-import-model.migration.js';
 import { supportRequestsIndexes } from './0013-support-requests-indexes.migration.js';
 import { accountStatusEventsIndexes } from './0014-account-status-events-indexes.migration.js';
+import { auctionSearchIndexes } from './0015-auction-search-indexes.migration.js';
 import type { Migration } from './migration.js';
 
 export const MIGRATIONS: readonly Migration[] = [
@@ -32,4 +33,5 @@ export const MIGRATIONS: readonly Migration[] = [
   auctionImportModel,
   supportRequestsIndexes,
   accountStatusEventsIndexes,
+  auctionSearchIndexes,
 ];

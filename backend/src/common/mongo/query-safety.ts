@@ -37,3 +37,17 @@ export function decimalFilter(value: unknown, field: string): Types.Decimal128 {
   }
   return toDecimal128(value);
 }
+
+/** SC-10: a value from a request that must be text. Anything else is a refused request, never a query. */
+export function stringOf(value: unknown, field: string): string {
+  if (typeof value !== 'string') {
+    throw new DomainError('VALIDATION_FAILED', { fields: [field] });
+  }
+  return value;
+}
+
+/** SC-10: a list of texts; every element is checked, so no object slips in through a list. */
+export function stringsOf(value: unknown, field: string): string[] {
+  if (!Array.isArray(value)) throw new DomainError('VALIDATION_FAILED', { fields: [field] });
+  return value.map((item) => stringOf(item, field));
+}

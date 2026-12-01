@@ -12,6 +12,7 @@ export const ERROR_CODES = [
   'PAYLOAD_TOO_LARGE',
   'INTERNAL_ERROR',
   'TOO_MANY_REQUESTS',
+  'SEARCH_BUSY',
   // Not found
   'AUCTION_NOT_FOUND',
   'USER_NOT_FOUND',
