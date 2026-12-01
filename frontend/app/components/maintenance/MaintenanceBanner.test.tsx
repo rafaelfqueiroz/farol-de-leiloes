@@ -152,7 +152,7 @@ describe('MaintenanceBanner — wording', () => {
     },
   );
 
-  // E2: "today" is the day of the check, not the day the window started on
+  // "today" is the day of the check, not the day the window started on
   it('gives the time alone once the day of the end has begun in Brasília', () => {
     // checked 06/12/2026 00:30 in Brasília: started yesterday, ends today at 01:00
     render(maintenanceSnapshot([{ ...OVERNIGHT, inProgress: true }], '2026-12-06T03:30:00.000Z'));
@@ -753,6 +753,21 @@ describe('MaintenanceBanner — focus when a check changes what is shown', () =>
     expect(main()).toHaveFocus();
   });
 
+  it.each([
+    ['the close button', '', closeButton],
+    ['"Ver aviso"', maintenanceWindow().id, showButton],
+  ])('stays on %s across a check that finds the same', async (_label, ids, control) => {
+    window.sessionStorage.setItem(DISMISSED_STORAGE_KEY, ids);
+    next([maintenanceWindow()]);
+    renderInMain(maintenanceSnapshot([maintenanceWindow()], NOW));
+    act(() => control().focus());
+
+    await pass(60_000);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(control()).toHaveFocus();
+  });
+
   it('is not taken from someone who had moved elsewhere', async () => {
     next([]);
     renderInMain(maintenanceSnapshot([maintenanceWindow()], NOW));
@@ -995,7 +1010,7 @@ describe('MaintenanceBanner — re-checking an open page', () => {
     expectNothingShown();
   });
 
-  // E3, E4: one check at a time; the one before is given up and its answer never applied
+  // one check at a time; the one before is given up and its answer never applied
   it('gives up the check before when a new one starts', async () => {
     render(fresh());
 
@@ -1029,7 +1044,7 @@ describe('MaintenanceBanner — re-checking an open page', () => {
     expect(screen.getByText('Manutenção programada')).toBeInTheDocument();
   });
 
-  // E5: how old the server's snapshot may be before it is read again at once
+  // how old the server's snapshot may be before it is read again at once
   it.each([
     [60_000, 0],
     [61_000, 1],
@@ -1041,7 +1056,7 @@ describe('MaintenanceBanner — re-checking an open page', () => {
     expect(fetchMock).toHaveBeenCalledTimes(calls);
   });
 
-  // H (DV-11): the BFF's server side reports what it cannot get from the API; an answer the browser
+  // DV-11: the BFF's server side reports what it cannot get from the API; an answer the browser
   // cannot read is known only here
   it.each([
     [
