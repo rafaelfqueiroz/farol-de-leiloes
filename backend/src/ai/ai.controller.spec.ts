@@ -11,7 +11,10 @@ import { NlpService } from './services/nlp.service.js';
 import { Decimal } from '../common/money/money.js';
 import { ADVISOR_ENTITLEMENT } from '../subscriptions/domain/office-plan-state.js';
 import { fakeAccessSources } from '../../test/fakes/fake-access-sources.js';
+import businessConfig from '../config/business.config.js';
 import { createHttpApp } from '../../test/support/http-app.js';
+
+const MAX_LENGTH = 20;
 
 describe('AiController over HTTP', () => {
   const nlp = { extractQueryParams: vi.fn() };
@@ -22,7 +25,11 @@ describe('AiController over HTTP', () => {
       {
         imports: [ThrottlerModule.forRoot({ throttlers: [{ ttl: 60_000, limit: 1000 }] })],
         controllers: [AiController],
-        providers: [{ provide: NlpService, useValue: nlp }, AiSearchThrottlerGuard],
+        providers: [
+          { provide: NlpService, useValue: nlp },
+          AiSearchThrottlerGuard,
+          { provide: businessConfig.KEY, useValue: { aiSearch: { maxLength: MAX_LENGTH } } },
+        ],
       },
       {
         // The signed-in user is a member of an office whose advisor plan is in effect (SPEC-012).
@@ -73,11 +80,34 @@ describe('AiController over HTTP', () => {
     expect(nlp.extractQueryParams).not.toHaveBeenCalled();
   });
 
+  it('BR-006-11: refuses a description over the maximum length with 400 VALIDATION_FAILED, before the model is asked', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/ai/extract-params')
+      .send({ message: 'a'.repeat(MAX_LENGTH + 1) })
+      .expect(400);
+
+    expect(res.body).toEqual({ code: 'VALIDATION_FAILED', context: { fields: ['message'] } });
+    expect(nlp.extractQueryParams).not.toHaveBeenCalled();
+  });
+
+  it('BR-006-11: accepts a description of exactly the maximum length', async () => {
+    await request(app.getHttpServer())
+      .post('/api/ai/extract-params')
+      .send({ message: 'a'.repeat(MAX_LENGTH) })
+      .expect(201);
+
+    expect(nlp.extractQueryParams).toHaveBeenCalledOnce();
+  });
+
   it('#220, D-64: refuses an account with no office plan with 403 PLAN_NOT_ALLOWED before the model is asked', async () => {
     const none = await createHttpApp({
       imports: [ThrottlerModule.forRoot({ throttlers: [{ ttl: 60_000, limit: 1000 }] })],
       controllers: [AiController],
-      providers: [{ provide: NlpService, useValue: nlp }, AiSearchThrottlerGuard],
+      providers: [
+        { provide: NlpService, useValue: nlp },
+        AiSearchThrottlerGuard,
+        { provide: businessConfig.KEY, useValue: { aiSearch: { maxLength: MAX_LENGTH } } },
+      ],
     });
     try {
       const res = await request(none.getHttpServer())

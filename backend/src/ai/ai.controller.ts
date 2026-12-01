@@ -1,4 +1,5 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Inject, Post, UseGuards } from '@nestjs/common';
+import type { ConfigType } from '@nestjs/config';
 import {
   ApiCreatedResponse,
   ApiOperation,
@@ -12,6 +13,8 @@ import { ErrorResponseDto } from '../common/errors/error-response.dto.js';
 import { AiSearchThrottlerGuard } from './ai-throttler.module.js';
 import { NlpService } from './services/nlp.service.js';
 import { ChatRequestDto, ChatResponseDto } from './dto/chat.dto.js';
+import businessConfig from '../config/business.config.js';
+import { DomainError } from '../common/errors/domain-error.js';
 import { ApiErrorResponses } from '../common/errors/api-error-responses.decorator.js';
 
 @ApiTags('ai')
@@ -19,7 +22,10 @@ import { ApiErrorResponses } from '../common/errors/api-error-responses.decorato
 @ApiErrorResponses()
 @Controller('ai')
 export class AiController {
-  constructor(private readonly nlpService: NlpService) {}
+  constructor(
+    private readonly nlpService: NlpService,
+    @Inject(businessConfig.KEY) private readonly config: ConfigType<typeof businessConfig>,
+  ) {}
 
   // #220, PRD D-64, SPEC-006 BR-006-01 / BR-006-11: a paid model call, so only a member of an office
   // whose advisor plan is in effect or in its grace period (SPEC-012, SPEC-002 BR-002-13/30). `write`
@@ -41,6 +47,11 @@ export class AiController {
   })
   @ApiCreatedResponse({ type: ChatResponseDto })
   async extractParams(@Body() dto: ChatRequestDto): Promise<ChatResponseDto> {
+    // SPEC-006 BR-006-11: a description past the configured maximum is refused before the model is
+    // asked. The same shape as any request validation failure (AR-40): the field, never its value.
+    if (dto.message.length > this.config.aiSearch.maxLength) {
+      throw new DomainError('VALIDATION_FAILED', { fields: ['message'] });
+    }
     return new ChatResponseDto(await this.nlpService.extractQueryParams(dto.message));
   }
 }

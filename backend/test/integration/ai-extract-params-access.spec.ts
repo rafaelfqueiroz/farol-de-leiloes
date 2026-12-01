@@ -207,6 +207,16 @@ describe('natural-language search is for offices with the advisor plan (#220, D-
     },
   );
 
+  it('BR-006-11: refuses a description over the default maximum of 500 characters with 400, before the model', async () => {
+    const member = await memberOf(await officeWith('ACTIVE'));
+
+    const res = await extract(member, 'a'.repeat(501)).expect(400);
+
+    expect(res.body).toEqual({ code: 'VALIDATION_FAILED', context: { fields: ['message'] } });
+    expect(nlp.extractQueryParams).not.toHaveBeenCalled();
+    await extract(member, 'a'.repeat(500)).expect(201);
+  });
+
   it('answers 429 TOO_MANY_REQUESTS past the limit, per account, without asking the model again', async () => {
     const officeId = await officeWith('ACTIVE');
     const first = await memberOf(officeId, 'limite');

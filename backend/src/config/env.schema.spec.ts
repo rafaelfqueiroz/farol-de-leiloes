@@ -119,6 +119,7 @@ describe('validateEnv', () => {
       REFUND_WINDOW_DAYS: 7,
       AI_SEARCH_RATE_LIMIT: 30,
       AI_SEARCH_RATE_WINDOW_MINUTES: 60,
+      AI_SEARCH_MAX_LENGTH: 500,
       TERMS_ENFORCEMENT_ENABLED: false,
       ACCOUNT_PURGE_MAX_DAYS: 30,
       ACCOUNT_PURGE_ALERT_DAYS: 25,
@@ -135,6 +136,7 @@ describe('validateEnv', () => {
       'REFUND_WINDOW_DAYS',
       'AI_SEARCH_RATE_LIMIT',
       'AI_SEARCH_RATE_WINDOW_MINUTES',
+      'AI_SEARCH_MAX_LENGTH',
       'ACCOUNT_PURGE_MAX_DAYS',
       'ACCOUNT_PURGE_ALERT_DAYS',
       'EXPORT_TTL_DAYS',
@@ -373,7 +375,7 @@ describe('namespaced configs built from the validated environment', () => {
       savedFilters: { maxPerUser: 10 },
       retention: { unavailableAuctionDays: 14 },
       subscriptions: { graceDays: 10, refundWindowDays: 7 },
-      aiSearch: { rateLimit: 30, rateWindowMinutes: 60 },
+      aiSearch: { rateLimit: 30, rateWindowMinutes: 60, maxLength: 500 },
       privacy: {
         accountPurgeMaxDays: 30,
         accountPurgeAlertDays: 25,
@@ -418,7 +420,7 @@ describe('namespaced configs built from the validated environment', () => {
       savedFilters: { maxPerUser: 3 },
       retention: { unavailableAuctionDays: 60 },
       subscriptions: { graceDays: 5, refundWindowDays: 14 },
-      aiSearch: { rateLimit: 30, rateWindowMinutes: 60 },
+      aiSearch: { rateLimit: 30, rateWindowMinutes: 60, maxLength: 500 },
       privacy: {
         accountPurgeMaxDays: 40,
         accountPurgeAlertDays: 35,

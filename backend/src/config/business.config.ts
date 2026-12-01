@@ -25,6 +25,8 @@ export interface BusinessConfig {
     rateLimit: number;
     /** BR-006-11: the window of that limit, in minutes. */
     rateWindowMinutes: number;
+    /** BR-006-11: the longest description, in characters, accepted before the model is asked. */
+    maxLength: number;
   };
   privacy: {
     /** SPEC-010 BR-010-15: the legal ceiling for deleting a closed account's personal data. */
@@ -99,6 +101,7 @@ export function businessConfigFrom(env: Env): BusinessConfig {
     aiSearch: {
       rateLimit: env.AI_SEARCH_RATE_LIMIT,
       rateWindowMinutes: env.AI_SEARCH_RATE_WINDOW_MINUTES,
+      maxLength: env.AI_SEARCH_MAX_LENGTH,
     },
     privacy: {
       accountPurgeMaxDays: env.ACCOUNT_PURGE_MAX_DAYS,

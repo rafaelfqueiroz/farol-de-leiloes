@@ -227,6 +227,9 @@ export const envSchema = z
     // hand and bounds what one account (or a stolen session) can spend.
     AI_SEARCH_RATE_LIMIT: positiveInt.default(30),
     AI_SEARCH_RATE_WINDOW_MINUTES: positiveInt.default(60),
+    // SPEC-006 BR-006-11: the longest description a natural-language search accepts, in characters;
+    // a longer one is refused (400) before any model call.
+    AI_SEARCH_MAX_LENGTH: positiveInt.default(500),
 
     // Privacy (SPEC-010 BR-010-05): whether an account that has not accepted the current terms and
     // privacy policy is refused the account features (403 TERMS_ACCEPTANCE_REQUIRED). Recording
