@@ -306,6 +306,13 @@ describe('OpenAPI document (AR-33)', () => {
     });
   });
 
+  it('documents the matrícula as linkable by any signed-in account, not by admins only (BR-005-28, D-65)', () => {
+    const schemas = document.components?.schemas as Record<string, Schema>;
+    const available = (schemas.AuctionMatriculaDto?.properties as Record<string, Schema>).available;
+
+    expect(String(available?.description)).not.toMatch(/admin/i);
+  });
+
   describe('serving (AR-33: non-production only)', () => {
     it('serves the UI at /api/docs and the JSON at /api/docs-json outside production', async () => {
       await request(app.getHttpServer())
