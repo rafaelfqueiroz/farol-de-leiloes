@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { copyKey } from '../../src/auctions/domain/copy-keys.js';
 import { PaymentMethod, PhaseModality } from '../../src/auctions/schemas/auction.schema.js';
 import { Decimal } from '../../src/common/money/money.js';
 import {
@@ -182,6 +183,21 @@ describe('SPEC-005: the named fixtures, with hand-written expected values (TS-04
     expect(price(f.rounds?.[0]?.minimumPrice)).toBe('180000');
   });
 
+  it('SC-18, TS-27: stored files use the importer key layout (copyKey)', () => {
+    const f = byCode(FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING);
+    const code = FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING;
+    expect(f.matricula?.storageKey).toBe(
+      copyKey('MATRICULA', code, f.matricula?.contentHash ?? '', 'pdf'),
+    );
+    expect(f.edital?.storageKey).toBe(copyKey('EDITAL', code, f.edital?.contentHash ?? '', 'pdf'));
+    expect(f.matricula?.publicUrl).toBeUndefined();
+    expect(f.photos).toHaveLength(3);
+    for (const photo of f.photos ?? []) {
+      expect(photo.storageKey).toMatch(new RegExp(`^auctions/${code}/photos/[0-9a-f]{16}\\.jpg$`));
+      expect(photo.publicUrl).toContain('.test/');
+    }
+  });
+
   it('RN Natal: FGTS + financing, unoccupied, with photos, edital and matrícula (AC-8, AC-10)', () => {
     const f = byCode(FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING);
     expect([f.address?.city, f.address?.state, f.propertyType]).toEqual(['Natal', 'RN', 'Casa']);
@@ -189,7 +205,7 @@ describe('SPEC-005: the named fixtures, with hand-written expected values (TS-04
     expect(f.occupancy).toBe('UNOCCUPIED');
     expect(f.photos).toHaveLength(3);
     expect(f.edital?.publicUrl).toBe('https://files.farol.test/editais/9000000000011.pdf');
-    expect(f.matricula?.storageKey).toBe('private/matriculas/9000000000011.pdf');
+    expect(f.matricula?.storageKey).toMatch(/^private\/auctions\/9000000000011\/matricula\//);
     expect(f.documentVersions?.map((v) => v.kind)).toEqual(['EDITAL', 'MATRICULA']);
   });
 

@@ -7,6 +7,7 @@
 import { createHash } from 'node:crypto';
 import { TZDate } from '@date-fns/tz';
 import { toStoredPhase, toStoredRound } from '../../src/auctions/auction.mapper.js';
+import { copyKey } from '../../src/auctions/domain/copy-keys.js';
 import type { Round } from '../../src/auctions/domain/rounds.js';
 import type { Phase } from '../../src/auctions/interfaces/auction.interface.js';
 import {
@@ -276,6 +277,18 @@ function sha256Hex(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
+/** SC-18: a storage key as the importer builds it (copyKey); seeded codes are always safe. */
+function seededKey(
+  kind: Parameters<typeof copyKey>[0],
+  code: string,
+  hash: string,
+  extension: string,
+): string {
+  const key = copyKey(kind, code, hash, extension);
+  if (key === null) throw new Error(`Unsafe seeded property code: ${code}`);
+  return key;
+}
+
 /**
  * Obviously fake gallery photos, never fetched: no E2E spec has network access to them (TS-27).
  * Stored as the importer stores them: our copy, with a public URL (BR-004-22).
@@ -283,7 +296,8 @@ function sha256Hex(value: string): string {
 function photosFor(code: string, count: number, at: Date): AuctionFile[] {
   return Array.from({ length: count }, (_, index) => ({
     originalUrl: `https://example.test/caixa/${code}/${index + 1}.jpg`,
-    storageKey: `public/photos/${code}/${index + 1}.jpg`,
+    // SC-18: the importer's key layout, with a deterministic content hash (stable across runs).
+    storageKey: seededKey('PHOTO', code, sha256Hex(`photo:${code}:${index + 1}`), 'jpg'),
     publicUrl: `https://files.farol.test/photos/${code}/${index + 1}.jpg`,
     mimeType: 'image/jpeg',
     size: 120_000 + index,
@@ -304,7 +318,7 @@ interface SeededDocuments {
 function documentsFor(code: string, at: Date, withMatricula: boolean): SeededDocuments {
   const edital: AuctionFile = {
     originalUrl: `https://example.test/caixa/editais/${code}.pdf`,
-    storageKey: `public/editais/${code}.pdf`,
+    storageKey: seededKey('EDITAL', code, sha256Hex(`edital:${code}`), 'pdf'),
     publicUrl: `https://files.farol.test/editais/${code}.pdf`,
     mimeType: 'application/pdf',
     size: 250_000,
@@ -314,7 +328,7 @@ function documentsFor(code: string, at: Date, withMatricula: boolean): SeededDoc
   const matricula: AuctionFile | null = withMatricula
     ? {
         originalUrl: `https://example.test/caixa/matriculas/${code}.pdf`,
-        storageKey: `private/matriculas/${code}.pdf`,
+        storageKey: seededKey('MATRICULA', code, sha256Hex(`matricula:${code}`), 'pdf'),
         mimeType: 'application/pdf',
         size: 180_000,
         uploadedAt: at,
