@@ -34,21 +34,21 @@ const ROWS = [
   { _id: { city: 'MOSSORO', neighborhood: '', propertyType: 'Casa' } },
 ];
 
-function build(rows: unknown[] = ROWS) {
+function build(rows: unknown[] = ROWS, cacheEnabled = true) {
   const cache = new CountingCache();
   const repo = { aggregate: vi.fn().mockImplementation(() => new FakeQuery(rows)) };
   const service = new AuctionsService(
     repo as unknown as Deps[0],
     cache as unknown as Deps[1],
     {
-      get: vi.fn().mockReturnValue({ cache: { neighborhoodsEnabled: true } }),
+      get: vi.fn().mockReturnValue({ cache: { neighborhoodsEnabled: cacheEnabled } }),
     } as unknown as Deps[2],
     new FakeClock(NOW),
   );
   return { service, cache, repo };
 }
 
-describe('the options cache has one entry per state (P2-3)', () => {
+describe('the options cache has one entry per state', () => {
   it('holds a bounded number of keys however many different cities are asked for', async () => {
     const { service, cache, repo } = build();
 
@@ -130,7 +130,7 @@ describe('the options cache has one entry per state (P2-3)', () => {
   });
 });
 
-describe('a "|" in a city cannot poison the cache (P2-4)', () => {
+describe('a "|" in a city cannot poison the cache', () => {
   it('answers the real two-city request after a request for one city called "NATAL|PARNAMIRIM"', async () => {
     const { service } = build();
 
@@ -150,7 +150,7 @@ describe('a "|" in a city cannot poison the cache (P2-4)', () => {
   });
 });
 
-describe('no visitor text in a log line (P3-1, SC-15)', () => {
+describe('no visitor text in a log line (SC-15)', () => {
   it('logs nothing of the cities asked for, on a miss or a hit', async () => {
     const lines: string[] = [];
     const spies = (['debug', 'log', 'warn', 'error', 'verbose'] as const).map((level) =>
@@ -166,5 +166,73 @@ describe('no visitor text in a log line (P3-1, SC-15)', () => {
 
     expect(lines.join('\n')).not.toMatch(/Fulano|123\.456/);
     spies.forEach((spy) => spy.mockRestore());
+  });
+});
+
+describe('identical options aggregations run once at a time (AR-35)', () => {
+  it('coalesces ten concurrent getCities calls into one aggregate, with the cache off', async () => {
+    const { service, repo } = build(ROWS, false);
+
+    const answers = await Promise.all(Array.from({ length: 10 }, () => service.getCities('RN')));
+
+    expect(repo.aggregate).toHaveBeenCalledTimes(1);
+    for (const answer of answers) expect(answer).toEqual(['MOSSORO', 'NATAL', 'PARNAMIRIM']);
+  });
+
+  it('coalesces across the three lists of one state, and also with the cache on', async () => {
+    for (const enabled of [false, true]) {
+      const { service, repo } = build(ROWS, enabled);
+      await Promise.all([
+        service.getCities('RN'),
+        service.getNeighborhoods('RN', ['NATAL']),
+        service.getPropertyTypes('RN'),
+        service.getCities('RN'),
+      ]);
+      expect(repo.aggregate).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('keeps one aggregate per state in flight, and asks again once the first has answered (cache off)', async () => {
+    const { service, repo } = build(ROWS, false);
+
+    await Promise.all([service.getCities('RN'), service.getCities('SP')]);
+    expect(repo.aggregate).toHaveBeenCalledTimes(2);
+
+    await service.getCities('RN');
+    expect(repo.aggregate).toHaveBeenCalledTimes(3);
+  });
+
+  it('shares a failure with the waiting calls, then tries again on the next one', async () => {
+    const { service, repo } = build(ROWS, false);
+    repo.aggregate.mockImplementationOnce(() => new FakeQuery(new Error('boom')));
+
+    const settled = await Promise.allSettled([service.getCities('RN'), service.getCities('RN')]);
+    expect(settled.map((outcome) => outcome.status)).toEqual(['rejected', 'rejected']);
+    expect(repo.aggregate).toHaveBeenCalledTimes(1);
+
+    await expect(service.getCities('RN')).resolves.toEqual(['MOSSORO', 'NATAL', 'PARNAMIRIM']);
+  });
+});
+
+describe('an invalidation that runs during an aggregate (AR-35)', () => {
+  it('does not write the list it computed under the old generation', async () => {
+    const { service, cache, repo } = build();
+    let release: (rows: unknown[]) => void = () => undefined;
+    repo.aggregate.mockImplementationOnce(
+      () => new FakeQuery(new Promise<unknown[]>((resolve) => (release = resolve))),
+    );
+
+    const pending = service.getCities('RN');
+    await Promise.resolve();
+    await service.invalidateNeighborhoodsCache();
+    release(ROWS);
+
+    await expect(pending).resolves.toEqual(['MOSSORO', 'NATAL', 'PARNAMIRIM']);
+    expect(cache.set).not.toHaveBeenCalled();
+    expect(cache.entries.size).toBe(0);
+
+    // the next list is computed again, under the new generation, and is stored
+    await service.getCities('RN');
+    expect(cache.entries.size).toBe(1);
   });
 });

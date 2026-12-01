@@ -29,7 +29,7 @@ function build(repo: Record<string, unknown>, maxTimeMs?: number) {
 
 const id = (n: number) => new Types.ObjectId(`64b7f00000000000000000${String(n).padStart(2, '0')}`);
 
-describe('AuctionsService.query: bounded work (P2-1)', () => {
+describe('AuctionsService.query: bounded work', () => {
   it('sorts a slim projection and then loads the full documents of the page by id, in the sorted order', async () => {
     const find = new FakeQuery([
       { _id: id(1), code: 'A', updatedAt: NOW },
@@ -83,7 +83,7 @@ describe('AuctionsService.query: bounded work (P2-1)', () => {
   });
 });
 
-describe('AuctionsService: a time limit on every query (P2-1)', () => {
+describe('AuctionsService: a time limit on every query', () => {
   it('gives the page, the count and the load maxTimeMS, from the configuration', async () => {
     const find = new FakeQuery([{ _id: id(1), code: 'A', updatedAt: NOW }]);
     const repo = {
@@ -112,7 +112,7 @@ describe('AuctionsService: a time limit on every query (P2-1)', () => {
   });
 });
 
-describe('AuctionsService: a query that runs out of time (P3-3)', () => {
+describe('AuctionsService: a query that runs out of time', () => {
   const expired = Object.assign(new Error('operation exceeded time limit'), {
     code: 50,
     codeName: 'MaxTimeMSExpired',

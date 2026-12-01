@@ -60,11 +60,13 @@ function toDoc(seed: Seed) {
       city: seed.city,
       ...(seed.neighborhood === undefined ? {} : { neighborhood: seed.neighborhood }),
     },
-    propertyType: seed.type ?? null,
+    // Production's shape (the importer writes a field only when the page states it): an unknown
+    // `type` / `occupancy` is ABSENT; `null` is seeded where a test says so (N4 type, N6 occupancy).
+    ...(seed.type === undefined ? {} : { propertyType: seed.type }),
     ...(seed.payments === undefined || seed.payments === null
       ? {}
       : { paymentMethods: seed.payments }),
-    occupancy: seed.occupancy ?? null,
+    ...(seed.occupancy === undefined ? {} : { occupancy: seed.occupancy }),
     appraisalPrice:
       seed.appraisal === undefined || seed.appraisal === null ? null : money(seed.appraisal),
     phases: [phase],
@@ -130,6 +132,7 @@ const CATALOGUE: Seed[] = [
     state: 'RN',
     city: 'NATAL',
     neighborhood: 'CENTRO',
+    type: null, // stored as null; the other unknown types are absent
     modality: 'DIRECT_ONLINE_SALES',
     occupancy: 'UNOCCUPIED',
     appraisal: '100000',
@@ -154,6 +157,7 @@ const CATALOGUE: Seed[] = [
     neighborhood: 'CENTRO',
     type: 'Casa',
     payments: ['FGTS', 'OWN_RESOURCES'],
+    occupancy: null, // stored as null; N3 and N7 leave it absent
     appraisal: '200000',
     list: '110000',
     rounds: [{ label: 'Licitação', price: '110000', date: at(10) }],
@@ -334,7 +338,7 @@ describe('GET /api/auctions: SPEC-005 public search (integration)', () => {
         'N2',
         'N5',
       ]);
-      // no state: the house of another state is still a house of those cities only if it matches
+      // no state given: the city alone selects
       expect(await sorted('city=SAO%20PAULO&propertyType=Casa')).toEqual(['SP1']);
     });
 
@@ -400,10 +404,23 @@ describe('GET /api/auctions: SPEC-005 public search (integration)', () => {
       expect(await sorted('state=RN')).toContain('N4');
     });
 
+    it('seeds the unknown both ways: absent (what the importer writes) and an explicit null', async () => {
+      const model = harness.moduleRef.get<Model<unknown>>(getModelToken(AuctionEntity.name));
+      const raw = async (code: string) =>
+        (await model.collection.findOne({ code })) as Record<string, unknown>;
+
+      expect(await raw('N3')).not.toHaveProperty('occupancy'); // absent
+      expect(await raw('N7')).not.toHaveProperty('occupancy');
+      expect((await raw('N6')).occupancy).toBeNull(); // explicit null
+      expect(await raw('N7')).not.toHaveProperty('paymentMethods');
+      expect((await raw('N4')).propertyType).toBeNull();
+      expect(await raw('MG-U1')).not.toHaveProperty('propertyType'); // absent
+    });
+
     it('BR-005-11, D-51: unknown occupancy is NOT excluded by an occupancy filter', async () => {
       setNow(NOW);
 
-      // N3, N6, N7: occupancy unknown
+      // N3 and N7 (occupancy absent) and N6 (null): occupancy unknown, so every one of them stays
       expect(await sorted('state=RN&occupancy=UNOCCUPIED')).toEqual(['N1', 'N3', 'N4', 'N6', 'N7']);
       expect(await sorted('state=RN&occupancy=OCCUPIED')).toEqual(['N2', 'N3', 'N5', 'N6', 'N7']);
     });

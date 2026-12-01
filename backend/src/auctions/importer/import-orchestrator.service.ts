@@ -423,11 +423,7 @@ export class ImportOrchestrator {
    * anywhere in here is resumed by the next tick.
    */
   private async completeDay(run: ImportRunRecord, owner: string, runMode: RunMode): Promise<void> {
-    try {
-      await this.auctions.invalidateNeighborhoodsCache();
-    } catch (error) {
-      this.logger.warn(`Could not invalidate the neighborhoods cache: ${jobErrorCode(error)}`);
-    }
+    await this.dropOptionsCache();
 
     await this.assertHeld(run.id, owner); // never start a pass for a run another worker holds now
     // What earlier passes of the day did (a resumed run): the budget is what they left (BR-004-18).
@@ -452,6 +448,9 @@ export class ImportOrchestrator {
       collection = (await this.runs.findById(run.id))?.collection ?? collection;
     }
     this.fence(await this.runs.saveCollection(run.id, owner, collection));
+    // The pass fetched rounds for hours and changed which properties are active: the lists cached
+    // since the first drop (a visitor's request in between) are stale (AR-35).
+    await this.dropOptionsCache();
 
     // BR-004-13, BR-004-26: the rounds the clock moved since the last run, before the signal.
     await this.assertHeld(run.id, owner);
@@ -476,6 +475,15 @@ export class ImportOrchestrator {
       void this.bus.emit({ importRunId: run.id, brasiliaDate: run.brasiliaDate });
     }
     await this.alertAbout(run.id); // a blocked collection (BR-004-29)
+  }
+
+  /** Best-effort: a cache that cannot be dropped expires on its own TTL and never holds a day back. */
+  private async dropOptionsCache(): Promise<void> {
+    try {
+      await this.auctions.invalidateNeighborhoodsCache();
+    } catch (error) {
+      this.logger.warn(`Could not invalidate the neighborhoods cache: ${jobErrorCode(error)}`);
+    }
   }
 
   private async alertAbout(runId: string): Promise<void> {
