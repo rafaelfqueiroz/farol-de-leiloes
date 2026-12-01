@@ -16,17 +16,16 @@ export const DEFAULT_PAGE_SIZE = 20;
 export const MAX_PAGE_SIZE = 100;
 
 /**
- * SC-33: the deepest result a search may reach, `page x pageSize`, refused (never clamped) beyond
+ * AR-35: the deepest result a search may reach, `page x pageSize`, refused (never clamped) beyond
  * it. A public, unauthenticated search sorts on fields computed at read time, so no index serves
  * the order and a deep page costs a sort of everything before it. The cap must stay ABOVE the
- * active catalogue (tens of thousands of properties, ARCHITECTURE: the reference workload is
- * 50 000), so that paging through the whole result set still reaches every property exactly once
- * (SPEC-005 BR-005-15). Raise it together with the catalogue, never above what one query can sort.
+ * active catalogue (tens of thousands of properties; AR-35 sets 50 000), so that paging through
+ * the whole result set still reaches every property exactly once (SPEC-005 BR-005-15). Raise it together with the catalogue, never above what one query can sort.
  */
 export const MAX_RESULT_WINDOW = 50_000;
 
 /**
- * SC-33: `page x pageSize` may not pass MAX_RESULT_WINDOW. Reported on `page`, the field the caller
+ * AR-35: `page x pageSize` may not pass MAX_RESULT_WINDOW. Reported on `page`, the field the caller
  * moves; an unreadable page or pageSize is left to their own validators.
  */
 function MaxResultWindow(): PropertyDecorator {

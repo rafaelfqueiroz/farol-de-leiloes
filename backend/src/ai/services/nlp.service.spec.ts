@@ -28,6 +28,16 @@ describe('NlpService.extractQueryParams', () => {
     });
   });
 
+  it('keeps a state only when it is a UF the search accepts, so a wrong answer is not a 400', async () => {
+    for (const state of ['Brasil', 'Nordeste', 'N/A', 'Rio Grandee do Norte']) {
+      const params = await serviceAnswering(`{"state": "${state}"}`).extractQueryParams('...');
+      expect(params).not.toHaveProperty('state');
+    }
+    await expect(serviceAnswering('{"state": "rn"}').extractQueryParams('...')).resolves.toEqual({
+      state: 'RN',
+    });
+  });
+
   it('SPEC-005: writes a city and a neighborhood as Caixa stores them, and drops an unknown modality', async () => {
     const service = serviceAnswering(
       '{"city": "São Paulo", "neighborhood": "Pajuçara", "modality": "feira de gado"}',
@@ -54,7 +64,7 @@ describe('NlpService.extractQueryParams', () => {
     await expect(ptBr.extractQueryParams('...')).resolves.toEqual({});
   });
 
-  it('SC-33: drops a page past the result window the search allows, keeps one inside it', async () => {
+  it('AR-35: drops a page past the result window the search allows, keeps one inside it', async () => {
     const far = serviceAnswering('{"page": 1000000000}');
     await expect(far.extractQueryParams('...')).resolves.toEqual({});
     // 501 x 100 passes 50 000; 500 x 100 is the last page of the window

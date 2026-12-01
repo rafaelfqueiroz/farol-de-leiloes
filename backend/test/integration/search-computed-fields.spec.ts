@@ -67,12 +67,34 @@ function generate(count: number) {
     const rounds = Array.from({ length: random.int(4) }, (_unused, position) => ({
       label: `R${position}`,
       minimumPrice: random.chance(0.7) ? d128(random.pick(PRICES)) : null,
-      // null = open-ended (BR-004-13); an absent date is the same
-      date: random.chance(0.2) ? null : random.pick(DATES),
+      // null = open-ended (BR-004-13). An ABSENT `date` key is a shape the importer never writes,
+      // but the pipeline reads both as no date (`$ifNull`), so some rounds omit the key.
+      ...(random.chance(0.2)
+        ? random.chance(0.5)
+          ? { date: null }
+          : {}
+        : { date: random.pick(DATES) }),
       ...(random.chance(0.3) ? { listPrice: d128(random.pick(PRICES)) } : {}),
     }));
-    const listPrice = random.chance(0.8) ? d128(random.pick(PRICES)) : null;
-    const phase = { modality: 'SFI_AUCTION', minimumPrice: listPrice };
+    // A modality change appends a phase: 1 to 3 phases with DIFFERENT prices (or none), so reading
+    // the first instead of the last, or `phases` instead of `currentPhase`, changes the answer.
+    const phases = Array.from({ length: random.chance(0.05) ? 0 : 1 + random.int(3) }, () => ({
+      modality: 'SFI_AUCTION',
+      minimumPrice: random.chance(0.8) ? d128(random.pick(PRICES)) : null,
+    }));
+    // `currentPhase`: absent, null, the last phase, or another one (a null price included): when it
+    // is an object it is the list's price, even with no price; otherwise the last phase stands.
+    const kind = random.int(10);
+    const currentPhase =
+      kind < 2
+        ? undefined // absent
+        : kind === 2
+          ? null
+          : kind < 6
+            ? phases[phases.length - 1]
+            : kind < 8
+              ? (phases[0] ?? { modality: 'SFI_AUCTION', minimumPrice: null })
+              : { modality: 'SFI_AUCTION', minimumPrice: null };
     const appraisal = random.pick(APPRAISALS);
     return {
       code: `G${String(index).padStart(4, '0')}`,
@@ -80,8 +102,8 @@ function generate(count: number) {
       // rounds absent, null and empty are all "not collected yet" (BR-004-15)
       ...(random.chance(0.15) ? {} : { rounds: random.chance(0.05) ? null : rounds }),
       appraisalPrice: appraisal === null ? null : d128(appraisal),
-      // currentPhase absent: the last of `phases` stands (toAuction)
-      ...(random.chance(0.15) ? { phases: [phase] } : { currentPhase: phase, phases: [phase] }),
+      phases,
+      ...(currentPhase === undefined ? {} : { currentPhase }),
       updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     };
   });
@@ -178,6 +200,31 @@ describe('the search computes what the domain computes (integration)', () => {
     );
     expect(all.some((a) => a.rounds.some((round) => round.date === null))).toBe(true);
     expect(all.some((a) => a.rounds.length === 0)).toBe(true);
+    // more than one phase, with `currentPhase` absent, null, another phase, or without a price
+    const raw = await auctions.find({ available: true }).lean();
+    const phasesOf = (doc: (typeof raw)[number]) =>
+      (doc.phases ?? []) as { minimumPrice: unknown }[];
+    expect(raw.some((doc) => phasesOf(doc).length >= 2)).toBe(true);
+    expect(raw.some((doc) => !('currentPhase' in doc))).toBe(true);
+    expect(raw.some((doc) => doc.currentPhase === null)).toBe(true);
+    expect(
+      raw.some(
+        (doc) =>
+          doc.currentPhase != null &&
+          (doc.currentPhase as { minimumPrice: unknown }).minimumPrice === null &&
+          phasesOf(doc).some((phase) => phase.minimumPrice !== null) &&
+          (doc.rounds ?? []).length === 0,
+      ),
+    ).toBe(true);
+    expect(
+      raw.some((doc) => {
+        const list = phasesOf(doc);
+        return (
+          list.length >= 2 &&
+          String(list[0]?.minimumPrice) !== String(list[list.length - 1]?.minimumPrice)
+        );
+      }),
+    ).toBe(true);
     // a round that ends exactly at the instant read has passed
     expect(all.some((a) => a.rounds.some((round) => round.date?.getTime() === BASE))).toBe(true);
     // a discount that is not a whole number of cents, so the rounding is exercised

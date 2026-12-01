@@ -14,8 +14,9 @@ import schedulerConfig, {
   SchedulerConfig,
 } from '../config/scheduler.config.js';
 import { DomainError } from '../common/errors/domain-error.js';
-import { serverOperators } from '../common/mongo/query-safety.js';
+import { serverOperators, stringOf, stringsOf } from '../common/mongo/query-safety.js';
 import { caixaTextForms } from '../common/text/caixa-text.js';
+import { UF_PATTERN } from './domain/search.js';
 import { Clock } from '../common/clock/clock.js';
 import { type PageRequest, type Paginated, paginated } from '../common/pagination/paginated.js';
 
@@ -34,6 +35,8 @@ export class AuctionsService {
   private cacheGeneration = 0;
   /** The keys this process wrote under the current generation, to delete them on invalidation. */
   private readonly cachedKeys = new Set<string>();
+  /** The options aggregations running now, by key: identical requests share one (AR-35). */
+  private readonly inFlight = new Map<string, Promise<OptionRow[]>>();
 
   constructor(
     @InjectModel(AuctionEntity.name) private readonly auctionRepository: Model<AuctionDocument>,
@@ -88,7 +91,7 @@ export class AuctionsService {
   }
 
   /**
-   * SC-33: a query that passes its time limit (MongoDB's MaxTimeMSExpired) is `SEARCH_BUSY`, a
+   * AR-35: a query that passes its time limit (MongoDB's MaxTimeMSExpired) is `SEARCH_BUSY`, a
    * catalogued 503 the client may retry, logged as a warning: never an unhandled fault. No request
    * value reaches the log line.
    */
@@ -206,17 +209,38 @@ export class AuctionsService {
   /**
    * What the options lists are made of: one row per city, neighborhood and property type of the
    * ACTIVE properties of a state (or of all of them), BR-005-06. Cached ONE ENTRY PER STATE
-   * (SC-33): what a visitor sends (a city, a list of cities) never becomes a key, so the key space
+   * (AR-35): what a visitor sends (a city, a list of cities) never becomes a key, so the key space
    * is the 27 states, one for all of them, and the lists are cut from the rows in memory. Entries
    * live for the TTL, and `invalidateNeighborhoodsCache` drops them all (#54).
    */
   private async optionRows(scope: string): Promise<OptionRow[]> {
-    const key = `${OPTIONS_CACHE_PREFIX}:${this.cacheGeneration}:${scope}`;
+    const generation = this.cacheGeneration;
+    const key = `${OPTIONS_CACHE_PREFIX}:${generation}:${scope}`;
     if (this.cacheEnabled) {
       const cached = await this.cacheManager.get<OptionRow[]>(key);
       if (cached) return cached;
     }
 
+    // One aggregation per key at a time, cache or no cache: identical requests that arrive while
+    // it runs wait for its rows instead of each grouping the whole state again (AR-35).
+    const running = this.inFlight.get(key);
+    if (running) return running;
+    const load = this.loadOptionRows(scope)
+      .then(async (options) => {
+        // A state with nothing active is not worth a key; neither is a list computed under a
+        // generation an invalidation has since replaced (it would sit there until its TTL).
+        if (this.cacheEnabled && options.length > 0 && this.cacheGeneration === generation) {
+          await this.cacheManager.set(key, options);
+          this.cachedKeys.add(key);
+        }
+        return options;
+      })
+      .finally(() => this.inFlight.delete(key));
+    this.inFlight.set(key, load);
+    return load;
+  }
+
+  private async loadOptionRows(scope: string): Promise<OptionRow[]> {
     // `scope` is a validated UF or the "all" marker; an aggregation is not sanitized, so no request
     // value is ever an operator (SC-10).
     const rows = await this.withinTime(() =>
@@ -246,18 +270,11 @@ export class AuctionsService {
         )
         .exec(),
     );
-    const options = rows.map(({ _id }) => ({
+    return rows.map(({ _id }) => ({
       city: _id.city,
       neighborhood: textOrNull(_id.neighborhood),
       propertyType: textOrNull(_id.propertyType),
     }));
-
-    // A state with nothing active is not worth a key.
-    if (this.cacheEnabled && options.length > 0) {
-      await this.cacheManager.set(key, options);
-      this.cachedKeys.add(key);
-    }
-    return options;
   }
 
   /**
@@ -288,7 +305,7 @@ const ALL_STATES = '*';
 /** SC-10: a UF, upper-cased. Anything else is a refused request, never a cache key. */
 function stateScope(state: unknown): string {
   const text = stringOf(state, 'state').toUpperCase();
-  if (!/^[A-Z]{2}$/.test(text)) throw new DomainError('VALIDATION_FAILED', { fields: ['state'] });
+  if (!UF_PATTERN.test(text)) throw new DomainError('VALIDATION_FAILED', { fields: ['state'] });
   return text;
 }
 
@@ -318,17 +335,4 @@ function isTimeLimit(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   const { code, codeName } = error as { code?: unknown; codeName?: unknown };
   return code === 50 || codeName === 'MaxTimeMSExpired';
-}
-
-/** SC-10: a text that came from a request; anything else is a refused request. */
-function stringOf(value: unknown, field: string): string {
-  if (typeof value !== 'string') {
-    throw new DomainError('VALIDATION_FAILED', { fields: [field] });
-  }
-  return value;
-}
-
-function stringsOf(value: unknown, field: string): string[] {
-  if (!Array.isArray(value)) throw new DomainError('VALIDATION_FAILED', { fields: [field] });
-  return value.map((item) => stringOf(item, field));
 }

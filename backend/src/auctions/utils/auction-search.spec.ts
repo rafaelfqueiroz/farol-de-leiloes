@@ -77,7 +77,7 @@ describe('buildSearch: the filters an index serves', () => {
 });
 
 describe('buildSearch: the stages', () => {
-  it('computes the fields only for the page when no price or discount filter is set', () => {
+  it('the count computes no field unless a price or discount filter needs one', () => {
     const { results, count } = buildSearch({}, PAGE, NOW);
 
     expect(names(results)).toEqual([

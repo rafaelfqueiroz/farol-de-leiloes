@@ -11,8 +11,11 @@ export function toCaixaText(text: string): string {
 /**
  * The values a filter on a Caixa text matches: what was typed and its Caixa form, deduplicated, in
  * that order. Stored values are exact (BR-005-07); matching both forms keeps a value saved as typed
- * working, and a stored value that kept its accents.
+ * working, and a stored value that kept its accents. A blank form is dropped: it would match the
+ * properties whose text is stored empty.
  */
 export function caixaTextForms(values: readonly string[]): string[] {
-  return [...new Set(values.flatMap((value) => [value, toCaixaText(value)]))];
+  const forms = values.flatMap((value) => [value, toCaixaText(value)]);
+  // An empty or blank form would match the properties stored with no text at all.
+  return [...new Set(forms.filter((form) => form.trim() !== ''))];
 }

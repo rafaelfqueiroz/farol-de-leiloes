@@ -12,7 +12,7 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   PAYLOAD_TOO_LARGE: HttpStatus.PAYLOAD_TOO_LARGE,
   INTERNAL_ERROR: HttpStatus.INTERNAL_SERVER_ERROR,
   TOO_MANY_REQUESTS: HttpStatus.TOO_MANY_REQUESTS,
-  // SPEC-005 (SC-33): a search or options query ran past its time limit; try again shortly.
+  // SPEC-005 (AR-35): a search or options query ran past its time limit; try again shortly.
   SEARCH_BUSY: HttpStatus.SERVICE_UNAVAILABLE,
 
   AUCTION_NOT_FOUND: HttpStatus.NOT_FOUND,

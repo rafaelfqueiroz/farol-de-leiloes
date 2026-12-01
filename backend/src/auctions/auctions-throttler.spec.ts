@@ -1,4 +1,4 @@
-// SPEC-005 review (SC-33, SC-04) P2-2: the public search and its three options lists are limited per
+// SPEC-005 (SC-04): the public search and its three options lists are limited per
 // origin, generously: normal browsing and paging never meet it, a script does. The service is a stub;
 // the throttler module is the one AuctionsModule imports (its 20 a minute is the matrícula link's
 // and is overridden per route here). NODE_ENV is not "test", where the limit is switched off.
@@ -56,7 +56,7 @@ const ROUTES = [
   '/api/auctions/neighborhoods?state=RN&city=NATAL',
 ];
 
-describe('search and options throttling (SC-04, SC-33)', () => {
+describe('search and options throttling (SC-04)', () => {
   it('is generous: 300 a minute, far above paging through a catalogue by hand', () => {
     expect(SEARCH_RATE_LIMIT).toEqual({ limit: 300, ttl: 60_000 });
   });

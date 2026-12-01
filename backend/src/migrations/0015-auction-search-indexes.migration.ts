@@ -14,6 +14,11 @@
 // the collection is tens of thousands of documents and the fields below are the ones a search
 // narrows by before it computes anything.
 //
+// The older `{ propertyType: 1 }` index (migration 0012) stays: migrations only go forward and this
+// one drops nothing. Every search starts with `available: true`, so the compound index above serves
+// the property type filter and the older one likely serves no query now; dropping it is a later
+// migration of its own, once its usage is checked.
+//
 // NOT indexed: the current round, the current minimum price, the discount and the current round's
 // date. They depend on the instant of the read and are never stored (BR-004-13, DL-004-06): the
 // search computes them for the properties the indexed filters left (utils/auction-search.ts), and
