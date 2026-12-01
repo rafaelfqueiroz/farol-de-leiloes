@@ -48,6 +48,13 @@ describe('buildSearch: the filters an index serves', () => {
     ]);
   });
 
+  it('matches a city or neighborhood as typed and in Caixa form, so saved filters keep matching', () => {
+    expect(indexed({ city: ['São Gonçalo', 'NATAL'], neighborhood: 'Pajuçara' })).toEqual([
+      { 'address.city': { $in: ['São Gonçalo', 'SAO GONCALO', 'NATAL'] } },
+      { 'address.neighborhood': { $in: ['Pajuçara', 'PAJUCARA'] } },
+    ]);
+  });
+
   it('is exact: no pattern, so a "." or "*" typed in a city is only that character (SC-10)', () => {
     expect(indexed({ city: ['.*'] })).toEqual([{ 'address.city': { $in: ['.*'] } }]);
   });

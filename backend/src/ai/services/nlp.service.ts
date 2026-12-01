@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { LlmAdapter } from '../adapters/llm.adapter.js';
 import { MAX_PAGE_SIZE } from '../../common/pagination/pagination-query.dto.js';
+import { toCaixaText } from '../../common/text/caixa-text.js';
 import { PhaseModality } from '../../auctions/domain/modality.js';
 import { Decimal, isMoneyString } from '../../common/money/money.js';
 
@@ -73,18 +74,6 @@ const STATE_ABBREVIATIONS: Record<string, string> = {
   se: 'SE',
   to: 'TO',
 };
-
-/**
- * SPEC-005: the search matches a city or a neighborhood by the text Caixa stored (upper case, no
- * accents: "SAO PAULO"), exactly. The model writes it the way a person does ("São Paulo"), so it
- * is put in the stored form before it is handed to the search.
- */
-function asCaixaText(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toUpperCase();
-}
 
 // Modality mappings (Portuguese → API values)
 const MODALITY_MAPPINGS: Record<string, string> = {
@@ -204,10 +193,10 @@ export class NlpService {
     if (state) params.state = STATE_ABBREVIATIONS[state.toLowerCase()] ?? state.toUpperCase();
 
     const city = nonEmptyString(values.city);
-    if (city) params.city = asCaixaText(city);
+    if (city) params.city = toCaixaText(city);
 
     const neighborhood = nonEmptyString(values.neighborhood);
-    if (neighborhood) params.neighborhood = asCaixaText(neighborhood);
+    if (neighborhood) params.neighborhood = toCaixaText(neighborhood);
 
     const modality = nonEmptyString(values.modality);
     // GET /api/auctions takes a known modality only; one the model made up is dropped, not asked for.

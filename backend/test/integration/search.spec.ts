@@ -197,6 +197,16 @@ const CATALOGUE: Seed[] = [
   { code: 'GO-3990', state: 'GO', city: 'GOIANIA', appraisal: '100000', list: '60100' }, //         39.90
   { code: 'GO-39995', state: 'GO', city: 'GOIANIA', appraisal: '100000', list: '60000.50' }, //    39.9995 -> 40.00
   { code: 'GO-39985', state: 'GO', city: 'GOIANIA', appraisal: '100000', list: '60015' }, //       39.985 -> 39.98 (half-even)
+  // A neighborhood people type with its accent.
+  {
+    code: 'AL-1',
+    state: 'AL',
+    city: 'MACEIO',
+    neighborhood: 'PAJUCARA',
+    type: 'Casa',
+    appraisal: '100000',
+    list: '90000',
+  },
   // The 2nd round ends today 10h00: active at 09h59, gone at 10h00.
   {
     code: 'BA-R2',
@@ -342,9 +352,30 @@ describe('GET /api/auctions: SPEC-005 public search (integration)', () => {
         'N2',
         'N4',
       ]);
-      // exact: a prefix or another case matches nothing
+      // exact: a prefix matches nothing
       expect(await codes('state=RN&city=NAT')).toEqual([]);
-      expect(await codes('state=RN&city=natal')).toEqual([]);
+    });
+
+    it("old saved filters and URLs keep matching: a city or neighborhood as typed finds Caixa's form", async () => {
+      setNow(NOW);
+
+      const natal = ['N1', 'N3', 'N4', 'N5', 'N7'];
+      expect(await sorted('state=RN&city=Natal')).toEqual(natal);
+      expect(await sorted('state=RN&city=natal')).toEqual(natal);
+      expect(await sorted('state=RN&city=NATAL')).toEqual(natal);
+      expect(await sorted('state=AL&neighborhood=Pajuçara')).toEqual(['AL-1']);
+      expect(await sorted('neighborhood=pajucara')).toEqual(['AL-1']);
+      // the options take the same typed cities
+      expect(
+        (await request(server()).get('/api/auctions/neighborhoods?state=AL&city=Maceió')).body,
+      ).toEqual({ neighborhoods: ['PAJUCARA'] });
+      expect(
+        (
+          await request(server()).get(
+            '/api/auctions/options/property-types?state=RN&city=Parnamirim',
+          )
+        ).body,
+      ).toEqual({ propertyTypes: ['Casa'] });
     });
 
     it('payment methods: the property accepts EVERY one asked', async () => {

@@ -1,5 +1,6 @@
 import type { PipelineStage } from 'mongoose';
 import { DomainError } from '../../common/errors/domain-error.js';
+import { caixaTextForms } from '../../common/text/caixa-text.js';
 import { decimalFilter } from '../../common/mongo/query-safety.js';
 import type { Decimal } from '../../common/money/money.js';
 import { type PageRequest, skipOf } from '../../common/pagination/paginated.js';
@@ -79,11 +80,15 @@ function indexedMatch(filters: QueryFilters): Record<string, unknown>[] {
   }
   // BR-005-07: any-of over the stored text. A property whose value is unknown (null, absent)
   // matches none of them: BR-005-11 for the property type.
-  const anyOf = (field: string, value: unknown, name: string) => {
-    if (value !== undefined) conditions.push({ [field]: { $in: stringFilters(value, name) } });
+  const anyOf = (field: string, value: unknown, name: string, caixaText = false) => {
+    if (value === undefined) return;
+    const texts = stringFilters(value, name);
+    conditions.push({ [field]: { $in: caixaText ? caixaTextForms(texts) : texts } });
   };
-  anyOf('address.city', filters.city, 'city');
-  anyOf('address.neighborhood', filters.neighborhood, 'neighborhood');
+  // A city or neighborhood matches as typed and in Caixa's form, so a saved filter or an old URL
+  // ("São Gonçalo", "Natal") finds what Caixa wrote ("SAO GONCALO", "NATAL").
+  anyOf('address.city', filters.city, 'city', true);
+  anyOf('address.neighborhood', filters.neighborhood, 'neighborhood', true);
   anyOf('propertyType', filters.propertyType, 'propertyType');
   anyOf('currentPhase.modality', filters.modality, 'modality');
   if (filters.paymentMethods !== undefined) {

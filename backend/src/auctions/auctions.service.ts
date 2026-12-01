@@ -12,6 +12,7 @@ import { buildSearch, type QueryFilters } from './utils/auction-search.js';
 import schedulerConfig, { SchedulerConfig } from '../config/scheduler.config.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { serverOperators } from '../common/mongo/query-safety.js';
+import { caixaTextForms } from '../common/text/caixa-text.js';
 import { Clock } from '../common/clock/clock.js';
 import { type PageRequest, type Paginated, paginated } from '../common/pagination/paginated.js';
 
@@ -147,7 +148,7 @@ export class AuctionsService {
     const list = stringsOf(cities, 'city');
     return this.options(
       `neighborhoods:${upper}:${[...list].sort().join('|')}`,
-      { 'address.state': upper, 'address.city': { $in: list } },
+      { 'address.state': upper, 'address.city': { $in: caixaTextForms(list) } },
       'address.neighborhood',
     );
   }
@@ -167,7 +168,7 @@ export class AuctionsService {
     const list = cities === undefined ? undefined : stringsOf(cities, 'city');
     const match: Record<string, unknown> = {};
     if (upper !== undefined) match['address.state'] = upper;
-    if (list !== undefined) match['address.city'] = { $in: list };
+    if (list !== undefined) match['address.city'] = { $in: caixaTextForms(list) };
     return this.options(
       `propertyTypes:${upper ?? ''}:${[...(list ?? [])].sort().join('|')}`,
       match,
