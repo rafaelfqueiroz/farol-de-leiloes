@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { TZDate } from '@date-fns/tz';
 import { toStoredPhase, toStoredRound } from '../../src/auctions/auction.mapper.js';
 import { copyKey } from '../../src/auctions/domain/copy-keys.js';
-import type { Round } from '../../src/auctions/domain/rounds.js';
+import { currentRound, roundPrice, type Round } from '../../src/auctions/domain/rounds.js';
 import type { Phase } from '../../src/auctions/interfaces/auction.interface.js';
 import {
   type AuctionEntity,
@@ -465,7 +465,20 @@ function generatedAuction(
     : paymentRoll < 0.08
       ? []
       : listPaymentMethods;
-  const phase: Phase = { modality, minimumPrice, phaseDates };
+  const rounds = roundsFor(
+    modality,
+    phaseDates,
+    minimumPrice,
+    brasiliaInstantAt(reference, onlineSaleDay, 10),
+  );
+  // BR-004-07: the list's price is that of the round running when the list was made, so an SFI
+  // auction whose 1st round is over lists the 2nd's price, agreeing with the current price.
+  const running = currentRound(rounds, reference);
+  const phase: Phase = {
+    modality,
+    minimumPrice: (running ? roundPrice(running) : null) ?? minimumPrice,
+    phaseDates,
+  };
   if (paymentMethods !== undefined) phase.paymentMethods = paymentMethods;
   const stored = toStoredPhase(phase);
 
@@ -494,12 +507,7 @@ function generatedAuction(
   auction.paymentMethods = paymentMethods ?? [];
   // 15% have no expense rule published: [] (not null).
   auction.expenseRules = rulesRoll < 0.15 ? [] : SAMPLE_EXPENSE_RULES.map((rule) => ({ ...rule }));
-  auction.rounds = roundsFor(
-    modality,
-    phaseDates,
-    minimumPrice,
-    brasiliaInstantAt(reference, onlineSaleDay, 10),
-  ).map(toStoredRound);
+  auction.rounds = rounds.map(toStoredRound);
   if (photosRoll < 0.6) {
     const photos = photosFor(auction.code, 3, auction.detailsCollectedAt);
     auction.photos = photos;

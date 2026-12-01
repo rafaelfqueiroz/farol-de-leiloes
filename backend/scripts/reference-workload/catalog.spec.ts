@@ -60,7 +60,7 @@ describe('BR-003-08: the reference catalog', () => {
     expect(perState.get('RR')).toBeLessThan(100);
   });
 
-  it('stores prices as Decimal128 with two places, the minimum at 40–89% of the appraisal (AR-17)', () => {
+  it('stores prices as Decimal128 with two places, the minimum at 34–89% of the appraisal (AR-17)', () => {
     for (const auction of catalog(300).slice(FIXTURE_COUNT)) {
       const appraisal = auction.appraisalPrice?.toString() ?? '';
       const minimum = auction.currentPhase?.minimumPrice?.toString() ?? '';
@@ -68,7 +68,8 @@ describe('BR-003-08: the reference catalog', () => {
       expect(minimum).toMatch(/^\d+(\.\d{1,2})?$/);
       // AR-17: compared as Decimals, never floats.
       const ratio = new Decimal(minimum).div(appraisal);
-      expect(ratio.gte('0.4')).toBe(true);
+      // 40% at least; an SFI auction whose 1st round is over lists the 2nd's price, 85% of that.
+      expect(ratio.gte('0.34')).toBe(true);
       expect(ratio.lt('0.9')).toBe(true);
     }
   });
@@ -168,6 +169,30 @@ describe('SPEC-005: the fields the generated auctions carry', () => {
     expect(direct?.rounds?.[0]?.date).toBeNull();
   });
 
+  it('prices an SFI auction with the 1st round over at the running (2nd) round, as the list does (BR-004-07)', () => {
+    const sfi = generated.filter((a) => a.currentPhase?.modality === PhaseModality.SFI_AUCTION);
+    const firstPast = (a: (typeof sfi)[number]) =>
+      (a.currentPhase?.phaseDates?.[0]?.getTime() ?? Infinity) < REFERENCE.getTime();
+    const overFirst = sfi.filter((a) => a.detailsCollectedAt !== null && firstPast(a));
+    const onFirst = sfi.filter((a) => a.detailsCollectedAt !== null && !firstPast(a));
+    expect(overFirst.length).toBeGreaterThan(3);
+    expect(onFirst.length).toBeGreaterThan(3);
+    for (const a of overFirst) {
+      // the list's price is the 2nd round's, which is what the API shows as current
+      expect(price(a.currentPhase?.minimumPrice), a.code).toBe(price(a.rounds?.[1]?.minimumPrice));
+    }
+    for (const a of onFirst) {
+      expect(price(a.currentPhase?.minimumPrice), a.code).toBe(price(a.rounds?.[0]?.minimumPrice));
+    }
+    // a pending one is priced the same way: the round running when the list was made
+    for (const a of sfi.filter((x) => x.detailsCollectedAt === null && firstPast(x))) {
+      const appraisal = new Decimal(String(a.appraisalPrice));
+      // 0.85 x (40..89% of the appraisal) = 34..75.65% of it
+      const ratio = new Decimal(String(a.currentPhase?.minimumPrice)).div(appraisal);
+      expect(ratio.gte('0.34') && ratio.lt('0.7565'), a.code).toBe(true);
+    }
+  });
+
   it('stores photos and documents on some, never a public URL for a matrícula (SC-18)', () => {
     expect(collected.some((a) => (a.photos?.length ?? 0) === 3)).toBe(true);
     expect(collected.some((a) => a.photos === undefined)).toBe(true);
@@ -219,6 +244,8 @@ describe('SPEC-005: the named fixtures, with hand-written expected values (TS-04
     );
     expect(f.edital?.storageKey).toBe(copyKey('EDITAL', code, f.edital?.contentHash ?? '', 'pdf'));
     expect(f.matricula?.publicUrl).toBeUndefined();
+    // TS-04: the layout written out, the hash prefix being sha256("edital:9000000000011")[0..16]
+    expect(f.edital?.storageKey).toBe('auctions/9000000000011/edital/285ecc7b3f83bb7f.pdf');
     expect(f.photos).toHaveLength(3);
     for (const photo of f.photos ?? []) {
       expect(photo.storageKey).toMatch(new RegExp(`^auctions/${code}/photos/[0-9a-f]{16}\\.jpg$`));
