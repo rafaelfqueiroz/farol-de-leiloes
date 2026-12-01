@@ -44,6 +44,13 @@ export interface StoredDocumentVersion {
   publishedAt: Date | null;
 }
 
+/** The details a refresh cleared (internal, see `AuctionEntity.detailsBaseline`). */
+export interface StoredDetailsBaseline {
+  paymentMethods?: PaymentMethod[];
+  expenseRules?: ExpenseRule[];
+  occupancy?: Occupancy;
+}
+
 /**
  * A phase as stored. `phases` and `currentPhase` are Mixed paths, so Mongoose casts nothing in
  * them: every writer converts through toStoredPhase (auction.mapper.ts) and every reader through
@@ -141,6 +148,15 @@ export class AuctionEntity {
   @Prop({ type: Array, default: undefined })
   expenseRules?: ExpenseRule[] | null;
 
+  /**
+   * INTERNAL, never in a response: what a refresh cleared (the earlier sale's payment methods,
+   * expense rules and occupancy), kept until the next collection diffs the new values against it
+   * (BR-004 change entries) and removes it. Only values that were known; the first one of several
+   * refreshes without a collection stays. Absent = nothing was cleared.
+   */
+  @Prop({ type: Object, default: undefined })
+  detailsBaseline?: StoredDetailsBaseline;
+
   /** The first photo of the gallery (kept for readers of the single image). */
   @Prop({ type: Object })
   image?: AuctionFile | null;
@@ -214,6 +230,13 @@ AuctionSchema.index({ 'currentPhase.minimumPrice': 1 });
 // spec holds these equal to the migration's index specs.
 AuctionSchema.index({ available: 1, 'rounds.date': 1 }); // the active predicate (BR-004-16)
 AuctionSchema.index({ available: 1, detailsCollectedAt: 1 }); // the rolling refresh (BR-004-19)
-AuctionSchema.index({ propertyType: 1 });
+AuctionSchema.index({ propertyType: 1 }); // likely unused since 0015's compound index; kept: migrations only go forward
 AuctionSchema.index({ lastSeenRunId: 1, available: 1 }); // absence from the list (BR-004-08)
 AuctionSchema.index({ lastChangedRunId: 1 }); // the run's "changed" count (BR-004-27)
+
+// SPEC-005 BR-005-07..09: built in production by migration 0015-auction-search-indexes, whose unit
+// spec holds these equal to the migration's index specs. The computed fields (current price,
+// discount, current round date) are never stored, so never indexed.
+AuctionSchema.index({ available: 1, propertyType: 1 });
+AuctionSchema.index({ available: 1, paymentMethods: 1 });
+AuctionSchema.index({ available: 1, occupancy: 1 });

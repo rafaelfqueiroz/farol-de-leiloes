@@ -13,6 +13,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
+import { ThrottlerModule } from '@nestjs/throttler';
 import request from 'supertest';
 import { AuctionsController } from './auctions.controller.js';
 import { AuctionsService } from './auctions.service.js';
@@ -23,12 +24,12 @@ import { type PageRequest, paginated } from '../common/pagination/paginated.js';
 import { Decimal } from '../common/money/money.js';
 import { PhaseModality } from './schemas/auction.schema.js';
 
-const LIST_FILTERS = ['city', 'neighborhood', 'modality'] as const;
-
 describe('AuctionsController over HTTP (Express 5 query parsing)', () => {
   const auctions = {
     query: vi.fn(),
     getNeighborhoods: vi.fn(),
+    getCities: vi.fn(),
+    getPropertyTypes: vi.fn(),
     findByCode: vi.fn(),
   };
   const importRuns = { lastUpdateAt: vi.fn() };
@@ -36,6 +37,10 @@ describe('AuctionsController over HTTP (Express 5 query parsing)', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
+      // The routes take ThrottlerGuard (auctions-throttler.spec.ts holds the limit itself).
+      imports: [
+        ThrottlerModule.forRoot({ throttlers: [{ limit: 1, ttl: 1 }], skipIf: () => true }),
+      ],
       controllers: [AuctionsController],
       providers: [
         { provide: AuctionsService, useValue: auctions },
@@ -57,6 +62,8 @@ describe('AuctionsController over HTTP (Express 5 query parsing)', () => {
       paginated([], 0, page),
     );
     auctions.getNeighborhoods.mockResolvedValue([]);
+    auctions.getCities.mockResolvedValue([]);
+    auctions.getPropertyTypes.mockResolvedValue([]);
   });
 
   function lastQueryFilters(): Record<string, unknown> {
@@ -70,24 +77,70 @@ describe('AuctionsController over HTTP (Express 5 query parsing)', () => {
   }
 
   describe('GET /api/auctions list filters', () => {
-    it.each(LIST_FILTERS)('reads a repeated %s key as a list', async (name) => {
+    // Every multi-value filter reaches the service as a list, whichever way it was sent. The text
+    // lists take any text (the options lists are what a person picks from); the enum lists only
+    // their members.
+    const SAMPLES = {
+      city: ['A', 'B'],
+      neighborhood: ['A', 'B'],
+      propertyType: ['A', 'B'],
+      modality: ['SFI_AUCTION', 'ONLINE_SALES'],
+      paymentMethods: ['FGTS', 'FINANCING'],
+    } as const;
+    const LISTS = Object.entries(SAMPLES) as [keyof typeof SAMPLES, readonly string[]][];
+
+    it.each(LISTS)('reads a repeated %s key as a list', async (name, [one, two]) => {
       await request(app.getHttpServer())
-        .get(`/api/auctions?${name}=A&${name}=B`)
+        .get(`/api/auctions?${name}=${one}&${name}=${two}`)
         .expect(200, { items: [], total: 0, page: 1, pageSize: 20 });
 
-      expect(lastQueryFilters()[name]).toEqual(['A', 'B']);
+      expect(lastQueryFilters()[name]).toEqual([one, two]);
     });
 
-    it.each(LIST_FILTERS)('splits a comma-separated %s value and trims each item', async (name) => {
-      await request(app.getHttpServer()).get(`/api/auctions?${name}=A,%20B`).expect(200);
+    it.each(LISTS)(
+      'splits a comma-separated %s value and trims each item',
+      async (name, [one, two]) => {
+        await request(app.getHttpServer())
+          .get(`/api/auctions?${name}=${one},%20${two}`)
+          .expect(200);
 
-      expect(lastQueryFilters()[name]).toEqual(['A', 'B']);
+        expect(lastQueryFilters()[name]).toEqual([one, two]);
+      },
+    );
+
+    it.each(LISTS)('keeps a single %s value as a list of one', async (name, [one]) => {
+      await request(app.getHttpServer()).get(`/api/auctions?${name}=${one}`).expect(200);
+
+      expect(lastQueryFilters()[name]).toEqual([one]);
     });
 
-    it.each(LIST_FILTERS)('keeps a single %s value as a string', async (name) => {
-      await request(app.getHttpServer()).get(`/api/auctions?${name}=A`).expect(200);
+    it('splits the commas of every repeated key too: city=A,B&city=C is three cities', async () => {
+      await request(app.getHttpServer()).get('/api/auctions?city=A,B&city=C').expect(200);
 
-      expect(lastQueryFilters()[name]).toBe('A');
+      expect(lastQueryFilters().city).toEqual(['A', 'B', 'C']);
+    });
+
+    it.each(['%20', '%20%20', ',', 'A,%20', '%CC%81'])(
+      'refuses a blank text (city=%s): no text, or one that Caixa form leaves empty, matches nothing',
+      async (value) => {
+        await request(app.getHttpServer())
+          .get(`/api/auctions?city=${value}`)
+          .expect(400, { code: 'VALIDATION_FAILED', context: { fields: ['city'] } });
+
+        expect(auctions.query).not.toHaveBeenCalled();
+      },
+    );
+
+    it('refuses a minimum price above the maximum, and accepts equal bounds (BR-005-10)', async () => {
+      await request(app.getHttpServer())
+        .get('/api/auctions?minPrice=200000&maxPrice=100000')
+        .expect(400, { code: 'VALIDATION_FAILED', context: { fields: ['minPrice'] } });
+      expect(auctions.query).not.toHaveBeenCalled();
+
+      await request(app.getHttpServer())
+        .get('/api/auctions?minPrice=100000.00&maxPrice=100000')
+        .expect(200);
+      expect(lastQueryFilters().minPrice).toEqual(new Decimal('100000.00'));
     });
 
     it('decodes percent-encoded values before splitting', async () => {
@@ -107,18 +160,114 @@ describe('AuctionsController over HTTP (Express 5 query parsing)', () => {
       expect(auctions.query).not.toHaveBeenCalled();
     });
 
+    // SC-10: an operator typed as a bracket key never becomes part of a query.
+    it.each(['city[$ne]=x', 'state[$ne]=RN', 'minPrice[$gt]=0', 'paymentMethods[$in]=FGTS'])(
+      'refuses the operator syntax %s as an unknown key',
+      async (pair) => {
+        await request(app.getHttpServer()).get(`/api/auctions?${pair}`).expect(400);
+
+        expect(auctions.query).not.toHaveBeenCalled();
+      },
+    );
+
     // AR-17: minPrice/maxPrice are prices in reais; a money string reaches the service as a
     // Decimal, never as a float.
-    it('turns state and the price bounds into the service filters, prices as Decimal', async () => {
+    it('turns state, the price bounds and the discount into the service filters, as Decimal', async () => {
       await request(app.getHttpServer())
-        .get('/api/auctions?state=SP&minPrice=10&maxPrice=300000.50')
+        .get('/api/auctions?state=rn&minPrice=10&maxPrice=300000.50&minDiscount=39.90')
         .expect(200);
 
       expect(lastQueryFilters()).toEqual({
-        state: 'SP',
+        state: 'rn',
         minPrice: new Decimal('10'),
         maxPrice: new Decimal('300000.50'),
+        minDiscount: new Decimal('39.90'),
+        sort: 'date_asc',
       });
+    });
+
+    it('takes the occupancy and the sort asked for', async () => {
+      await request(app.getHttpServer())
+        .get('/api/auctions?occupancy=UNOCCUPIED&sort=discount_desc')
+        .expect(200);
+
+      expect(lastQueryFilters()).toEqual({ occupancy: 'UNOCCUPIED', sort: 'discount_desc' });
+    });
+
+    it('sorts by the date, the nearest first, when no sort is asked for (BR-005-12)', async () => {
+      await request(app.getHttpServer()).get('/api/auctions').expect(200);
+
+      expect(lastQueryFilters().sort).toBe('date_asc');
+    });
+
+    it.each([
+      ['state', 'RNN'],
+      ['state', 'R'],
+      ['state', '1A'],
+      ['modality', 'AUCTION'],
+      ['paymentMethods', 'CASH'],
+      ['paymentMethods', 'FGTS,CASH'],
+      ['occupancy', 'MAYBE'],
+      ['occupancy', 'occupied'],
+      ['sort', 'newest'],
+      ['sort', 'price'],
+      ['minDiscount', '-1'],
+      ['minDiscount', '100.01'],
+      ['minDiscount', '101'],
+      ['minDiscount', '39.999'],
+      ['minDiscount', '1e1'],
+      ['minDiscount', '40%'],
+      ['minDiscount', '40,5'],
+      ['minDiscount', ''],
+      ['city', ''],
+      ['city', 'A,,B'],
+      ['propertyType', 'x'.repeat(101)],
+      ['city', 'x'.repeat(101)],
+    ])('refuses %s=%s', async (name, value) => {
+      await request(app.getHttpServer())
+        .get(`/api/auctions?${name}=${encodeURIComponent(value)}`)
+        .expect(400, { code: 'VALIDATION_FAILED', context: { fields: [name] } });
+
+      expect(auctions.query).not.toHaveBeenCalled();
+    });
+
+    it.each(['0', '39.90', '40', '100', '100.00', '0.5'])(
+      'accepts minDiscount=%s',
+      async (value) => {
+        await request(app.getHttpServer()).get(`/api/auctions?minDiscount=${value}`).expect(200);
+
+        expect(lastQueryFilters().minDiscount).toEqual(new Decimal(value));
+      },
+    );
+
+    it('refuses a repeated minDiscount, occupancy or sort', async () => {
+      for (const name of ['minDiscount', 'occupancy', 'sort']) {
+        const [a, b] =
+          name === 'minDiscount'
+            ? ['1', '2']
+            : name === 'occupancy'
+              ? ['OCCUPIED', 'UNOCCUPIED']
+              : ['price_asc', 'price_desc'];
+        await request(app.getHttpServer())
+          .get(`/api/auctions?${name}=${a}&${name}=${b}`)
+          .expect(400, { code: 'VALIDATION_FAILED', context: { fields: [name] } });
+      }
+    });
+
+    it('takes 30 values of a list and refuses 31, never cutting the list (AR-34)', async () => {
+      const values = (count: number) =>
+        Array.from({ length: count }, (_, index) => `C${index}`).join(',');
+
+      await request(app.getHttpServer())
+        .get(`/api/auctions?city=${values(30)}`)
+        .expect(200);
+      expect(lastQueryFilters().city).toHaveLength(30);
+
+      auctions.query.mockClear();
+      await request(app.getHttpServer())
+        .get(`/api/auctions?city=${values(31)}`)
+        .expect(400, { code: 'VALIDATION_FAILED', context: { fields: ['city'] } });
+      expect(auctions.query).not.toHaveBeenCalled();
     });
 
     it.each(['lots', '-1', '1e5', '10.505', '1.234,56', '0x10', ''])(
@@ -175,7 +324,20 @@ describe('AuctionsController over HTTP (Express 5 query parsing)', () => {
         fulfilled: false,
         available: true,
         updatedAt: new Date('2026-01-15T12:00:00.000Z'),
+        roundStandings: [],
+        currentRound: null,
+        paymentMethods: null,
+        expenseRules: null,
+        occupancy: null,
+        detailsCollectedAt: null,
+        listSeenAt: null,
+        documents: {
+          edital: { available: false, url: null, retrievedAt: null },
+          matricula: { available: false, retrievedAt: null },
+        },
       };
+      const { roundStandings, listSeenAt, ...exposed } = auction;
+      void [roundStandings, listSeenAt];
       auctions.query.mockResolvedValue(paginated([auction], 41, { page: 2, pageSize: 20 }));
 
       const response = await request(app.getHttpServer()).get('/api/auctions?page=2').expect(200);
@@ -183,7 +345,9 @@ describe('AuctionsController over HTTP (Express 5 query parsing)', () => {
       expect(response.body).toEqual({
         items: [
           {
-            ...auction,
+            ...exposed,
+            rounds: null, // BR-005-22: unknown, not an empty list
+            lastSeenAt: null,
             // AR-17 / AR-19: strings of reais, rounded once at the edge, half-even.
             appraisalPrice: '100000.00',
             phases: [{ modality: 'SFI_AUCTION', minimumPrice: '0.12' }],
@@ -207,6 +371,30 @@ describe('AuctionsController over HTTP (Express 5 query parsing)', () => {
         expect(auctions.query).not.toHaveBeenCalled();
       },
     );
+
+    // AR-35: the result window (page x pageSize) is capped; a deeper page is refused, never run.
+    it.each([
+      ['1e18', '20'],
+      ['501', '100'],
+      ['2501', '20'],
+      ['50001', '1'],
+    ])('refuses page=%s with pageSize=%s: past the result window', async (page, pageSize) => {
+      await request(app.getHttpServer())
+        .get(`/api/auctions?page=${page}&pageSize=${pageSize}`)
+        .expect(400, { code: 'VALIDATION_FAILED', context: { fields: ['page'] } });
+
+      expect(auctions.query).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['500', '100'],
+      ['2500', '20'],
+      ['50000', '1'],
+    ])('accepts the last page of the window: page=%s pageSize=%s', async (page, pageSize) => {
+      await request(app.getHttpServer())
+        .get(`/api/auctions?page=${page}&pageSize=${pageSize}`)
+        .expect(200);
+    });
 
     it.each(['0', 'first'])('refuses page=%s', async (page) => {
       await request(app.getHttpServer())
@@ -261,6 +449,51 @@ describe('AuctionsController over HTTP (Express 5 query parsing)', () => {
       await request(app.getHttpServer())
         .get('/api/auctions/neighborhoods')
         .expect(400, { code: 'VALIDATION_FAILED', context: { fields: ['state', 'city'] } });
+    });
+  });
+
+  describe('GET /api/auctions/options (SPEC-005 BR-005-09)', () => {
+    it('lists the cities of a state, upper-case or not, and is not read as a property code', async () => {
+      auctions.getCities.mockResolvedValue(['NATAL', 'PARNAMIRIM']);
+
+      await request(app.getHttpServer())
+        .get('/api/auctions/options/cities?state=rn')
+        .expect(200, { cities: ['NATAL', 'PARNAMIRIM'] });
+
+      expect(auctions.getCities).toHaveBeenCalledWith('rn');
+      expect(auctions.findByCode).not.toHaveBeenCalled();
+    });
+
+    it.each(['', '?state=', '?state=RNN', '?state=RN&state=SP', '?state=RN&x=1'])(
+      'refuses the cities options with %s',
+      async (query) => {
+        await request(app.getHttpServer()).get(`/api/auctions/options/cities${query}`).expect(400);
+
+        expect(auctions.getCities).not.toHaveBeenCalled();
+      },
+    );
+
+    it('lists the property types, narrowed by state and cities when given', async () => {
+      auctions.getPropertyTypes.mockResolvedValue(['Apartamento', 'Casa']);
+
+      await request(app.getHttpServer())
+        .get('/api/auctions/options/property-types?state=RN&city=NATAL,PARNAMIRIM')
+        .expect(200, { propertyTypes: ['Apartamento', 'Casa'] });
+      expect(auctions.getPropertyTypes).toHaveBeenLastCalledWith('RN', ['NATAL', 'PARNAMIRIM']);
+
+      await request(app.getHttpServer()).get('/api/auctions/options/property-types').expect(200);
+      expect(auctions.getPropertyTypes).toHaveBeenLastCalledWith(undefined, undefined);
+    });
+
+    it('refuses a state that is not a UF and an operator key', async () => {
+      await request(app.getHttpServer())
+        .get('/api/auctions/options/property-types?state=Rio')
+        .expect(400, { code: 'VALIDATION_FAILED', context: { fields: ['state'] } });
+      await request(app.getHttpServer())
+        .get('/api/auctions/options/property-types?city[$ne]=x')
+        .expect(400);
+
+      expect(auctions.getPropertyTypes).not.toHaveBeenCalled();
     });
   });
 

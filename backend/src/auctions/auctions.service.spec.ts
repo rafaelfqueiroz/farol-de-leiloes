@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Types } from 'mongoose';
 import { serverOperators } from '../common/mongo/query-safety.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { Decimal } from '../common/money/money.js';
@@ -11,25 +10,14 @@ type ServiceDeps = ConstructorParameters<typeof AuctionsService>;
 
 // TS-06: the service's "now" is a fixed instant from the injected clock.
 const NOW = new Date('2026-01-15T12:00:00.000Z');
-const d128 = (value: string) => Types.Decimal128.fromString(value);
 
-// SC-10, TS-13 (the real-database half lives in test/integration): the list query is built from
-// text and finite numbers only, and anything else is refused with VALIDATION_FAILED (AR-34, AR-37).
+// SC-10, TS-13 (the real-database half lives in test/integration): the search is built from text and
+// finite Decimals only, and anything else is refused with VALIDATION_FAILED (AR-34, AR-37). The
+// stages themselves are held by utils/auction-search.spec.ts.
 describe('AuctionsService.query (SC-10)', () => {
   function build() {
-    const find = vi.fn();
-    const chain = {
-      sort: vi.fn().mockReturnThis(),
-      skip: vi.fn().mockReturnThis(),
-      limit: vi.fn().mockReturnThis(),
-      lean: vi.fn().mockReturnThis(),
-      exec: vi.fn().mockResolvedValue([]),
-    };
-    find.mockReturnValue(chain);
-    const repo = {
-      find,
-      countDocuments: vi.fn().mockReturnValue({ exec: vi.fn().mockResolvedValue(0) }),
-    };
+    const aggregate = vi.fn().mockImplementation(() => ({ exec: vi.fn().mockResolvedValue([]) }));
+    const repo = { aggregate };
     const service = new AuctionsService(
       repo as unknown as ServiceDeps[0],
       {} as ServiceDeps[1],
@@ -41,69 +29,24 @@ describe('AuctionsService.query (SC-10)', () => {
 
   const page = { page: 1, pageSize: 10 };
 
-  async function builtQuery(filters: Parameters<AuctionsService['query']>[0]) {
-    const { service, repo } = build();
-    await service.query(filters, page);
-    return repo.find.mock.calls[0]?.[0] as Record<string, unknown>;
-  }
-
-  it('compares the state by equality, upper-cased', async () => {
-    const query = await builtQuery({ state: 'sp' });
-    expect(query['address.state']).toEqual({ $eq: 'SP' });
-  });
-
-  it('matches a single city or neighborhood as a literal, case-insensitive prefix', async () => {
-    const query = await builtQuery({ city: 'São.Paulo', neighborhood: 'Centro' });
-    expect(query['address.city']).toEqual(/^São\.Paulo/i);
-    expect(query['address.neighborhood']).toEqual(/^Centro/i);
-  });
-
-  it('matches several cities as a server-built $in of prefixes', async () => {
-    const query = await builtQuery({ city: ['Santos', 'Campinas'] });
-    expect(query['address.city']).toEqual(serverOperators({ $in: [/^Santos/i, /^Campinas/i] }));
-  });
-
-  it('matches one modality by equality and several with a server-built $in', async () => {
-    const single = await builtQuery({ modality: 'ONLINE_SALES' });
-    expect(single['currentPhase.modality']).toEqual({ $eq: 'ONLINE_SALES' });
-
-    const several = await builtQuery({ modality: ['ONLINE_SALES', 'AUCTION'] });
-    expect(several['currentPhase.modality']).toEqual(
-      serverOperators({ $in: ['ONLINE_SALES', 'AUCTION'] }),
-    );
-  });
-
-  it('AR-17: builds the price range as Decimal128 bounds, including zero', async () => {
-    const both = await builtQuery({
-      minPrice: new Decimal('0'),
-      maxPrice: new Decimal('500000'),
-    });
-    expect(both['currentPhase.minimumPrice']).toEqual(
-      serverOperators({ $gte: d128('0'), $lte: d128('500000') }),
-    );
-
-    const onlyMax = await builtQuery({ maxPrice: new Decimal('10.50') });
-    expect(onlyMax['currentPhase.minimumPrice']).toEqual(serverOperators({ $lte: d128('10.5') }));
-  });
-
-  it('adds no filter for what the request did not send', async () => {
-    const query = await builtQuery({});
-    expect(query).not.toHaveProperty('address.state');
-    expect(query).not.toHaveProperty('currentPhase.minimumPrice');
-  });
-
   it.each([
     ['state', { state: { $ne: null } }],
     ['city', { city: { $regex: '.*' } }],
     ['city', { city: ['Santos', { $gt: '' }] }],
     ['neighborhood', { neighborhood: { $ne: null } }],
+    ['propertyType', { propertyType: { $ne: null } }],
     ['modality', { modality: { $ne: null } }],
     ['modality', { modality: ['AUCTION', 7] }],
+    ['paymentMethods', { paymentMethods: [{ $ne: null }] }],
+    ['occupancy', { occupancy: { $ne: null } }],
+    ['sort', { sort: { $ne: null } }],
     ['minPrice', { minPrice: '10' }],
     ['minPrice', { minPrice: 10 }],
     ['minPrice', { minPrice: new Decimal(Number.NaN) }],
     ['maxPrice', { maxPrice: new Decimal(Number.POSITIVE_INFINITY) }],
     ['maxPrice', { maxPrice: { $gt: 0 } }],
+    ['minDiscount', { minDiscount: 40 }],
+    ['minDiscount', { minDiscount: { $gt: 0 } }],
   ])(
     'refuses an operator, a non-Decimal or a non-finite value for %s with VALIDATION_FAILED',
     async (field, bad) => {
@@ -112,9 +55,20 @@ describe('AuctionsService.query (SC-10)', () => {
       await expect(
         service.query(bad as unknown as Parameters<AuctionsService['query']>[0], page),
       ).rejects.toEqual(new DomainError('VALIDATION_FAILED', { fields: [field] }));
-      expect(repo.find).not.toHaveBeenCalled();
+      expect(repo.aggregate).not.toHaveBeenCalled();
     },
   );
+
+  it('runs the page and the count as two aggregations over one clock reading', async () => {
+    const { service, repo } = build();
+
+    await expect(service.query({ state: 'rn' }, page)).resolves.toMatchObject({
+      items: [],
+      total: 0,
+    });
+
+    expect(repo.aggregate).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('AuctionsService code lookups (SC-10)', () => {

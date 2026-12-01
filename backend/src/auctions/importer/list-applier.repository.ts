@@ -68,6 +68,7 @@ export class ListApplierRepository {
           previousRound: listRound === null ? null : roundBefore(rounds, listRound),
           phaseCount: doc.phases?.length ?? 0,
           detailsCollected: doc.detailsCollectedAt != null,
+          detailsCollectedAt: doc.detailsCollectedAt ?? null,
           staleRounds: roundsAreStale(doc.rounds, now),
         };
         return [doc.code, state];
@@ -235,7 +236,7 @@ function updateOps(
   now: Date,
 ): AnyBulkWriteOperation<AuctionEntity>[] {
   const set: Record<string, unknown> = { ...stamp, ...fieldWrites(diff.fields) };
-  const unguarded: Record<string, unknown> = { $set: set };
+  let update: Record<string, unknown> | Record<string, unknown>[] = { $set: set };
 
   if (diff.changed) {
     set.updatedAt = now;
@@ -248,10 +249,16 @@ function updateOps(
   if (diff.refreshDetails && !diff.modalityChange) {
     set.detailsCollectedAt = null;
     set.fulfilled = false;
-    unguarded.$unset = { rounds: '' };
+    // #197, BR-004-15, BR-005-22: the dates, the round label and the details of the earlier sale
+    // are unknown again with the rounds ([] / null), or the page and the search would show them
+    // as current. The drop and every reset are ONE update (a pipeline), so no partial failure
+    // leaves a stale mirror the retry would not repair; it applies to the collection that was
+    // read only (a collection written since is kept, the list's own stamp and fields are not).
+    set.currentRoundLabel = null;
+    update = refreshPipeline(set, diff.detailsCollectedAt);
   }
   const ops: AnyBulkWriteOperation<AuctionEntity>[] = [
-    { updateOne: { filter: { code }, update: unguarded, timestamps: false } },
+    { updateOne: { filter: { code }, update, timestamps: false } },
   ];
 
   if (diff.modalityChange) {
@@ -268,18 +275,37 @@ function updateOps(
         // update (see above); the change marks go with them, so a transition that lands alone is
         // still counted as the change it is.
         filter: { code, 'currentPhase.modality': diff.modalityChange.from },
-        update: {
-          $set: {
-            ...stamp,
-            currentPhase: phase,
-            updatedAt: now,
-            lastChangedRunId: runId,
-            detailsCollectedAt: null,
-            fulfilled: false,
+        update: [
+          {
+            $set: {
+              ...Object.fromEntries(
+                Object.entries({
+                  ...stamp,
+                  currentPhase: phase,
+                  updatedAt: now,
+                  lastChangedRunId: runId,
+                  detailsCollectedAt: null,
+                  fulfilled: false,
+                  currentRoundLabel: null, // #197: the new phase's `phaseDates` is [] already
+                  // BR-005-22: the earlier sale's details are unknown, in the search's fields too,
+                  // and kept as the internal baseline the next collection diffs against.
+                  paymentMethods: null,
+                  expenseRules: null,
+                  occupancy: null,
+                }).map(([field, value]) => [field, { $literal: value }]),
+              ),
+              detailsBaseline: BASELINE,
+              // The phase is appended to what is stored at write time (a pipeline, not a $push).
+              phases: {
+                $concatArrays: [
+                  { $cond: [{ $isArray: '$phases' }, '$phases', []] },
+                  [{ $literal: phase }],
+                ],
+              },
+              rounds: '$$REMOVE',
+            },
           },
-          $push: { phases: phase },
-          $unset: { rounds: '' },
-        },
+        ],
         timestamps: false,
       },
     });
@@ -327,7 +353,130 @@ function updateOps(
   return ops;
 }
 
-/** The list fields of an update as stored (money as Decimal128, AR-17). */
+/**
+ * What a refresh resets in the phase mirror: the dates, the payment methods and the expense rules
+ * are `[]` again ("nothing known"; the frontend reads `[]` and absent alike). A phase the LIST
+ * appends (`insertOp`) has `phaseDates: []` and no payment or expense fields at all.
+ */
+const MIRROR_RESET = {
+  phaseDates: { $literal: [] },
+  paymentMethods: { $literal: [] },
+  expenseRules: { $literal: [] },
+};
+/**
+ * What the refresh is about to clear, kept for the next collection's diff (BR-005-22): the values
+ * come from the document itself, never from the request. A list is KNOWN when it is an array, a
+ * collected `[]` ("Caixa published none") included, so the collection after a refresh can still
+ * record STARTED_FINANCING against it. An existing baseline (an earlier refresh that was never
+ * collected) is kept as the older, first one; with nothing known there is nothing to keep, and
+ * only the known values are written, so a baseline never holds a `null`.
+ */
+const isKnownList = (field: string) => ({ $isArray: `$${field}` });
+const isKnownOccupancy = { $ne: [{ $ifNull: ['$occupancy', null] }, null] };
+const BASELINE = {
+  $cond: [
+    { $eq: [{ $type: '$detailsBaseline' }, 'object'] },
+    '$detailsBaseline',
+    {
+      $cond: [
+        { $or: [isKnownList('paymentMethods'), isKnownList('expenseRules'), isKnownOccupancy] },
+        {
+          paymentMethods: {
+            $cond: [isKnownList('paymentMethods'), '$paymentMethods', '$$REMOVE'],
+          },
+          expenseRules: { $cond: [isKnownList('expenseRules'), '$expenseRules', '$$REMOVE'] },
+          occupancy: { $cond: [isKnownOccupancy, '$occupancy', '$$REMOVE'] },
+        },
+        '$detailsBaseline',
+      ],
+    },
+  ],
+};
+/** The fields a refresh sets apart from the list's own stamp and fields. */
+const REFRESH_FIELDS = new Set(['detailsCollectedAt', 'fulfilled', 'currentRoundLabel']);
+
+/**
+ * SC-10: every value is server-built, and the values of `set` are wrapped in `$literal`, so
+ * nothing is read as an expression or a field path. They must already be stored BSON types
+ * (Decimal128, ObjectId, Date, string, plain object): a pipeline is not cast by Mongoose
+ * (see `fieldWrites`).
+ *
+ * The list's stamp and fields are written unconditionally. The drop (`rounds`, the collection
+ * date, `fulfilled`, the round label, the mirror in `currentPhase` and in the last of `phases`,
+ * the earlier sale's payment methods, expense rules and occupancy) applies only while
+ * `detailsCollectedAt` still holds `read`, the value the diff was made from: a collection that
+ * landed since is not discarded (BR-004-19). `phases` and `currentPhase` are rebuilt from their
+ * own current value, so a phase appended meanwhile is not missed, and a missing or malformed one
+ * is left as it is, never turned into `{}` or an error that would stop the whole apply.
+ * Photos, documents and their versions are not touched.
+ */
+export function refreshPipeline(
+  set: Record<string, unknown>,
+  read: Date | null,
+): Record<string, unknown>[] {
+  const same = { $eq: [{ $ifNull: ['$detailsCollectedAt', null] }, { $literal: read }] };
+  const whenSame = (reset: unknown, field: string) => ({ $cond: [same, reset, `$${field}`] });
+  const last = { $arrayElemAt: ['$phases', -1] };
+  const phasesReset = {
+    $cond: [
+      { $isArray: '$phases' },
+      {
+        $cond: [
+          { $gt: [{ $size: '$phases' }, 0] },
+          {
+            $concatArrays: [
+              { $slice: ['$phases', { $subtract: [{ $size: '$phases' }, 1] }] },
+              [
+                {
+                  $cond: [
+                    { $eq: [{ $type: last }, 'object'] },
+                    { $mergeObjects: [last, MIRROR_RESET] },
+                    last,
+                  ],
+                },
+              ],
+            ],
+          },
+          '$phases',
+        ],
+      },
+      '$phases',
+    ],
+  };
+  const currentPhaseReset = {
+    $cond: [
+      { $eq: [{ $type: '$currentPhase' }, 'object'] },
+      { $mergeObjects: ['$currentPhase', MIRROR_RESET] },
+      '$currentPhase',
+    ],
+  };
+  const stages: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(set)) {
+    stages[field] = REFRESH_FIELDS.has(field)
+      ? whenSame({ $literal: value }, field)
+      : { $literal: value };
+  }
+  return [
+    {
+      $set: {
+        ...stages,
+        rounds: whenSame('$$REMOVE', 'rounds'),
+        paymentMethods: whenSame({ $literal: null }, 'paymentMethods'),
+        expenseRules: whenSame({ $literal: null }, 'expenseRules'),
+        occupancy: whenSame({ $literal: null }, 'occupancy'),
+        detailsBaseline: whenSame(BASELINE, 'detailsBaseline'),
+        currentPhase: whenSame(currentPhaseReset, 'currentPhase'),
+        phases: whenSame(phasesReset, 'phases'),
+      },
+    },
+  ];
+}
+
+/**
+ * The list fields of an update as stored (money as Decimal128, AR-17). A refresh writes them
+ * through a pipeline, which Mongoose does not cast: every value here must already be the stored
+ * BSON type (no date string, no number for money).
+ */
 function fieldWrites(fields: Partial<ListFields>): Record<string, unknown> {
   const writes: Record<string, unknown> = {};
   if (fields.title !== undefined) writes.title = fields.title;

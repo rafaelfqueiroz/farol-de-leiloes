@@ -87,6 +87,7 @@ readonly ENTRIES=(
   "CLEANUP_ON_STARTUP           variable  backend  optional"
   "NEIGHBORHOODS_CACHE_ENABLED  variable  backend  optional"
   "NEIGHBORHOODS_CACHE_TTL      variable  backend  optional"
+  "SEARCH_MAX_TIME_MS           variable  backend  optional"
   "SAVED_FILTERS_MAX_PER_USER   variable  backend  optional"
   "UNAVAILABLE_AUCTION_RETENTION_DAYS variable backend optional"
   "SUBSCRIPTION_GRACE_DAYS      variable  backend  optional"

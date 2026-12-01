@@ -6,6 +6,7 @@ import { Types } from 'mongoose';
 import { AuctionsService } from './auctions.service.js';
 import { activeAuctionFilter } from './utils/auction-filters.js';
 import { PhaseModality } from './schemas/auction.schema.js';
+import { DomainError } from '../common/errors/domain-error.js';
 import { serverOperators } from '../common/mongo/query-safety.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { FakeQuery } from '../../test/fakes/fake-query.js';
@@ -33,31 +34,52 @@ function build(
 }
 
 describe('AuctionsService.query paging', () => {
-  it('counts every match and cuts the requested page, newest first with _id breaking ties', async () => {
+  it('counts every match and cuts the requested page in one aggregation each, mapping the page', async () => {
     const doc = {
+      _id: new Types.ObjectId('64b7f0000000000000000001'),
       code: 'A1',
       updatedAt: NOW,
       phases: [{ modality: PhaseModality.ONLINE_SALES, minimumPrice: d128('100.5') }],
     };
-    const found = new FakeQuery([doc]);
-    const counted = new FakeQuery(41);
     const repo = {
-      countDocuments: vi.fn().mockReturnValue(counted),
-      find: vi.fn().mockReturnValue(found),
+      aggregate: vi
+        .fn()
+        .mockReturnValueOnce(new FakeQuery([{ _id: doc._id }]))
+        .mockReturnValueOnce(new FakeQuery([{ total: 41 }])),
+      find: vi.fn().mockReturnValue(new FakeQuery([doc])),
     };
 
     const page = await build(repo).service.query({}, { page: 3, pageSize: 20 });
 
-    // Page 3 of 20 skips (3 - 1) * 20 = 40 documents.
-    // BR-004-16: the one active predicate, at the clock's now.
-    expect(repo.countDocuments).toHaveBeenCalledWith(activeAuctionFilter(NOW));
-    expect(found.calls['sort']).toEqual([[{ updatedAt: -1, _id: -1 }]]);
-    expect(found.calls['skip']).toEqual([[40]]);
-    expect(found.calls['limit']).toEqual([[20]]);
+    const [results, count] = repo.aggregate.mock.calls as [
+      [Record<string, unknown>[]],
+      [Record<string, unknown>[]],
+    ];
+    // Page 3 of 20 skips (3 - 1) * 20 = 40 documents; every order ends with the code (BR-005-12).
+    expect(results[0].map((stage) => Object.keys(stage)[0])).toEqual(
+      expect.arrayContaining(['$match', '$project', '$sort', '$skip', '$limit']),
+    );
+    expect(results[0].find((stage) => '$skip' in stage)).toEqual({ $skip: 40 });
+    expect(results[0].find((stage) => '$limit' in stage)).toEqual({ $limit: 20 });
+    expect(count[0].slice(-1)).toEqual([{ $count: 'total' }]);
     expect(page).toMatchObject({ total: 41, page: 3, pageSize: 20 });
     expect(page.items).toHaveLength(1);
     expect(page.items[0]?.code).toBe('A1');
     expect(page.items[0]?.currentPhase?.minimumPrice?.toString()).toBe('100.5');
+  });
+
+  it('answers a total of 0 when nothing matches', async () => {
+    const repo = {
+      aggregate: vi
+        .fn()
+        .mockReturnValueOnce(new FakeQuery([]))
+        .mockReturnValueOnce(new FakeQuery([])),
+    };
+
+    await expect(build(repo).service.query({}, { page: 1, pageSize: 20 })).resolves.toMatchObject({
+      items: [],
+      total: 0,
+    });
   });
 });
 
@@ -128,87 +150,104 @@ describe('AuctionsService reads for other modules', () => {
   });
 });
 
-describe('AuctionsService.getNeighborhoods', () => {
-  const aggregateOf = (ids: unknown[]) => ({
-    aggregate: vi.fn().mockReturnValue(new FakeQuery(ids.map((_id) => ({ _id })))),
+describe('AuctionsService options lists (SPEC-005 BR-005-09)', () => {
+  const rowsOf = (...rows: [string, string?, string?][]) => ({
+    aggregate: vi.fn().mockImplementation(
+      () =>
+        new FakeQuery(
+          rows.map(([city, neighborhood, propertyType]) => ({
+            _id: { city, neighborhood, propertyType },
+          })),
+        ),
+    ),
+  });
+  type Stage = { $match?: { $and: Record<string, unknown>[] }; $group?: unknown };
+
+  const pipelineOf = (repo: ReturnType<typeof rowsOf>) =>
+    (repo.aggregate.mock.calls[0] as [Stage[]])[0];
+
+  it('reads the ACTIVE properties of the state, grouped by city, neighborhood and type', async () => {
+    const repo = rowsOf(['NATAL', 'JARDIM', 'Casa'], ['NATAL', 'ÁGUAS', 'Casa']);
+
+    const result = await build(repo).service.getNeighborhoods('sp', ['NATAL']);
+
+    expect(result).toEqual(['ÁGUAS', 'JARDIM']); // pt-BR order
+    const [match, group] = pipelineOf(repo) as [Stage, Stage];
+    expect(match.$match?.$and[0]).toEqual(activeAuctionFilter(NOW));
+    // The state is a validated UF, a value of the match; no regex survives (SC-10).
+    expect(match.$match?.$and[1]).toEqual({ 'address.state': 'SP' });
+    expect(group).toEqual({
+      $group: {
+        _id: {
+          city: '$address.city',
+          neighborhood: '$address.neighborhood',
+          propertyType: '$propertyType',
+        },
+      },
+    });
   });
 
-  it('lists the distinct neighborhoods of one city as a case-insensitive literal prefix, sorted', async () => {
-    const repo = aggregateOf(['CENTRO', 'JARDIM', '', null]);
+  it('reads every state for a property-types lookup without one', async () => {
+    const repo = rowsOf(['NATAL', undefined, 'Casa']);
 
-    const result = await build(repo).service.getNeighborhoods('sp', ['São Paulo (SP)']);
-
-    expect(result).toEqual(['CENTRO', 'JARDIM']);
-    const [pipeline] = repo.aggregate.mock.calls[0] as [
-      [{ $match: Record<string, unknown> }, unknown, unknown],
-    ];
-    expect(pipeline[0].$match).toMatchObject(activeAuctionFilter(NOW));
-    expect(pipeline[0].$match['address.state']).toBe('SP');
-    expect(pipeline[0].$match['address.neighborhood']).toEqual({ $exists: true, $nin: [null, ''] });
-    // The parentheses are escaped: the text is literal, not a pattern.
-    expect(pipeline[0].$match['address.city']).toEqual(/^São Paulo \(SP\)/i);
-    expect(pipeline[1]).toEqual({ $group: { _id: '$address.neighborhood' } });
-    expect(pipeline[2]).toEqual({ $sort: { _id: 1 } });
+    await expect(build(repo).service.getPropertyTypes()).resolves.toEqual(['Casa']);
+    expect(pipelineOf(repo)[0]?.$match?.$and[1]).toEqual({});
   });
 
-  it('matches several cities with $in of prefixes', async () => {
-    const repo = aggregateOf([]);
+  it.each([
+    ['getNeighborhoods', [{ $ne: null }, ['A']], 'state'],
+    ['getNeighborhoods', ['SPX', ['A']], 'state'],
+    ['getNeighborhoods', ['SP', 'A'], 'city'],
+    ['getNeighborhoods', ['SP', [{ $ne: null }]], 'city'],
+    ['getCities', [{ $ne: null }], 'state'],
+    ['getCities', ['1A'], 'state'],
+    ['getPropertyTypes', [7, undefined], 'state'],
+    ['getPropertyTypes', ['SP', [{ $ne: null }]], 'city'],
+  ] as const)('%s refuses a value that is not text (SC-10)', async (method, args, field) => {
+    const repo = rowsOf();
+    const service = build(repo).service as unknown as Record<string, (...a: unknown[]) => unknown>;
 
-    await build(repo).service.getNeighborhoods('rj', ['Rio', 'Niterói']);
-
-    const [pipeline] = repo.aggregate.mock.calls[0] as [[{ $match: Record<string, unknown> }]];
-    expect(pipeline[0].$match['address.city']).toEqual({ $in: [/^Rio/i, /^Niterói/i] });
+    await expect(Promise.resolve().then(() => service[method]?.(...args))).rejects.toEqual(
+      new DomainError('VALIDATION_FAILED', { fields: [field] }),
+    );
+    expect(repo.aggregate).not.toHaveBeenCalled();
   });
 
   it('does not read or write the cache when it is disabled', async () => {
     const cache = { get: vi.fn(), set: vi.fn() };
 
-    await build(aggregateOf(['A']), cache, false).service.getNeighborhoods('SP', ['X']);
+    await build(rowsOf(['NATAL', 'A']), cache, false).service.getNeighborhoods('SP', ['NATAL']);
 
     expect(cache.get).not.toHaveBeenCalled();
     expect(cache.set).not.toHaveBeenCalled();
   });
 
   it('answers from the cache on a hit, without the database', async () => {
-    const repo = aggregateOf([]);
-    const cache = { get: vi.fn().mockResolvedValue(['CACHED']), set: vi.fn() };
+    const repo = rowsOf();
+    const cache = {
+      get: vi
+        .fn()
+        .mockResolvedValue([{ city: 'NATAL', neighborhood: 'CACHED', propertyType: null }]),
+      set: vi.fn(),
+    };
 
     await expect(
-      build(repo, cache, true).service.getNeighborhoods('sp', ['B', 'A']),
+      build(repo, cache, true).service.getNeighborhoods('sp', ['NATAL']),
     ).resolves.toEqual(['CACHED']);
 
-    // The key is stable across the order the cities came in.
-    expect(cache.get).toHaveBeenCalledWith('neighborhoods:SP:A,B');
+    expect(cache.get).toHaveBeenCalledWith('options:0:SP');
     expect(repo.aggregate).not.toHaveBeenCalled();
   });
 
-  it('queries and then caches on a miss', async () => {
-    const repo = aggregateOf(['CENTRO']);
+  it('queries and then caches the state on a miss', async () => {
     const cache = { get: vi.fn().mockResolvedValue(undefined), set: vi.fn() };
 
-    await expect(build(repo, cache, true).service.getNeighborhoods('sp', ['A'])).resolves.toEqual([
-      'CENTRO',
+    await expect(
+      build(rowsOf(['NATAL', 'CENTRO']), cache, true).service.getNeighborhoods('sp', ['NATAL']),
+    ).resolves.toEqual(['CENTRO']);
+
+    expect(cache.set).toHaveBeenCalledWith('options:0:SP', [
+      { city: 'NATAL', neighborhood: 'CENTRO', propertyType: null },
     ]);
-
-    expect(cache.set).toHaveBeenCalledWith('neighborhoods:SP:A', ['CENTRO']);
-  });
-});
-
-describe('AuctionsService.invalidateNeighborhoodsCache', () => {
-  it('resets the first cache store', async () => {
-    const reset = vi.fn().mockResolvedValue(undefined);
-
-    await build({}, { stores: [{ reset }] }).service.invalidateNeighborhoodsCache();
-
-    expect(reset).toHaveBeenCalledTimes(1);
-  });
-
-  it('does nothing when the store cannot reset', async () => {
-    await expect(
-      build({}, { stores: [{}] }).service.invalidateNeighborhoodsCache(),
-    ).resolves.toBeUndefined();
-    await expect(
-      build({}, { stores: [] }).service.invalidateNeighborhoodsCache(),
-    ).resolves.toBeUndefined();
   });
 });

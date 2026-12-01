@@ -196,6 +196,35 @@ describe('the import state machine (integration)', () => {
       expect(h.email.importAlertEmails).toHaveLength(0);
     });
 
+    it('drops the options cache before the collection pass and again after it, which changes what is active', async () => {
+      const order: string[] = [];
+      h.auctions.invalidateNeighborhoodsCache.mockImplementation(async () => {
+        order.push('invalidate');
+      });
+      h.enrichment.hook = async () => {
+        order.push('collect');
+      };
+      setClock(FRIDAY, HH(6));
+
+      await h.orchestrator().tick();
+
+      expect(order).toEqual(['invalidate', 'collect', 'invalidate']);
+    });
+
+    it('an options cache that cannot be dropped after the pass does not hold the day back', async () => {
+      let calls = 0;
+      h.auctions.invalidateNeighborhoodsCache.mockImplementation(async () => {
+        calls += 1;
+        if (calls === 2) throw new Error('cache down');
+      });
+      setClock(FRIDAY, HH(6));
+
+      await h.orchestrator().tick();
+
+      expect(await runOf(FRIDAY)).toMatchObject({ outcome: 'SUCCESS' });
+      expect((await runOf(FRIDAY))?.updateCompletedAt).not.toBeNull();
+    });
+
     it('a second tick after SUCCESS does nothing: no request, no second pass, no second event', async () => {
       await fridayApplied();
       const before = await snapshot();

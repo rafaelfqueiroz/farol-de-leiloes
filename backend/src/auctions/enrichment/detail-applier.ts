@@ -61,11 +61,17 @@ export class DetailApplier {
       { recordedLabel: stored.currentRoundLabel, rounds: stored.rounds },
       now,
     );
+    const baseline = stored.detailsBaseline ?? null;
     const entries: ChangeDraft[] = [
       ...clock.entries,
       ...diffDetails(
         stored.code,
-        { rounds: stored.rounds, paymentMethods: stored.paymentMethods },
+        {
+          rounds: stored.rounds,
+          // A refresh cleared the earlier sale's methods: the change is read against them.
+          paymentMethods:
+            baseline === null ? stored.paymentMethods : (baseline.paymentMethods ?? null),
+        },
         { rounds, paymentMethods: page.paymentMethods },
         now,
       ),
@@ -89,6 +95,11 @@ export class DetailApplier {
     } else if (clock.label !== undefined) {
       write.currentRoundLabel = clock.label; // the rounds stay as stored: the move still counts
     }
+    // BR-004-15: unknown never replaces known. A page that does not state the sections (the
+    // extractor returned null) leaves the stored value as it is; `[]` is written only when the
+    // extractor found the section and it was empty. The change entries above were read from this
+    // same `page` value. The property page says "none published" for a collected property whose
+    // stored value is null (BR-005-22): that is the mapper's reading, not a stored default.
     if (page.paymentMethods !== null) write.paymentMethods = page.paymentMethods;
     if (page.expenseRules !== null) write.expenseRules = page.expenseRules;
     if (copies.photos !== undefined) write.photos = copies.photos;

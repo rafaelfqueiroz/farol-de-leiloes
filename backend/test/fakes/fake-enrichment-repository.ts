@@ -41,6 +41,7 @@ export function aStoredProperty(
     detailsFailures: 0,
     detailsCollectedAt: null,
     currentRoundLabel: undefined,
+    detailsBaseline: null,
     ...overrides,
   };
 }

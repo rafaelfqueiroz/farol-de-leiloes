@@ -1,13 +1,22 @@
 import { Public } from '../auth/decorators/public.decorator.js';
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuctionsService } from './auctions.service.js';
+import { SEARCH_RATE_LIMIT } from './search-rate-limit.js';
 import { LastUpdateResponseDto } from './import-runs/import-run-response.dto.js';
 import { ImportRunService } from './import-runs/import-run.service.js';
 import { AuctionResponseDto } from './dto/auction-response.dto.js';
-import { ListAuctionsQueryDto, NeighborhoodsQueryDto } from './dto/auction-query.dto.js';
 import {
+  CitiesOptionsQueryDto,
+  ListAuctionsQueryDto,
+  NeighborhoodsQueryDto,
+  PropertyTypesOptionsQueryDto,
+} from './dto/auction-query.dto.js';
+import {
+  CitiesResponseDto,
   NeighborhoodsResponseDto,
+  PropertyTypesResponseDto,
   SitemapCodesResponseDto,
 } from './dto/auction-lookup-response.dto.js';
 import { DomainError } from '../common/errors/domain-error.js';
@@ -27,7 +36,13 @@ export class AuctionsController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'Search active auctions (paginated, AR-35)' })
+  @UseGuards(ThrottlerGuard) // SC-04
+  @Throttle({ default: SEARCH_RATE_LIMIT })
+  // SPEC-005 BR-005-01, BR-005-05: public and identical for visitors and every account.
+  @ApiOperation({
+    summary:
+      'Search active auctions: filters, sort and pages (AR-35). Same answer for visitors and accounts',
+  })
   @ApiPaginatedResponse(AuctionResponseDto)
   async list(@Query() query: ListAuctionsQueryDto): Promise<Paginated<AuctionResponseDto>> {
     const { page, pageSize, ...filters } = query;
@@ -46,9 +61,40 @@ export class AuctionsController {
     return new LastUpdateResponseDto(await this.importRuns.lastUpdateAt());
   }
 
+  // AR-35 exemption (ARCHITECTURE §8): a lookup of a filter's options, needed whole. The options
+  // are declared before `:code`, which would otherwise read "options" as a property number.
+  @Get('options/cities')
+  @UseGuards(ThrottlerGuard) // SC-04
+  @Throttle({ default: SEARCH_RATE_LIMIT })
+  @ApiOperation({ summary: 'Distinct cities of the active auctions of a state (BR-005-09)' })
+  @ApiOkResponse({ type: CitiesResponseDto })
+  async getCities(@Query() query: CitiesOptionsQueryDto): Promise<CitiesResponseDto> {
+    return new CitiesResponseDto(await this.auctions.getCities(query.state));
+  }
+
+  // AR-35 exemption (ARCHITECTURE §8): a lookup of a filter's options, needed whole.
+  @Get('options/property-types')
+  @UseGuards(ThrottlerGuard) // SC-04
+  @Throttle({ default: SEARCH_RATE_LIMIT })
+  @ApiOperation({
+    summary: 'Distinct property types of the active auctions, optionally of a state and cities',
+  })
+  @ApiOkResponse({ type: PropertyTypesResponseDto })
+  async getPropertyTypes(
+    @Query() query: PropertyTypesOptionsQueryDto,
+  ): Promise<PropertyTypesResponseDto> {
+    return new PropertyTypesResponseDto(
+      await this.auctions.getPropertyTypes(query.state, query.city),
+    );
+  }
+
   // AR-35 exemption (ARCHITECTURE §8): a lookup of a filter's options, needed whole.
   @Get('neighborhoods')
-  @ApiOperation({ summary: 'Distinct neighborhoods of active auctions in a state and cities' })
+  @UseGuards(ThrottlerGuard) // SC-04
+  @Throttle({ default: SEARCH_RATE_LIMIT })
+  @ApiOperation({
+    summary: 'Distinct neighborhoods of active auctions in a state and any of several cities',
+  })
   @ApiOkResponse({ type: NeighborhoodsResponseDto })
   async getNeighborhoods(@Query() query: NeighborhoodsQueryDto): Promise<NeighborhoodsResponseDto> {
     const neighborhoods = await this.auctions.getNeighborhoods(query.state, query.city);
@@ -65,7 +111,7 @@ export class AuctionsController {
   }
 
   @Get(':code')
-  @ApiOperation({ summary: 'One available auction by its Caixa code' })
+  @ApiOperation({ summary: 'One auction by its Caixa code, available or not (BR-004-17)' })
   @ApiOkResponse({ type: AuctionResponseDto })
   @ApiNotFoundResponse({ description: 'AUCTION_NOT_FOUND', type: ErrorResponseDto })
   async getAuction(@Param('code') code: string): Promise<AuctionResponseDto> {

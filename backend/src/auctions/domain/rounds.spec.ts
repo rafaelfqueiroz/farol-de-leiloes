@@ -12,6 +12,7 @@ import {
   roundBefore,
   roundOfList,
   roundPrice,
+  roundStandings,
   roundsFromPhaseDates,
 } from './rounds.js';
 
@@ -344,5 +345,51 @@ describe('roundOfList (BR-004-07)', () => {
     expect(roundOfList([first, second], '2026-03-11')).toBe(second);
     expect(roundOfList([first, second], '2026-03-17')).toBeNull();
     expect(roundOfList([], '2026-03-10')).toBeNull();
+  });
+});
+
+describe('roundStandings (BR-005-18)', () => {
+  const first = { label: '1º Leilão', minimumPrice: null, date: new Date('2026-03-10T13:00:00Z') };
+  const second = { label: '2º Leilão', minimumPrice: null, date: new Date('2026-03-16T13:00:00Z') };
+  const open = { label: 'Venda Direta', minimumPrice: null, date: null };
+
+  it('marks the running round current and the earlier ones past', () => {
+    expect(roundStandings([first, second], new Date('2026-03-09T00:00:00Z'))).toEqual([
+      { round: first, current: true, past: false },
+      { round: second, current: false, past: false },
+    ]);
+  });
+
+  it('takes the current round a caller already computed, the same one it would find', () => {
+    const now = new Date('2026-03-09T00:00:00Z');
+
+    expect(roundStandings([first, second], now, currentRound([first, second], now))).toEqual(
+      roundStandings([first, second], now),
+    );
+    // a caller that says none is current gets none, whatever the dates
+    expect(roundStandings([first, second], now, null).map((s) => s.current)).toEqual([
+      false,
+      false,
+    ]);
+  });
+
+  it('counts a round whose date is exactly now as past, and the next as current', () => {
+    expect(roundStandings([first, second], first.date)).toEqual([
+      { round: first, current: false, past: true },
+      { round: second, current: true, past: false },
+    ]);
+  });
+
+  it('has no current round once all passed, and never calls an open-ended round past', () => {
+    const late = new Date('2027-01-01T00:00:00Z');
+    expect(roundStandings([first, second], late).map((s) => [s.current, s.past])).toEqual([
+      [false, true],
+      [false, true],
+    ]);
+    expect(roundStandings([open], late)).toEqual([{ round: open, current: true, past: false }]);
+  });
+
+  it('is empty without rounds', () => {
+    expect(roundStandings([], first.date)).toEqual([]);
   });
 });

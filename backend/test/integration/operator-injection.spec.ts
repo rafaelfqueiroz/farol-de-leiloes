@@ -211,6 +211,15 @@ describe('SC-10: Mongo operator injection (integration)', () => {
       );
       await expect(auctions.query({ neighborhood: GT_EMPTY }, page)).rejects.toMatchObject(refused);
       await expect(auctions.query({ modality: NE_NULL }, page)).rejects.toMatchObject(refused);
+      await expect(auctions.query({ propertyType: NE_NULL }, page)).rejects.toMatchObject(refused);
+      await expect(auctions.query({ paymentMethods: [NE_NULL] }, page)).rejects.toMatchObject(
+        refused,
+      );
+      await expect(auctions.query({ occupancy: NE_NULL }, page)).rejects.toMatchObject(refused);
+      await expect(auctions.query({ sort: NE_NULL }, page)).rejects.toMatchObject(refused);
+      await expect(
+        auctions.query({ minDiscount: NE_NULL as unknown as Decimal }, page),
+      ).rejects.toMatchObject(refused);
       await expect(
         auctions.query({ minPrice: NE_NULL as unknown as Decimal }, page),
       ).rejects.toMatchObject(refused);
@@ -227,7 +236,10 @@ describe('SC-10: Mongo operator injection (integration)', () => {
 
       await expect(codes({})).resolves.toEqual(['A1', 'A2', 'A3']);
       await expect(codes({ state: 'sp' })).resolves.toEqual(['A1', 'A2']);
-      await expect(codes({ city: 'camp' })).resolves.toEqual(['A1']);
+      // SPEC-005 BR-005-07: the stored text, exactly: a prefix or another case matches nothing.
+      await expect(codes({ city: 'Campinas' })).resolves.toEqual(['A1']);
+      await expect(codes({ city: 'camp' })).resolves.toEqual([]);
+      await expect(codes({ city: 'CAMPINAS' })).resolves.toEqual([]);
       await expect(codes({ city: ['Campinas', 'Santos'] })).resolves.toEqual(['A1', 'A2']);
       await expect(codes({ neighborhood: ['Centro', 'Icarai'] })).resolves.toEqual(['A1', 'A3']);
       await expect(codes({ modality: PhaseModality.SFI_AUCTION })).resolves.toEqual(['A2']);

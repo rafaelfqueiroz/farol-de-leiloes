@@ -12,8 +12,20 @@
 import { fromDecimal128OrNull, toDecimal128OrNull } from '../common/money/decimal128.js';
 import { isPrivateFileKey } from '../storage/storage.service.js';
 import { isActive } from './domain/active.js';
-import { currentMinimumPrice, discountPercent, type Round } from './domain/rounds.js';
-import type { StoredPhase, StoredRound } from './schemas/auction.schema.js';
+import {
+  priceWhileCurrent,
+  currentRound,
+  discountPercent,
+  roundStandings,
+  type Round,
+} from './domain/rounds.js';
+import type {
+  ExpenseRule,
+  PaymentMethod,
+  StoredDocumentVersion,
+  StoredPhase,
+  StoredRound,
+} from './schemas/auction.schema.js';
 import type { Auction, AuctionRecord, Phase } from './interfaces/auction.interface.js';
 
 /** A stored phase in code: its price as a Decimal. */
@@ -65,6 +77,32 @@ export function toStoredRound(round: Round): StoredRound {
 }
 
 /**
+ * BR-005-22: a detail list of a property in three states. Unknown (null) while its details were
+ * not collected; collected but Caixa published none ([]); else the values. The detail collection
+ * writes only what the page stated, so a field it never wrote on a collected property is "none".
+ * Written to the top level and mirrored into the phase; a legacy document may hold only the
+ * mirror, so a known value is never hidden.
+ */
+function detailList<T>(
+  top: readonly T[] | null | undefined,
+  mirrored: readonly T[] | undefined,
+  collected: boolean,
+): T[] | null {
+  const value = top != null && top.length > 0 ? top : mirrored;
+  if (value !== undefined && value.length > 0) return [...value];
+  return collected ? [] : null;
+}
+
+/** The latest stored version of a document kind (versions are oldest first, BR-004-30). */
+function latestRetrieval(
+  versions: readonly StoredDocumentVersion[] | undefined,
+  kind: StoredDocumentVersion['kind'],
+): Date | null {
+  const ofKind = (versions ?? []).filter((version) => version.kind === kind);
+  return ofKind[ofKind.length - 1]?.retrievedAt ?? null;
+}
+
+/**
  * The `Auction` of a stored record, lean or hydrated. `now` (AR-24) is the instant the read
  * happens: whether the property is active, its current price and its discount are computed
  * against it, never stored (BR-004-13, BR-004-14, BR-004-16, DL-004-06, DL-004-07).
@@ -90,7 +128,12 @@ export function toAuction(doc: AuctionRecord, now: Date): Auction {
   const currentPhase = doc.currentPhase
     ? fromStoredPhase(doc.currentPhase)
     : (phases[phases.length - 1] ?? null);
-  const price = currentMinimumPrice(rounds, currentPhase?.minimumPrice ?? null, now);
+  // One current round for the price, the standings and `currentRound`: `roundStandings` marks the
+  // current one by identity, so it must be an element of the SAME `rounds` array.
+  const current = currentRound(rounds, now);
+  const price = priceWhileCurrent(current, currentPhase?.minimumPrice ?? null);
+  const collected = doc.detailsCollectedAt != null;
+  const editalUrl = doc.edital?.publicUrl ?? null;
 
   return {
     code: doc.code,
@@ -101,6 +144,25 @@ export function toAuction(doc: AuctionRecord, now: Date): Auction {
     currentPhase,
     propertyType: doc.propertyType ?? null,
     rounds,
+    roundStandings: roundStandings(rounds, now, current),
+    currentRound: current,
+    paymentMethods: detailList<PaymentMethod>(
+      doc.paymentMethods,
+      currentPhase?.paymentMethods,
+      collected,
+    ),
+    expenseRules: detailList<ExpenseRule>(doc.expenseRules, currentPhase?.expenseRules, collected),
+    documents: {
+      edital: {
+        available: editalUrl !== null,
+        url: editalUrl,
+        retrievedAt: latestRetrieval(doc.documentVersions, 'EDITAL'),
+      },
+      matricula: {
+        available: privateMatricula || matriculaUrl !== null,
+        retrievedAt: latestRetrieval(doc.documentVersions, 'MATRICULA'),
+      },
+    },
     occupancy: doc.occupancy ?? null,
     listSeenAt: doc.listSeenAt ?? null,
     detailsCollectedAt: doc.detailsCollectedAt ?? null,
@@ -110,7 +172,7 @@ export function toAuction(doc: AuctionRecord, now: Date): Auction {
     matriculaUrl,
     hasMatricula: privateMatricula || matriculaUrl !== null,
     // BR-004-30: the property's current edital, our copy; null while none was kept.
-    editalUrl: doc.edital?.publicUrl ?? null,
+    editalUrl,
     description: doc.description ?? null,
     fulfilled: doc.fulfilled ?? false,
     available,
