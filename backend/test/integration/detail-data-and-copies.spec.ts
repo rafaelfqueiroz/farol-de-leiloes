@@ -164,20 +164,20 @@ describe('what a collection writes, records and copies (integration)', () => {
       expect(await entriesOf(h, '0001', 'DETAILS')).toEqual([]);
     });
 
-    it('answers "collected, none" for what the page does not say: no payment methods ([]), no occupancy (null), no default', async () => {
+    it('leaves unknown what the page does not say: no payment methods, no occupancy, no default', async () => {
       serve('0001', sfiPage({ methods: null, occupancy: undefined }));
 
       await runDay(h, MON, csvList(MON, five()));
 
       const property = await stored(h, '0001');
-      expect(property?.paymentMethods).toEqual([]); // BR-005-22: collected, Caixa published none
+      expect(property?.paymentMethods).toBeUndefined();
       expect(property?.occupancy).toBeNull();
       expect(property?.fulfilled).toBe(true);
       // And so no change entry: the first collection of a property is not a change (BR-004-15).
       expect(await entriesOf(h, '0001', 'DETAILS')).toEqual([]);
     });
 
-    it('keeps the occupancy, the rounds and the dates a later page does not state, and says no payment methods now (SC-33 review P2-1)', async () => {
+    it('keeps a known value when a later page does not state it', async () => {
       serve('0001', sfiPage());
       await runDay(h, MON, csvList(MON, five()), { env: DAILY });
       serve(
@@ -194,7 +194,7 @@ describe('what a collection writes, records and copies (integration)', () => {
       await runDay(h, TUE, csvList(TUE, five()), { env: DAILY });
 
       const property = await stored(h, '0001');
-      expect(property?.paymentMethods).toEqual([]); // the page lists none now: not the old value
+      expect(property?.paymentMethods).toEqual(['OWN_RESOURCES', 'FGTS']);
       expect(property?.occupancy).toBe('UNOCCUPIED');
       expect(property?.rounds).toHaveLength(2); // a modality that needs dates and a page without: unchanged
       expect(await entriesOf(h, '0001', 'DETAILS')).toEqual([]);
@@ -329,7 +329,7 @@ describe('what a collection writes, records and copies (integration)', () => {
       );
     });
 
-    // SC-33 review P2-1: a refresh clears the earlier sale's details, and keeps what they were as
+    // BR-005-22: a refresh clears the earlier sale's details, and keeps what they were as
     // an internal baseline (never in a response) that the next collection diffs against.
     it('diffs against the first baseline after a second refresh, and removes the baseline once collected', async () => {
       // The refreshes are list applies on their own: nothing is collected in between.
