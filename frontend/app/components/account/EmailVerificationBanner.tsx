@@ -2,18 +2,44 @@
 
 import Button from '@mui/material/Button';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ShellBanner from '@/app/components/patterns/ShellBanner';
 import { useAuth } from '@/app/contexts/AuthContext';
 import { ApiError, useApiErrorMessage } from '@/lib/api-error';
+import { reportClientError } from '@/lib/report-client-error';
 
 type Resend = { name: 'idle' | 'sending' | 'sent' } | { name: 'failed'; message: string };
 
 function UnconfirmedNotice({ email }: { email: string }) {
   const t = useTranslations('account.emailBanner');
   const apiErrorMessage = useApiErrorMessage();
-  const { resendVerificationEmail, refreshUser } = useAuth();
+  const { resendVerificationEmail, refreshUser, checkVerificationStatus } = useAuth();
   const [resend, setResend] = useState<Resend>({ name: 'idle' });
+
+  // BR-001-04: the person confirms from the e-mail in another tab and comes back to this one:
+  // ask again when it is shown or focused, so the warning goes without a reload. The latest
+  // function is kept in a ref, so the listeners are set up once. This notice only exists while the
+  // account is unconfirmed, so a confirmed account no longer listens.
+  const check = useRef(checkVerificationStatus);
+  useEffect(() => {
+    check.current = checkVerificationStatus;
+  });
+  useEffect(() => {
+    const recheck = () => {
+      if (document.visibilityState === 'hidden') return;
+      check
+        .current()
+        .catch((error: unknown) =>
+          reportClientError(error, { where: 'EmailVerificationBanner.recheck' }),
+        );
+    };
+    window.addEventListener('focus', recheck);
+    document.addEventListener('visibilitychange', recheck);
+    return () => {
+      window.removeEventListener('focus', recheck);
+      document.removeEventListener('visibilitychange', recheck);
+    };
+  }, []);
 
   const sendLink = async () => {
     setResend({ name: 'sending' });
