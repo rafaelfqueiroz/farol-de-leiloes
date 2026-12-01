@@ -32,7 +32,7 @@ const STYLE = `
 
 function page(body: string): string {
   return `<!DOCTYPE html>
-<html>
+<html lang="pt-BR">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -59,9 +59,9 @@ export function getSupportConfirmationEmail(raw: SupportConfirmationInput): Supp
       <p><strong>Assunto:</strong> ${escapeHtml(input.subject)}</p>
       <p><strong>Sua mensagem:</strong></p>
       <p class="quote">${escapeHtmlWithLineBreaks(input.message)}</p>
-      <p>Nossa equipe responde por email, fora do produto.</p>
+      <p>Nossa equipe responde por e-mail, fora do produto.</p>
       <div class="footer">
-        <p>Este email foi enviado automaticamente para confirmar o registro da sua solicitação.</p>
+        <p>Este e-mail foi enviado automaticamente para confirmar o registro da sua solicitação.</p>
       </div>`);
   const text = [
     'Recebemos sua solicitação de suporte',
@@ -72,7 +72,7 @@ export function getSupportConfirmationEmail(raw: SupportConfirmationInput): Supp
     'Sua mensagem:',
     input.message,
     '',
-    'Nossa equipe responde por email, fora do produto.',
+    'Nossa equipe responde por e-mail, fora do produto.',
     '',
   ].join('\n');
   return { html, text };
@@ -96,7 +96,7 @@ export function getSupportNoticeEmail(raw: SupportNoticeInput): SupportMailConte
       <p><strong>Mensagem:</strong></p>
       <p class="quote">${escapeHtmlWithLineBreaks(input.message)}</p>
       <div class="footer">
-        <p>Responder a este email responde ao solicitante.</p>
+        <p>Responder a este e-mail responde ao solicitante.</p>
       </div>`);
   const text = [
     'Nova solicitação de suporte',

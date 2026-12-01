@@ -13,7 +13,7 @@ function escapeHtml(text: string): string {
 
 export const getImportAlertEmailTemplate = (alert: ImportAlertContent): string => `
 <!DOCTYPE html>
-<html>
+<html lang="pt-BR">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -46,7 +46,7 @@ export const getImportAlertEmailTemplate = (alert: ImportAlertContent): string =
 
       <div class="footer">
         <p>Todos os administradores recebem este aviso, uma vez por execução.</p>
-        <p>Este email foi enviado automaticamente, por favor não responda.</p>
+        <p>Este e-mail foi enviado automaticamente, por favor não responda.</p>
       </div>
     </div>
   </div>
