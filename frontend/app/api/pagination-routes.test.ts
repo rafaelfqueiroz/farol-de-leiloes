@@ -66,19 +66,14 @@ describe('GET /api/search', () => {
       ),
     );
 
-    const { searchParams } = new URL(calledUrl());
-    expect(searchParams.getAll('city')).toEqual(['Natal', 'Parnamirim']);
-    expect(searchParams.getAll('propertyType')).toEqual(['Casa', 'Apartamento']);
-    expect(searchParams.getAll('paymentMethods')).toEqual(['FGTS', 'FINANCING']);
-    expect(searchParams.getAll('modality')).toEqual(['SFI_AUCTION', 'ONLINE_SALES']);
-    expect(searchParams.getAll('neighborhood')).toEqual(['Tirol']);
-    expect(searchParams.get('occupancy')).toBe('UNOCCUPIED');
-    expect(searchParams.get('minPrice')).toBe('100000.00');
-    expect(searchParams.get('maxPrice')).toBe('300000.00');
-    expect(searchParams.get('minDiscount')).toBe('40');
-    expect(searchParams.get('sort')).toBe('price_asc');
-    expect(searchParams.get('page')).toBe('2');
-    expect(searchParams.get('pageSize')).toBe('40');
+    // the exact query the backend gets: the single values first, then every list value in the
+    // order it came, one key per value
+    expect(new URL(calledUrl()).search).toBe(
+      '?state=RN&occupancy=UNOCCUPIED&minPrice=100000.00&maxPrice=300000.00&minDiscount=40' +
+        '&sort=price_asc&page=2&pageSize=40&city=Natal&city=Parnamirim&neighborhood=Tirol' +
+        '&propertyType=Casa&propertyType=Apartamento&modality=SFI_AUCTION&modality=ONLINE_SALES' +
+        '&paymentMethods=FGTS&paymentMethods=FINANCING',
+    );
   });
 
   it('drops unknown parameters, including ones that look like operators', async () => {
