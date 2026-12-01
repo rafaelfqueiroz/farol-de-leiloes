@@ -86,6 +86,46 @@ describe('parseSearchParams', () => {
   });
 });
 
+describe('values the backend would refuse are dropped (BR-005-10)', () => {
+  it('drops both prices when the minimum is above the maximum', () => {
+    const search = parse('minPrice=500000.00&maxPrice=100000.00');
+    expect([search.minPrice, search.maxPrice]).toEqual([null, null]);
+    // a decimal comparison: 1000.5 is above 999.99 although "1000.5" < "999.99" as text
+    const text = parse('minPrice=1000.5&maxPrice=999.99');
+    expect([text.minPrice, text.maxPrice]).toEqual([null, null]);
+  });
+
+  it('keeps a range whose ends are equal or in order', () => {
+    expect(parse('minPrice=100.5&maxPrice=100.50')).toMatchObject({
+      minPrice: '100.5',
+      maxPrice: '100.50',
+    });
+    expect(parse('minPrice=999.99&maxPrice=1000.5')).toMatchObject({
+      minPrice: '999.99',
+      maxPrice: '1000.5',
+    });
+  });
+
+  it('keeps one price alone', () => {
+    expect(parse('minPrice=500000').minPrice).toBe('500000');
+  });
+
+  it('drops a money string with more than 15 integer digits (backend MONEY_PATTERN)', () => {
+    expect(parse('minPrice=999999999999999').minPrice).toBe('999999999999999');
+    expect(parse('minPrice=1000000000000000').minPrice).toBeNull();
+    expect(parse('maxPrice=1000000000000000.50').maxPrice).toBeNull();
+  });
+
+  it('sends the page back to 1 when page x pageSize passes the 50 000 result window', () => {
+    // 2500 x 20 = 50 000 is the last page of the window; 2501 x 20 = 50 020 is past it
+    expect(parse('page=2500').page).toBe(2500);
+    expect(parse('page=2501').page).toBe(1);
+    // 833 x 60 = 49 980 is inside; 834 x 60 = 50 040 is not
+    expect(parse('page=833&pageSize=60').page).toBe(833);
+    expect(parse('page=834&pageSize=60').page).toBe(1);
+  });
+});
+
 describe('toPageQuery', () => {
   it('omits every default', () => {
     expect(toPageQuery(EMPTY_SEARCH)).toBe('');

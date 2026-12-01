@@ -4,6 +4,7 @@
 //
 // Anything invalid in the URL is dropped, never repaired: a typed-over `?pageSize=7` is the default
 // page size, not 20 by accident of rounding. Money stays a string (AR-17).
+import Decimal from 'decimal.js';
 import { isMoneyString } from '@/lib/money';
 
 export const SORTS = ['date_asc', 'price_asc', 'price_desc', 'discount_desc'] as const;
@@ -33,6 +34,13 @@ export const MIN_DISCOUNT_STEPS = [10, 20, 30, 40, 50, 60, 70, 80, 90] as const;
 /** The backend refuses a longer list (MAX_LIST_VALUES) or text (MAX_TEXT_LENGTH) with a 400. */
 const MAX_LIST_VALUES = 30;
 const MAX_TEXT_LENGTH = 100;
+
+// The backend's MONEY_PATTERN (`^\d{1,15}(\.\d{1,2})?$`): lib/money's isMoneyString has no limit
+// on the integer digits, the backend refuses more than 15.
+const MAX_MONEY_INTEGER_DIGITS = 15;
+
+// The backend's MAX_RESULT_WINDOW (pagination-query.dto.ts): `page x pageSize` may not pass it.
+const MAX_RESULT_WINDOW = 50_000;
 
 // The backend's UF_PATTERN.
 const UF = /^[A-Za-z]{2}$/;
@@ -101,7 +109,14 @@ function enumOne<T extends string>(
 
 function money(source: ParamSource, name: string): string | null {
   const value = source.get(name);
-  return value !== null && isMoneyString(value) ? value : null;
+  if (value === null || !isMoneyString(value)) return null;
+  return (value.split('.')[0] ?? '').length <= MAX_MONEY_INTEGER_DIGITS ? value : null;
+}
+
+/** A minimum above the maximum is a 400 at the backend: both are dropped, none is guessed (BR-005-10). */
+function priceRange(min: string | null, max: string | null): [string | null, string | null] {
+  // Decimal, never Number (AR-17)
+  return min !== null && max !== null && new Decimal(min).gt(max) ? [null, null] : [min, max];
 }
 
 /** A whole number in its plain form ("2", not "02", "2.0" or "2e0"); null for anything else. */
@@ -113,7 +128,13 @@ function wholeNumber(value: string | null): number | null {
 export function parseSearchParams(source: ParamSource): SearchState {
   const uf = source.get('state');
   const discount = wholeNumber(source.get('minDiscount'));
-  const pageSize = wholeNumber(source.get('pageSize'));
+  const pageSizeValue = wholeNumber(source.get('pageSize'));
+  const pageSize =
+    pageSizeValue !== null && (PAGE_SIZES as readonly number[]).includes(pageSizeValue)
+      ? pageSizeValue
+      : DEFAULT_PAGE_SIZE;
+  const page = wholeNumber(source.get('page')) ?? 1;
+  const [minPrice, maxPrice] = priceRange(money(source, 'minPrice'), money(source, 'maxPrice'));
   return {
     state: uf !== null && UF.test(uf) ? uf.toUpperCase() : null,
     city: textList(source, 'city'),
@@ -122,18 +143,16 @@ export function parseSearchParams(source: ParamSource): SearchState {
     modality: enumList(source, 'modality', MODALITIES),
     paymentMethods: enumList(source, 'paymentMethods', PAYMENT_METHODS),
     occupancy: enumOne(source, 'occupancy', OCCUPANCIES),
-    minPrice: money(source, 'minPrice'),
-    maxPrice: money(source, 'maxPrice'),
+    minPrice,
+    maxPrice,
     minDiscount:
       discount !== null && (MIN_DISCOUNT_STEPS as readonly number[]).includes(discount)
         ? discount
         : null,
     sort: enumOne(source, 'sort', SORTS) ?? DEFAULT_SORT,
-    page: wholeNumber(source.get('page')) ?? 1,
-    pageSize:
-      pageSize !== null && (PAGE_SIZES as readonly number[]).includes(pageSize)
-        ? pageSize
-        : DEFAULT_PAGE_SIZE,
+    // past the backend's result window the page is dropped, not clamped
+    page: page * pageSize > MAX_RESULT_WINDOW ? 1 : page,
+    pageSize,
   };
 }
 
