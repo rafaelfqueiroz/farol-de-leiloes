@@ -20,6 +20,16 @@ export interface BusinessConfig {
     /** SPEC-012 BR-012-29: days after the first confirmed payment with a full refund. */
     refundWindowDays: number;
   };
+  matriculaLink: {
+    /** SPEC-005 BR-005-28 (D-65): matrícula links one account may ask for per window. */
+    rateLimit: number;
+    /** BR-005-28: the window of that limit, in minutes. */
+    rateWindowMinutes: number;
+    /** BR-005-28 (D-65): matrícula links one client address may ask for per window. */
+    originRateLimit: number;
+    /** BR-005-28: the window of that address limit, in minutes. */
+    originRateWindowMinutes: number;
+  };
   aiSearch: {
     /** #220, D-64, SPEC-006 BR-006-11: natural-language searches one account may make per window. */
     rateLimit: number;
@@ -97,6 +107,12 @@ export function businessConfigFrom(env: Env): BusinessConfig {
     subscriptions: {
       graceDays: env.SUBSCRIPTION_GRACE_DAYS,
       refundWindowDays: env.REFUND_WINDOW_DAYS,
+    },
+    matriculaLink: {
+      rateLimit: env.MATRICULA_LINK_RATE_LIMIT,
+      rateWindowMinutes: env.MATRICULA_LINK_RATE_WINDOW_MINUTES,
+      originRateLimit: env.MATRICULA_LINK_ORIGIN_RATE_LIMIT,
+      originRateWindowMinutes: env.MATRICULA_LINK_ORIGIN_RATE_WINDOW_MINUTES,
     },
     aiSearch: {
       rateLimit: env.AI_SEARCH_RATE_LIMIT,

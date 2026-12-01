@@ -1,6 +1,6 @@
 import { Public } from '../auth/decorators/public.decorator.js';
 import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { SkipThrottle, Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuctionsService } from './auctions.service.js';
 import { SEARCH_RATE_LIMIT } from './search-rate-limit.js';
@@ -38,6 +38,7 @@ export class AuctionsController {
   @Get()
   @UseGuards(ThrottlerGuard) // SC-04
   @Throttle({ default: SEARCH_RATE_LIMIT })
+  @SkipThrottle({ origin: true }) // the matrícula link's per-address limit, not the search's
   // SPEC-005 BR-005-01, BR-005-05: public and identical for visitors and every account.
   @ApiOperation({
     summary:
@@ -66,6 +67,7 @@ export class AuctionsController {
   @Get('options/cities')
   @UseGuards(ThrottlerGuard) // SC-04
   @Throttle({ default: SEARCH_RATE_LIMIT })
+  @SkipThrottle({ origin: true }) // the matrícula link's per-address limit, not the search's
   @ApiOperation({ summary: 'Distinct cities of the active auctions of a state (BR-005-09)' })
   @ApiOkResponse({ type: CitiesResponseDto })
   async getCities(@Query() query: CitiesOptionsQueryDto): Promise<CitiesResponseDto> {
@@ -76,6 +78,7 @@ export class AuctionsController {
   @Get('options/property-types')
   @UseGuards(ThrottlerGuard) // SC-04
   @Throttle({ default: SEARCH_RATE_LIMIT })
+  @SkipThrottle({ origin: true }) // the matrícula link's per-address limit, not the search's
   @ApiOperation({
     summary: 'Distinct property types of the active auctions, optionally of a state and cities',
   })
@@ -92,6 +95,7 @@ export class AuctionsController {
   @Get('neighborhoods')
   @UseGuards(ThrottlerGuard) // SC-04
   @Throttle({ default: SEARCH_RATE_LIMIT })
+  @SkipThrottle({ origin: true }) // the matrícula link's per-address limit, not the search's
   @ApiOperation({
     summary: 'Distinct neighborhoods of active auctions in a state and any of several cities',
   })

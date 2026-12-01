@@ -1,6 +1,6 @@
 // SPEC-005 (SC-04): the public search and its three options lists are limited per
 // origin, generously: normal browsing and paging never meet it, a script does. The service is a stub;
-// the throttler module is the one AuctionsModule imports (its 20 a minute is the matrícula link's
+// the throttler module is the one AuctionsModule imports (its per-account limit is the matrícula link's
 // and is overridden per route here). NODE_ENV is not "test", where the limit is switched off.
 import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
