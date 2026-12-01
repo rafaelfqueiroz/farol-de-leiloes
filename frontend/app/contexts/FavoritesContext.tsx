@@ -17,6 +17,7 @@ import { isEmailVerificationRequired, readApiError } from '@/lib/api-error';
 import { useAccountPrompt } from '@/app/components/account/AccountPrompt';
 import { reportClientError } from '@/lib/report-client-error';
 import type { Auction } from '@/lib/auction';
+import { withNext } from '@/lib/safe-redirect';
 
 interface FavoritesContextType {
   /**
@@ -32,6 +33,16 @@ interface FavoritesContextType {
 }
 
 const FavoritesContext = createContext<FavoritesContextType | undefined>(undefined);
+
+/**
+ * BR-005-03: where a session that ended mid-action sends the person: the sign-in, with the page
+ * they were on (path and query) to come back to. Read when it happens, from the address, so the
+ * provider needs no router hooks; the home page is the default and needs no `next`.
+ */
+function loginForCurrentPage(): string {
+  const here = `${window.location.pathname}${window.location.search}`;
+  return withNext('/login', here === '/' ? null : here);
+}
 
 export function FavoritesProvider({ children }: { children: ReactNode }) {
   const [favoriteCodes, setFavoriteCodes] = useState<string[]>([]);
@@ -111,7 +122,7 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
           setFavoriteCodes((prev) => prev.filter((code) => code !== auction.code));
         } else if (response.status === 401) {
           // Session ended (apiFetch told the app), redirect to login
-          router.push('/login');
+          router.push(loginForCurrentPage());
         }
       } catch (error) {
         reportClientError(error, { where: 'FavoritesContext.toggleFavorite' });
@@ -135,7 +146,7 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
           );
         } else if (response.status === 401) {
           // Session ended (apiFetch told the app), redirect to login
-          router.push('/login');
+          router.push(loginForCurrentPage());
         } else {
           const error = await readApiError(response);
           // BR-001-04: the action is not done and the banner already says why: no second alert

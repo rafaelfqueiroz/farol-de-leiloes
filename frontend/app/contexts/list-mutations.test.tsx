@@ -191,6 +191,27 @@ describe('FavoritesProvider', () => {
     expect(result.current.isFavorite('A')).toBe(true);
   });
 
+  // BR-005-03: a session that ended mid-action returns to the page the person was on
+  it.each([
+    ['an add', []],
+    ['a removal', ['A']],
+  ])(
+    'keeps the page and its query for the login when %s finds the session ended',
+    async (_n, held) => {
+      window.history.replaceState(null, '', '/search?city=Rio&page=2');
+      try {
+        const { result } = await mounted(held);
+        route = () => ({ status: 401, body: { code: 'UNAUTHENTICATED', context: {} } });
+
+        await act(() => result.current.toggleFavorite(auction('A')));
+
+        expect(env.push).toHaveBeenCalledWith('/login?next=%2Fsearch%3Fcity%3DRio%26page%3D2');
+      } finally {
+        window.history.replaceState(null, '', '/');
+      }
+    },
+  );
+
   const unconfirmed = { status: 403, body: { code: 'EMAIL_VERIFICATION_REQUIRED', context: {} } };
 
   it('BR-001-04: an unconfirmed account reads no favourites and nothing is reported (the banner says why)', async () => {
