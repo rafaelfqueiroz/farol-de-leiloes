@@ -5,7 +5,10 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuctionsController } from './auctions.controller.js';
 import { ImportRunsController } from './import-runs/import-runs.controller.js';
 import { AuctionDocumentsController } from './documents/auction-documents.controller.js';
-import { AuctionDocumentsThrottlerModule } from './documents/auction-documents-throttler.module.js';
+import {
+  AuctionDocumentsThrottlerModule,
+  MatriculaLinkThrottlerGuard,
+} from './documents/auction-documents-throttler.module.js';
 import { AuctionDocumentsService } from './documents/auction-documents.service.js';
 import { AuctionsService } from './auctions.service.js';
 import { AuctionEntity, AuctionSchema } from './schemas/auction.schema.js';
@@ -69,12 +72,13 @@ import { HttpCaixaAccess } from './caixa/http-caixa-access.js';
     EmailModule, // BR-004-29: the alert email
     UsersModule, // BR-004-29: the admins to alert (AR-09)
     BusinessCalendarModule, // BR-004-31
-    AuctionDocumentsThrottlerModule, // SC-04: the matrícula link
+    AuctionDocumentsThrottlerModule, // SC-04: the matrícula link, per account
   ],
   controllers: [AuctionsController, ImportRunsController, AuctionDocumentsController],
   providers: [
     AuctionsService,
     AuctionDocumentsService,
+    MatriculaLinkThrottlerGuard,
     AuctionsImporter,
     ImportOrchestrator,
     DailyUpdateBus,

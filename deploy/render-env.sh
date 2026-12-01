@@ -92,6 +92,8 @@ readonly ENTRIES=(
   "UNAVAILABLE_AUCTION_RETENTION_DAYS variable backend optional"
   "SUBSCRIPTION_GRACE_DAYS      variable  backend  optional"
   "REFUND_WINDOW_DAYS           variable  backend  optional"
+  "MATRICULA_LINK_RATE_LIMIT    variable  backend  optional"
+  "MATRICULA_LINK_RATE_WINDOW_MINUTES variable backend optional"
   "IMPORT_MIN_ROW_RATIO         variable  backend  optional"
   "NATIONAL_HOLIDAYS            variable  backend  optional"
   "IMPORT_WINDOW_START          variable  backend  optional"

@@ -221,6 +221,12 @@ export const envSchema = z
     // SPEC-012 BR-012-29 (D-48, Q-21): days after the first payment's confirmation in which
     // cancelling the first subscription refunds it in full (CDC art. 49).
     REFUND_WINDOW_DAYS: positiveInt.default(7),
+    // SPEC-005 BR-005-28 (PRD D-65, SC-04): any signed-in account may open a property's matrícula,
+    // and each call signs a URL for a private file, so each account may ask for this many links
+    // (MATRICULA_LINK_RATE_LIMIT) in each window of this many minutes
+    // (MATRICULA_LINK_RATE_WINDOW_MINUTES). 60 an hour is far above reading a few properties.
+    MATRICULA_LINK_RATE_LIMIT: positiveInt.default(60),
+    MATRICULA_LINK_RATE_WINDOW_MINUTES: positiveInt.default(60),
 
     // Privacy (SPEC-010 BR-010-05): whether an account that has not accepted the current terms and
     // privacy policy is refused the account features (403 TERMS_ACCEPTANCE_REQUIRED). Recording
