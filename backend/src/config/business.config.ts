@@ -21,7 +21,7 @@ export interface BusinessConfig {
     refundWindowDays: number;
   };
   aiSearch: {
-    /** #220, D-64, SPEC-006 BR-006-11: natural-language searches one paying account may make per window. */
+    /** #220, D-64, SPEC-006 BR-006-11: natural-language searches one account may make per window. */
     rateLimit: number;
     /** BR-006-11: the window of that limit, in minutes. */
     rateWindowMinutes: number;

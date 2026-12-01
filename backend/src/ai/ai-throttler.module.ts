@@ -6,7 +6,7 @@ import type { AppConfigService } from '../config/env.js';
 
 /**
  * #220, PRD D-64, SPEC-006 BR-006-11 (SC-04): each natural-language search is a paid model call, so
- * every paying account has its own limit per window, configurable (AI_SEARCH_RATE_LIMIT requests in
+ * every account that may use it has its own limit per window, configurable (AI_SEARCH_RATE_LIMIT requests in
  * AI_SEARCH_RATE_WINDOW_MINUTES, default 30 an hour, AR-43). It is per ACCOUNT, not per address: behind
  * the BFF every visitor shares one address, and one account must not be able to spend another's share.
  */

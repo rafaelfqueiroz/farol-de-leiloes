@@ -134,7 +134,7 @@ The session token lives only in an `httpOnly`, `SameSite=Lax`, `Path=/` cookie t
 
 Example: `app/api/search/route.ts` keeps the known filter parameters and calls `proxyToBackend(request, '/auctions', { query })`.
 
-AI search (Standard and Premium only, #220, D-64): `app/api/chat/route.ts` answers 401 without a session cookie, then calls the backend's `/ai/extract-params` with the session's `Authorization` (the backend refuses a Free account with 403 `PLAN_NOT_ALLOWED` and an account over its limit with 429), then `/auctions` with the extracted filters. The language model lives in the backend (`backend/src/ai`); its provider is chosen by `LLM_PROVIDER` there.
+AI search (members of an office with the advisor plan in effect or in grace, #220, D-64; the box is unlocked by the `advisor` persona of `/api/auth/me`, UX only): `app/api/chat/route.ts` answers 401 without a session cookie, then calls the backend's `/ai/extract-params` with the session's `Authorization` (the backend refuses an account outside such an office with 403 `PLAN_NOT_ALLOWED`, a read-only office with 403 `OFFICE_READ_ONLY`, a description over its maximum with 400 and an account over its limit with 429; every answer carries `Cache-Control: no-store`), then `/auctions` with the extracted filters. The language model lives in the backend (`backend/src/ai`); its provider is chosen by `LLM_PROVIDER` there.
 
 ## Errors and i18n
 

@@ -222,7 +222,7 @@ export const envSchema = z
     // cancelling the first subscription refunds it in full (CDC art. 49).
     REFUND_WINDOW_DAYS: positiveInt.default(7),
     // #220, PRD D-64, SPEC-006 BR-006-11 (SC-04): natural-language search calls a paid model, so each
-    // paying account may make this many requests (AI_SEARCH_RATE_LIMIT) in each window of this many
+    // account may make this many requests (AI_SEARCH_RATE_LIMIT) in each window of this many
     // minutes (AI_SEARCH_RATE_WINDOW_MINUTES). 30 an hour is far above a person refining a search by
     // hand and bounds what one account (or a stolen session) can spend.
     AI_SEARCH_RATE_LIMIT: positiveInt.default(30),
