@@ -8,6 +8,7 @@ import {
   MAX_MESSAGE_LENGTH,
   MaintenanceService,
   UPCOMING_CACHE_TTL_MS,
+  UPCOMING_JOIN_MAX_AGE_MS,
 } from './maintenance.service.js';
 import { FakeClock, HOUR, DAY } from '../../test/fakes/fake-clock.js';
 import { InMemoryMaintenanceStore } from '../../test/fakes/in-memory-maintenance-store.js';
@@ -217,6 +218,86 @@ describe('MaintenanceService', () => {
       expect(store.upcomingReads).toBe(1);
 
       await expect(service.upcoming()).resolves.toEqual([]);
+      expect(store.upcomingReads).toBe(2);
+    });
+  });
+
+  // BR-003-03, AR-24: a read may never answer (a lost reply, a wait for a connection), and
+  // maxTimeMS bounds none of that, so only a young read is joined
+  describe('upcoming: a read that takes too long', () => {
+    /** Fails by name, instead of by the test's timeout, when a caller is stuck on a held read. */
+    const answered = <T>(promise: Promise<T>) =>
+      Promise.race([
+        promise,
+        new Promise<string>((resolve) => setTimeout(() => resolve('still pending'), 100)),
+      ]);
+
+    it('is joined while it is young', async () => {
+      const held = store.holdNextUpcoming();
+      const first = service.upcoming();
+      clock.advance(UPCOMING_JOIN_MAX_AGE_MS - 1);
+      const joined = service.upcoming();
+      held.release();
+
+      await expect(joined).resolves.toEqual(await first);
+      expect(store.upcomingReads).toBe(1);
+    });
+
+    it('is not joined once it is old: the next caller reads again and is answered', async () => {
+      await service.create(window(72), ADMIN_ID);
+      store.holdNextUpcoming(); // never answers
+      void service.upcoming();
+      clock.advance(UPCOMING_JOIN_MAX_AGE_MS);
+
+      await expect(answered(service.upcoming())).resolves.toHaveLength(1);
+      expect(store.upcomingReads).toBe(2);
+    });
+
+    it('is not joined when the clock went backwards since it started', async () => {
+      store.holdNextUpcoming(); // never answers
+      void service.upcoming();
+      clock.advance(-1);
+
+      await expect(answered(service.upcoming())).resolves.toEqual([]);
+      expect(store.upcomingReads).toBe(2);
+    });
+
+    it('does not overwrite what a newer read cached when it answers at last', async () => {
+      const older = store.holdNextUpcoming();
+      const stale = service.upcoming(); // sees no window
+      // a window another API process announced: nothing here is invalidated
+      store.records.push({
+        id: 'elsewhere',
+        startsAt: new Date(NOW.getTime() + HOUR),
+        endsAt: new Date(NOW.getTime() + 2 * HOUR),
+        message: 'Manutenção',
+        announcedAt: NOW,
+        createdBy: ADMIN_ID,
+        createdAt: NOW,
+      });
+      clock.advance(UPCOMING_JOIN_MAX_AGE_MS);
+      expect(await answered(service.upcoming())).toHaveLength(1);
+
+      older.release();
+      await expect(stale).resolves.toEqual([]);
+
+      expect(await service.upcoming()).toHaveLength(1);
+      expect(store.upcomingReads).toBe(2);
+    });
+
+    it('does not end the sharing of the newer read when it answers while that one runs', async () => {
+      const older = store.holdNextUpcoming();
+      const stale = service.upcoming();
+      clock.advance(UPCOMING_JOIN_MAX_AGE_MS);
+      const newer = store.holdNextUpcoming();
+      const fresh = service.upcoming();
+      older.release();
+      await stale;
+
+      const joined = service.upcoming();
+      newer.release();
+
+      await expect(joined).resolves.toEqual(await fresh);
       expect(store.upcomingReads).toBe(2);
     });
   });

@@ -18,8 +18,9 @@ import {
 } from './schemas/maintenance-window.schema.js';
 
 /**
- * The longest MongoDB may spend on the public read (maxTimeMS). Under the web server's 1 s
- * timeout, so a query nobody waits for any more does not run on against a slow database.
+ * The longest MongoDB may spend executing the public read (maxTimeMS). Under the web server's 1 s
+ * timeout, so a query nobody waits for any more does not run on against a slow database. It does
+ * not bound the wait for a server or a connection, nor a reply that never arrives.
  */
 export const UPCOMING_MAX_TIME_MS = 800;
 
