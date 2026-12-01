@@ -202,6 +202,9 @@ export const envSchema = z
     NEIGHBORHOODS_CACHE_ENABLED: flag.default(false),
     // Milliseconds; 600000 = 10 minutes.
     NEIGHBORHOODS_CACHE_TTL: positiveInt.default(600_000),
+    // SC-33: the time MongoDB may spend on one search or options query (maxTimeMS), in
+    // milliseconds; past it the request answers SEARCH_BUSY. 5000 = 5 seconds.
+    SEARCH_MAX_TIME_MS: positiveInt.default(5_000),
 
     // Business settings (AR-43): product decisions that change without a code change. The
     // defaults are the values the code carried as constants before (#74).

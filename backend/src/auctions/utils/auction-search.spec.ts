@@ -86,10 +86,10 @@ describe('buildSearch: the stages', () => {
       '$addFields',
       '$addFields',
       '$addFields',
+      '$project',
       '$sort',
       '$skip',
       '$limit',
-      '$unset',
     ]);
     expect(names(count)).toEqual(['$match', '$count']);
   });
@@ -151,16 +151,24 @@ describe('buildSearch: the stages', () => {
     });
   });
 
-  it('sorts, skips and limits the requested page, and strips the helper fields', () => {
+  it('sorts a slim projection (the id, the code and the sort keys), then skips and limits the page', () => {
     const { results } = buildSearch({}, { page: 3, pageSize: 7 }, NOW);
 
     expect(results.slice(-4)).toEqual([
+      {
+        $project: {
+          code: 1,
+          _price: 1,
+          _discount: 1,
+          _date: 1,
+          _noPrice: 1,
+          _noDiscount: 1,
+          _noDate: 1,
+        },
+      },
       { $sort: { _noDate: 1, _date: 1, code: 1 } },
       { $skip: 14 },
       { $limit: 7 },
-      {
-        $unset: ['_round', '_price', '_discount', '_date', '_noPrice', '_noDiscount', '_noDate'],
-      },
     ]);
   });
 });

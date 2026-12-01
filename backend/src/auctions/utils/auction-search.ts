@@ -21,7 +21,7 @@ import { activeAuctionFilter } from './auction-filters.js';
  *
  *   $match (active + the filters an index serves)
  *     -> $addFields (the computed fields) -> $match (price, discount)
- *     -> $sort (+ code) -> $skip -> $limit
+ *     -> $project (slim) -> $sort (+ code) -> $skip -> $limit  ->  the page's documents, by _id
  */
 
 /** The filters of a search, as the service takes them (the DTO validates them first, AR-34). */
@@ -47,14 +47,26 @@ export interface QueryFilters {
 }
 
 export interface SearchPipelines {
-  /** The requested page, with the helper fields removed. */
+  /** The ids of the requested page, in order (a slim projection is what gets sorted). */
   results: PipelineStage[];
   /** `[{ total }]`, or `[]` when nothing matches. */
   count: PipelineStage[];
 }
 
-/** The fields the pipeline adds and strips; none is stored, none leaves the service. */
-const HELPERS = ['_round', '_price', '_discount', '_date', '_noPrice', '_noDiscount', '_noDate'];
+/**
+ * What the page sort carries (SC-33): the id, the code and the computed sort keys, never the whole
+ * document (phases, rounds, photos, description). The full documents of the page are loaded by id
+ * afterwards, in this order (`AuctionsService.query`). The helper fields never leave the pipeline.
+ */
+const SORT_PROJECTION = {
+  code: 1,
+  _price: 1,
+  _discount: 1,
+  _date: 1,
+  _noPrice: 1,
+  _noDiscount: 1,
+  _noDate: 1,
+};
 
 const missing = (path: string) => ({ $ifNull: [path, null] });
 
@@ -232,10 +244,10 @@ export function buildSearch(filters: QueryFilters, page: PageRequest, now: Date)
   return {
     results: [
       ...filterStages(filters, now, true),
+      { $project: SORT_PROJECTION },
       { $sort: order },
       { $skip: skipOf(page) },
       { $limit: page.pageSize },
-      { $unset: HELPERS },
     ],
     // The count needs no computed field unless a filter on one is set.
     count: [...filterStages(filters, now, false), { $count: 'total' }],

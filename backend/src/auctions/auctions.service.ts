@@ -3,13 +3,16 @@ import { InjectModel } from '@nestjs/mongoose';
 import { ConfigService } from '@nestjs/config';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Cache } from 'cache-manager';
-import { isObjectIdOrHexString, Model } from 'mongoose';
+import { isObjectIdOrHexString, Model, type Types } from 'mongoose';
 import { AuctionEntity, AuctionDocument } from './schemas/auction.schema.js';
 import { Auction, AuctionRecord } from './interfaces/auction.interface.js';
 import { toAuction } from './auction.mapper.js';
 import { activeAuctionFilter } from './utils/auction-filters.js';
 import { buildSearch, type QueryFilters } from './utils/auction-search.js';
-import schedulerConfig, { SchedulerConfig } from '../config/scheduler.config.js';
+import schedulerConfig, {
+  DEFAULT_SEARCH_MAX_TIME_MS,
+  SchedulerConfig,
+} from '../config/scheduler.config.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { serverOperators } from '../common/mongo/query-safety.js';
 import { caixaTextForms } from '../common/text/caixa-text.js';
@@ -27,6 +30,7 @@ const byPortuguese = (a: string, b: string) => a.localeCompare(b, 'pt-BR');
 export class AuctionsService {
   private readonly logger = new Logger(AuctionsService.name);
   private readonly cacheEnabled: boolean;
+  private readonly maxTimeMs: number;
   private cacheGeneration = 0;
 
   constructor(
@@ -37,6 +41,7 @@ export class AuctionsService {
   ) {
     const config = this.configService.get<SchedulerConfig>(schedulerConfig.KEY);
     this.cacheEnabled = config?.cache.neighborhoodsEnabled ?? false;
+    this.maxTimeMs = config?.search?.maxTimeMs ?? DEFAULT_SEARCH_MAX_TIME_MS;
   }
 
   /**
@@ -52,18 +57,49 @@ export class AuctionsService {
 
     this.logger.debug(`Search: ${Object.keys(filters).join(',')}`); // names only (SC-15)
 
-    const [docs, counted] = await Promise.all([
-      this.auctionRepository.aggregate<AuctionRecord>(results).exec(),
-      this.auctionRepository.aggregate<{ total: number }>(count).exec(),
-    ]);
-    const total = counted[0]?.total ?? 0;
+    const options = { maxTimeMS: this.maxTimeMs };
+    const { total, items } = await this.withinTime(async () => {
+      const [ids, counted] = await Promise.all([
+        this.auctionRepository.aggregate<{ _id: Types.ObjectId }>(results, options).exec(),
+        this.auctionRepository.aggregate<{ total: number }>(count, options).exec(),
+      ]);
+      // The page was sorted as ids; its documents come by id and go back in that order. The ids are
+      // the database's own, so the operator is server-built (SC-10).
+      const docs = ids.length
+        ? await this.auctionRepository
+            .find({ _id: serverOperators({ $in: ids.map((row) => row._id) }) })
+            .maxTimeMS(this.maxTimeMs)
+            .lean()
+            .exec()
+        : [];
+      const byId = new Map(docs.map((doc) => [String(doc._id), doc]));
+      const ordered = ids.flatMap((row) => byId.get(String(row._id)) ?? []);
+      return { total: counted[0]?.total ?? 0, items: ordered };
+    });
 
-    this.logger.log(`[query] Found ${docs.length} docs, total: ${total}`);
+    this.logger.debug(`[query] page of ${items.length}, total: ${total}`);
     return paginated(
-      docs.map((doc) => toAuction(doc, now)),
+      items.map((doc) => toAuction(doc as AuctionRecord, now)),
       total,
       page,
     );
+  }
+
+  /**
+   * SC-33: a query that passes its time limit (MongoDB's MaxTimeMSExpired) is `SEARCH_BUSY`, a
+   * catalogued 503 the client may retry, logged as a warning: never an unhandled fault. No request
+   * value reaches the log line.
+   */
+  private async withinTime<T>(run: () => Promise<T>): Promise<T> {
+    try {
+      return await run();
+    } catch (error) {
+      if (isTimeLimit(error)) {
+        this.logger.warn('A search query passed its time limit (SEARCH_MAX_TIME_MS)');
+        throw new DomainError('SEARCH_BUSY');
+      }
+      throw error;
+    }
   }
 
   async findByCode(code: string): Promise<Auction | null> {
@@ -198,20 +234,25 @@ export class AuctionsService {
 
     // BR-005-06: only active properties are an option. `match` is built here from checked texts;
     // an aggregation is not sanitized, so no request value is ever an operator.
-    const rows = await this.auctionRepository
-      .aggregate<{ _id: string }>([
-        {
-          $match: {
-            $and: [
-              activeAuctionFilter(this.clock.now()),
-              match,
-              { [field]: { $type: 'string', $ne: '' } },
-            ],
-          },
-        },
-        { $group: { _id: `$${field}` } },
-      ])
-      .exec();
+    const rows = await this.withinTime(() =>
+      this.auctionRepository
+        .aggregate<{ _id: string }>(
+          [
+            {
+              $match: {
+                $and: [
+                  activeAuctionFilter(this.clock.now()),
+                  match,
+                  { [field]: { $type: 'string', $ne: '' } },
+                ],
+              },
+            },
+            { $group: { _id: `$${field}` } },
+          ],
+          { maxTimeMS: this.maxTimeMs },
+        )
+        .exec(),
+    );
     const values = rows.map((row) => row._id).sort(byPortuguese);
 
     if (this.cacheEnabled) await this.cacheManager.set(cacheKey, values);
@@ -229,6 +270,12 @@ export class AuctionsService {
     this.logger.log('[invalidateNeighborhoodsCache] Options cache invalidated');
     return Promise.resolve();
   }
+}
+
+function isTimeLimit(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const { code, codeName } = error as { code?: unknown; codeName?: unknown };
+  return code === 50 || codeName === 'MaxTimeMSExpired';
 }
 
 /** SC-10: a text that came from a request; anything else is a refused request. */

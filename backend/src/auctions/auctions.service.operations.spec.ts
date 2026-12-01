@@ -36,6 +36,7 @@ function build(
 describe('AuctionsService.query paging', () => {
   it('counts every match and cuts the requested page in one aggregation each, mapping the page', async () => {
     const doc = {
+      _id: new Types.ObjectId('64b7f0000000000000000001'),
       code: 'A1',
       updatedAt: NOW,
       phases: [{ modality: PhaseModality.ONLINE_SALES, minimumPrice: d128('100.5') }],
@@ -43,8 +44,9 @@ describe('AuctionsService.query paging', () => {
     const repo = {
       aggregate: vi
         .fn()
-        .mockReturnValueOnce(new FakeQuery([doc]))
+        .mockReturnValueOnce(new FakeQuery([{ _id: doc._id }]))
         .mockReturnValueOnce(new FakeQuery([{ total: 41 }])),
+      find: vi.fn().mockReturnValue(new FakeQuery([doc])),
     };
 
     const page = await build(repo).service.query({}, { page: 3, pageSize: 20 });
@@ -55,7 +57,7 @@ describe('AuctionsService.query paging', () => {
     ];
     // Page 3 of 20 skips (3 - 1) * 20 = 40 documents; every order ends with the code (BR-005-12).
     expect(results[0].map((stage) => Object.keys(stage)[0])).toEqual(
-      expect.arrayContaining(['$match', '$sort', '$skip', '$limit', '$unset']),
+      expect.arrayContaining(['$match', '$project', '$sort', '$skip', '$limit']),
     );
     expect(results[0].find((stage) => '$skip' in stage)).toEqual({ $skip: 40 });
     expect(results[0].find((stage) => '$limit' in stage)).toEqual({ $limit: 20 });

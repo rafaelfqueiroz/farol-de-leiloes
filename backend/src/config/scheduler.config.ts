@@ -9,6 +9,7 @@ export interface SchedulerConfig {
   import: SchedulerImportConfig;
   scraper: SchedulerScraperConfig;
   cache: CacheConfig;
+  search: SearchConfig;
   reminders: SchedulerRemindersConfig;
   subscriptionsReconcile: SchedulerSubscriptionsReconcileConfig;
   accountPurge: SchedulerAccountPurgeConfig;
@@ -57,6 +58,14 @@ export interface CacheConfig {
   neighborhoodsEnabled: boolean;
 }
 
+export interface SearchConfig {
+  /** SEARCH_MAX_TIME_MS: maxTimeMS of every search and options query (SC-33). */
+  maxTimeMs: number;
+}
+
+/** What the search uses when no configuration is injected (unit specs). */
+export const DEFAULT_SEARCH_MAX_TIME_MS = 5_000;
+
 export const KEY = 'SchedulerConfig';
 
 /** The job and cache settings out of the validated environment (AR-41). */
@@ -68,6 +77,7 @@ export function schedulerConfigFrom(env: Env): SchedulerConfig {
       neighborhoodsTtl: env.NEIGHBORHOODS_CACHE_TTL,
       neighborhoodsEnabled: env.NEIGHBORHOODS_CACHE_ENABLED,
     },
+    search: { maxTimeMs: env.SEARCH_MAX_TIME_MS },
     reminders: { enabled: env.REMINDERS_ENABLED },
     subscriptionsReconcile: { enabled: env.SUBSCRIPTIONS_RECONCILE_ENABLED },
     accountPurge: { enabled: env.ACCOUNT_PURGE_ENABLED },

@@ -323,6 +323,30 @@ describe('AuctionsController over HTTP (Express 5 query parsing)', () => {
       },
     );
 
+    // SC-33 P2-1: the result window (page x pageSize) is capped; a deeper page is refused, never run.
+    it.each([
+      ['1e18', '20'],
+      ['501', '100'],
+      ['2501', '20'],
+      ['50001', '1'],
+    ])('refuses page=%s with pageSize=%s: past the result window', async (page, pageSize) => {
+      await request(app.getHttpServer())
+        .get(`/api/auctions?page=${page}&pageSize=${pageSize}`)
+        .expect(400, { code: 'VALIDATION_FAILED', context: { fields: ['page'] } });
+
+      expect(auctions.query).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['500', '100'],
+      ['2500', '20'],
+      ['50000', '1'],
+    ])('accepts the last page of the window: page=%s pageSize=%s', async (page, pageSize) => {
+      await request(app.getHttpServer())
+        .get(`/api/auctions?page=${page}&pageSize=${pageSize}`)
+        .expect(200);
+    });
+
     it.each(['0', 'first'])('refuses page=%s', async (page) => {
       await request(app.getHttpServer())
         .get(`/api/auctions?page=${page}`)
