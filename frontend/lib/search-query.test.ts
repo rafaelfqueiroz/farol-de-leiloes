@@ -174,6 +174,19 @@ describe('changeSearch', () => {
   it('keeps the page it was asked for when only the page changes', () => {
     expect(changeSearch(FULL, { page: 5 }).page).toBe(5);
   });
+
+  it('goes to page 1 when the page changes together with anything else (#46)', () => {
+    expect(changeSearch(FULL, { page: 5, sort: 'price_asc' })).toMatchObject({
+      page: 1,
+      sort: 'price_asc',
+    });
+  });
+
+  it('keeps the page when the change leaves the search as it was (#46)', () => {
+    expect(changeSearch(FULL, { sort: 'price_desc' }).page).toBe(3);
+    expect(changeSearch(FULL, { city: ['Natal', 'Parnamirim'], pageSize: 40 }).page).toBe(3);
+    expect(changeSearch(FULL, {}).page).toBe(3);
+  });
 });
 
 describe('countApplied and withoutFilter', () => {

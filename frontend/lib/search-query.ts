@@ -222,7 +222,8 @@ function keepDependents(
 
 /**
  * A change to the search. Changing a filter, the sort or the page size sends the person back to
- * page 1 (#46); only a change of `page` alone keeps the page it asks for. `neighborhoodsOf` is the
+ * page 1 (#46), whatever `page` the change carries; the page is honoured only when it is the one
+ * thing that changes, and a change that leaves the search as it was keeps the page. `neighborhoodsOf` is the
  * list of valid neighborhoods of the resulting cities, when the caller has it (BR-005-05).
  */
 export function changeSearch(
@@ -231,8 +232,10 @@ export function changeSearch(
   neighborhoodsOf?: readonly string[],
 ): SearchState {
   const next = keepDependents(search, { ...search, ...change }, change, neighborhoodsOf);
-  const movesOnly = Object.keys(change).every((key) => key === 'page');
-  return movesOnly ? next : { ...next, page: change.page ?? 1 };
+  // the same search but for the page (a no-op included) keeps the page it asks for; anything else
+  // that changed starts over, even when `page` came along with it
+  const sameSearch = toApiQuery({ ...next, page: 1 }) === toApiQuery({ ...search, page: 1 });
+  return sameSearch ? next : { ...next, page: 1 };
 }
 
 /** The filters that can be removed one at a time (the applied-filter chips). */
