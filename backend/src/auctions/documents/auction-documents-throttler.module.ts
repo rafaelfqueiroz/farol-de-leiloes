@@ -1,6 +1,7 @@
 import { type ExecutionContext, Injectable } from '@nestjs/common';
 import { ConfigModule, ConfigService, type ConfigType } from '@nestjs/config';
 import { ThrottlerGuard, ThrottlerModule, type ThrottlerModuleOptions } from '@nestjs/throttler';
+import { normalizeOrigin } from '../../auth/login-attempts/origin-key.js';
 import { DomainError } from '../../common/errors/domain-error.js';
 import businessConfig from '../../config/business.config.js';
 import type { AppConfigService } from '../../config/env.js';
@@ -16,6 +17,11 @@ import type { AppConfigService } from '../../config/env.js';
  *    it: many accounts from one address cannot multiply the allowance. The address is `req.ip`, the
  *    real client behind Caddy and the BFF because of TRUST_PROXY_HOPS (app.setup.ts), which the BFF
  *    feeds with a validated X-Forwarded-For.
+ * The address is normalised as SC-04 asks (`normalizeOrigin`: IPv4-mapped to IPv4, IPv6 to its /64),
+ * so a client rotating addresses inside its /64 keeps one counter.
+ * Both named throttlers count a request before either refuses it, so a request refused by one still
+ * spends the other's counter (with equal windows the per-account one runs first): a small lost
+ * allowance, not a bypass, accepted to keep the stock ThrottlerGuard.
  * The counters are in memory, per process (hosting #40: one instance, so the limits are exact; they
  * multiply with the instances).
  *
@@ -74,13 +80,8 @@ export class MatriculaLinkThrottlerGuard extends ThrottlerGuard {
   protected override generateKey(context: ExecutionContext, tracker: string, name: string): string {
     if (name === ORIGIN_THROTTLER) {
       const req = context.switchToHttp().getRequest<{ ip?: string }>();
-      return `matricula-link-${name}-${normaliseAddress(req.ip)}`;
+      return `matricula-link-${name}-${normalizeOrigin(req.ip)}`;
     }
     return `matricula-link-${name}-${tracker}`;
   }
-}
-
-/** `::ffff:203.0.113.7` and `203.0.113.7` are one client; no address counts as one shared bucket. */
-export function normaliseAddress(ip: string | undefined): string {
-  return (ip ?? 'unknown').replace(/^::ffff:/i, '').toLowerCase();
 }
