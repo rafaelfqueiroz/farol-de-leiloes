@@ -43,11 +43,21 @@ function twoInTheMorning(days: number): number {
 const brasiliaDate = (instant: number) =>
   new Date(instant).toISOString().slice(0, 10).split('-').reverse().join('/');
 
-const notice = (page: Page) =>
-  page
-    .locator('#app-content')
-    .getByRole('status')
-    .filter({ hasText: /manuten/i });
+/** The banner's live region: on every shell page, empty while there is nothing to say. */
+const notice = (page: Page) => page.locator('#app-content > [role="status"]');
+
+/** The approved frame (#3, DS-30): the notice is as wide as the page under it, edge to edge. */
+async function expectPageWidth(page: Page, width: 'app' | 'reading') {
+  const content = page.locator(`#app-content [data-page-width="${width}"] > *`).first();
+  await expect(content).toBeVisible();
+  const edges = async (target: typeof content) => {
+    const box = await target.boundingBox();
+    return box && { left: Math.round(box.x), width: Math.round(box.width) };
+  };
+  const expected = await edges(content);
+  expect(expected).not.toBeNull();
+  await expect.poll(() => edges(notice(page).getByRole('group'))).toEqual(expected);
+}
 
 /** TS-23, BR-003-12, BR-003-14: axe in both schemes and no horizontal page scroll. */
 async function check(page: Page) {
@@ -82,7 +92,9 @@ test('an announced maintenance window is shown, closed, reopened and ends', asyn
     await page.clock.install();
     await page.goto('/plans');
     await expect(page.getByRole('heading', { level: 1, name: 'Planos' })).toBeVisible();
-    await expect(notice(page)).toHaveCount(0);
+    // mounted before there is anything to say, and taking no space (BR-003-14)
+    await expect(notice(page)).toBeEmpty();
+    expect((await notice(page).boundingBox())?.height).toBe(0);
 
     // announced while the page is open: the next check, a minute later, inserts it
     const planned = twoInTheMorning(3);
@@ -93,13 +105,25 @@ test('an announced maintenance window is shown, closed, reopened and ends', asyn
       `${brasiliaDate(planned)} das 02:00 às 04:00 (horário de Brasília).`,
     );
 
-    // and it is part of the first paint of the next load, above the page's title
+    // and it is part of the first paint of the next load: the server's HTML, which no script has
+    // run on, already holds the date as the notice words it (the data handed to the browser holds
+    // instants only)
+    const html = await (await page.request.get('/plans')).text();
+    expect(html).toContain(`>${brasiliaDate(planned)}</time>`);
+
+    // above the page's title
     await page.reload();
     await expect(notice(page)).toContainText('Manutenção programada');
     const noticeBox = await notice(page).boundingBox();
     const titleBox = await page.getByRole('heading', { level: 1 }).boundingBox();
     expect(noticeBox && titleBox && noticeBox.y + noticeBox.height <= titleBox.y).toBe(true);
     await check(page);
+
+    await expectPageWidth(page, 'app');
+    await page.goto('/termos');
+    await expectPageWidth(page, 'reading');
+    await page.goto('/plans');
+    await expect(notice(page)).toContainText('Manutenção programada');
 
     const close = page.getByRole('button', { name: 'Fechar aviso de manutenção' });
     const box = await close.boundingBox();
@@ -128,9 +152,17 @@ test('an announced maintenance window is shown, closed, reopened and ends', asyn
     await check(page);
 
     // pages outside the shell have no notice
-    await page.goto('/login');
-    await expect(page.getByRole('heading', { level: 1, name: 'Entrar' })).toBeVisible();
-    await expect(page.getByText(/manutenç/i)).toHaveCount(0);
+    for (const [path, heading] of [
+      ['/', 'Encontre o imóvel dos seus sonhos com até 70% de desconto'],
+      ['/login', 'Entrar'],
+      ['/register', 'Criar conta'],
+    ] as const) {
+      await page.goto(path);
+      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+      // a notice mounted there would ask for the windows once on the page
+      await page.waitForLoadState('networkidle');
+      await expect(page.getByText(/manutenç/i)).toHaveCount(0);
+    }
 
     // under way: a warning that cannot be closed, until it ends
     const start = Date.now() + 3_000;
@@ -142,12 +174,23 @@ test('an announced maintenance window is shown, closed, reopened and ends', asyn
     await expect(notice(page)).toContainText('Previsão de término:');
     await expect(notice(page)).toContainText('Próximas manutenções:');
     await expect(close).toHaveCount(0);
+    await expectPageWidth(page, 'reading'); // the 404 page
     await check(page);
 
     await page.waitForTimeout(Math.max(0, end - Date.now()) + 1_000);
     await page.goto('/plans');
     await expect(notice(page)).toBeVisible();
     await expect(page.getByText('Manutenção em andamento')).toHaveCount(0);
+
+    // cancelled under the visitor's focus: it goes to the page, never to <body> (DS-21)
+    await close.focus();
+    for (const id of created.splice(0)) {
+      const removed = await request.delete(`${API}/maintenance/${id}`, { headers });
+      expect(removed.status()).toBe(204);
+    }
+    await page.clock.fastForward('01:01');
+    await expect(notice(page)).toBeEmpty();
+    await expect(page.locator('#app-content')).toBeFocused();
   } finally {
     for (const id of created) {
       const removed = await request.delete(`${API}/maintenance/${id}`, { headers });
