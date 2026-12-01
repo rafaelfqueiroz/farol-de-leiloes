@@ -36,7 +36,9 @@ afterAll(async () => {
 
 describe('BR-003-08: seedReferenceWorkload', () => {
   it('writes the fixtures and the generated catalog', async () => {
-    expect(await connection.collection('auctions').countDocuments()).toBe(301);
+    expect(await connection.collection('auctions').countDocuments()).toBe(
+      300 + Object.keys(FIXTURE_AUCTIONS).length,
+    );
   });
 
   it('builds the auction indexes the schema declares before writing (AR-35)', async () => {
@@ -60,6 +62,35 @@ describe('BR-003-08: seedReferenceWorkload', () => {
     expect(auction.currentPhase?.phaseDates).toEqual([new Date('2026-01-26T13:00:00.000Z')]);
     expect(auction.currentPhase?.minimumPrice?.toFixed(2)).toBe('180000.00');
     expect(auction.available).toBe(true);
+  });
+
+  it('SPEC-005: the API reads the fixtures back in their three states', async () => {
+    const read = async (code: string) => {
+      const stored = await connection.collection<AuctionRecord>('auctions').findOne({ code });
+      if (!stored) throw new Error(`fixture ${code} missing`);
+      return toAuction(stored, new Date('2026-03-02T12:00:00.000Z'));
+    };
+    const sfi = await read(FIXTURE_AUCTIONS.SFI_SECOND_ROUND_CURRENT);
+    expect(sfi.currentRound?.label).toBe('2º Leilão');
+    expect(sfi.currentMinimumPrice?.toFixed(2)).toBe('140000.00');
+    expect(sfi.active).toBe(true);
+    const pending = await read(FIXTURE_AUCTIONS.DETAILS_PENDING);
+    expect([pending.paymentMethods, pending.expenseRules, pending.occupancy]).toEqual([
+      null,
+      null,
+      null,
+    ]);
+    expect(pending.photoUrls).toEqual([]);
+    const natal = await read(FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING);
+    expect(natal.paymentMethods).toEqual(['FGTS', 'FINANCING']);
+    expect(natal.documents.edital.available).toBe(true);
+    expect(natal.documents.matricula.available).toBe(true);
+    expect(natal.photoUrls).toHaveLength(3);
+    const gone = await read(FIXTURE_AUCTIONS.UNAVAILABLE_30_DAYS);
+    expect([gone.available, gone.active]).toEqual([false, false]);
+    expect(gone.listSeenAt).toEqual(new Date('2026-01-31T12:00:00.000Z'));
+    const old = await read(FIXTURE_AUCTIONS.BRASILIA_TEN_AM);
+    expect(old.active).toBe(false);
   });
 
   it('seeds the accounts, verified or not as stated, with passwords that verify as UsersService hashes them', async () => {
@@ -112,7 +143,9 @@ describe('BR-003-08: seedReferenceWorkload', () => {
     expect(await connection.collection('importruns').countDocuments()).toBe(
       SEED_IMPORT_RUNS.length,
     );
-    expect(await connection.collection('auctions').countDocuments()).toBe(301);
+    expect(await connection.collection('auctions').countDocuments()).toBe(
+      300 + Object.keys(FIXTURE_AUCTIONS).length,
+    );
     expect(await connection.collection('users').countDocuments()).toBe(3);
     expect(await connection.collection('consents').countDocuments()).toBe(6);
   });

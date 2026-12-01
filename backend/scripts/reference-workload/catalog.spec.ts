@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PhaseModality } from '../../src/auctions/schemas/auction.schema.js';
+import { PaymentMethod, PhaseModality } from '../../src/auctions/schemas/auction.schema.js';
 import { Decimal } from '../../src/common/money/money.js';
 import {
   FIXTURE_AUCTIONS,
@@ -12,6 +12,7 @@ import { E2E_MONGO_HOST, seedTargetProblem } from './target.js';
 
 // 2026-03-02 12:00 UTC = 09:00 in Brasília, a Monday.
 const REFERENCE = new Date('2026-03-02T12:00:00Z');
+const FIXTURE_COUNT = Object.keys(FIXTURE_AUCTIONS).length;
 const catalog = (size: number, seed = 3) => [
   ...referenceCatalog({ size, seed, referenceDate: REFERENCE }),
 ];
@@ -24,13 +25,16 @@ describe('BR-003-08: the reference catalog', () => {
 
   it('carries the fixtures first, then exactly `size` generated auctions with unique codes', () => {
     const auctions = catalog(500);
-    expect(auctions).toHaveLength(501);
+    const fixtures = Object.keys(FIXTURE_AUCTIONS).length;
+    expect(auctions).toHaveLength(500 + fixtures);
     expect(auctions[0]?.code).toBe(FIXTURE_AUCTIONS.BRASILIA_TEN_AM);
-    expect(new Set(auctions.map((auction) => auction.code)).size).toBe(501);
+    expect(new Set(auctions.map((auction) => auction.code)).size).toBe(500 + fixtures);
     // Caixa-like 13-digit codes; 9 is reserved for fixtures.
     expect(generatedCode(1)).toBe('2000000000001');
     expect(generatedCode(35_000)).toBe('1000000035000');
-    expect(auctions.slice(1).every((auction) => /^[1-8]\d{12}$/.test(auction.code))).toBe(true);
+    expect(auctions.slice(fixtures).every((auction) => /^[1-8]\d{12}$/.test(auction.code))).toBe(
+      true,
+    );
   });
 
   it('publishes the fixture for 26/01/2026 - 10h00 Brasília, i.e. 13:00 UTC (BR-003-25)', () => {
@@ -39,7 +43,7 @@ describe('BR-003-08: the reference catalog', () => {
   });
 
   it('covers all 27 states, weighted like the Caixa list (RJ and SP far above RR)', () => {
-    const auctions = catalog(10_000).slice(1);
+    const auctions = catalog(10_000).slice(FIXTURE_COUNT);
     const perState = new Map<string, number>();
     for (const auction of auctions) {
       const state = auction.address?.state ?? '';
@@ -53,7 +57,7 @@ describe('BR-003-08: the reference catalog', () => {
   });
 
   it('stores prices as Decimal128 with two places, the minimum at 40–89% of the appraisal (AR-17)', () => {
-    for (const auction of catalog(300).slice(1)) {
+    for (const auction of catalog(300).slice(FIXTURE_COUNT)) {
       const appraisal = auction.appraisalPrice?.toString() ?? '';
       const minimum = auction.currentPhase?.minimumPrice?.toString() ?? '';
       expect(appraisal).toMatch(/^\d+(\.\d{1,2})?$/); // MONEY_PATTERN: whole reais here
@@ -67,7 +71,7 @@ describe('BR-003-08: the reference catalog', () => {
 
   it('dates every non-online sale at a whole Brasília hour, mostly after the reference day', () => {
     const dated = catalog(1_000)
-      .slice(1)
+      .slice(FIXTURE_COUNT)
       .filter((auction) => auction.currentPhase?.modality !== PhaseModality.ONLINE_SALES);
     const firsts = dated.map((auction) => auction.currentPhase?.phaseDates?.[0]);
     expect(firsts.every((date) => date instanceof Date && date.getUTCMinutes() === 0)).toBe(true);
@@ -84,6 +88,164 @@ describe('BR-003-08: the reference catalog', () => {
     const a = seededRandom(7);
     const b = seededRandom(7);
     expect([a(), a(), a()]).toEqual([b(), b(), b()]);
+  });
+});
+
+const byCode = (code: string) => {
+  const found = catalog(0).find((auction) => auction.code === code);
+  if (!found) throw new Error(`fixture ${code} missing`);
+  return found;
+};
+const iso = (dates: ReadonlyArray<Date | null | undefined>) => dates.map((d) => d?.toISOString());
+const price = (value: { toString(): string } | null | undefined) => value?.toString();
+
+describe('SPEC-005: the fields the generated auctions carry', () => {
+  const generated = catalog(2_000).slice(FIXTURE_COUNT);
+  const collected = generated.filter((auction) => auction.detailsCollectedAt !== null);
+  const pending = generated.filter((auction) => auction.detailsCollectedAt === null);
+
+  it('is deterministic over the new fields too', () => {
+    expect(JSON.stringify(catalog(300))).toBe(JSON.stringify(catalog(300)));
+  });
+
+  it('has collected and pending properties, in about 85/15', () => {
+    expect(collected.length / generated.length).toBeGreaterThan(0.8);
+    expect(collected.length / generated.length).toBeLessThan(0.9);
+    expect(pending.length).toBeGreaterThan(100);
+  });
+
+  it('leaves every detail field absent or unknown on a pending property (BR-004-15)', () => {
+    for (const auction of pending) {
+      expect(auction.paymentMethods).toBeUndefined();
+      expect(auction.currentPhase?.paymentMethods).toBeUndefined();
+      expect(auction.expenseRules).toBeUndefined();
+      expect(auction.rounds).toBeUndefined();
+      expect(auction.propertyType).toBeUndefined();
+      expect(auction.occupancy).toBeUndefined();
+      expect(auction.photos).toBeUndefined();
+    }
+  });
+
+  it('carries all three states: payment methods known, [] none published, absent pending', () => {
+    expect(collected.some((a) => (a.paymentMethods?.length ?? 0) > 0)).toBe(true);
+    expect(collected.some((a) => a.paymentMethods?.length === 0)).toBe(true);
+    expect(collected.every((a) => a.paymentMethods !== undefined)).toBe(true);
+    expect(collected.some((a) => a.expenseRules?.length === 0)).toBe(true);
+    expect(collected.some((a) => (a.expenseRules?.length ?? 0) > 0)).toBe(true);
+  });
+
+  it('carries occupied, unoccupied and unknown (null) occupancy', () => {
+    const states = new Set(collected.map((a) => a.occupancy));
+    expect(states).toEqual(new Set(['OCCUPIED', 'UNOCCUPIED', null]));
+  });
+
+  it('gives an SFI auction two dated rounds and a direct online sale one open-ended round', () => {
+    const sfi = collected.find((a) => a.currentPhase?.modality === PhaseModality.SFI_AUCTION);
+    expect(sfi?.rounds?.map((r) => r.label)).toEqual(['1º Leilão', '2º Leilão']);
+    expect(sfi?.rounds?.every((r) => r.date instanceof Date)).toBe(true);
+    // AR-17: the 2nd round is 85% of the 1st, as Decimals.
+    const [first, second] = sfi?.rounds ?? [];
+    expect(
+      new Decimal(String(second?.minimumPrice)).div(String(first?.minimumPrice)).toFixed(2),
+    ).toBe('0.85');
+    const direct = collected.find(
+      (a) => a.currentPhase?.modality === PhaseModality.DIRECT_ONLINE_SALES,
+    );
+    expect(direct?.rounds).toHaveLength(1);
+    expect(direct?.rounds?.[0]?.date).toBeNull();
+  });
+
+  it('stores photos and documents on some, never a public URL for a matrícula (SC-18)', () => {
+    expect(collected.some((a) => (a.photos?.length ?? 0) === 3)).toBe(true);
+    expect(collected.some((a) => a.photos === undefined)).toBe(true);
+    const withMatricula = generated.filter((a) => a.matricula);
+    expect(withMatricula.length).toBeGreaterThan(0);
+    for (const a of withMatricula) {
+      expect(a.matricula?.publicUrl).toBeUndefined();
+      expect(a.matricula?.storageKey).toMatch(/^private\//);
+    }
+    expect(generated.filter((a) => a.edital).length).toBeGreaterThan(withMatricula.length);
+  });
+
+  it('marks every generated property seen by the list at the reference date', () => {
+    expect(generated.every((a) => a.listSeenAt?.getTime() === REFERENCE.getTime())).toBe(true);
+  });
+});
+
+describe('SPEC-005: the named fixtures, with hand-written expected values (TS-04)', () => {
+  // The reference is 2026-03-02 09:00 Brasília; every date below is at 10h00 Brasília = 13:00 UTC.
+  it('BRASILIA_TEN_AM keeps its published date, now as a round', () => {
+    const f = byCode(FIXTURE_AUCTIONS.BRASILIA_TEN_AM);
+    expect(f.currentPhase?.phaseDates).toEqual([new Date('2026-01-26T13:00:00.000Z')]);
+    expect(f.rounds?.map((r) => r.label)).toEqual(['1º Leilão']);
+    expect(iso(f.rounds?.map((r) => r.date) ?? [])).toEqual(['2026-01-26T13:00:00.000Z']);
+    expect(price(f.rounds?.[0]?.minimumPrice)).toBe('180000');
+  });
+
+  it('RN Natal: FGTS + financing, unoccupied, with photos, edital and matrícula (AC-8, AC-10)', () => {
+    const f = byCode(FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING);
+    expect([f.address?.city, f.address?.state, f.propertyType]).toEqual(['Natal', 'RN', 'Casa']);
+    expect(f.paymentMethods).toEqual([PaymentMethod.FGTS, PaymentMethod.FINANCING]);
+    expect(f.occupancy).toBe('UNOCCUPIED');
+    expect(f.photos).toHaveLength(3);
+    expect(f.edital?.publicUrl).toBe('https://files.farol.test/editais/9000000000011.pdf');
+    expect(f.matricula?.storageKey).toBe('private/matriculas/9000000000011.pdf');
+    expect(f.documentVersions?.map((v) => v.kind)).toEqual(['EDITAL', 'MATRICULA']);
+  });
+
+  it('RN Parnamirim: FGTS only, occupied', () => {
+    const f = byCode(FIXTURE_AUCTIONS.RN_PARNAMIRIM_FGTS_ONLY);
+    expect([f.address?.city, f.address?.state]).toEqual(['Parnamirim', 'RN']);
+    expect(f.paymentMethods).toEqual([PaymentMethod.FGTS]);
+    expect(f.occupancy).toBe('OCCUPIED');
+    expect(iso(f.rounds?.map((r) => r.date) ?? [])).toEqual(['2026-03-22T17:00:00.000Z']);
+  });
+
+  it('RN Natal with payments unknown: details pending, no list written (AC-9)', () => {
+    const f = byCode(FIXTURE_AUCTIONS.RN_NATAL_PAYMENTS_UNKNOWN);
+    expect(f.address?.city).toBe('Natal');
+    expect(f.detailsCollectedAt).toBeNull();
+    expect(f.paymentMethods).toBeUndefined();
+    expect(f.currentPhase?.paymentMethods).toBeUndefined();
+  });
+
+  it('RN Natal with occupancy unknown: null, payments known (AC-10)', () => {
+    const f = byCode(FIXTURE_AUCTIONS.RN_NATAL_OCCUPANCY_UNKNOWN);
+    expect(f.address?.city).toBe('Natal');
+    expect(f.occupancy).toBeNull();
+    expect(f.paymentMethods).toEqual([PaymentMethod.FGTS, PaymentMethod.FINANCING]);
+  });
+
+  it('SFI: the 1st round passed yesterday, the 2nd is current at R$ 140.000 (AC-12)', () => {
+    const f = byCode(FIXTURE_AUCTIONS.SFI_SECOND_ROUND_CURRENT);
+    expect(f.rounds?.map((r) => r.label)).toEqual(['1º Leilão', '2º Leilão']);
+    expect(iso(f.rounds?.map((r) => r.date) ?? [])).toEqual([
+      '2026-03-01T13:00:00.000Z',
+      '2026-03-16T13:00:00.000Z',
+    ]);
+    expect(f.rounds?.map((r) => price(r.minimumPrice))).toEqual(['192622', '140000']);
+    expect(price(f.currentPhase?.minimumPrice)).toBe('140000');
+    expect(f.available).toBe(true);
+  });
+
+  it('details pending: nothing collected (AC-17, AC-18)', () => {
+    const f = byCode(FIXTURE_AUCTIONS.DETAILS_PENDING);
+    expect(f.detailsCollectedAt).toBeNull();
+    expect(f.paymentMethods).toBeUndefined();
+    expect(f.occupancy).toBeUndefined();
+    expect(f.propertyType).toBeUndefined();
+    expect(f.expenseRules).toBeUndefined();
+    expect(f.rounds).toBeUndefined();
+    expect(f.photos).toBeUndefined();
+    expect(f.available).toBe(true);
+  });
+
+  it('no longer for sale: unavailable, last seen 30 days before the reference (AC-20)', () => {
+    const f = byCode(FIXTURE_AUCTIONS.UNAVAILABLE_30_DAYS);
+    expect(f.available).toBe(false);
+    expect(f.listSeenAt).toEqual(new Date('2026-01-31T12:00:00.000Z'));
+    expect(f.photos).toHaveLength(2);
+    expect(iso(f.rounds?.map((r) => r.date) ?? [])).toEqual(['2026-01-16T13:00:00.000Z']);
   });
 });
 

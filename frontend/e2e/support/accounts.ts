@@ -22,3 +22,27 @@ export const ACCOUNTS = {
 
 /** Published as "26/01/2026 - 10h00", Brasília time. */
 export const BRASILIA_TEN_AM_AUCTION = '9000000000001';
+
+/**
+ * The named SPEC-005 fixtures of backend/scripts/reference-workload/catalog.ts (FIXTURE_AUCTIONS,
+ * where each one's data and the acceptance criteria it serves are documented); change both
+ * together. Dates are relative to the seed's reference date, i.e. the day the stack was seeded.
+ */
+export const FIXTURE_AUCTIONS = {
+  /** AC-22: the published "26/01/2026 - 10h00" date, now a past round (no longer active). */
+  BRASILIA_TEN_AM: BRASILIA_TEN_AM_AUCTION,
+  /** AC-7, AC-8, AC-10: Natal, Casa, FGTS + financing, unoccupied; photos, edital, matrícula. */
+  RN_NATAL_FGTS_FINANCING: '9000000000011',
+  /** AC-7, AC-8: Parnamirim, Casa, FGTS only, occupied. */
+  RN_PARNAMIRIM_FGTS_ONLY: '9000000000012',
+  /** AC-9: Natal, Casa, payment methods unknown (details pending). */
+  RN_NATAL_PAYMENTS_UNKNOWN: '9000000000013',
+  /** AC-10: Natal, Casa, occupancy unknown. */
+  RN_NATAL_OCCUPANCY_UNKNOWN: '9000000000014',
+  /** AC-12: SFI, 1st round passed (R$ 192.622,00), 2nd current (R$ 140.000,00). */
+  SFI_SECOND_ROUND_CURRENT: '9000000000021',
+  /** AC-17, AC-18: details not collected yet. */
+  DETAILS_PENDING: '9000000000031',
+  /** AC-20: unavailable, last seen 30 days before the reference date. */
+  UNAVAILABLE_30_DAYS: '9000000000041',
+} as const;
