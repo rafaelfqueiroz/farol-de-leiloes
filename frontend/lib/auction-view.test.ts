@@ -55,6 +55,19 @@ describe('forSale and formatDiscount', () => {
     expect(formatDiscount({ discountPercent: '-5.50' })).toBe('-5,5%');
     expect(formatDiscount({ discountPercent: null })).toBeNull();
   });
+
+  // The backend filters and sorts on the discount rounded to two places, so a figure shown rounded
+  // to one place could read 40,0% for 39.96 under a "40% or more" filter: the tenth is cut, not rounded.
+  it.each([
+    ['39.96', '39,9%'], // 39.9|6 -> cut after the tenth
+    ['40.00', '40,0%'],
+    ['25.04', '25,0%'], // 25.0|4
+    ['0.99', '0,9%'], // 0.9|9
+    ['-0.04', '0,0%'], // -0.0|4 is zero, never "-0,0%"
+    ['-5.59', '-5,5%'],
+  ])('shows %s as %s, truncated to one place', (value, shown) => {
+    expect(formatDiscount({ discountPercent: value })).toBe(shown);
+  });
 });
 
 describe('propertyTitle', () => {

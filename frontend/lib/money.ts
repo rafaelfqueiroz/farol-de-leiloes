@@ -130,6 +130,16 @@ export function formatPercent(value: MoneyInput, places = 1): string {
   return `${sign}${groupPtBr(rounded.abs().toFixed(places))}%`;
 }
 
+/**
+ * `39,9%` for 39.96: pt-BR, one place by default, CUT toward zero instead of rounded. For a figure
+ * that sits beside a filter on the same figure ("40% or more" must never show 40,0% for 39.96).
+ */
+export function formatPercentTruncated(value: MoneyInput, places = 1): string {
+  const cut = toDecimal(value).toDecimalPlaces(places, Decimal.ROUND_DOWN);
+  const sign = cut.isNegative() && !cut.isZero() ? '-' : '';
+  return `${sign}${groupPtBr(cut.abs().toFixed(places))}%`;
+}
+
 /** AR-17: the sum of money strings, as a two-place string (used for signed lines, e.g. a proration preview). */
 export function sumMoney(values: readonly MoneyInput[]): string {
   return values
