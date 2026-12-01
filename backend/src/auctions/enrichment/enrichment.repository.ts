@@ -16,6 +16,7 @@ import {
   AuctionEntity,
   AuctionDocument,
   type AuctionFile,
+  type StoredDetailsBaseline,
   type StoredDocumentVersion,
 } from '../schemas/auction.schema.js';
 import { activeAuctionFilter } from '../utils/auction-filters.js';
@@ -41,6 +42,11 @@ export interface StoredForCollection {
   currentRoundLabel: string | null | undefined;
   /** Null = this property's page was never collected (or was dropped when it came back). */
   detailsCollectedAt: Date | null;
+  /**
+   * What a refresh cleared (internal): the values the collection diffs against, as the earlier
+   * collection left them. Null = no refresh since, so the stored fields are the baseline.
+   */
+  detailsBaseline: StoredDetailsBaseline | null;
 }
 
 /** What a collection writes (BR-004-11, BR-004-22): only what the page stated is present. */
@@ -183,7 +189,7 @@ export class EnrichmentRepository {
     const doc = await this.model
       .findOne({ code: { $eq: code } })
       .select(
-        'code detailsUrl available currentPhase phases rounds paymentMethods expenseRules propertyType occupancy photos documentVersions detailsFailures detailsCollectedAt currentRoundLabel',
+        'code detailsUrl available currentPhase phases rounds paymentMethods expenseRules propertyType occupancy photos documentVersions detailsFailures detailsCollectedAt currentRoundLabel detailsBaseline',
       )
       .lean()
       .exec();
@@ -204,6 +210,7 @@ export class EnrichmentRepository {
       detailsFailures: doc.detailsFailures ?? 0,
       detailsCollectedAt: doc.detailsCollectedAt ?? null,
       currentRoundLabel: doc.currentRoundLabel,
+      detailsBaseline: doc.detailsBaseline ?? null,
     };
   }
 
@@ -241,6 +248,8 @@ export class EnrichmentRepository {
         { code: { $eq: code } },
         {
           $set: set,
+          // The baseline of a refresh has done its work: it is not kept past the collection.
+          $unset: { detailsBaseline: '' },
           ...(write.newVersions.length > 0
             ? { $push: { documentVersions: { $each: write.newVersions } } }
             : {}),

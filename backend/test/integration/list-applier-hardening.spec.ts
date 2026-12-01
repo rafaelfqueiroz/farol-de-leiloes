@@ -512,8 +512,13 @@ describe('ListApplier, the review cases (integration)', () => {
                 const value = Reflect.get(target, property, target) as unknown;
                 return typeof value === 'function' ? value.bind(target) : value;
               }
-              return async (ops: { updateOne?: { update?: Record<string, unknown> } }[]) => {
-                const landing = ops.filter((op) => op.updateOne?.update?.['$push'] !== undefined);
+              return async (ops: { updateOne?: { filter?: unknown; update?: unknown } }[]) => {
+                const landing = ops.filter(
+                  (op) =>
+                    (op.updateOne?.filter as Record<string, unknown> | undefined)?.[
+                      'currentPhase.modality'
+                    ] !== undefined,
+                );
                 await target.bulkWrite(landing as never, { ordered: false });
                 throw new Error('the bulk write failed after part of it landed');
               };

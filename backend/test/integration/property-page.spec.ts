@@ -56,6 +56,8 @@ const SEEDS = [
     ],
     listSeenAt: NOW,
     detailsCollectedAt: at(-1),
+    // internal: what an earlier refresh cleared, never in a response
+    detailsBaseline: { paymentMethods: ['OWN_RESOURCES'], occupancy: 'UNOCCUPIED' },
     edital: {
       originalUrl: 'https://caixa.example.test/edital.pdf',
       publicUrl: 'https://files.example.test/edital.pdf',
@@ -218,6 +220,7 @@ describe('GET /api/auctions/:code: SPEC-005 the property page (integration)', ()
     expect(text).not.toContain('private/');
     expect(text).not.toContain('storageKey');
     expect(text).not.toContain('caixa.example.test/matricula');
+    expect(text).not.toContain('detailsBaseline');
   });
 
   // SC-33 review P3-5: the same DTO leaves through the search and the favorites.
@@ -248,6 +251,7 @@ describe('GET /api/auctions/:code: SPEC-005 the property page (integration)', ()
       expect(text).not.toContain('private/');
       expect(text).not.toContain('storageKey');
       expect(text).not.toContain('X-Amz-');
+      expect(text).not.toContain('detailsBaseline');
       expect(text).not.toContain('caixa.example.test/matricula');
     }
   });

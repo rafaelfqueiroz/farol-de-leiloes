@@ -44,6 +44,13 @@ export interface StoredDocumentVersion {
   publishedAt: Date | null;
 }
 
+/** The details a refresh cleared (internal, see `AuctionEntity.detailsBaseline`). */
+export interface StoredDetailsBaseline {
+  paymentMethods?: PaymentMethod[];
+  expenseRules?: ExpenseRule[];
+  occupancy?: Occupancy;
+}
+
 /**
  * A phase as stored. `phases` and `currentPhase` are Mixed paths, so Mongoose casts nothing in
  * them: every writer converts through toStoredPhase (auction.mapper.ts) and every reader through
@@ -140,6 +147,15 @@ export class AuctionEntity {
 
   @Prop({ type: Array, default: undefined })
   expenseRules?: ExpenseRule[] | null;
+
+  /**
+   * INTERNAL, never in a response: what a refresh cleared (the earlier sale's payment methods,
+   * expense rules and occupancy), kept until the next collection diffs the new values against it
+   * (BR-004 change entries) and removes it. Only values that were known; the first one of several
+   * refreshes without a collection stays. Absent = nothing was cleared.
+   */
+  @Prop({ type: Object, default: undefined })
+  detailsBaseline?: StoredDetailsBaseline;
 
   /** The first photo of the gallery (kept for readers of the single image). */
   @Prop({ type: Object })

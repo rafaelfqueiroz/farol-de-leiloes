@@ -61,11 +61,17 @@ export class DetailApplier {
       { recordedLabel: stored.currentRoundLabel, rounds: stored.rounds },
       now,
     );
+    const baseline = stored.detailsBaseline ?? null;
     const entries: ChangeDraft[] = [
       ...clock.entries,
       ...diffDetails(
         stored.code,
-        { rounds: stored.rounds, paymentMethods: stored.paymentMethods },
+        {
+          rounds: stored.rounds,
+          // A refresh cleared the earlier sale's methods: the change is read against them.
+          paymentMethods:
+            baseline === null ? stored.paymentMethods : (baseline.paymentMethods ?? null),
+        },
         { rounds, paymentMethods: page.paymentMethods },
         now,
       ),

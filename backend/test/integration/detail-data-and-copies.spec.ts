@@ -7,10 +7,13 @@
 // Calendar (Brasília, no DST): 2026-11-23 Monday ... Friday 2026-11-27; the rounds below end in
 // December, so every property stays active throughout.
 import { createHash } from 'node:crypto';
+import { Types } from 'mongoose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { CaixaUnreachableError } from '../../src/auctions/caixa/caixa-access.js';
 import { toAuction } from '../../src/auctions/auction.mapper.js';
 import { brasiliaInstant } from '../../src/auctions/domain/import-schedule.js';
+import { toListRows } from '../../src/auctions/importer/list-rows.js';
+import { normalizeRows, parseCaixaList } from '../../src/auctions/importer/parser.js';
 import { AuctionDocumentsService } from '../../src/auctions/documents/auction-documents.service.js';
 import { DetailApplier } from '../../src/auctions/enrichment/detail-applier.js';
 import type { AuctionsService } from '../../src/auctions/auctions.service.js';
@@ -307,9 +310,7 @@ describe('what a collection writes, records and copies (integration)', () => {
       expect(await entriesOf(h, '0001', 'DETAILS')).toHaveLength(1);
     });
 
-    // SC-33 review P2-1: a returned property is a new sale and its earlier payment methods are
-    // cleared, so there is no baseline to diff its new ones against: no change entry (BR-005-22).
-    it('records no payment change for a returned property: the earlier sale’s methods are cleared on its return', async () => {
+    it('records the change a returned property shows against what it had before it left', async () => {
       serve('0001', sfiPage({ methods: ['own'] }));
       await runDay(h, MON, csvList(MON, five()), { env: DAILY });
       // Tuesday 0001 is not on the list; Wednesday it is back, now accepting financing.
@@ -319,12 +320,51 @@ describe('what a collection writes, records and copies (integration)', () => {
 
       const wednesday = await runDay(h, WED, csvList(WED, five()), { env: DAILY });
 
-      expect(wednesday).not.toBeNull();
-      expect(await entriesOf(h, '0001', 'DETAILS')).toEqual([]);
-      expect((await stored(h, '0001'))?.paymentMethods).toEqual(['OWN_RESOURCES', 'FINANCING']);
+      const entries = await entriesOf(h, '0001', 'DETAILS');
+      expect(entries.map((entry) => [entry.type, entry.importRunId.toString()])).toEqual([
+        ['STARTED_FINANCING', wednesday?.id],
+      ]);
       expect((await entriesOf(h, '0001', 'LIST')).map((entry) => entry.type)).toEqual(
         expect.arrayContaining(['NEW', 'BECAME_UNAVAILABLE', 'RETURNED']),
       );
+    });
+
+    // SC-33 review P2-1: a refresh clears the earlier sale's details, and keeps what they were as
+    // an internal baseline (never in a response) that the next collection diffs against.
+    it('diffs against the first baseline after a second refresh, and removes the baseline once collected', async () => {
+      // The refreshes are list applies on their own: nothing is collected in between.
+      const refresh = async (day: string, rows: ReturnType<typeof five>) => {
+        h.clock.set(brasiliaInstant(day, HH(6)));
+        await h.kit.applier.apply({
+          runId: new Types.ObjectId().toHexString(),
+          generatedOn: day,
+          rows: toListRows(normalizeRows(parseCaixaList(csvList(day, rows)).rows)).rows,
+          minRowRatio: 0,
+        });
+      };
+      serve('0001', sfiPage({ methods: ['own'] }));
+      await runDay(h, MON, csvList(MON, five()), { env: DAILY });
+      await refresh(TUE, five().slice(1));
+      await refresh(WED, five()); // refresh 1: it returned
+      await refresh(THU, five().slice(1));
+      await refresh('2026-11-27', five()); // refresh 2: it returned again, still not collected
+
+      const refreshed = await stored(h, '0001');
+      expect(refreshed?.paymentMethods).toBeNull();
+      expect(refreshed?.detailsBaseline).toMatchObject({ paymentMethods: ['OWN_RESOURCES'] }); // the first one, kept
+
+      serve('0001', sfiPage({ methods: ['own', 'financing'] }));
+      const collecting = await runDay(h, '2026-11-30', csvList('2026-11-30', five()), {
+        env: DAILY,
+      });
+
+      const entries = await entriesOf(h, '0001', 'DETAILS');
+      expect(entries.map((entry) => [entry.type, entry.importRunId.toString()])).toEqual([
+        ['STARTED_FINANCING', collecting?.id],
+      ]);
+      const collected = await stored(h, '0001');
+      expect(collected).not.toHaveProperty('detailsBaseline');
+      expect(collected?.paymentMethods).toEqual(['OWN_RESOURCES', 'FINANCING']);
     });
   });
 

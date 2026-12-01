@@ -275,23 +275,37 @@ function updateOps(
         // update (see above); the change marks go with them, so a transition that lands alone is
         // still counted as the change it is.
         filter: { code, 'currentPhase.modality': diff.modalityChange.from },
-        update: {
-          $set: {
-            ...stamp,
-            currentPhase: phase,
-            updatedAt: now,
-            lastChangedRunId: runId,
-            detailsCollectedAt: null,
-            fulfilled: false,
-            currentRoundLabel: null, // #197: the new phase's `phaseDates` is [] already
-            // BR-005-22: the earlier sale's details are unknown, in the search's fields too.
-            paymentMethods: null,
-            expenseRules: null,
-            occupancy: null,
+        update: [
+          {
+            $set: {
+              ...Object.fromEntries(
+                Object.entries({
+                  ...stamp,
+                  currentPhase: phase,
+                  updatedAt: now,
+                  lastChangedRunId: runId,
+                  detailsCollectedAt: null,
+                  fulfilled: false,
+                  currentRoundLabel: null, // #197: the new phase's `phaseDates` is [] already
+                  // BR-005-22: the earlier sale's details are unknown, in the search's fields too,
+                  // and kept as the internal baseline the next collection diffs against.
+                  paymentMethods: null,
+                  expenseRules: null,
+                  occupancy: null,
+                }).map(([field, value]) => [field, { $literal: value }]),
+              ),
+              detailsBaseline: BASELINE,
+              // The phase is appended to what is stored at write time (a pipeline, not a $push).
+              phases: {
+                $concatArrays: [
+                  { $cond: [{ $isArray: '$phases' }, '$phases', []] },
+                  [{ $literal: phase }],
+                ],
+              },
+              rounds: '$$REMOVE',
+            },
           },
-          $push: { phases: phase },
-          $unset: { rounds: '' },
-        },
+        ],
         timestamps: false,
       },
     });
@@ -344,6 +358,38 @@ const MIRROR_RESET = {
   phaseDates: { $literal: [] },
   paymentMethods: { $literal: [] },
   expenseRules: { $literal: [] },
+};
+/**
+ * What the refresh is about to clear, kept for the next collection's diff (BR-005-22): the values
+ * come from the document itself, never from the request. An existing baseline (an earlier refresh
+ * that was never collected) is kept as the older, first one; with nothing known there is nothing
+ * to keep.
+ */
+const known = (field: string) => ({
+  $gt: [{ $size: { $cond: [{ $isArray: `$${field}` }, `$${field}`, []] } }, 0],
+});
+export const BASELINE = {
+  $cond: [
+    { $eq: [{ $type: '$detailsBaseline' }, 'object'] },
+    '$detailsBaseline',
+    {
+      $cond: [
+        {
+          $or: [
+            known('paymentMethods'),
+            known('expenseRules'),
+            { $ne: [{ $ifNull: ['$occupancy', null] }, null] },
+          ],
+        },
+        {
+          paymentMethods: { $cond: [known('paymentMethods'), '$paymentMethods', '$$REMOVE'] },
+          expenseRules: { $cond: [known('expenseRules'), '$expenseRules', '$$REMOVE'] },
+          occupancy: '$occupancy',
+        },
+        '$detailsBaseline',
+      ],
+    },
+  ],
 };
 /** The fields a refresh sets apart from the list's own stamp and fields. */
 const REFRESH_FIELDS = new Set(['detailsCollectedAt', 'fulfilled', 'currentRoundLabel']);
@@ -417,6 +463,7 @@ export function refreshPipeline(
         paymentMethods: whenSame({ $literal: null }, 'paymentMethods'),
         expenseRules: whenSame({ $literal: null }, 'expenseRules'),
         occupancy: whenSame({ $literal: null }, 'occupancy'),
+        detailsBaseline: whenSame(BASELINE, 'detailsBaseline'),
         currentPhase: whenSame(currentPhaseReset, 'currentPhase'),
         phases: whenSame(phasesReset, 'phases'),
       },
