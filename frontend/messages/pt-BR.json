@@ -425,8 +425,10 @@
     "token": {
       "loadingTitle": "Verificando e-mail...",
       "loadingHint": "Aguarde enquanto verificamos seu e-mail.",
-      "successTitle": "E-mail verificado!",
-      "successHint": "Seu e-mail foi verificado com sucesso. Você será redirecionado para o login.",
+      "successTitle": "E-mail confirmado",
+      "successHint": "Pronto: sua conta está confirmada e todos os recursos estão liberados.",
+      "backToPage": "Voltar para onde eu estava",
+      "goToSearch": "Buscar imóveis",
       "errorTitle": "Erro na verificação",
       "errorHint": "O link de verificação pode estar expirado ou ser inválido. Entre na sua conta para solicitar um novo e-mail de verificação.",
       "goToLogin": "Ir para o login"
