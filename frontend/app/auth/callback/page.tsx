@@ -29,7 +29,7 @@ type Stage =
   // the person declined: nothing was stored (BR-010-01)
   | { name: 'declined' }
   // the code lived past its time (60 s to 15 min): start again from Google
-  | { name: 'expired' }
+  | { name: 'expired'; next: string | null }
   | { name: 'error' };
 
 // SPEC-001 BR-001-20: the return from Google carries a one-time `code`, never a session. The page
@@ -287,7 +287,7 @@ function AuthCallbackContent() {
         code={stage.code}
         onSignedIn={signedIn}
         onDeclined={() => setStage({ name: 'declined' })}
-        onExpired={() => setStage({ name: 'expired' })}
+        onExpired={() => setStage({ name: 'expired', next: returnTo.current })}
         onDeactivated={() => router.replace('/login?error=ACCOUNT_DEACTIVATED')}
         onFailed={fail}
       />
@@ -319,7 +319,7 @@ function AuthCallbackContent() {
         description={t('expired.text')}
         focusTitle
       >
-        <GoogleSignInButton variant="contained" label={t('expired.action')} />
+        <GoogleSignInButton variant="contained" label={t('expired.action')} next={stage.next} />
       </ResultScreen>
     );
   }

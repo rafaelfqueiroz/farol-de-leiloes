@@ -293,6 +293,32 @@ describe('AuthCallbackPage', () => {
       expect(env.replace).not.toHaveBeenCalled();
     });
 
+    it('BR-005-03: "Entrar com o Google" after the expiry keeps the page the person came from', async () => {
+      window.sessionStorage.setItem('farol.signInReturn', '/search?city=Rio&page=2');
+      const user = userEvent.setup();
+      await arrive({
+        '/api/auth/google/complete': json({ code: 'INVALID_GOOGLE_CODE', context: {} }, 400),
+      });
+      // reading the kept page cleared it on arrival; the retry must put it back
+      expect(window.sessionStorage.getItem('farol.signInReturn')).toBeNull();
+      await user.click(screen.getByRole('checkbox', { name: TERMS }));
+      await user.click(screen.getByRole('button', { name: 'Aceitar e criar conta' }));
+      await screen.findByRole('heading', { level: 1, name: 'O tempo para aceitar acabou' });
+
+      const original = window.location;
+      Object.defineProperty(window, 'location', {
+        value: { ...original, assign: vi.fn() },
+        writable: true,
+      });
+      try {
+        await user.click(screen.getByRole('button', { name: 'Entrar com o Google' }));
+      } finally {
+        Object.defineProperty(window, 'location', { value: original, writable: true });
+      }
+
+      expect(window.sessionStorage.getItem('farol.signInReturn')).toBe('/search?city=Rio&page=2');
+    });
+
     it('BR-010-01: TERMS_VERSION_OUTDATED says the documents changed, reads the new versions and asks again, creating nothing', async () => {
       const user = userEvent.setup();
       await arrive({
