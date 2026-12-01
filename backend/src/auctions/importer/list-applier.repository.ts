@@ -353,7 +353,11 @@ function updateOps(
   return ops;
 }
 
-/** What a refresh resets in the phase mirror: unknown again, as a phase the list appends. */
+/**
+ * What a refresh resets in the phase mirror: the dates, the payment methods and the expense rules
+ * are `[]` again ("nothing known"; the frontend reads `[]` and absent alike). A phase the LIST
+ * appends (`insertOp`) has `phaseDates: []` and no payment or expense fields at all.
+ */
 const MIRROR_RESET = {
   phaseDates: { $literal: [] },
   paymentMethods: { $literal: [] },
@@ -361,30 +365,27 @@ const MIRROR_RESET = {
 };
 /**
  * What the refresh is about to clear, kept for the next collection's diff (BR-005-22): the values
- * come from the document itself, never from the request. An existing baseline (an earlier refresh
- * that was never collected) is kept as the older, first one; with nothing known there is nothing
- * to keep.
+ * come from the document itself, never from the request. A list is KNOWN when it is an array, a
+ * collected `[]` ("Caixa published none") included, so the collection after a refresh can still
+ * record STARTED_FINANCING against it. An existing baseline (an earlier refresh that was never
+ * collected) is kept as the older, first one; with nothing known there is nothing to keep, and
+ * only the known values are written, so a baseline never holds a `null`.
  */
-const known = (field: string) => ({
-  $gt: [{ $size: { $cond: [{ $isArray: `$${field}` }, `$${field}`, []] } }, 0],
-});
-export const BASELINE = {
+const isKnownList = (field: string) => ({ $isArray: `$${field}` });
+const isKnownOccupancy = { $ne: [{ $ifNull: ['$occupancy', null] }, null] };
+const BASELINE = {
   $cond: [
     { $eq: [{ $type: '$detailsBaseline' }, 'object'] },
     '$detailsBaseline',
     {
       $cond: [
+        { $or: [isKnownList('paymentMethods'), isKnownList('expenseRules'), isKnownOccupancy] },
         {
-          $or: [
-            known('paymentMethods'),
-            known('expenseRules'),
-            { $ne: [{ $ifNull: ['$occupancy', null] }, null] },
-          ],
-        },
-        {
-          paymentMethods: { $cond: [known('paymentMethods'), '$paymentMethods', '$$REMOVE'] },
-          expenseRules: { $cond: [known('expenseRules'), '$expenseRules', '$$REMOVE'] },
-          occupancy: '$occupancy',
+          paymentMethods: {
+            $cond: [isKnownList('paymentMethods'), '$paymentMethods', '$$REMOVE'],
+          },
+          expenseRules: { $cond: [isKnownList('expenseRules'), '$expenseRules', '$$REMOVE'] },
+          occupancy: { $cond: [isKnownOccupancy, '$occupancy', '$$REMOVE'] },
         },
         '$detailsBaseline',
       ],

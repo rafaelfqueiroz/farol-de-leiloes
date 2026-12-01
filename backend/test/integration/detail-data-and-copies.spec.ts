@@ -90,6 +90,16 @@ describe('what a collection writes, records and copies (integration)', () => {
     h.caixa.serveFile(`${SITE}${path}`, { body, contentType });
   /** Five properties, so one may leave the list without the list being refused as truncated. */
   const five = (modality: string = MODALITY.sfi) => properties(5, modality);
+  /** A list apply on its own, with nothing collected: what a refresh of a returned property is. */
+  const refresh = async (day: string, rows: ReturnType<typeof five>) => {
+    h.clock.set(brasiliaInstant(day, HH(6)));
+    await h.kit.applier.apply({
+      runId: new Types.ObjectId().toHexString(),
+      generatedOn: day,
+      rows: toListRows(normalizeRows(parseCaixaList(csvList(day, rows)).rows)).rows,
+      minRowRatio: 0,
+    });
+  };
 
   const sfiPage = (overrides: PageSpec = {}): PageSpec => ({
     sfiDates: SFI_DATES,
@@ -333,15 +343,6 @@ describe('what a collection writes, records and copies (integration)', () => {
     // an internal baseline (never in a response) that the next collection diffs against.
     it('diffs against the first baseline after a second refresh, and removes the baseline once collected', async () => {
       // The refreshes are list applies on their own: nothing is collected in between.
-      const refresh = async (day: string, rows: ReturnType<typeof five>) => {
-        h.clock.set(brasiliaInstant(day, HH(6)));
-        await h.kit.applier.apply({
-          runId: new Types.ObjectId().toHexString(),
-          generatedOn: day,
-          rows: toListRows(normalizeRows(parseCaixaList(csvList(day, rows)).rows)).rows,
-          minRowRatio: 0,
-        });
-      };
       serve('0001', sfiPage({ methods: ['own'] }));
       await runDay(h, MON, csvList(MON, five()), { env: DAILY });
       await refresh(TUE, five().slice(1));
@@ -365,6 +366,30 @@ describe('what a collection writes, records and copies (integration)', () => {
       const collected = await stored(h, '0001');
       expect(collected).not.toHaveProperty('detailsBaseline');
       expect(collected?.paymentMethods).toEqual(['OWN_RESOURCES', 'FINANCING']);
+    });
+
+    it('a collected "none" ([]) is a known value: after a refresh the next collection records STARTED_FINANCING', async () => {
+      serve('0001', sfiPage({ methods: ['own'] }));
+      await runDay(h, MON, csvList(MON, five()), { env: DAILY });
+      // What a collection leaves when Caixa listed no payment method: the collected "none".
+      await h.kit.auctionModel.collection.updateOne(
+        { code: '0001' },
+        { $set: { paymentMethods: [] } },
+      );
+      await refresh(TUE, five().slice(1));
+      await refresh(WED, five()); // it returned: the refresh clears the top level
+
+      const refreshed = await stored(h, '0001');
+      expect(refreshed?.paymentMethods).toBeNull();
+      expect(refreshed?.detailsBaseline).toMatchObject({ paymentMethods: [] });
+
+      serve('0001', sfiPage({ methods: ['financing'] }));
+      const collecting = await runDay(h, THU, csvList(THU, five()), { env: DAILY });
+
+      const entries = await entriesOf(h, '0001', 'DETAILS');
+      expect(entries.map((entry) => [entry.type, entry.importRunId.toString()])).toEqual([
+        ['STARTED_FINANCING', collecting?.id],
+      ]);
     });
   });
 

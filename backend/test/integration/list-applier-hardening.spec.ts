@@ -377,7 +377,7 @@ describe('ListApplier, the review cases (integration)', () => {
         await expectUnknownDates('P2');
       });
 
-      // SC-33 review P3-1: a document with no `currentPhase` must not gain `{}`.
+      // A document with no `currentPhase` must not gain `{}`.
       it.each([
         ['has no currentPhase', {}],
         ['has a null currentPhase', { currentPhase: null }],
@@ -404,7 +404,7 @@ describe('ListApplier, the review cases (integration)', () => {
         expect(doc?.['currentPhase'] ?? null).toBeNull();
       });
 
-      // SC-33 review P3-2: a malformed `phases` must not stop the apply of the whole list.
+      // A malformed `phases` must not stop the apply of the whole list.
       it.each([
         ['a scalar element', ['x']],
         ['not an array', 'x'],
@@ -443,7 +443,7 @@ describe('ListApplier, the review cases (integration)', () => {
         expect((await raw('P1'))?.['listSeenAt']).toEqual(clock.now());
       });
 
-      // SC-33 review P3-3: the drop applies only to the collection that was read.
+      // The drop applies only to the collection that was read (BR-004-19).
       it('keeps the rounds a collection wrote between the read and the write, and still stamps the list', async () => {
         const rows = [online('P2', '100')];
         await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
@@ -496,6 +496,207 @@ describe('ListApplier, the review cases (integration)', () => {
         });
 
         await expectUnknownDates('P1');
+      });
+    });
+
+    // BR-005-22: what a refresh clears is kept as an internal baseline, as the document itself
+    // held it (never from the request), for the next collection's diff. The stored value is
+    // `$isArray`-known (a collected `[]` counts); with nothing known there is no baseline.
+    describe('the baseline of a refresh', () => {
+      const RULES = [{ type: 'Condomínio', description: 'Comprador.' }];
+
+      /** A property that left the list with `details`, then returned: a refresh by the return. */
+      async function returnedWith(code: string, details: Record<string, unknown>) {
+        const rows = [aRow('P1'), online(code, '100')];
+        await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+        await kit.auctionModel.collection.updateOne(
+          { code },
+          { $set: { detailsCollectedAt: START, fulfilled: true, ...details } },
+        );
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+        clock.advance(30 * DAY);
+        await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+        return raw(code);
+      }
+
+      it('keeps the payment methods, the expense rules and the occupancy it clears', async () => {
+        const doc = await returnedWith('B1', {
+          paymentMethods: ['FGTS'],
+          expenseRules: RULES,
+          occupancy: 'OCCUPIED',
+        });
+
+        expect(doc).toMatchObject({
+          paymentMethods: null,
+          expenseRules: null,
+          occupancy: null,
+          detailsBaseline: {
+            paymentMethods: ['FGTS'],
+            expenseRules: RULES,
+            occupancy: 'OCCUPIED',
+          },
+        });
+      });
+
+      it('keeps only the values that were known: no key for an unknown one, occupancy included', async () => {
+        const onlyMethods = await returnedWith('B2', { paymentMethods: ['FGTS'], occupancy: null });
+        expect(onlyMethods?.['detailsBaseline']).toEqual({ paymentMethods: ['FGTS'] });
+
+        const onlyOccupancy = await returnedWith('B3', {
+          paymentMethods: null,
+          expenseRules: null,
+          occupancy: 'UNOCCUPIED',
+        });
+        expect(onlyOccupancy?.['detailsBaseline']).toEqual({ occupancy: 'UNOCCUPIED' });
+
+        const onlyRules = await returnedWith('B4', { expenseRules: RULES });
+        expect(onlyRules?.['detailsBaseline']).toEqual({ expenseRules: RULES });
+      });
+
+      it('keeps a collected "none" ([]) as known, so the next collection can diff against it', async () => {
+        const doc = await returnedWith('B5', { paymentMethods: [], expenseRules: [] });
+
+        expect(doc?.['detailsBaseline']).toEqual({ paymentMethods: [], expenseRules: [] });
+      });
+
+      it.each([
+        ['null values', { paymentMethods: null, expenseRules: null, occupancy: null }],
+        ['absent values', {}],
+      ])('writes no baseline when nothing was known (%s)', async (_name, details) => {
+        const doc = await returnedWith('B6', details);
+
+        expect(doc).not.toHaveProperty('detailsBaseline');
+        expect(doc).toMatchObject({ paymentMethods: null, detailsCollectedAt: null });
+      });
+
+      it('the first baseline wins: an existing one is kept while top-level values are known', async () => {
+        // Hand-seeded: the refresh clears the top level, so a baseline and known values together
+        // only come from older data. The earlier baseline is the one the collection diffs against.
+        const doc = await returnedWith('B7', {
+          paymentMethods: ['FINANCING'],
+          expenseRules: RULES,
+          occupancy: 'OCCUPIED',
+          detailsBaseline: { paymentMethods: ['OWN_RESOURCES'] },
+        });
+
+        expect(doc?.['detailsBaseline']).toEqual({ paymentMethods: ['OWN_RESOURCES'] });
+        expect(doc).toMatchObject({ paymentMethods: null, occupancy: null });
+      });
+
+      it('a second refresh with nothing known in between keeps the first baseline', async () => {
+        await returnedWith('B8', { paymentMethods: ['FGTS'] });
+        // leaves and returns again, still never collected
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+        clock.advance(30 * DAY);
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1'), online('B8', '100')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+
+        expect((await raw('B8'))?.['detailsBaseline']).toEqual({ paymentMethods: ['FGTS'] });
+      });
+
+      it('a modality change stashes the same baseline, in its one atomic write', async () => {
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('B9')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+        await kit.auctionModel.collection.updateOne(
+          { code: 'B9' },
+          {
+            $set: {
+              detailsCollectedAt: START,
+              paymentMethods: ['FGTS'],
+              expenseRules: RULES,
+              occupancy: 'OCCUPIED',
+            },
+          },
+        );
+
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('B9', { modality: PhaseModality.DIRECT_ONLINE_SALES })],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+
+        expect(await raw('B9')).toMatchObject({
+          paymentMethods: null,
+          expenseRules: null,
+          occupancy: null,
+          detailsBaseline: { paymentMethods: ['FGTS'], expenseRules: RULES, occupancy: 'OCCUPIED' },
+        });
+      });
+
+      it('a modality change with nothing known writes no baseline', async () => {
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('B10')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('B10', { modality: PhaseModality.DIRECT_ONLINE_SALES })],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+
+        expect(await raw('B10')).not.toHaveProperty('detailsBaseline');
+      });
+
+      it('a collection that landed since the read is neither cleared nor stashed (guard false)', async () => {
+        const rows = [online('B11', '100')];
+        await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+        await kit.auctionModel.collection.updateOne(
+          { code: 'B11' },
+          { $set: { rounds: staleRounds, detailsCollectedAt: START, paymentMethods: ['FGTS'] } },
+        );
+        clock.advance(30 * DAY); // every round has passed: the next apply refreshes
+        const collectorWrites = new Proxy(kit.auctionModel, {
+          get(target, property) {
+            const value = Reflect.get(target, property, target) as unknown;
+            if (property !== 'bulkWrite') {
+              return typeof value === 'function' ? value.bind(target) : value;
+            }
+            return async (...args: unknown[]) => {
+              await target.collection.updateOne(
+                { code: 'B11' },
+                { $set: { detailsCollectedAt: clock.now(), paymentMethods: ['FINANCING'] } },
+              );
+              return (target.bulkWrite as (...a: unknown[]) => unknown)(...args);
+            };
+          },
+        });
+        const applier = new ListApplier(
+          new ListApplierRepository(collectorWrites as typeof kit.auctionModel),
+          kit.changes,
+          clock,
+        );
+
+        await applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+
+        const doc = await raw('B11');
+        expect(doc).toMatchObject({
+          paymentMethods: ['FINANCING'],
+          detailsCollectedAt: clock.now(),
+        });
+        expect(doc).not.toHaveProperty('detailsBaseline');
       });
     });
 
