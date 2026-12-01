@@ -205,7 +205,7 @@ async function startSession(res: Response): Promise<NextResponse> {
 /**
  * An answer about an account is never stored, by the browser or by anything between (SC-02, SC-15).
  */
-function notStored(response: NextResponse): NextResponse {
+export function notStored(response: NextResponse): NextResponse {
   response.headers.set('Cache-Control', 'no-store');
   return response;
 }

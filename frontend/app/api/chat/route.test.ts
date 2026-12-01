@@ -100,6 +100,57 @@ describe('POST /api/chat', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  // SC-02, SC-15: a signed-in route's answer is never stored, by the browser or by anything between.
+  describe('Cache-Control: no-store on every answer (the signed-in route convention of lib/backend.ts)', () => {
+    it.each([
+      [403, 'PLAN_NOT_ALLOWED'],
+      [403, 'OFFICE_READ_ONLY'],
+      [429, 'TOO_MANY_REQUESTS'],
+    ])("on the backend's %s %s, passed through", async (status, code) => {
+      fetchMock.mockResolvedValueOnce(json({ code, context: {} }, status));
+
+      const response = await chat();
+
+      expect(response.status).toBe(status);
+      expect(response.headers.get('Cache-Control')).toBe('no-store');
+    });
+
+    it('on the search results', async () => {
+      fetchMock
+        .mockResolvedValueOnce(json({ city: 'Natal' }))
+        .mockResolvedValueOnce(json({ items: [], total: 0, page: 1, pageSize: 20 }));
+
+      const response = await chat();
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Cache-Control')).toBe('no-store');
+    });
+
+    it('on the 401 without a session, the foreign-origin 403 and the 502', async () => {
+      const noSession = await POST(
+        new NextRequest('http://localhost:3001/api/chat', {
+          method: 'POST',
+          body: '{}',
+          headers: { 'Sec-Fetch-Site': 'same-origin' },
+        }),
+      );
+      const foreign = await POST(
+        new NextRequest('http://localhost:3001/api/chat', {
+          method: 'POST',
+          body: '{}',
+          headers: { Origin: 'https://attacker.example' },
+        }),
+      );
+      fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'));
+      const unreachable = await chat();
+
+      expect([noSession.status, foreign.status, unreachable.status]).toEqual([401, 403, 502]);
+      for (const response of [noSession, foreign, unreachable]) {
+        expect(response.headers.get('Cache-Control')).toBe('no-store');
+      }
+    });
+  });
+
   it("forwards the caller's validated X-Forwarded-For on both backend calls (SC-04)", async () => {
     fetchMock.mockResolvedValueOnce(json({ city: 'Natal' })).mockResolvedValueOnce(json({}));
 
