@@ -360,12 +360,123 @@ describe('ListApplier, the review cases (integration)', () => {
         expect(forP2[0]?.updateOne?.filter).toEqual({ code: 'P2' });
         const stages = forP2[0]?.updateOne?.update as Record<string, unknown>[];
         expect(Array.isArray(stages)).toBe(true);
-        expect(stages).toContainEqual({ $unset: 'rounds' });
-        const set = stages.find((stage) => '$set' in stage)?.['$set'] as Record<string, unknown>;
+        expect(stages).toHaveLength(1);
+        const set = stages[0]?.['$set'] as Record<string, unknown>;
+        // the drop and every mirror reset are fields of this one stage
         expect(Object.keys(set)).toEqual(
-          expect.arrayContaining(['phases', 'currentPhase.phaseDates', 'currentRoundLabel']),
+          expect.arrayContaining([
+            'rounds',
+            'phases',
+            'currentPhase',
+            'currentRoundLabel',
+            'paymentMethods',
+            'expenseRules',
+            'occupancy',
+          ]),
         );
         await expectUnknownDates('P2');
+      });
+
+      // SC-33 review P3-1: a document with no `currentPhase` must not gain `{}`.
+      it.each([
+        ['has no currentPhase', {}],
+        ['has a null currentPhase', { currentPhase: null }],
+      ])('a property that %s keeps it so', async (_name, extra) => {
+        await kit.auctionModel.collection.insertOne({
+          code: 'M1',
+          available: true,
+          phases: [],
+          rounds: staleRounds,
+          detailsCollectedAt: START,
+          fulfilled: true,
+          ...extra,
+        });
+
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('M1', { modality: null })],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+
+        const doc = await raw('M1');
+        expect(doc).not.toHaveProperty('rounds');
+        expect(doc?.['currentPhase'] ?? null).toBeNull();
+      });
+
+      // SC-33 review P3-2: a malformed `phases` must not stop the apply of the whole list.
+      it.each([
+        ['a scalar element', ['x']],
+        ['not an array', 'x'],
+      ])('a property whose phases are %s does not stop the apply', async (_name, phases) => {
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+        await kit.auctionModel.collection.insertOne({
+          code: 'M2',
+          available: true,
+          phases,
+          // the list's own price, so no price write touches the malformed phases (a separate op)
+          currentPhase: {
+            modality: PhaseModality.SFI_AUCTION,
+            minimumPrice: Types.Decimal128.fromString('150000'),
+          },
+          rounds: staleRounds,
+          detailsCollectedAt: START,
+          fulfilled: true,
+        });
+        clock.advance(DAY);
+
+        await kit.applier.apply({
+          runId: newRun(),
+          rows: [aRow('P1'), aRow('M2')],
+          generatedOn: LIST_DAY,
+          minRowRatio: 0,
+        });
+
+        const doc = await raw('M2');
+        expect(doc).not.toHaveProperty('rounds');
+        expect(doc?.['phases']).toEqual(phases);
+        expect((await raw('P1'))?.['listSeenAt']).toEqual(clock.now());
+      });
+
+      // SC-33 review P3-3: the drop applies only to the collection that was read.
+      it('keeps the rounds a collection wrote between the read and the write, and still stamps the list', async () => {
+        const rows = [online('P2', '100')];
+        await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+        await collectedWithDates('P2');
+        clock.advance(30 * DAY);
+        const fresh = [{ label: 'Venda Online', minimumPrice: null, date: new Date('2099-01-01') }];
+        const collectorWrites = new Proxy(kit.auctionModel, {
+          get(target, property) {
+            const value = Reflect.get(target, property, target) as unknown;
+            if (property !== 'bulkWrite') {
+              return typeof value === 'function' ? value.bind(target) : value;
+            }
+            return async (...args: unknown[]) => {
+              await target.collection.updateOne(
+                { code: 'P2' },
+                { $set: { rounds: fresh, detailsCollectedAt: clock.now(), fulfilled: true } },
+              );
+              return (target.bulkWrite as (...a: unknown[]) => unknown)(...args);
+            };
+          },
+        });
+        const applier = new ListApplier(
+          new ListApplierRepository(collectorWrites as typeof kit.auctionModel),
+          kit.changes,
+          clock,
+        );
+
+        await applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+
+        const doc = await raw('P2');
+        expect(doc?.['rounds']).toEqual(fresh);
+        expect(doc).toMatchObject({ fulfilled: true, detailsCollectedAt: clock.now() });
+        expect(doc?.['listSeenAt']).toEqual(clock.now()); // the list's stamp is unconditional
       });
 
       it('a modality change leaves the new phase with no dates and no current round', async () => {

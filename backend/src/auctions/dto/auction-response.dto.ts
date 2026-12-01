@@ -158,7 +158,7 @@ export class AuctionMatriculaDto {
   @ApiProperty({
     type: Boolean,
     description:
-      'The platform keeps a copy of the matrícula; its download link is issued per request, for platform admins only',
+      'A matrícula is available: the platform’s private copy (its download link is issued per request, for platform admins only) or, for a legacy record, Caixa’s own link',
   })
   available: boolean;
 
@@ -280,7 +280,7 @@ export class AuctionResponseDto {
     isArray: true,
     nullable: true,
     description:
-      'Every sale round, in stored order. Detail fields (rounds, paymentMethods, expenseRules, occupancy) share one convention (BR-005-22): null = unknown, not available yet; [] = collected and Caixa published none (show "Não informado"); else the values. `detailsCollectedAt` null means the details were never collected.',
+      'Every sale round, in stored order; null = none known (rounds not collected yet, or a page that dated none): never an empty list. paymentMethods and expenseRules share one convention (BR-005-22): null = unknown (details not collected yet); [] = collected and Caixa published none (show "Não informado"); else the values. occupancy is the value or null = unknown. `detailsCollectedAt` null means the details were never collected (or were dropped for a new collection).',
   })
   rounds: AuctionRoundDto[] | null;
 

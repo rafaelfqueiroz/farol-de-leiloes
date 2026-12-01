@@ -68,6 +68,7 @@ export class ListApplierRepository {
           previousRound: listRound === null ? null : roundBefore(rounds, listRound),
           phaseCount: doc.phases?.length ?? 0,
           detailsCollected: doc.detailsCollectedAt != null,
+          detailsCollectedAt: doc.detailsCollectedAt ?? null,
           staleRounds: roundsAreStale(doc.rounds, now),
         };
         return [doc.code, state];
@@ -248,12 +249,13 @@ function updateOps(
   if (diff.refreshDetails && !diff.modalityChange) {
     set.detailsCollectedAt = null;
     set.fulfilled = false;
-    // #197, BR-004-15: the dates and the round label mirrored from the dropped rounds are unknown
-    // again with them ([] / null, as a phase the list appends), or the public view would show
-    // past dates until the next collection. The drop and every mirror reset are ONE update (a
-    // pipeline), so no partial failure leaves a stale mirror that the retry would not repair.
+    // #197, BR-004-15, BR-005-22: the dates, the round label and the details of the earlier sale
+    // are unknown again with the rounds ([] / null), or the page and the search would show them
+    // as current. The drop and every reset are ONE update (a pipeline), so no partial failure
+    // leaves a stale mirror the retry would not repair; it applies to the collection that was
+    // read only (a collection written since is kept, the list's own stamp and fields are not).
     set.currentRoundLabel = null;
-    update = refreshPipeline(set);
+    update = refreshPipeline(set, diff.detailsCollectedAt);
   }
   const ops: AnyBulkWriteOperation<AuctionEntity>[] = [
     { updateOne: { filter: { code }, update, timestamps: false } },
@@ -282,6 +284,10 @@ function updateOps(
             detailsCollectedAt: null,
             fulfilled: false,
             currentRoundLabel: null, // #197: the new phase's `phaseDates` is [] already
+            // BR-005-22: the earlier sale's details are unknown, in the search's fields too.
+            paymentMethods: null,
+            expenseRules: null,
+            occupancy: null,
           },
           $push: { phases: phase },
           $unset: { rounds: '' },
@@ -333,38 +339,96 @@ function updateOps(
   return ops;
 }
 
-/** The list fields of an update as stored (money as Decimal128, AR-17). */
+/** What a refresh resets in the phase mirror: unknown again, as a phase the list appends. */
+const MIRROR_RESET = {
+  phaseDates: { $literal: [] },
+  paymentMethods: { $literal: [] },
+  expenseRules: { $literal: [] },
+};
+/** The fields a refresh sets apart from the list's own stamp and fields. */
+const REFRESH_FIELDS = new Set(['detailsCollectedAt', 'fulfilled', 'currentRoundLabel']);
+
 /**
- * SC-10: every value is server-built and wrapped in `$literal`, so nothing is read as an
- * expression or a field path. `phases` is rebuilt from its own current value inside the update:
- * the last entry's `phaseDates` becomes [] (no index read earlier, so a phase appended meanwhile
- * cannot be missed), and `currentPhase.phaseDates` is reset when there is a current phase.
+ * SC-10: every value is server-built, and the values of `set` are wrapped in `$literal`, so
+ * nothing is read as an expression or a field path. They must already be stored BSON types
+ * (Decimal128, ObjectId, Date, string, plain object): a pipeline is not cast by Mongoose
+ * (see `fieldWrites`).
+ *
+ * The list's stamp and fields are written unconditionally. The drop (`rounds`, the collection
+ * date, `fulfilled`, the round label, the mirror in `currentPhase` and in the last of `phases`,
+ * the earlier sale's payment methods, expense rules and occupancy) applies only while
+ * `detailsCollectedAt` still holds `read`, the value the diff was made from: a collection that
+ * landed since is not discarded (BR-004-19). `phases` and `currentPhase` are rebuilt from their
+ * own current value, so a phase appended meanwhile is not missed, and a missing or malformed one
+ * is left as it is, never turned into `{}` or an error that would stop the whole apply.
+ * Photos, documents and their versions are not touched.
  */
-function refreshPipeline(set: Record<string, unknown>): Record<string, unknown>[] {
-  const literals = Object.fromEntries(
-    Object.entries(set).map(([field, value]) => [field, { $literal: value }]),
-  );
-  const phases = { $ifNull: ['$phases', []] };
-  const lastReset = {
-    $concatArrays: [
-      { $slice: [phases, { $subtract: [{ $size: phases }, 1] }] },
-      [{ $mergeObjects: [{ $arrayElemAt: [phases, -1] }, { phaseDates: { $literal: [] } }] }],
+export function refreshPipeline(
+  set: Record<string, unknown>,
+  read: Date | null,
+): Record<string, unknown>[] {
+  const same = { $eq: [{ $ifNull: ['$detailsCollectedAt', null] }, { $literal: read }] };
+  const whenSame = (reset: unknown, field: string) => ({ $cond: [same, reset, `$${field}`] });
+  const last = { $arrayElemAt: ['$phases', -1] };
+  const phasesReset = {
+    $cond: [
+      { $isArray: '$phases' },
+      {
+        $cond: [
+          { $gt: [{ $size: '$phases' }, 0] },
+          {
+            $concatArrays: [
+              { $slice: ['$phases', { $subtract: [{ $size: '$phases' }, 1] }] },
+              [
+                {
+                  $cond: [
+                    { $eq: [{ $type: last }, 'object'] },
+                    { $mergeObjects: [last, MIRROR_RESET] },
+                    last,
+                  ],
+                },
+              ],
+            ],
+          },
+          '$phases',
+        ],
+      },
+      '$phases',
     ],
   };
+  const currentPhaseReset = {
+    $cond: [
+      { $eq: [{ $type: '$currentPhase' }, 'object'] },
+      { $mergeObjects: ['$currentPhase', MIRROR_RESET] },
+      '$currentPhase',
+    ],
+  };
+  const stages: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(set)) {
+    stages[field] = REFRESH_FIELDS.has(field)
+      ? whenSame({ $literal: value }, field)
+      : { $literal: value };
+  }
   return [
     {
       $set: {
-        ...literals,
-        phases: { $cond: [{ $gt: [{ $size: phases }, 0] }, lastReset, '$phases'] },
-        'currentPhase.phaseDates': {
-          $cond: [{ $eq: [{ $type: '$currentPhase' }, 'object'] }, { $literal: [] }, '$$REMOVE'],
-        },
+        ...stages,
+        rounds: whenSame('$$REMOVE', 'rounds'),
+        paymentMethods: whenSame({ $literal: null }, 'paymentMethods'),
+        expenseRules: whenSame({ $literal: null }, 'expenseRules'),
+        occupancy: whenSame({ $literal: null }, 'occupancy'),
+        currentPhase: whenSame(currentPhaseReset, 'currentPhase'),
+        phases: whenSame(phasesReset, 'phases'),
       },
     },
-    { $unset: 'rounds' },
   ];
 }
 
+/**
+ * The list fields of an update as stored (money as Decimal128, AR-17). A refresh writes them
+ * through a pipeline, which Mongoose does not cast: every value here must already be the stored
+ * BSON type (no date string, no number for money).
+ */
 function fieldWrites(fields: Partial<ListFields>): Record<string, unknown> {
   const writes: Record<string, unknown> = {};
   if (fields.title !== undefined) writes.title = fields.title;

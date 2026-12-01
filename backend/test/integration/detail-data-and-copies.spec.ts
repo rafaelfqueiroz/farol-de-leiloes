@@ -161,20 +161,20 @@ describe('what a collection writes, records and copies (integration)', () => {
       expect(await entriesOf(h, '0001', 'DETAILS')).toEqual([]);
     });
 
-    it('leaves unknown what the page does not say: no payment methods, no occupancy, no default', async () => {
+    it('answers "collected, none" for what the page does not say: no payment methods ([]), no occupancy (null), no default', async () => {
       serve('0001', sfiPage({ methods: null, occupancy: undefined }));
 
       await runDay(h, MON, csvList(MON, five()));
 
       const property = await stored(h, '0001');
-      expect(property?.paymentMethods).toBeUndefined();
+      expect(property?.paymentMethods).toEqual([]); // BR-005-22: collected, Caixa published none
       expect(property?.occupancy).toBeNull();
       expect(property?.fulfilled).toBe(true);
       // And so no change entry: the first collection of a property is not a change (BR-004-15).
       expect(await entriesOf(h, '0001', 'DETAILS')).toEqual([]);
     });
 
-    it('keeps a known value when a later page does not state it', async () => {
+    it('keeps the occupancy, the rounds and the dates a later page does not state, and says no payment methods now (SC-33 review P2-1)', async () => {
       serve('0001', sfiPage());
       await runDay(h, MON, csvList(MON, five()), { env: DAILY });
       serve(
@@ -191,7 +191,7 @@ describe('what a collection writes, records and copies (integration)', () => {
       await runDay(h, TUE, csvList(TUE, five()), { env: DAILY });
 
       const property = await stored(h, '0001');
-      expect(property?.paymentMethods).toEqual(['OWN_RESOURCES', 'FGTS']);
+      expect(property?.paymentMethods).toEqual([]); // the page lists none now: not the old value
       expect(property?.occupancy).toBe('UNOCCUPIED');
       expect(property?.rounds).toHaveLength(2); // a modality that needs dates and a page without: unchanged
       expect(await entriesOf(h, '0001', 'DETAILS')).toEqual([]);
@@ -307,7 +307,9 @@ describe('what a collection writes, records and copies (integration)', () => {
       expect(await entriesOf(h, '0001', 'DETAILS')).toHaveLength(1);
     });
 
-    it('records the change a returned property shows against what it had before it left', async () => {
+    // SC-33 review P2-1: a returned property is a new sale and its earlier payment methods are
+    // cleared, so there is no baseline to diff its new ones against: no change entry (BR-005-22).
+    it('records no payment change for a returned property: the earlier sale’s methods are cleared on its return', async () => {
       serve('0001', sfiPage({ methods: ['own'] }));
       await runDay(h, MON, csvList(MON, five()), { env: DAILY });
       // Tuesday 0001 is not on the list; Wednesday it is back, now accepting financing.
@@ -317,10 +319,9 @@ describe('what a collection writes, records and copies (integration)', () => {
 
       const wednesday = await runDay(h, WED, csvList(WED, five()), { env: DAILY });
 
-      const entries = await entriesOf(h, '0001', 'DETAILS');
-      expect(entries.map((entry) => [entry.type, entry.importRunId.toString()])).toEqual([
-        ['STARTED_FINANCING', wednesday?.id],
-      ]);
+      expect(wednesday).not.toBeNull();
+      expect(await entriesOf(h, '0001', 'DETAILS')).toEqual([]);
+      expect((await stored(h, '0001'))?.paymentMethods).toEqual(['OWN_RESOURCES', 'FINANCING']);
       expect((await entriesOf(h, '0001', 'LIST')).map((entry) => entry.type)).toEqual(
         expect.arrayContaining(['NEW', 'BECAME_UNAVAILABLE', 'RETURNED']),
       );

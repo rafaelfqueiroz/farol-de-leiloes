@@ -20,7 +20,9 @@ import request from 'supertest';
 import { brasiliaInstant } from '../../src/auctions/domain/import-schedule.js';
 import { AuctionsModule } from '../../src/auctions/auctions.module.js';
 import { AuctionEntity } from '../../src/auctions/schemas/auction.schema.js';
-import { createAuthTestApp, type AuthTestApp } from '../support/auth-test-app.js';
+import { UserEntity } from '../../src/users/schemas/user.schema.js';
+import { FavoritesModule } from '../../src/favorites/favorites.module.js';
+import { AUTH_TEST_START, createAuthTestApp, type AuthTestApp } from '../support/auth-test-app.js';
 import { useTestDatabase } from '../support/test-database.js';
 
 const D = '2026-03-10';
@@ -148,7 +150,7 @@ describe('GET /api/auctions/:code: SPEC-005 the property page (integration)', ()
   const open = (code: string) => request(server()).get(`/api/auctions/${code}`);
 
   beforeAll(async () => {
-    harness = await createAuthTestApp(db, [AuctionsModule], {
+    harness = await createAuthTestApp(db, [AuctionsModule, FavoritesModule], {
       IMPORT_ENABLED: 'false',
       SCRAPER_ENABLED: 'false',
       REMINDERS_ENABLED: 'false',
@@ -216,6 +218,38 @@ describe('GET /api/auctions/:code: SPEC-005 the property page (integration)', ()
     expect(text).not.toContain('private/');
     expect(text).not.toContain('storageKey');
     expect(text).not.toContain('caixa.example.test/matricula');
+  });
+
+  // SC-33 review P3-5: the same DTO leaves through the search and the favorites.
+  it('carries no private URL, storage key or signed link in the search list or the favorites', async () => {
+    harness.clock.set(AUTH_TEST_START); // the session must outlive the real clock (createAuthTestApp)
+    const registered = await request(server())
+      .post('/api/auth/register')
+      .send({
+        email: 'ana-pagina@example.test',
+        password: 'correct horse',
+        name: 'Ana Teste',
+        acceptTerms: true,
+      })
+      .expect(201);
+    harness.clock.set(NOW);
+    const users = harness.moduleRef.get<Model<unknown>>(getModelToken(UserEntity.name), {
+      strict: false,
+    });
+    await users.updateOne({ email: 'ana-pagina@example.test' }, { $set: { emailVerified: true } });
+    const token = `Bearer ${registered.body.accessToken as string}`;
+    await request(server()).post('/api/favorites').set('Authorization', token).send({ code: 'P1' });
+
+    const search = await request(server()).get('/api/auctions?state=RN&pageSize=100').expect(200);
+    const favorites = await request(server()).get('/api/favorites').set('Authorization', token);
+
+    for (const { text } of [search, favorites]) {
+      expect(text).toContain('"P1"');
+      expect(text).not.toContain('private/');
+      expect(text).not.toContain('storageKey');
+      expect(text).not.toContain('X-Amz-');
+      expect(text).not.toContain('caixa.example.test/matricula');
+    }
   });
 
   it('answers AUCTION_NOT_FOUND for an unknown code (BR-005-24)', async () => {

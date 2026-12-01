@@ -519,15 +519,22 @@ describe('the public view after the detail collection (integration)', () => {
         expect(phase?.paymentMethods).toEqual(['OWN_RESOURCES', 'FINANCING']);
       }
 
-      // A page with no payment section at all wipes nothing.
+      // SC-33 review P2-1, BR-005-22: a page with no payment and no expense section says Caixa
+      // published none now: the old values are not kept as current (the dates are, BR-004-15).
       h.caixa.serveDetailPage(pageUrl(CODE), noDates(null));
       await runDay(h, '2026-11-25', csvList('2026-11-25', [sfi()]), { env: DAILY });
 
       for (const phase of await phases()) {
         expect(phase?.phaseDates).toEqual(dates);
-        expect(phase?.paymentMethods).toEqual(['OWN_RESOURCES', 'FINANCING']);
-        expect(phase?.expenseRules).toEqual(rules);
+        expect(phase?.paymentMethods).toEqual([]);
+        expect(phase?.expenseRules).toEqual([]);
       }
+      expect(await view()).toMatchObject({
+        paymentMethods: [],
+        expenseRules: [],
+        occupancy: null,
+        detailsCollectedAt: expect.any(Date),
+      });
     });
   });
   describe('the rounds dropped for a new collection (#197, BR-004-15, BR-005-22)', () => {

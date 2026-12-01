@@ -89,8 +89,11 @@ export class DetailApplier {
     } else if (clock.label !== undefined) {
       write.currentRoundLabel = clock.label; // the rounds stay as stored: the move still counts
     }
-    if (page.paymentMethods !== null) write.paymentMethods = page.paymentMethods;
-    if (page.expenseRules !== null) write.expenseRules = page.expenseRules;
+    // BR-005-22, SC-33 review: a collected page without these sections says Caixa published none
+    // NOW: the "collected, none" form ([]), never the earlier collection's value. (Rounds, dates
+    // and occupancy stay as they are when the page does not state them, BR-004-15.)
+    write.paymentMethods = page.paymentMethods ?? [];
+    write.expenseRules = page.expenseRules ?? [];
     if (copies.photos !== undefined) write.photos = copies.photos;
     if (copies.edital !== undefined) write.edital = copies.edital;
     if (copies.matricula !== undefined) write.matricula = copies.matricula;

@@ -78,6 +78,9 @@ describe('DetailApplier', () => {
           newVersions: [],
           touch: true,
           description: 'Sala e cozinha.',
+          // BR-005-22: a page without the sections says Caixa published none
+          paymentMethods: [],
+          expenseRules: [],
         },
       },
     ]);
