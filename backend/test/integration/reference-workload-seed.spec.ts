@@ -150,6 +150,20 @@ describe('BR-003-08: seedReferenceWorkload', () => {
     expect(await connection.collection('consents').countDocuments()).toBe(6);
   });
 
+  it('SC-18, TS-27: re-seeding with another seed leaves no stale detail fields on pending auctions', async () => {
+    await seedReferenceWorkload({ ...options, seed: 4 });
+    const pending = await connection
+      .collection('auctions')
+      .find({ detailsCollectedAt: null })
+      .toArray();
+    expect(pending.length).toBeGreaterThan(0);
+    for (const auction of pending) {
+      for (const key of ['paymentMethods', 'rounds', 'photos', 'matricula']) {
+        expect(auction, `${String(auction.code)} ${key}`).not.toHaveProperty(key);
+      }
+    }
+  });
+
   it('refuses a host it was not told is a test database (DV-19)', async () => {
     await expect(seedReferenceWorkload({ ...options, allowHosts: [] })).rejects.toThrow(
       'Refusing to seed',
