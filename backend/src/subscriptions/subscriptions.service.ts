@@ -270,9 +270,10 @@ export class SubscriptionsService {
    * AFTER this event, and is done (`covered`). The holder's write releases the lease atomically
    * and reports whether such a request arrived; if so it syncs again (at most MAX_RESYNC_LOOPS
    * times, then WEBHOOK_BUSY). A request that arrives after the release matches nothing, and its
-   * sender takes the lease itself. So a burst is coalesced into reads that all happen after the
-   * last event, with no delayed 503; only a lease that stays taken through MAX_ACQUIRE_ATTEMPTS
-   * answers WEBHOOK_BUSY.
+   * sender takes the lease itself. So a burst is normally coalesced into reads that all happen
+   * after the last event, with no delayed 503. WEBHOOK_BUSY has two bounds: a lease that stays
+   * taken through MAX_ACQUIRE_ATTEMPTS, and a holder still marked after MAX_RESYNC_LOOPS reads.
+   * The latter's record may be behind the events it covered until its own event is redelivered.
    *
    * `hintRef` is where the checkout event says our record is. It only helps to find the record;
    * the state written is always the provider's snapshot, read inside the lease.
