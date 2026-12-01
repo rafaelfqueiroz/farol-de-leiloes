@@ -24,7 +24,7 @@ export const UPCOMING_LIMIT = 20;
 /**
  * How long the public list is reused, by the injected Clock. The banner is requested on page
  * loads by every visitor; the data changes a few times a month. Create and delete drop the
- * cache at once, so an admin sees their change immediately.
+ * cache and the read under way at once, so an admin sees their change immediately.
  */
 export const UPCOMING_CACHE_TTL_MS = 30_000;
 
@@ -39,6 +39,10 @@ export interface CreateMaintenanceInput {
 export class MaintenanceService {
   private readonly logger = new Logger(MaintenanceService.name);
   private cache: { loadedAt: number; records: MaintenanceRecord[] } | null = null;
+  /** The read under way: every caller who misses the cache meanwhile shares it. */
+  private loading: Promise<MaintenanceRecord[]> | null = null;
+  /** Counts the changes made here: what was read before the latest one is stale. */
+  private generation = 0;
 
   constructor(
     private readonly store: MaintenanceStore,
@@ -67,7 +71,7 @@ export class MaintenanceService {
       announcedAt: now,
       createdBy: adminId,
     });
-    this.cache = null;
+    this.invalidate();
     // AR-46 / SC-15: the window id only. The operator is the request's hashed `userHash` in the
     // log context, never a raw account id inside the message; the text is not logged either.
     this.logger.log(`Maintenance window ${record.id} announced`);
@@ -90,16 +94,41 @@ export class MaintenanceService {
     ) {
       return cached.records.filter((record) => isUpcomingOrInProgress(record, now));
     }
-    const records = await this.store.findUpcoming(upcomingBounds(now), UPCOMING_LIMIT);
-    this.cache = { loadedAt: now.getTime(), records };
-    return records;
+    return this.loading ?? this.read(now);
+  }
+
+  /**
+   * One read for all concurrent misses: the banner is on every page view, so a slow database must
+   * not get a query per visitor. A failed read is not kept.
+   */
+  private read(now: Date): Promise<MaintenanceRecord[]> {
+    const generation = this.generation;
+    const loading: Promise<MaintenanceRecord[]> = this.store
+      .findUpcoming(upcomingBounds(now), UPCOMING_LIMIT)
+      .then((records) => {
+        // the windows changed while this was read: it answers who asked before, and no one else
+        if (generation === this.generation) this.cache = { loadedAt: now.getTime(), records };
+        return records;
+      })
+      .finally(() => {
+        if (this.loading === loading) this.loading = null;
+      });
+    this.loading = loading;
+    return loading;
+  }
+
+  /** A window was created or removed: nothing read before is cached or joined from now on. */
+  private invalidate(): void {
+    this.generation += 1;
+    this.cache = null;
+    this.loading = null;
   }
 
   /** Only a window that has not started can be removed; once started it is part of the record. */
   async remove(id: string): Promise<void> {
     const deleted = await this.store.deleteNotStarted(id, this.clock.now());
     if (deleted) {
-      this.cache = null;
+      this.invalidate();
       this.logger.log(`Maintenance window ${id} removed before it started`);
       return;
     }

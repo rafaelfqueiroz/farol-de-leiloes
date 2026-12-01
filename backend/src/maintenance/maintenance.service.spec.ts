@@ -190,6 +190,94 @@ describe('MaintenanceService', () => {
     });
   });
 
+  // BR-003-03: the public read is on every page view, so a slow database must not get one query
+  // per visitor
+  describe('upcoming: concurrent misses', () => {
+    it('share one read of the store', async () => {
+      await service.create(window(72), ADMIN_ID);
+      const held = store.holdNextUpcoming();
+
+      const first = service.upcoming();
+      const second = service.upcoming();
+      held.release();
+
+      expect(await first).toHaveLength(1);
+      expect(await second).toEqual(await first);
+      expect(store.upcomingReads).toBe(1);
+    });
+
+    it('share a failed read, which is not kept: the next caller reads again', async () => {
+      const held = store.holdNextUpcoming();
+      const first = service.upcoming();
+      const second = service.upcoming();
+      held.fail(new Error('database away'));
+
+      await expect(first).rejects.toThrow('database away');
+      await expect(second).rejects.toThrow('database away');
+      expect(store.upcomingReads).toBe(1);
+
+      await expect(service.upcoming()).resolves.toEqual([]);
+      expect(store.upcomingReads).toBe(2);
+    });
+  });
+
+  // BR-003-03: a read that was under way when the windows changed is stale
+  describe('upcoming: a change while a read is under way', () => {
+    it('does not put a removed window back in the cache', async () => {
+      const created = await service.create(window(72), ADMIN_ID);
+      const held = store.holdNextUpcoming();
+      const stale = service.upcoming();
+      await service.remove(created.id);
+      held.release();
+      await stale;
+
+      expect(await service.upcoming()).toEqual([]);
+    });
+
+    it('does not hide a new window behind what was read before it', async () => {
+      const held = store.holdNextUpcoming();
+      const stale = service.upcoming();
+      await service.create(window(72), ADMIN_ID);
+      const after = service.upcoming();
+      held.release();
+      await stale;
+
+      expect(await after).toHaveLength(1);
+      expect(await service.upcoming()).toHaveLength(1);
+    });
+
+    it('does not let a caller who came after the change join the stale read', async () => {
+      const created = await service.create(window(72), ADMIN_ID);
+      const held = store.holdNextUpcoming();
+      const stale = service.upcoming();
+      await service.remove(created.id);
+
+      const after = service.upcoming();
+      held.release();
+
+      expect(await after).toEqual([]);
+      expect(await stale).toHaveLength(1); // asked before the removal
+    });
+
+    it('keeps the newer read shared when the stale one ends first', async () => {
+      const created = await service.create(window(72), ADMIN_ID);
+      const older = store.holdNextUpcoming();
+      const stale = service.upcoming();
+      await service.remove(created.id);
+      const newer = store.holdNextUpcoming();
+      const fresh = service.upcoming();
+      older.release();
+      await stale;
+
+      const joined = service.upcoming();
+      newer.release();
+
+      expect(await joined).toEqual([]);
+      expect(await fresh).toEqual([]);
+      expect(store.upcomingReads).toBe(2);
+    });
+  });
+
   describe('remove', () => {
     it('removes a window that has not started', async () => {
       const created = await service.create(window(72), ADMIN_ID);
