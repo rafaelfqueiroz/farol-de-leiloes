@@ -235,7 +235,7 @@ function updateOps(
   now: Date,
 ): AnyBulkWriteOperation<AuctionEntity>[] {
   const set: Record<string, unknown> = { ...stamp, ...fieldWrites(diff.fields) };
-  const unguarded: Record<string, unknown> = { $set: set };
+  let update: Record<string, unknown> | Record<string, unknown>[] = { $set: set };
 
   if (diff.changed) {
     set.updatedAt = now;
@@ -248,26 +248,16 @@ function updateOps(
   if (diff.refreshDetails && !diff.modalityChange) {
     set.detailsCollectedAt = null;
     set.fulfilled = false;
-    unguarded.$unset = { rounds: '' };
     // #197, BR-004-15: the dates and the round label mirrored from the dropped rounds are unknown
     // again with them ([] / null, as a phase the list appends), or the public view would show
-    // past dates until the next collection. `currentPhase` goes in this same write; the last
-    // entry of `phases` follows in a second write guarded by the phase count that was read.
+    // past dates until the next collection. The drop and every mirror reset are ONE update (a
+    // pipeline), so no partial failure leaves a stale mirror that the retry would not repair.
     set.currentRoundLabel = null;
-    if (diff.phaseCount > 0) set['currentPhase.phaseDates'] = [];
+    update = refreshPipeline(set);
   }
   const ops: AnyBulkWriteOperation<AuctionEntity>[] = [
-    { updateOne: { filter: { code }, update: unguarded, timestamps: false } },
+    { updateOne: { filter: { code }, update, timestamps: false } },
   ];
-  if (diff.refreshDetails && !diff.modalityChange && diff.phaseCount > 0) {
-    ops.push({
-      updateOne: {
-        filter: { code, phases: serverOperators({ $size: diff.phaseCount }) },
-        update: { $set: { [`phases.${diff.phaseCount - 1}.phaseDates`]: [] } },
-        timestamps: false,
-      },
-    });
-  }
 
   if (diff.modalityChange) {
     const phase = toStoredPhase({
@@ -344,6 +334,37 @@ function updateOps(
 }
 
 /** The list fields of an update as stored (money as Decimal128, AR-17). */
+/**
+ * SC-10: every value is server-built and wrapped in `$literal`, so nothing is read as an
+ * expression or a field path. `phases` is rebuilt from its own current value inside the update:
+ * the last entry's `phaseDates` becomes [] (no index read earlier, so a phase appended meanwhile
+ * cannot be missed), and `currentPhase.phaseDates` is reset when there is a current phase.
+ */
+function refreshPipeline(set: Record<string, unknown>): Record<string, unknown>[] {
+  const literals = Object.fromEntries(
+    Object.entries(set).map(([field, value]) => [field, { $literal: value }]),
+  );
+  const phases = { $ifNull: ['$phases', []] };
+  const lastReset = {
+    $concatArrays: [
+      { $slice: [phases, { $subtract: [{ $size: phases }, 1] }] },
+      [{ $mergeObjects: [{ $arrayElemAt: [phases, -1] }, { phaseDates: { $literal: [] } }] }],
+    ],
+  };
+  return [
+    {
+      $set: {
+        ...literals,
+        phases: { $cond: [{ $gt: [{ $size: phases }, 0] }, lastReset, '$phases'] },
+        'currentPhase.phaseDates': {
+          $cond: [{ $eq: [{ $type: '$currentPhase' }, 'object'] }, { $literal: [] }, '$$REMOVE'],
+        },
+      },
+    },
+    { $unset: 'rounds' },
+  ];
+}
+
 function fieldWrites(fields: Partial<ListFields>): Record<string, unknown> {
   const writes: Record<string, unknown> = {};
   if (fields.title !== undefined) writes.title = fields.title;

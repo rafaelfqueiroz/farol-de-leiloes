@@ -327,6 +327,47 @@ describe('ListApplier, the review cases (integration)', () => {
         await expectUnknownDates('P2');
       });
 
+      it('drops the rounds and resets every mirror in ONE update, with the filter unchanged', async () => {
+        const rows = [online('P2', '100')];
+        await kit.applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+        await collectedWithDates('P2');
+        clock.advance(30 * DAY);
+        const written: { updateOne?: { filter?: unknown; update?: unknown } }[] = [];
+        const recording = new Proxy(kit.auctionModel, {
+          get(target, property) {
+            const value = Reflect.get(target, property, target) as unknown;
+            if (property !== 'bulkWrite') {
+              return typeof value === 'function' ? value.bind(target) : value;
+            }
+            return (ops: typeof written, ...rest: unknown[]) => {
+              written.push(...ops);
+              return (target.bulkWrite as (...args: unknown[]) => unknown)(ops, ...rest);
+            };
+          },
+        });
+        const applier = new ListApplier(
+          new ListApplierRepository(recording as typeof kit.auctionModel),
+          kit.changes,
+          clock,
+        );
+
+        await applier.apply({ runId: newRun(), rows, generatedOn: LIST_DAY, minRowRatio: 0 });
+
+        const forP2 = written.filter(
+          (op) => (op.updateOne?.filter as { code?: string } | undefined)?.code === 'P2',
+        );
+        expect(forP2).toHaveLength(1); // one operation: the drop and the mirror reset together
+        expect(forP2[0]?.updateOne?.filter).toEqual({ code: 'P2' });
+        const stages = forP2[0]?.updateOne?.update as Record<string, unknown>[];
+        expect(Array.isArray(stages)).toBe(true);
+        expect(stages).toContainEqual({ $unset: 'rounds' });
+        const set = stages.find((stage) => '$set' in stage)?.['$set'] as Record<string, unknown>;
+        expect(Object.keys(set)).toEqual(
+          expect.arrayContaining(['phases', 'currentPhase.phaseDates', 'currentRoundLabel']),
+        );
+        await expectUnknownDates('P2');
+      });
+
       it('a modality change leaves the new phase with no dates and no current round', async () => {
         await kit.applier.apply({
           runId: newRun(),
