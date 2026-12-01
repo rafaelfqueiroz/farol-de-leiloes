@@ -8,34 +8,25 @@ import { AuctionEntity, AuctionDocument } from './schemas/auction.schema.js';
 import { Auction, AuctionRecord } from './interfaces/auction.interface.js';
 import { toAuction } from './auction.mapper.js';
 import { activeAuctionFilter } from './utils/auction-filters.js';
+import { buildSearch, type QueryFilters } from './utils/auction-search.js';
 import schedulerConfig, { SchedulerConfig } from '../config/scheduler.config.js';
 import { DomainError } from '../common/errors/domain-error.js';
-import { decimalFilter, serverOperators } from '../common/mongo/query-safety.js';
+import { serverOperators } from '../common/mongo/query-safety.js';
 import { Clock } from '../common/clock/clock.js';
-import type { Decimal } from '../common/money/money.js';
-import {
-  type PageRequest,
-  type Paginated,
-  paginated,
-  skipOf,
-} from '../common/pagination/paginated.js';
+import { type PageRequest, type Paginated, paginated } from '../common/pagination/paginated.js';
 
-export interface QueryFilters {
-  state?: string;
-  city?: string | string[];
-  neighborhood?: string | string[];
-  modality?: string | string[];
-  /** Bounds of the current phase's minimum price, in reais (AR-17). */
-  minPrice?: Decimal;
-  maxPrice?: Decimal;
-}
+export type { QueryFilters };
 
-const NEIGHBORHOODS_CACHE_PREFIX = 'neighborhoods';
+const OPTIONS_CACHE_PREFIX = 'options';
+
+/** pt-BR order for a list a person reads (accents and case do not split a letter). */
+const byPortuguese = (a: string, b: string) => a.localeCompare(b, 'pt-BR');
 
 @Injectable()
 export class AuctionsService {
   private readonly logger = new Logger(AuctionsService.name);
   private readonly cacheEnabled: boolean;
+  private cacheGeneration = 0;
 
   constructor(
     @InjectModel(AuctionEntity.name) private readonly auctionRepository: Model<AuctionDocument>,
@@ -47,67 +38,28 @@ export class AuctionsService {
     this.cacheEnabled = config?.cache.neighborhoodsEnabled ?? false;
   }
 
-  /** AR-35: one page of the matching active auctions, newest update first. */
+  /**
+   * SPEC-005 BR-005-06..15, AR-35: one page of the active properties that match every filter, in
+   * the order asked (`date_asc` by default), with the total. The current price, the discount and
+   * the current round's date are computed in the database at the clock's now (utils/auction-search.ts).
+   */
   async query(filters: QueryFilters, page: PageRequest): Promise<Paginated<Auction>> {
-    // BR-004-16: active = available and not past its last round, evaluated now (the one predicate).
-    const query: Record<string, unknown> = activeAuctionFilter(this.clock.now()); // AR-24
+    const now = this.clock.now(); // AR-24: one instant for the filter, the sort and the mapping
+    // SC-10: aggregation stages are not sanitized by Mongoose, so the builder checks every value
+    // to be a string or a finite Decimal before it reaches a stage.
+    const { results, count } = buildSearch(filters, page, now);
 
-    // SC-10: the DTO validates the filters (AR-34), and this builder does not rely on it. Every
-    // value is checked to be a string or a finite Decimal before it reaches the query, so a request
-    // can never put an operator ({ $ne: null }, { $regex: '.*' }) where a scalar belongs. The
-    // `$in` and range operators below are written here, so they are marked server-built.
-    if (filters.state) {
-      query['address.state'] = { $eq: stringFilter(filters.state, 'state').toUpperCase() };
-    }
+    this.logger.debug(`Search: ${Object.keys(filters).join(',')}`); // names only (SC-15)
 
-    // Handle city filter (single value or array)
-    if (filters.city) {
-      query['address.city'] = prefixFilter(filters.city, 'city');
-    }
-
-    // Handle neighborhood filter (single value or array)
-    if (filters.neighborhood) {
-      query['address.neighborhood'] = prefixFilter(filters.neighborhood, 'neighborhood');
-    }
-
-    // Filter by modality on currentPhase (single value or array)
-    if (filters.modality) {
-      const modalities = stringFilters(filters.modality, 'modality');
-      query['currentPhase.modality'] =
-        modalities.length === 1 ? { $eq: modalities[0] } : serverOperators({ $in: modalities });
-    }
-
-    // minPrice/maxPrice are the query names for the bounds of currentPhase.minimumPrice (#81).
-    // Filter by price range on currentPhase.minimumPrice, compared as Decimal128 (AR-17).
-    if (filters.minPrice !== undefined || filters.maxPrice !== undefined) {
-      const priceMatch: Record<string, unknown> = {};
-      if (filters.minPrice !== undefined) {
-        priceMatch.$gte = decimalFilter(filters.minPrice, 'minPrice');
-      }
-      if (filters.maxPrice !== undefined) {
-        priceMatch.$lte = decimalFilter(filters.maxPrice, 'maxPrice');
-      }
-      query['currentPhase.minimumPrice'] = serverOperators(priceMatch);
-    }
-
-    this.logger.debug(`Query filters: ${JSON.stringify(filters)}, Query: ${JSON.stringify(query)}`);
-
-    // Get total count
-    const total = await this.auctionRepository.countDocuments(query).exec();
-
-    // AR-35: `_id` breaks updatedAt ties (a CSV import stamps many auctions with the same
-    // instant), so a page boundary never repeats or skips an auction.
-    const docs = await this.auctionRepository
-      .find(query)
-      .sort({ updatedAt: -1, _id: -1 })
-      .skip(skipOf(page))
-      .limit(page.pageSize)
-      .lean()
-      .exec();
+    const [docs, counted] = await Promise.all([
+      this.auctionRepository.aggregate<AuctionRecord>(results).exec(),
+      this.auctionRepository.aggregate<{ total: number }>(count).exec(),
+    ]);
+    const total = counted[0]?.total ?? 0;
 
     this.logger.log(`[query] Found ${docs.length} docs, total: ${total}`);
     return paginated(
-      docs.map((doc) => toAuction(doc, this.clock.now())),
+      docs.map((doc) => toAuction(doc, now)),
       total,
       page,
     );
@@ -187,115 +139,106 @@ export class AuctionsService {
   }
 
   /**
-   * Get distinct neighborhoods for a given state and cities
-   * Results are cached for performance
+   * BR-005-09: the distinct neighborhoods of the ACTIVE properties of a state in any of the cities
+   * (the stored texts, exactly), sorted pt-BR.
    */
   async getNeighborhoods(state: string, cities: string[]): Promise<string[]> {
-    // Build cache key
-    const sortedCities = [...cities].sort();
-    const cacheKey = `${NEIGHBORHOODS_CACHE_PREFIX}:${state.toUpperCase()}:${sortedCities.join(',')}`;
+    const upper = stringOf(state, 'state').toUpperCase();
+    const list = stringsOf(cities, 'city');
+    return this.options(
+      `neighborhoods:${upper}:${[...list].sort().join('|')}`,
+      { 'address.state': upper, 'address.city': { $in: list } },
+      'address.neighborhood',
+    );
+  }
 
-    // Check cache first (if enabled)
-    if (this.cacheEnabled) {
-      const cached = await this.cacheManager.get<string[]>(cacheKey);
-      if (cached) {
-        this.logger.debug(`[getNeighborhoods] Cache hit for ${cacheKey}`);
-        return cached;
-      }
-      this.logger.debug(`[getNeighborhoods] Cache miss for ${cacheKey}, querying database`);
-    } else {
-      this.logger.debug(`[getNeighborhoods] Cache disabled, querying database for ${cacheKey}`);
-    }
-
-    // Build match stage, excluding inactive auctions
-    const matchStage: Record<string, unknown> = {
-      ...activeAuctionFilter(this.clock.now()),
-      'address.state': state.toUpperCase(),
-      'address.neighborhood': { $exists: true, $nin: [null, ''] },
-    };
-
-    // Match cities with case-insensitive regex
-    if (cities.length === 1) {
-      matchStage['address.city'] = new RegExp(`^${escapeRegExp(cities[0] ?? '')}`, 'i');
-    } else {
-      matchStage['address.city'] = {
-        $in: cities.map((c) => new RegExp(`^${escapeRegExp(c)}`, 'i')),
-      };
-    }
-
-    this.logger.debug(`[getNeighborhoods] Filter: ${JSON.stringify(matchStage)}`);
-
-    // Aggregate to get distinct neighborhoods
-    const result = await this.auctionRepository
-      .aggregate([
-        { $match: matchStage },
-        { $group: { _id: '$address.neighborhood' } },
-        { $sort: { _id: 1 } },
-      ])
-      .exec();
-
-    const neighborhoods = result.map((doc) => doc._id as string).filter(Boolean);
-
-    // Cache the result (if enabled)
-    if (this.cacheEnabled) {
-      await this.cacheManager.set(cacheKey, neighborhoods);
-      this.logger.debug(
-        `[getNeighborhoods] Cached ${neighborhoods.length} neighborhoods for ${cacheKey}`,
-      );
-    }
-
-    return neighborhoods;
+  /** BR-005-09: the distinct cities of the active properties of a state, sorted pt-BR. */
+  async getCities(state: string): Promise<string[]> {
+    const upper = stringOf(state, 'state').toUpperCase();
+    return this.options(`cities:${upper}`, { 'address.state': upper }, 'address.city');
   }
 
   /**
-   * Invalidate all neighborhoods cache entries
-   * Called after import to ensure fresh data
+   * BR-005-09: the distinct property types of the active properties, optionally of a state and of
+   * any of some cities; a property whose type is unknown is not an option (BR-005-11).
    */
-  async invalidateNeighborhoodsCache(): Promise<void> {
-    this.logger.log('[invalidateNeighborhoodsCache] Clearing neighborhoods cache');
-    // cache-manager uses stores array, access first store and call reset
-    const [store] = this.cacheManager.stores;
-    if (hasReset(store)) {
-      await store.reset();
+  async getPropertyTypes(state?: string, cities?: string[]): Promise<string[]> {
+    const upper = state === undefined ? undefined : stringOf(state, 'state').toUpperCase();
+    const list = cities === undefined ? undefined : stringsOf(cities, 'city');
+    const match: Record<string, unknown> = {};
+    if (upper !== undefined) match['address.state'] = upper;
+    if (list !== undefined) match['address.city'] = { $in: list };
+    return this.options(
+      `propertyTypes:${upper ?? ''}:${[...(list ?? [])].sort().join('|')}`,
+      match,
+      'propertyType',
+    );
+  }
+
+  /**
+   * The distinct non-empty values of `field` among the active properties that match `match`,
+   * pt-BR sorted. Cached when the cache is on (#54: the key carries the generation that
+   * `invalidateNeighborhoodsCache` advances, so an invalidation really drops every entry; the
+   * entry TTL bounds what a round passing during the day leaves behind).
+   */
+  private async options(
+    key: string,
+    match: Record<string, unknown>,
+    field: string,
+  ): Promise<string[]> {
+    const cacheKey = `${OPTIONS_CACHE_PREFIX}:${this.cacheGeneration}:${key}`;
+    if (this.cacheEnabled) {
+      const cached = await this.cacheManager.get<string[]>(cacheKey);
+      if (cached) {
+        this.logger.debug(`[options] Cache hit for ${cacheKey}`);
+        return cached;
+      }
     }
-    this.logger.log('[invalidateNeighborhoodsCache] Cache cleared');
+
+    // BR-005-06: only active properties are an option. `match` is built here from checked texts;
+    // an aggregation is not sanitized, so no request value is ever an operator.
+    const rows = await this.auctionRepository
+      .aggregate<{ _id: string }>([
+        {
+          $match: {
+            $and: [
+              activeAuctionFilter(this.clock.now()),
+              match,
+              { [field]: { $type: 'string', $ne: '' } },
+            ],
+          },
+        },
+        { $group: { _id: `$${field}` } },
+      ])
+      .exec();
+    const values = rows.map((row) => row._id).sort(byPortuguese);
+
+    if (this.cacheEnabled) await this.cacheManager.set(cacheKey, values);
+    return values;
+  }
+
+  /**
+   * Drops every cached options list (neighborhoods, cities, property types). Called after the list
+   * is applied, so a new day's properties show at once. cache-manager 7 has no `reset()` on its
+   * stores (#54: the old call was a silent no-op), so the keys are versioned instead: the old
+   * generation is never read again and its entries expire with their TTL.
+   */
+  invalidateNeighborhoodsCache(): Promise<void> {
+    this.cacheGeneration += 1;
+    this.logger.log('[invalidateNeighborhoodsCache] Options cache invalidated');
+    return Promise.resolve();
   }
 }
 
-function hasReset(store: unknown): store is { reset: () => unknown } {
-  return (
-    typeof store === 'object' &&
-    store !== null &&
-    'reset' in store &&
-    typeof store.reset === 'function'
-  );
-}
-
-function escapeRegExp(s: string) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/** SC-10: a filter value that must be text. Anything else is a refused request, never a query. */
-function stringFilter(value: unknown, field: string): string {
+/** SC-10: a text that came from a request; anything else is a refused request. */
+function stringOf(value: unknown, field: string): string {
   if (typeof value !== 'string') {
     throw new DomainError('VALIDATION_FAILED', { fields: [field] });
   }
   return value;
 }
 
-/** SC-10: one or several texts; every element is checked, so no object slips in through a list. */
-function stringFilters(value: unknown, field: string): string[] {
-  const values: unknown[] = Array.isArray(value) ? value : [value];
-  return values.map((item) => stringFilter(item, field));
-}
-
-/**
- * Case-insensitive prefix match on one or several texts. The pattern is escaped, so the text is
- * literal, and a regex is a value, not an operator, to `sanitizeFilter`.
- */
-function prefixFilter(value: unknown, field: string): RegExp | Record<string, unknown> {
-  const patterns = stringFilters(value, field).map(
-    (text) => new RegExp(`^${escapeRegExp(text)}`, 'i'),
-  );
-  return patterns.length === 1 ? (patterns[0] as RegExp) : serverOperators({ $in: patterns });
+function stringsOf(value: unknown, field: string): string[] {
+  if (!Array.isArray(value)) throw new DomainError('VALIDATION_FAILED', { fields: [field] });
+  return value.map((item) => stringOf(item, field));
 }

@@ -20,11 +20,22 @@ describe('NlpService.extractQueryParams', () => {
 
     await expect(service.extractQueryParams('...')).resolves.toEqual({
       state: 'RN',
-      city: 'Natal',
+      city: 'NATAL', // the text Caixa stores: upper case
       modality: 'DIRECT_ONLINE_SALES',
       maxPrice: new Decimal('300000'), // AR-17: a price leaves the model's JSON as a Decimal
       page: 2,
       pageSize: 50,
+    });
+  });
+
+  it('SPEC-005: writes a city and a neighborhood as Caixa stores them, and drops an unknown modality', async () => {
+    const service = serviceAnswering(
+      '{"city": "São Paulo", "neighborhood": "Pajuçara", "modality": "feira de gado"}',
+    );
+
+    await expect(service.extractQueryParams('...')).resolves.toEqual({
+      city: 'SAO PAULO',
+      neighborhood: 'PAJUCARA',
     });
   });
 

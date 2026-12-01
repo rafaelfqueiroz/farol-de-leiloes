@@ -1,4 +1,4 @@
-// AR-35 exemption (ARCHITECTURE §8): neighborhoods and sitemap codes are lookups, not browsable
+// AR-35 exemption (ARCHITECTURE §8): neighborhoods, cities, property types and sitemap codes are lookups, not browsable
 // lists. Each answers one complete set (a filter's options, the sitemap) that the caller needs
 // whole, so they are not paginated; they still leave through explicit DTOs (AR-36).
 import { ApiProperty } from '@nestjs/swagger';
@@ -9,6 +9,24 @@ export class NeighborhoodsResponseDto {
 
   constructor(neighborhoods: string[]) {
     this.neighborhoods = neighborhoods;
+  }
+}
+
+export class CitiesResponseDto {
+  @ApiProperty({ type: String, isArray: true, description: 'Distinct, sorted (pt-BR)' })
+  cities: string[];
+
+  constructor(cities: string[]) {
+    this.cities = cities;
+  }
+}
+
+export class PropertyTypesResponseDto {
+  @ApiProperty({ type: String, isArray: true, description: 'Distinct, sorted (pt-BR)' })
+  propertyTypes: string[];
+
+  constructor(propertyTypes: string[]) {
+    this.propertyTypes = propertyTypes;
   }
 }
 

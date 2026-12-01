@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { LlmAdapter } from '../adapters/llm.adapter.js';
 import { MAX_PAGE_SIZE } from '../../common/pagination/pagination-query.dto.js';
+import { PhaseModality } from '../../auctions/domain/modality.js';
 import { Decimal, isMoneyString } from '../../common/money/money.js';
 
 // State abbreviations mapping (full names → 2-letter codes)
@@ -72,6 +73,18 @@ const STATE_ABBREVIATIONS: Record<string, string> = {
   se: 'SE',
   to: 'TO',
 };
+
+/**
+ * SPEC-005: the search matches a city or a neighborhood by the text Caixa stored (upper case, no
+ * accents: "SAO PAULO"), exactly. The model writes it the way a person does ("São Paulo"), so it
+ * is put in the stored form before it is handed to the search.
+ */
+function asCaixaText(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toUpperCase();
+}
 
 // Modality mappings (Portuguese → API values)
 const MODALITY_MAPPINGS: Record<string, string> = {
@@ -191,13 +204,17 @@ export class NlpService {
     if (state) params.state = STATE_ABBREVIATIONS[state.toLowerCase()] ?? state.toUpperCase();
 
     const city = nonEmptyString(values.city);
-    if (city) params.city = city;
+    if (city) params.city = asCaixaText(city);
 
     const neighborhood = nonEmptyString(values.neighborhood);
-    if (neighborhood) params.neighborhood = neighborhood;
+    if (neighborhood) params.neighborhood = asCaixaText(neighborhood);
 
     const modality = nonEmptyString(values.modality);
-    if (modality) params.modality = MODALITY_MAPPINGS[modality.toLowerCase()] ?? modality;
+    // GET /api/auctions takes a known modality only; one the model made up is dropped, not asked for.
+    const mapped = modality ? (MODALITY_MAPPINGS[modality.toLowerCase()] ?? modality) : undefined;
+    if (mapped !== undefined && (Object.values(PhaseModality) as string[]).includes(mapped)) {
+      params.modality = mapped;
+    }
 
     const minPrice = moneyFromModel(values.minPrice);
     if (minPrice !== undefined) params.minPrice = minPrice;

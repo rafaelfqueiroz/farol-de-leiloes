@@ -217,3 +217,10 @@ AuctionSchema.index({ available: 1, detailsCollectedAt: 1 }); // the rolling ref
 AuctionSchema.index({ propertyType: 1 });
 AuctionSchema.index({ lastSeenRunId: 1, available: 1 }); // absence from the list (BR-004-08)
 AuctionSchema.index({ lastChangedRunId: 1 }); // the run's "changed" count (BR-004-27)
+
+// SPEC-005 BR-005-07..09: built in production by migration 0015-auction-search-indexes, whose unit
+// spec holds these equal to the migration's index specs. The computed fields (current price,
+// discount, current round date) are never stored, so never indexed.
+AuctionSchema.index({ available: 1, propertyType: 1 });
+AuctionSchema.index({ available: 1, paymentMethods: 1 });
+AuctionSchema.index({ available: 1, occupancy: 1 });
