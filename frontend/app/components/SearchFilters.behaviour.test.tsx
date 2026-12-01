@@ -6,12 +6,12 @@ import messages from '@/messages/pt-BR.json';
 import { renderWithProviders as render } from '@/test/render';
 import SearchFilters from './SearchFilters';
 
-// SPEC-005, SPEC-007: the search form. Which sections a plan unlocks (AI search: Standard and up, #220 D-64; saved
-// filters: Standard and up), what the form sends to the search, the neighbourhoods it asks the API
+// SPEC-005, SPEC-007: the search form. Which sections a plan unlocks (AI search: the advisor persona, #220 D-64;
+// saved filters: Standard and up), what the form sends to the search, the neighbourhoods it asks the API
 // for, and the saved-filter flows. The price range, the load-failure state and the save dialog's
 // basics are in SearchFilters.test.tsx.
 const env = vi.hoisted(() => ({
-  auth: { role: 'premium' } as { role: string },
+  auth: { role: 'premium', personas: ['advisor'] } as { role: string; personas: string[] },
   saved: {} as Record<string, unknown>,
   report: vi.fn(),
 }));
@@ -39,7 +39,7 @@ function savedContext(savedFilters: SavedFilter[] = [], overrides: Record<string
 }
 
 beforeEach(() => {
-  env.auth = { role: 'premium' };
+  env.auth = { role: 'premium', personas: ['advisor'] };
   env.report.mockReset();
   savedContext();
   fetchMock.mockImplementation(async (url: string) => {
@@ -66,18 +66,27 @@ const sentBySearch = async (user: ReturnType<typeof userEvent.setup>, onSearch: 
 };
 
 describe('SearchFilters AI search', () => {
-  // #220, PRD D-64, SPEC-006 BR-006-01: the AI search is for paying subscribers, Standard and Premium.
-  it.each(['standard', 'premium'])('offers the AI field to a %s account', (role) => {
-    env.auth = { role };
-    render(<SearchFilters onSearch={vi.fn()} onAISearchResults={vi.fn()} />);
+  // #220, PRD D-64, SPEC-006 BR-006-01: the AI search is for members of an office with the advisor
+  // plan; the plan tier (legacy) grants nothing. UX only (AR-51): the backend decides.
+  it.each(['free', 'standard', 'premium'])(
+    'offers the AI field to an office member (the advisor persona), whatever the legacy role %s',
+    (role) => {
+      env.auth = { role, personas: ['advisor'] };
+      render(<SearchFilters onSearch={vi.fn()} onAISearchResults={vi.fn()} />);
 
-    expect(screen.getByPlaceholderText(messages.searchFilters.ai.placeholder)).toBeVisible();
-    expect(screen.queryByText(messages.searchFilters.ai.locked.title)).not.toBeInTheDocument();
-  });
+      expect(screen.getByPlaceholderText(messages.searchFilters.ai.placeholder)).toBeVisible();
+      expect(screen.queryByText(messages.searchFilters.ai.locked.title)).not.toBeInTheDocument();
+    },
+  );
 
   // SPEC-002 BR-002-23: the legacy role 'admin' is no plan, so it gets no paid feature.
-  it.each(['free', 'admin'])('locks it behind the plans page for a %s account', (role) => {
-    env.auth = { role };
+  it.each([
+    ['a visitor or plain searcher', 'free', []],
+    ['a legacy premium account with no office', 'premium', []],
+    ['a legacy admin role', 'admin', []],
+    ['an investor linked to an office', 'free', ['investor']],
+  ])('locks it behind the plans page for %s', (_who, role, personas) => {
+    env.auth = { role, personas };
     render(<SearchFilters onSearch={vi.fn()} onAISearchResults={vi.fn()} />);
 
     expect(screen.getByText(messages.searchFilters.ai.locked.title)).toBeVisible();
@@ -467,12 +476,12 @@ describe('SearchFilters saved filters', () => {
   };
 
   beforeEach(() => {
-    env.auth = { role: 'standard' };
+    env.auth = { role: 'standard', personas: [] };
   });
 
   it.each([
-    ['a free account', { role: 'free' }, true],
-    ['a signed-out visitor', { role: 'standard' }, false],
+    ['a free account', { role: 'free', personas: [] }, true],
+    ['a signed-out visitor', { role: 'standard', personas: [] }, false],
   ])('is not offered to %s', (_name, auth, authenticated) => {
     env.auth = auth;
     savedContext([casas], { isAuthenticated: authenticated });
