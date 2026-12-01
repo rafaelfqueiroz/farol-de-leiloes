@@ -174,11 +174,44 @@ export function toApiQuery(search: SearchState): string {
 }
 
 /**
- * A change to the search. Changing a filter, the sort or the page size sends the person back to
- * page 1 (#46); only a change of `page` alone keeps the page it asks for.
+ * The cities and neighborhoods only mean something inside their state and cities (BR-005-05): a
+ * different state drops both, and a change of the city list keeps only the neighborhoods the
+ * caller says still belong to it (`neighborhoodsOf`, the lookup for the new cities), or none.
  */
-export function changeSearch(search: SearchState, change: Partial<SearchState>): SearchState {
-  const next = { ...search, ...change };
+function keepDependents(
+  before: SearchState,
+  next: SearchState,
+  change: Partial<SearchState>,
+  neighborhoodsOf: readonly string[] | undefined,
+): SearchState {
+  let result = next;
+  if (next.state !== before.state) {
+    result = {
+      ...result,
+      city: 'city' in change ? result.city : [],
+      neighborhood: 'neighborhood' in change ? result.neighborhood : [],
+    };
+  }
+  const cityChanged =
+    result.city.length !== before.city.length || result.city.some((v, i) => v !== before.city[i]);
+  if (cityChanged) {
+    const valid = new Set(neighborhoodsOf ?? []);
+    result = { ...result, neighborhood: result.neighborhood.filter((v) => valid.has(v)) };
+  }
+  return result;
+}
+
+/**
+ * A change to the search. Changing a filter, the sort or the page size sends the person back to
+ * page 1 (#46); only a change of `page` alone keeps the page it asks for. `neighborhoodsOf` is the
+ * list of valid neighborhoods of the resulting cities, when the caller has it (BR-005-05).
+ */
+export function changeSearch(
+  search: SearchState,
+  change: Partial<SearchState>,
+  neighborhoodsOf?: readonly string[],
+): SearchState {
+  const next = keepDependents(search, { ...search, ...change }, change, neighborhoodsOf);
   const movesOnly = Object.keys(change).every((key) => key === 'page');
   return movesOnly ? next : { ...next, page: change.page ?? 1 };
 }
@@ -214,19 +247,20 @@ export function countApplied(search: SearchState): number {
 
 /**
  * The search without one filter (a chip's remove button): the whole group, or only `value` of a
- * list. Removing the state removes its cities and neighborhoods too: they only mean something
- * inside it. The page goes back to 1.
+ * list. Removing the state or a city follows the dependency rule of `changeSearch` (BR-005-05;
+ * `neighborhoodsOf` is the lookup for the cities that remain). The page goes back to 1.
  */
-export function withoutFilter(search: SearchState, key: FilterKey, value?: string): SearchState {
+export function withoutFilter(
+  search: SearchState,
+  key: FilterKey,
+  value?: string,
+  neighborhoodsOf?: readonly string[],
+): SearchState {
   const cleared: Partial<SearchState> = (() => {
     switch (key) {
       case 'state':
-        return { state: null, city: [], neighborhood: [] };
+        return { state: null };
       case 'city':
-        // a neighborhood is only meaningful inside its cities
-        return value === undefined
-          ? { city: [], neighborhood: [] }
-          : { city: search.city.filter((v) => v !== value) };
       case 'neighborhood':
       case 'propertyType':
       case 'modality':
@@ -238,6 +272,5 @@ export function withoutFilter(search: SearchState, key: FilterKey, value?: strin
         return { [key]: null };
     }
   })();
-  const next = changeSearch(search, cleared);
-  return key === 'city' && next.city.length === 0 ? { ...next, neighborhood: [] } : next;
+  return changeSearch(search, cleared, neighborhoodsOf);
 }

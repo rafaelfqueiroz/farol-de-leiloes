@@ -168,10 +168,47 @@ describe('countApplied and withoutFilter', () => {
   it('removing the last city removes the neighborhoods that depended on it', () => {
     const one = { ...FULL, city: ['Natal'] };
     expect(withoutFilter(one, 'city', 'Natal')).toMatchObject({ city: [], neighborhood: [] });
+    // no list of valid neighborhoods passed: the neighborhood is cleared (BR-005-05)
     expect(withoutFilter(FULL, 'city', 'Natal')).toMatchObject({
+      city: ['Parnamirim'],
+      neighborhood: [],
+    });
+    // the caller's list for the remaining cities keeps the neighborhoods still valid
+    expect(withoutFilter(FULL, 'city', 'Natal', ['Tirol', 'Cohabinal'])).toMatchObject({
       city: ['Parnamirim'],
       neighborhood: ['Tirol'],
     });
     expect(withoutFilter(FULL, 'city').neighborhood).toEqual([]);
+  });
+});
+
+describe('the state/city/neighborhood dependency (BR-005-05)', () => {
+  it('a different state clears the cities and the neighborhoods', () => {
+    const next = changeSearch(FULL, { state: 'SP' });
+    expect(next).toMatchObject({ state: 'SP', city: [], neighborhood: [] });
+  });
+
+  it('the same state keeps them', () => {
+    expect(changeSearch(FULL, { state: 'RN' })).toMatchObject({
+      city: ['Natal', 'Parnamirim'],
+      neighborhood: ['Tirol'],
+    });
+  });
+
+  it('a change of the city list prunes the neighborhoods against the list passed', () => {
+    const next = changeSearch(
+      { ...FULL, neighborhood: ['Tirol', 'Cohabinal', 'Centro'] },
+      { city: ['Natal'] },
+      ['Tirol', 'Centro'],
+    );
+    expect(next.neighborhood).toEqual(['Tirol', 'Centro']);
+  });
+
+  it('a change of the city list clears the neighborhoods when no list is passed', () => {
+    expect(changeSearch(FULL, { city: ['Natal'] }).neighborhood).toEqual([]);
+  });
+
+  it('a change that leaves the city list as it was keeps the neighborhoods', () => {
+    expect(changeSearch(FULL, { occupancy: 'OCCUPIED' }).neighborhood).toEqual(['Tirol']);
   });
 });
