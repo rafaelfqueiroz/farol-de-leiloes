@@ -70,8 +70,9 @@ export default function AuctionPricePanel({ auction, updatedAt }: AuctionPricePa
   const pending = detailsPending(auction);
   const discount = hasDiscount(auction) ? formatDiscount(auction) : null;
   const phase = auction.currentPhase ?? auction.phases[auction.phases.length - 1];
-  const round = auction.currentRound ?? (offSale ? lastRound(auction) : null);
-  const { label, amount } = priceOf(auction, round);
+  const last = offSale ? lastRound(auction) : null;
+  const round = auction.currentRound ?? last;
+  const { label, amount } = priceOf(auction, last);
   const caixaUrl = caixaListingUrl(auction.detailsUrl);
 
   let roundValue: ReactNode = <NotYetAvailable />;
