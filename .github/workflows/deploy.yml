@@ -8,7 +8,8 @@
 # deploy/release.sh: the env files rendered from the environment's secrets and variables
 # (deploy/render-env.sh) installed with the compose file and Caddyfile, pull, the gated migration
 # (DV-34, a failure stops with the running version and its files untouched), the single backend
-# replaced, `GET /api/health` from the runner (AR-48), and on failure an automatic rollback to the
+# replaced, `GET /api/health` from the runner (AR-48), then the old images removed in a step of
+# its own that cannot fail the job (best effort), and on failure an automatic rollback to the
 # previous SHA and its files without migrations (DV-33, AR-28), after which the job still fails.
 # The first deploy is a `workflow_dispatch` run on `main`.
 #
@@ -340,6 +341,20 @@ jobs:
         id: health
         timeout-minutes: 5
         run: bash deploy/check-health.sh
+
+      # Runbook "Old images on the server": best effort and apart from the deploy step, so a slow or
+      # dropped cleanup (rc 255) cannot be taken for a failed deploy and roll back a healthy release,
+      # and it does not delay the health check above. Only after that check passed (success()), so
+      # never after a failure or a rollback. A failure here only shows as a warning: the step has its
+      # own timeout and does not fail the job. PREVIOUS_SHA is the rollback target, empty on the
+      # first deploy, which release.sh handles by keeping only this release's images.
+      - name: Remove old images
+        if: ${{ success() }}
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          PREVIOUS_SHA: ${{ steps.prepare.outputs.previous }}
+        run: ssh -F "$SSH_CONFIG" farol bash -s -- prune "$RELEASE_SHA" "$PREVIOUS_SHA" <deploy/release.sh
 
       - name: Roll back to the previous release
         id: rollback
