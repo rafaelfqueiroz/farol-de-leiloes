@@ -193,6 +193,18 @@ describe('MatriculaRow', { timeout: 30_000 }, () => {
       expect(env2.tab.close).toHaveBeenCalledOnce();
     });
 
+    it('does not ask for the e-mail on a 403 with another code', async () => {
+      env2.fetch.mockResolvedValue(answer(403, { code: 'FORBIDDEN', context: {} }));
+      renderWithProviders(<MatriculaRow code="9000000000011" retrievedAt={null} />);
+
+      await userEvent.click(button());
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Não foi possível abrir a matrícula. Tente de novo.');
+      expect(alert).not.toHaveTextContent('Confirme seu e-mail');
+      expect(env2.tab.close).toHaveBeenCalledOnce();
+    });
+
     it('says to wait when the limit was reached (429)', async () => {
       env2.fetch.mockResolvedValue(answer(429, { code: 'TOO_MANY_REQUESTS', context: {} }));
       renderWithProviders(<MatriculaRow code="9000000000011" retrievedAt={null} />);
