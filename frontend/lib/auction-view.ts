@@ -128,7 +128,14 @@ export function caixaListingUrl(url: string | null | undefined): string | null {
   }
 }
 
-/** A discount worth a badge: above zero. Unknown, zero and negative (above the appraisal) show none. */
+/**
+ * A discount worth a badge: the value as `formatDiscount` shows it (cut to one place) is above
+ * zero, so the badge never reads "0,0% de desconto" (BR-005-10). Unknown, zero and negative (above
+ * the appraisal) show none. Decimal arithmetic (AR-17).
+ */
 export function hasDiscount(auction: Pick<AuctionRecord, 'discountPercent'>): boolean {
-  return auction.discountPercent !== null && new Decimal(auction.discountPercent).gt(0);
+  return (
+    auction.discountPercent !== null &&
+    new Decimal(auction.discountPercent).toDecimalPlaces(1, Decimal.ROUND_DOWN).gt(0)
+  );
 }

@@ -170,7 +170,8 @@ describe('caixaListingUrl', () => {
 describe('hasDiscount', () => {
   it.each([
     ['25.00', true],
-    ['0.01', true],
+    ['0.10', true],
+    ['0.04', false],
     ['0.00', false],
     ['-5.00', false],
     [null, false],

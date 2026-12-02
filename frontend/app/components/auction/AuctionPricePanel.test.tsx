@@ -120,6 +120,7 @@ describe('AuctionPricePanel', () => {
   it.each([
     ['unknown', null],
     ['zero', '0.00'],
+    ['under a tenth, which shows as 0,0%', '0.04'],
     ['negative (above the appraisal)', '-5.00'],
   ])('shows no discount badge when it is %s', (_name, discountPercent) => {
     renderPanel({ discountPercent });
