@@ -73,7 +73,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       title,
       description,
       type: 'website',
-      url: `${SITE_URL}/auction/${code}`,
+      url: `${SITE_URL}/auction/${encodeURIComponent(code)}`,
       images: auction.imageUrl
         ? [
             {
@@ -94,7 +94,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       images: auction.imageUrl ? [auction.imageUrl] : undefined,
     },
     alternates: {
-      canonical: `${SITE_URL}/auction/${code}`,
+      canonical: `${SITE_URL}/auction/${encodeURIComponent(code)}`,
     },
   };
 }
@@ -116,7 +116,7 @@ function generateJsonLd(auction: AuctionDetail, t: MetadataTranslator) {
       price: lastPhase?.minimumPrice ?? undefined,
       priceCurrency: 'BRL',
       availability: auction.available ? 'https://schema.org/InStock' : 'https://schema.org/SoldOut',
-      url: `${SITE_URL}/auction/${auction.code}`,
+      url: `${SITE_URL}/auction/${encodeURIComponent(auction.code)}`,
     },
     ...(auction.address && {
       address: {

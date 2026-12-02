@@ -171,6 +171,29 @@ describe('FavoritesProvider', () => {
     expect(result.current.favoriteCodes).toEqual(['B']);
   });
 
+  // SC-10: the code fills its own path segment, encoded
+  it.each([
+    [
+      'toggleFavorite',
+      (r: { current: ReturnType<typeof useFavorites> }, c: string) =>
+        r.current.toggleFavorite(auction(c)),
+    ],
+    [
+      'removeFavorite',
+      (r: { current: ReturnType<typeof useFavorites> }, c: string) => r.current.removeFavorite(c),
+    ],
+  ])('%s encodes the property code in the request path', async (_n, act_) => {
+    const code = 'a/../b';
+    const { result } = await mounted([code]);
+    route = (url, method) =>
+      method === 'DELETE' && url === '/api/favorites/a%2F..%2Fb' ? { status: 204 } : undefined;
+
+    await act(() => act_(result, code));
+
+    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', url: '/api/favorites/a%2F..%2Fb' });
+    expect(result.current.favoriteCodes).toEqual([]);
+  });
+
   it('sends the user to the login when an add is refused as unauthenticated', async () => {
     const { result } = await mounted();
     route = () => ({ status: 401, body: { code: 'UNAUTHENTICATED', context: {} } });

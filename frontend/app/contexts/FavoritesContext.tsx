@@ -16,7 +16,7 @@ import { apiFetch } from '@/lib/api-client';
 import { isEmailVerificationRequired, readApiError } from '@/lib/api-error';
 import { useAccountPrompt } from '@/app/components/account/AccountPrompt';
 import { reportClientError } from '@/lib/report-client-error';
-import type { Auction } from '@/lib/auction';
+import type { AuctionRecord } from '@/lib/auction';
 import { withNext } from '@/lib/safe-redirect';
 
 interface FavoritesContextType {
@@ -27,7 +27,7 @@ interface FavoritesContextType {
    */
   favoriteCodes: string[];
   isFavorite: (code: string) => boolean;
-  toggleFavorite: (auction: Auction) => void;
+  toggleFavorite: (auction: Pick<AuctionRecord, 'code'>) => void;
   removeFavorite: (code: string) => void;
   loading: boolean;
 }
@@ -100,7 +100,7 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
     return codeSet.has(code);
   };
 
-  const toggleFavorite = async (auction: Auction) => {
+  const toggleFavorite = async (auction: Pick<AuctionRecord, 'code'>) => {
     // Check if user is authenticated
     if (!user) {
       // SPEC-005 BR-005-02: a visitor is invited to sign in or create an account, and comes back
@@ -116,7 +116,9 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
     if (exists) {
       // Remove from favorites
       try {
-        const response = await apiFetch(`/api/favorites/${auction.code}`, { method: 'DELETE' });
+        const response = await apiFetch(`/api/favorites/${encodeURIComponent(auction.code)}`, {
+          method: 'DELETE',
+        });
         if (!sameAccount()) return; // #42: started by an account that has since signed out
         if (response.ok || response.status === 204) {
           setFavoriteCodes((prev) => prev.filter((code) => code !== auction.code));
@@ -163,7 +165,9 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
   const removeFavorite = async (code: string) => {
     const generation = accountGeneration.current;
     try {
-      const response = await apiFetch(`/api/favorites/${code}`, { method: 'DELETE' });
+      const response = await apiFetch(`/api/favorites/${encodeURIComponent(code)}`, {
+        method: 'DELETE',
+      });
       // #42: started by an account that has since signed out
       if (generation !== accountGeneration.current) return;
       if (response.ok || response.status === 204) {
