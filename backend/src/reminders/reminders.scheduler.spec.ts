@@ -18,6 +18,7 @@ describe('RemindersScheduler.processReminder', () => {
         _id: 'user-1',
         name: 'Test User',
         email: 'user@example.test',
+        emailVerified: true,
       }),
     };
     const emailService = { sendReminderEmail: vi.fn() };
@@ -42,6 +43,7 @@ describe('RemindersScheduler.processReminder', () => {
       _id: 'user-1',
       name: 'Fulana Ficticia',
       email: 'fulana.ficticia@example.test',
+      emailVerified: true,
     });
     emailService.sendReminderEmail.mockRejectedValue(
       new TypeError('rejected fulana.ficticia@example.test'),

@@ -13,6 +13,7 @@ const USER = {
   name: 'Fulana Ficticia',
   email: 'fulana.ficticia@example.test',
   phone: '+5500000000000',
+  emailVerified: true,
 };
 
 function aReminder(overrides: Record<string, unknown> = {}): PopulatedReminder {
@@ -325,4 +326,22 @@ describe('RemindersScheduler delivery', () => {
     expect(emailService.sendReminderEmail).not.toHaveBeenCalled();
     expect(remindersService.markAsSent).not.toHaveBeenCalled();
   });
+
+  it.each([false, undefined])(
+    'SC-09, BR-008-09: nothing is sent to an e-mail the owner never confirmed (emailVerified %s); it stays scheduled and only its id is logged',
+    async (emailVerified) => {
+      const logger = spyOnLogger();
+      const { usersService, remindersService, emailService, deliver } = build();
+      usersService.findByIdFull.mockResolvedValue({ ...USER, emailVerified });
+
+      await deliver(aReminder());
+
+      expect(emailService.sendReminderEmail).not.toHaveBeenCalled();
+      expect(remindersService.logNotification).not.toHaveBeenCalled();
+      expect(remindersService.markAsSent).not.toHaveBeenCalled();
+      expect(remindersService.markAsCancelled).not.toHaveBeenCalled();
+      expect(logger.loggedText()).toContain('reminder-1');
+      expect(logger.loggedText()).not.toContain(USER.email); // SC-15
+    },
+  );
 });
