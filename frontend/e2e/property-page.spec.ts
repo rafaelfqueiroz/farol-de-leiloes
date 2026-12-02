@@ -236,9 +236,10 @@ test.describe('a property the platform never imported', () => {
   test('is a 404 with the number from the route, and a way back to the search (BR-005-24)', async ({
     page,
   }) => {
-    // The status is 200: `loading.tsx` streams the page, so the 404 is decided after the first
-    // bytes. Next marks the page "noindex" for the search engines instead.
-    await page.goto(open('0000000000000'));
+    // A real 404 status (BR-005-24): the page answers only after its one lookup, so nothing has
+    // been streamed when `notFound()` runs. Next also marks the page "noindex".
+    const response = await page.goto(open('0000000000000'));
+    expect(response?.status()).toBe(404);
     await expect(robots(page).first()).toHaveAttribute('content', /noindex/);
 
     await expect(
@@ -254,7 +255,8 @@ test.describe('a property the platform never imported', () => {
   test('is a 404 for an address that is not a Caixa number, without echoing it (SC-10)', async ({
     page,
   }) => {
-    await page.goto('/auction/abc');
+    const response = await page.goto('/auction/abc');
+    expect(response?.status()).toBe(404);
     await expect(robots(page).first()).toHaveAttribute('content', /noindex/);
 
     await expect(text(page, 'Não temos nenhum imóvel com este número.')).toBeVisible();

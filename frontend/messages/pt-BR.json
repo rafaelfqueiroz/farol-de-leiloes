@@ -626,7 +626,6 @@
       "edital": "Edital",
       "editalMissing": "A Caixa não publicou o edital deste imóvel"
     },
-    "loading": "Carregando imóvel",
     "error": {
       "title": "Não foi possível carregar o imóvel",
       "message": "Tivemos um problema ao buscar os dados deste imóvel. Tente de novo em instantes."
