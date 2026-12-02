@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useMemo, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -877,6 +877,73 @@ describe('SearchView: the phone dialog works on a draft', () => {
     await settle();
 
     expect(await dialog.findByRole('button', { name: 'Ver imóveis' })).toBeVisible();
+  });
+
+  // TS-31, BR-005-01..BR-005-17 (the draft is not the URL: only the count of the draft now shown
+  // may label the button)
+  it('never labels the button with a late reply for an older draft', async () => {
+    const user = phoneUser();
+    let answerFgts: (reply: Reply) => void = () => {};
+    const fgtsReply = new Promise<Reply>((resolve) => {
+      answerFgts = resolve;
+    });
+    searchReply = (params) => {
+      if (params.get('pageSize') !== '1') return list(348);
+      if (params.get('paymentMethods') === 'FGTS') return fgtsReply; // the reply that arrives late
+      return { status: 200, body: { items: [], total: 348, page: 1, pageSize: 1 } };
+    };
+    await open();
+
+    await user.click(screen.getByRole('button', { name: 'Filtros' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Filtros' }));
+    await settle();
+    expect(await dialog.findByRole('button', { name: 'Ver 348 imóveis' })).toBeVisible();
+    await user.click(dialog.getByRole('checkbox', { name: 'FGTS' }));
+    await settle();
+    // the FGTS count is still pending: the 348 of the draft before it is not this draft's count
+    expect(dialog.getByRole('button', { name: 'Ver imóveis' })).toBeVisible();
+    await user.click(dialog.getByRole('checkbox', { name: 'FGTS' }));
+    await settle();
+
+    expect(await dialog.findByRole('button', { name: 'Ver 348 imóveis' })).toBeVisible();
+
+    await act(async () => {
+      answerFgts({ status: 200, body: { items: [], total: 12, page: 1, pageSize: 1 } });
+    });
+    await settle();
+
+    expect(dialog.getByRole('button', { name: 'Ver 348 imóveis' })).toBeVisible();
+    expect(dialog.queryByRole('button', { name: 'Ver 12 imóveis' })).toBeNull();
+  });
+
+  it('asks for one count when the draft changes several times within the delay', async () => {
+    const user = phoneUser();
+    searchReply = (params) =>
+      params.get('pageSize') === '1'
+        ? { status: 200, body: { items: [], total: 12, page: 1, pageSize: 1 } }
+        : list(348);
+    await open();
+
+    await user.click(screen.getByRole('button', { name: 'Filtros' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Filtros' }));
+    await settle(); // the count of the draft as the dialog opened is done, so it is not in the way
+    const countsBefore = searchCalls().filter((u) => u.includes('pageSize=1')).length;
+    const fgts = dialog.getByRole('checkbox', { name: 'FGTS' });
+    // three changes, each one settled before the next but with no wait of its own: the fake clock
+    // also follows the real one (shouldAdvanceTime), and user.click waits between its events
+    for (let change = 0; change < 3; change += 1) {
+      await act(async () => {
+        fireEvent.click(fgts);
+      });
+    }
+    await settle();
+
+    expect(await dialog.findByRole('button', { name: 'Ver 12 imóveis' })).toBeVisible();
+    const counts = searchCalls()
+      .filter((u) => u.includes('pageSize=1'))
+      .slice(countsBefore);
+    expect(counts).toHaveLength(1);
+    expect(counts[0]).toContain('paymentMethods=FGTS');
   });
 });
 
