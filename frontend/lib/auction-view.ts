@@ -4,6 +4,7 @@
 // `active`; AR-24 keeps the clock out of the browser). `null` is "not known yet", `[]` is "Caixa
 // published none": they are shown differently and never merged (BR-004-15, BR-005-22).
 import type { AuctionRecord, AuctionRound } from '@/lib/auction';
+import Decimal from 'decimal.js';
 import { formatPercentTruncated } from '@/lib/money';
 
 /** The details page has not been collected yet: payment, expenses and occupancy are unknown. */
@@ -89,4 +90,20 @@ export function cardHeading(
   }
   const title = propertyTitle(auction);
   return { title, place: auction.propertyType && place ? null : place || null };
+}
+
+/** Whether a stored Caixa address is safe to put in an `href`: http(s) only, never `javascript:` (SC-20). */
+export function safeHttpUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const { protocol } = new URL(url);
+    return protocol === 'https:' || protocol === 'http:' ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A discount worth a badge: above zero. Unknown, zero and negative (above the appraisal) show none. */
+export function hasDiscount(auction: Pick<AuctionRecord, 'discountPercent'>): boolean {
+  return auction.discountPercent !== null && new Decimal(auction.discountPercent).gt(0);
 }
