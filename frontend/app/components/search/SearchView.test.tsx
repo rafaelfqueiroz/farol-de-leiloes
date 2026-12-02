@@ -797,9 +797,20 @@ describe('SearchView: visitor and account', () => {
   });
 });
 
+// TS-31, #243: the count waits COUNT_DELAY_MS after a change, which was a real wait in every test
+// of the group (and, with the price typed key by key, one render per key); on a loaded CI runner
+// that was 5.4 s. The clock is the test's, the price is pasted, and what is asserted is unchanged.
 describe('SearchView: the phone dialog works on a draft', () => {
+  // the count waits COUNT_DELAY_MS after a change: the clock is the test's, so that wait is not real
+  const COUNT_DELAY_MS = 300;
+  const settle = () => act(() => vi.advanceTimersByTimeAsync(COUNT_DELAY_MS));
+  const phoneUser = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => vi.useRealTimers());
+
   it('counts what the draft would find, and applies it only on "Ver N imóveis"', async () => {
-    const user = userEvent.setup();
+    const user = phoneUser();
     searchReply = (params) =>
       params.get('pageSize') === '1'
         ? { status: 200, body: { items: [], total: 12, page: 1, pageSize: 1 } }
@@ -809,6 +820,7 @@ describe('SearchView: the phone dialog works on a draft', () => {
     await user.click(screen.getByRole('button', { name: 'Filtros' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Filtros' }));
     await user.click(dialog.getByRole('checkbox', { name: 'FGTS' }));
+    await settle();
 
     expect(await dialog.findByRole('button', { name: 'Ver 12 imóveis' })).toBeVisible();
     expect(env.pushed).toEqual([]);
@@ -822,7 +834,7 @@ describe('SearchView: the phone dialog works on a draft', () => {
   });
 
   it('writes no history entry when "Ver imóveis" applies what is already applied', async () => {
-    const user = userEvent.setup();
+    const user = phoneUser();
     await open('/search?state=RN');
 
     await user.click(screen.getByRole('button', { name: /^Filtros/ }));
@@ -834,7 +846,7 @@ describe('SearchView: the phone dialog works on a draft', () => {
   });
 
   it('applies a typed price without leaving the field', async () => {
-    const user = userEvent.setup();
+    const user = phoneUser();
     searchReply = (params) =>
       params.get('pageSize') === '1'
         ? { status: 200, body: { items: [], total: 3, page: 1, pageSize: 1 } }
@@ -843,14 +855,16 @@ describe('SearchView: the phone dialog works on a draft', () => {
 
     await user.click(screen.getByRole('button', { name: 'Filtros' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Filtros' }));
-    await user.type(dialog.getByLabelText('Até'), '90000');
+    await user.click(dialog.getByLabelText('Até'));
+    await user.paste('90000');
+    await settle();
     await user.click(await dialog.findByRole('button', { name: 'Ver 3 imóveis' }));
 
     await waitFor(() => expect(env.pushed).toEqual(['/search?maxPrice=90000.00']));
   });
 
   it('says "Ver imóveis" without a number when the count cannot be had', async () => {
-    const user = userEvent.setup();
+    const user = phoneUser();
     searchReply = (params) =>
       params.get('pageSize') === '1'
         ? { status: 502, body: { code: 'BACKEND_UNAVAILABLE', context: {} } }
@@ -860,6 +874,7 @@ describe('SearchView: the phone dialog works on a draft', () => {
     await user.click(screen.getByRole('button', { name: 'Filtros' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Filtros' }));
     await user.click(dialog.getByRole('checkbox', { name: 'FGTS' }));
+    await settle();
 
     expect(await dialog.findByRole('button', { name: 'Ver imóveis' })).toBeVisible();
   });
