@@ -7,6 +7,7 @@ import {
   forSale,
   hasDiscount,
   formatDiscount,
+  modalityOf,
   occupancyState,
   paymentState,
   propertyTitle,
@@ -177,5 +178,20 @@ describe('hasDiscount', () => {
     [null, false],
   ])('%s -> %s', (discountPercent, expected) => {
     expect(hasDiscount({ discountPercent })).toBe(expected);
+  });
+});
+
+describe('modalityOf', () => {
+  // the modality is the one thing the phases still tell; prices and dates come from the round fields
+  it('reads the current phase, then the last one, and is null with none', () => {
+    const phase = (modality: 'SFI_AUCTION' | 'ONLINE_SALES') => ({ modality });
+    expect(
+      modalityOf({
+        currentPhase: phase('ONLINE_SALES'),
+        phases: [phase('SFI_AUCTION'), phase('ONLINE_SALES')],
+      }),
+    ).toBe('ONLINE_SALES');
+    expect(modalityOf({ currentPhase: null, phases: [phase('SFI_AUCTION')] })).toBe('SFI_AUCTION');
+    expect(modalityOf({ currentPhase: null, phases: [] })).toBeNull();
   });
 });
