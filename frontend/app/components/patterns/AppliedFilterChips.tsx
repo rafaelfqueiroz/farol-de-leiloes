@@ -21,9 +21,10 @@ export interface AppliedFilterChipsProps {
 
 /**
  * DS-17 (SPEC-005 frame, "FilterChip"): one removable chip per applied filter and "Limpar
- * filtros". The chip is 36 px inside a 44 px target; its remove action is named "Remover filtro
- * Cidade: Natal" and Backspace or Delete on the focused chip removes it too. Nothing when no
- * filter is applied.
+ * filtros". The chip is 36 px; only its x removes the filter, a 44 px target that reaches past the
+ * chip (a tap on the text does nothing). The chip is named "Remover filtro Cidade: Natal", and
+ * Enter, Backspace or Delete on the focused chip removes it too. Nothing when no filter is
+ * applied.
  */
 export default function AppliedFilterChips({ filters, onClear }: AppliedFilterChipsProps) {
   const t = useTranslations('patterns.appliedFilterChips');
@@ -33,26 +34,30 @@ export default function AppliedFilterChips({ filters, onClear }: AppliedFilterCh
     <Box
       role="group"
       aria-label={t('label')}
-      sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5 }}
+      // the rows' 44 px x targets reach 4 px past each chip: 12 px between rows keeps them apart
+      sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 0.5, rowGap: 1.5 }}
     >
       {filters.map((filter) => (
         <Chip
           key={filter.id}
           label={filter.label}
           aria-label={t('remove', { filter: filter.label })}
-          onClick={filter.onRemove}
           onDelete={filter.onRemove}
-          deleteIcon={<CloseOutlined />}
-          sx={(theme) => ({
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && event.target === event.currentTarget) {
+              event.preventDefault();
+              filter.onRemove();
+            }
+          }}
+          deleteIcon={
+            <CloseOutlined sx={{ boxSizing: 'content-box', width: 20, height: 20, p: 1.5 }} />
+          }
+          sx={{
             height: 36,
-            position: 'relative',
-            // the 44 px target around the 36 px chip (DS-16)
-            '&::after': {
-              content: '""',
-              position: 'absolute',
-              inset: `${theme.spacing(-0.5)} 0`,
-            },
-          })}
+            // only the x removes (a tap on the text does nothing); it is a 44 px target (DS-16),
+            // 20 px of icon and 12 px of padding, reaching 4 px past the chip
+            '& .MuiChip-deleteIcon': { my: 0, mx: -1.5 },
+          }}
         />
       ))}
       <Button variant="text" onClick={onClear}>
