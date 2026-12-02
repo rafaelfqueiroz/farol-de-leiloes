@@ -231,7 +231,12 @@ describe('backfillReminders', () => {
 
     expect(find.mock.calls[0]?.[0]).toEqual({ state: { $exists: false } });
     expect(updateOne).toHaveBeenCalledWith(
-      { _id: 'r1', state: { $exists: false } },
+      {
+        _id: 'r1',
+        state: { $exists: false },
+        status: { $eq: 'PENDING' },
+        scheduledAt: { $eq: expect.any(Date) as unknown },
+      },
       { $set: expect.objectContaining({ state: 'SCHEDULED', roundLabel: '2º Leilão' }) },
     );
   });
@@ -296,6 +301,7 @@ describe('createReminderIndexes', () => {
     expect(REMINDER_INDEXES.map((i) => i.unique ?? false)).toEqual([false, false, true]);
     expect(REMINDER_INDEXES[2]?.partialFilterExpression).toEqual({
       state: 'SCHEDULED',
+      status: 'PENDING',
       roundLabel: { $type: 'string' },
     });
   });

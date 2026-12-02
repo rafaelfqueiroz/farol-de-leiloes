@@ -49,7 +49,11 @@ export const REMINDER_INDEXES: readonly mongo.IndexDescription[] = [
   {
     key: { userId: 1, auctionCode: 1, roundLabel: 1, leadMinutes: 1 },
     unique: true,
-    partialFilterExpression: { state: 'SCHEDULED', roundLabel: { $type: 'string' } },
+    partialFilterExpression: {
+      state: 'SCHEDULED',
+      status: 'PENDING', // AR-28: a row the previous release marked SENT or CANCELLED frees its place
+      roundLabel: { $type: 'string' },
+    },
   },
 ];
 
@@ -184,7 +188,12 @@ export async function backfillReminders(db: mongo.Db): Promise<ReminderBackfillC
       currentUser = userId;
       // The user's SCHEDULED reminders that already hold a key (written with a state).
       const held = await reminders
-        .find({ userId: row.userId, state: 'SCHEDULED', roundLabel: { $type: 'string' } })
+        .find({
+          userId: row.userId,
+          state: 'SCHEDULED',
+          status: 'PENDING', // the unique index's own filter
+          roundLabel: { $type: 'string' },
+        })
         .project({ auctionCode: 1, roundLabel: 1, leadMinutes: 1 })
         .toArray();
       taken = new Set(
@@ -213,7 +222,14 @@ export async function backfillReminders(db: mongo.Db): Promise<ReminderBackfillC
       continue;
     }
     const result = await reminders.updateOne(
-      { _id: row._id as never, state: { $exists: false } },
+      // AR-28, AR-29: also the status and send time it read, so a write of the previous release
+      // between the read and this write is not overwritten by a stale plan.
+      {
+        _id: row._id as never,
+        state: { $exists: false },
+        status: { $eq: (row.status ?? null) as never },
+        scheduledAt: { $eq: (row.scheduledAt ?? null) as never },
+      },
       { $set: step.set },
     );
     if (result.modifiedCount === 0) continue;

@@ -126,6 +126,10 @@ ReminderSchema.index(
   { userId: 1, auctionCode: 1, roundLabel: 1, leadMinutes: 1 },
   {
     unique: true,
-    partialFilterExpression: { state: 'SCHEDULED', roundLabel: { $type: 'string' } },
+    partialFilterExpression: {
+      state: 'SCHEDULED',
+      status: 'PENDING', // AR-28: a row the previous release marked SENT or CANCELLED frees its place
+      roundLabel: { $type: 'string' },
+    },
   },
 );

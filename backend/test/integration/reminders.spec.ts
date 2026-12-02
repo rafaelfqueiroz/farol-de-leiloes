@@ -378,6 +378,31 @@ describe('reminders (integration)', () => {
       },
     );
 
+    it('AR-28: a row the previous release marked SENT after the migration is read-only and frees its place', async () => {
+      const [ana] = (await app.signUpAll('ana')) as [TestAccount];
+      const id = ((await post(ana, newShape(DAY)).expect(201)).body as ReminderBody)._id;
+      // The previous release's scheduler writes only the legacy fields: `state` stays SCHEDULED.
+      await reminders.updateOne({ _id: id }, { $set: { status: 'SENT' } });
+
+      expect((await read(ana, id)).state).toBe('SENT');
+      const deleted = await app.as(ana).delete(`/api/reminders/${id}`).expect(409);
+      expect(deleted.body).toEqual({ code: 'REMINDER_ALREADY_SENT', context: {} });
+      // AR-15: the unique index only holds PENDING ones, so the same reminder can be made again.
+      await post(ana, newShape(DAY)).expect(201);
+    });
+
+    it('AR-28: a send time the previous release moved wins over the stored sendAt', async () => {
+      const [bia] = (await app.signUpAll('bia')) as [TestAccount];
+      const id = ((await post(bia, newShape(DAY)).expect(201)).body as ReminderBody)._id;
+      const moved = new Date('2099-02-06T13:00:00.000Z');
+      await reminders.updateOne({ _id: id }, { $set: { scheduledAt: moved } });
+
+      expect(await read(bia, id)).toMatchObject({
+        sendAt: moved.toISOString(),
+        scheduledAt: moved.toISOString(),
+      });
+    });
+
     it('DELETE removes a scheduled reminder', async () => {
       const [sol] = (await app.signUpAll('sol')) as [TestAccount];
       const id = ((await post(sol, newShape(DAY)).expect(201)).body as ReminderBody)._id;

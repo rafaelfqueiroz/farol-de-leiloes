@@ -42,13 +42,15 @@ export function legacyStatusOf(state: ReminderState): ReminderStatus {
 
 /**
  * The state of a stored reminder. A row the previous release wrote after the migration (a rollback
- * and a new deploy) has no `state`: it is read from its legacy status.
+ * and a new deploy) has no `state`: it is read from its legacy status. AR-28: until the contract
+ * step the previous release's last word wins, so a stored `state` that disagrees with the legacy
+ * `status` (the old scheduler marked it SENT, the old closure CANCELLED) is read from the status.
  */
 export function stateOfStored(stored: {
   state?: ReminderState | null;
   status: ReminderStatus;
 }): ReminderState {
-  if (stored.state) return stored.state;
+  if (stored.state && legacyStatusOf(stored.state) === stored.status) return stored.state;
   switch (stored.status) {
     case ReminderStatus.SENT:
       return ReminderState.SENT;

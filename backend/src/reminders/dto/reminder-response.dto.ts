@@ -112,8 +112,9 @@ export class ReminderResponseDto {
     this.roundLabel = reminder.roundLabel ?? null;
     this.dateAt = reminder.dateAt ?? null;
     this.leadMinutes = reminder.leadMinutes ?? null;
-    // A row the previous release wrote has no sendAt/state: read them from its legacy fields.
-    this.sendAt = reminder.sendAt ?? reminder.scheduledAt;
+    // AR-28: the previous release writes only `scheduledAt` (and `status`), so `scheduledAt` is the
+    // send time and the legacy writer's last word wins until the contract step.
+    this.sendAt = reminder.scheduledAt;
     this.state = stateOfStored(reminder);
     this.cancelReason = reminder.cancelReason ?? null;
     this.sentAt = reminder.sentAt ?? null;

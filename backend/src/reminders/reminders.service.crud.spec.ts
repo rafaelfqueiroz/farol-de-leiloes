@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { DomainError } from '../common/errors/domain-error.js';
 import { RemindersService } from './reminders.service.js';
 import { ReminderChannel, ReminderState, ReminderStatus } from './schemas/reminder.schema.js';
+import { legacyStatusOf } from './domain/reminder-state.js';
 import { STILL_SCHEDULED } from './reminders.repository.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { anAccessContext } from '../../test/fakes/fake-access-sources.js';
@@ -111,7 +112,9 @@ describe('RemindersService.update', () => {
   it.each([ReminderState.SENT, ReminderState.FAILED, ReminderState.CANCELLED])(
     'BR-007-20: refuses to change a %s reminder, writing nothing',
     async (state) => {
-      const { service, repository } = anUpdatable(aScheduled({ state }));
+      const { service, repository } = anUpdatable(
+        aScheduled({ state, status: legacyStatusOf(state) }),
+      );
       await expect(service.update(ctx, 'r1', { leadMinutes: 60 })).rejects.toEqual(
         new DomainError('REMINDER_ALREADY_SENT'),
       );

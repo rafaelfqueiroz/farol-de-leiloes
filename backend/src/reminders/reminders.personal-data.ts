@@ -35,7 +35,7 @@ export class RemindersPersonalData implements PersonalDataProvider {
         roundLabel: reminder.roundLabel ?? null,
         dateAt: reminder.dateAt ?? null,
         leadMinutes: reminder.leadMinutes ?? null,
-        sendAt: reminder.sendAt ?? reminder.scheduledAt,
+        sendAt: reminder.scheduledAt,
         state: stateOfStored(reminder),
         cancelReason: reminder.cancelReason ?? null,
         sentAt: reminder.sentAt ?? null,

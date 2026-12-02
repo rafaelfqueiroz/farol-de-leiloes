@@ -29,4 +29,24 @@ describe('stateOfStored', () => {
     expect(stateOfStored({ status })).toBe(state);
     expect(stateOfStored({ state: null, status })).toBe(state);
   });
+
+  it.each([
+    [ReminderState.SCHEDULED, ReminderStatus.SENT, ReminderState.SENT],
+    [ReminderState.SCHEDULED, ReminderStatus.CANCELLED, ReminderState.CANCELLED],
+    [ReminderState.SENT, ReminderStatus.PENDING, ReminderState.SCHEDULED],
+  ])(
+    'AR-28: a state %s with the legacy status %s (written by the previous release) reads as %s',
+    (state, status, expected) => {
+      expect(stateOfStored({ state, status })).toBe(expected);
+    },
+  );
+
+  it('AR-28: SENDING and FAILED agree with their legacy status and keep their state', () => {
+    expect(stateOfStored({ state: ReminderState.SENDING, status: ReminderStatus.PENDING })).toBe(
+      ReminderState.SENDING,
+    );
+    expect(stateOfStored({ state: ReminderState.FAILED, status: ReminderStatus.CANCELLED })).toBe(
+      ReminderState.FAILED,
+    );
+  });
 });

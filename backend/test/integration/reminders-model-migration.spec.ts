@@ -136,16 +136,28 @@ describe('0017-reminders-model (integration)', () => {
     const unique = indexes.find((i) => i.name?.startsWith('userId_1_auctionCode'));
     expect(unique).toMatchObject({
       unique: true,
-      partialFilterExpression: { state: 'SCHEDULED', roundLabel: { $type: 'string' } },
+      partialFilterExpression: {
+        state: 'SCHEDULED',
+        status: 'PENDING',
+        roundLabel: { $type: 'string' },
+      },
     });
 
     const reminders = db.collection('reminders');
-    const same = { userId: USER, auctionCode: 'A1', roundLabel: '2º Leilão', leadMinutes: 1440 };
+    const same = {
+      userId: USER,
+      auctionCode: 'A1',
+      roundLabel: '2º Leilão',
+      leadMinutes: 1440,
+      status: 'PENDING',
+    };
     await expect(reminders.insertOne({ ...same, state: 'SCHEDULED' })).rejects.toMatchObject({
       code: 11000,
     });
     // not scheduled, another lead time, or fixed-time: outside the key
-    await reminders.insertOne({ ...same, state: 'SENT' });
+    await reminders.insertOne({ ...same, state: 'SENT', status: 'SENT' });
+    // AR-28: the previous release marked it SENT without touching `state`
+    await reminders.insertOne({ ...same, state: 'SCHEDULED', status: 'SENT' });
     await reminders.insertOne({ ...same, leadMinutes: 60, state: 'SCHEDULED' });
     await reminders.insertOne({ ...same, roundLabel: null, state: 'SCHEDULED' });
     await reminders.insertOne({ ...same, roundLabel: null, state: 'SCHEDULED' });
