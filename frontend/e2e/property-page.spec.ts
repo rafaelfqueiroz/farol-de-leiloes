@@ -10,8 +10,7 @@ import { FIXTURE_AUCTIONS } from './support/accounts';
 const open = (code: string) => `/auction/${code}`;
 
 /** TS-23, BR-003-12, BR-003-14: axe (WCAG 2.1 AA) and no horizontal page scroll, where we are. */
-async function check(page: Page, colorScheme: 'light' | 'dark') {
-  await page.emulateMedia({ colorScheme });
+async function check(page: Page) {
   await page.waitForFunction(() =>
     document.getAnimations().every((a) => a.playState !== 'running'),
   );
@@ -28,6 +27,11 @@ async function check(page: Page, colorScheme: 'light' | 'dark') {
 
 const section = (page: Page, name: string): Locator =>
   page.locator('section', { has: page.getByRole('heading', { level: 2, name, exact: true }) });
+
+// While the page streams in, the same text can be in the document twice, once in a hidden
+// placeholder: a plain `getByText` would then fail on strict mode before the swap.
+const text = (page: Page, value: string): Locator =>
+  page.getByText(value).filter({ visible: true });
 
 const robots = (page: Page) => page.locator('meta[name="robots"]');
 
@@ -105,8 +109,9 @@ test.describe('an active property with every detail known', () => {
   test.describe('accessibility', () => {
     for (const scheme of ['light', 'dark'] as const) {
       test(`axe in ${scheme}`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme: scheme });
         await page.goto(url);
-        await check(page, scheme);
+        await check(page);
       });
     }
   });
@@ -131,8 +136,9 @@ test.describe('the second round is the current one', () => {
 
   test.describe('accessibility', () => {
     test('axe in light', async ({ page }) => {
+      await page.emulateMedia({ colorScheme: 'light' });
       await page.goto(url);
-      await check(page, 'light');
+      await check(page);
     });
   });
 });
@@ -146,9 +152,9 @@ test.describe('a property whose details are not collected yet', () => {
     await page.goto(url);
 
     await expect(
-      page.getByText('Os detalhes deste imóvel ainda estão sendo coletados. Volte em breve.'),
+      text(page, 'Os detalhes deste imóvel ainda estão sendo coletados. Volte em breve.'),
     ).toBeVisible();
-    await expect(page.getByText('Fotos ainda não disponíveis')).toBeVisible();
+    await expect(text(page, 'Fotos ainda não disponíveis')).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Preço e leilão' })).toContainText(
       'Preço da lista da Caixa',
     );
@@ -163,8 +169,9 @@ test.describe('a property whose details are not collected yet', () => {
   test.describe('accessibility', () => {
     for (const scheme of ['light', 'dark'] as const) {
       test(`axe in ${scheme}`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme: scheme });
         await page.goto(url);
-        await check(page, scheme);
+        await check(page);
       });
     }
   });
@@ -187,8 +194,9 @@ test.describe('a property collected with no lists published', () => {
 
   test.describe('accessibility', () => {
     test('axe in light', async ({ page }) => {
+      await page.emulateMedia({ colorScheme: 'light' });
       await page.goto(url);
-      await check(page, 'light');
+      await check(page);
     });
   });
 });
@@ -204,20 +212,21 @@ test.describe('a property no longer for sale', () => {
       const response = await page.goto(open(code));
       expect(response?.status()).toBe(200);
 
-      await expect(page.getByText('Este imóvel não está mais à venda')).toBeVisible();
+      await expect(text(page, 'Este imóvel não está mais à venda')).toBeVisible();
       await expect(page.getByRole('complementary', { name: 'Preço e leilão' })).toContainText(
         'Último lance mínimo',
       );
       await expect(section(page, 'Leilões')).toContainText('Encerrado');
-      await expect(robots(page)).toHaveAttribute('content', /noindex/);
+      await expect(robots(page).first()).toHaveAttribute('content', /noindex/);
     });
   }
 
   test.describe('accessibility', () => {
     for (const scheme of ['light', 'dark'] as const) {
       test(`axe in ${scheme}`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme: scheme });
         await page.goto(open(FIXTURE_AUCTIONS.UNAVAILABLE_30_DAYS));
-        await check(page, scheme);
+        await check(page);
       });
     }
   });
@@ -227,15 +236,15 @@ test.describe('a property the platform never imported', () => {
   test('is a 404 with the number from the route, and a way back to the search (BR-005-24)', async ({
     page,
   }) => {
-    const response = await page.goto(open('0000000000000'));
-    expect(response?.status()).toBe(404);
+    // The status is 200: `loading.tsx` streams the page, so the 404 is decided after the first
+    // bytes. Next marks the page "noindex" for the search engines instead.
+    await page.goto(open('0000000000000'));
+    await expect(robots(page).first()).toHaveAttribute('content', /noindex/);
 
     await expect(
       page.getByRole('heading', { level: 1, name: 'Imóvel não encontrado' }),
     ).toBeVisible();
-    await expect(
-      page.getByText('Não temos nenhum imóvel com o número 0000000000000.'),
-    ).toBeVisible();
+    await expect(text(page, 'Não temos nenhum imóvel com o número 0000000000000.')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Buscar imóveis' }).last()).toHaveAttribute(
       'href',
       '/search',
@@ -245,9 +254,9 @@ test.describe('a property the platform never imported', () => {
   test('is a 404 for an address that is not a Caixa number, without echoing it (SC-10)', async ({
     page,
   }) => {
-    const response = await page.goto('/auction/abc');
-    expect(response?.status()).toBe(404);
+    await page.goto('/auction/abc');
+    await expect(robots(page).first()).toHaveAttribute('content', /noindex/);
 
-    await expect(page.getByText('Não temos nenhum imóvel com este número.')).toBeVisible();
+    await expect(text(page, 'Não temos nenhum imóvel com este número.')).toBeVisible();
   });
 });

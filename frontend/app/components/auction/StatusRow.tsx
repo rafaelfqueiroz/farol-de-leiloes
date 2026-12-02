@@ -28,7 +28,8 @@ export default function StatusRow({ label, status, statusLabel, icon }: StatusRo
         justifyContent: 'space-between',
         gap: 0.5,
         columnGap: 1.5,
-        minHeight: (theme) => theme.spacing(5.5),
+        // 44 px (DS-13): a plain value, because a function in `sx` cannot cross to MUI's client Box
+        minHeight: 44,
         py: 0.75,
         borderBottom: 1,
         borderColor: 'divider',
