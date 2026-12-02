@@ -94,12 +94,13 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       {
         id: 'favorites',
         labelKey: 'favorites',
-        href: '/search?view=favorites',
+        href: '/favorites',
         Icon: FavoriteBorderOutlined,
         CurrentIcon: Favorite,
-        requires: { plan: 'standard' },
+        // any signed-in account: favourites have no plan tier (AR-51, #222)
+        requires: { plan: 'free' },
         count: 'favorites',
-        match: { paths: ['/search'], query: { view: 'favorites' } },
+        match: { paths: ['/favorites'] },
       },
     ],
   },
@@ -279,8 +280,8 @@ interface QueryReader {
 
 /**
  * The id of the item the location belongs to, or null. When several match, the most specific
- * wins: more query parameters first, then the longer path — so /search?view=favorites is
- * Favoritos and /search is Buscar imóveis.
+ * wins: more query parameters first, then the longer path — so /profile/privacidade is
+ * Privacidade and /profile is Perfil.
  */
 export function currentItemId(
   groups: readonly NavGroup[],

@@ -4,11 +4,8 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Alert, Box, CircularProgress } from '@mui/material';
-import { hasMinimumPlan } from '@/app/components/RequireRole';
-import { useAuth } from '@/app/contexts/AuthContext';
 import SearchFilters, { AuctionFilters } from '@/app/components/SearchFilters';
 import AuctionList from '@/app/components/AuctionList';
-import FavoritesView from '@/app/components/FavoritesView';
 import { SavedFiltersProvider } from '@/app/contexts/SavedFiltersContext';
 import PageHeader from '@/app/components/patterns/PageHeader';
 import PageShell from '@/app/components/patterns/PageShell';
@@ -77,13 +74,7 @@ function SearchPageContent() {
   const t = useTranslations('search');
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { role } = useAuth();
   const apiErrorMessage = useApiErrorMessage();
-  const canAccessFavorites = hasMinimumPlan(role, 'standard');
-  // #42: the view follows the URL, so the AppShell's Favoritos link (/search?view=favorites) and
-  // Buscar imóveis link (/search) switch it without a callback into the page
-  const activeView =
-    searchParams.get('view') === 'favorites' && canAccessFavorites ? 'favorites' : 'search';
   const queryKey = searchParams.toString();
   const [searchResults, setSearchResults] = useState<SearchResult | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
@@ -136,12 +127,10 @@ function SearchPageContent() {
     }
   };
 
-  // URL → state, on every change of the query. In the favourites view the search state is left
-  // alone. In the search view, filters or a `page` mean a search (so /search?page=2 is page 2 of
-  // the unfiltered search); a bare /search clears the form and the results, unless the page
+  // URL → state, on every change of the query. Filters or a `page` mean a search (so /search?page=2
+  // is page 2 of the unfiltered search); a bare /search clears the form and the results, unless the page
   // navigated there itself to search.
   useEffect(() => {
-    if (activeView !== 'search') return;
     const ownSearch = ownNavigation.current === queryKey;
     ownNavigation.current = null;
     const filters = filtersFromQuery(searchParams);
@@ -158,7 +147,7 @@ function SearchPageContent() {
       setSearchLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per URL change on purpose: searchParams is covered by queryKey, and performSearch (re-created each render) must not retrigger the search
-  }, [queryKey, activeView]);
+  }, [queryKey]);
 
   // state → URL; the effect above then runs the search
   const updateURL = (filters: AuctionFilters, page: number) => {
@@ -193,46 +182,40 @@ function SearchPageContent() {
 
   return (
     // #42: the AppShell owns the top bar, navigation and <main>. The filter drawer is fixed to the
-    // right (380 px, 47.5 spacing units) and in the search view the content always keeps that
+    // right (380 px, 47.5 spacing units) and the content always keeps that
     // much clear on the right, open or closed.
     <Box
       sx={(theme) => ({
-        pr: activeView === 'search' ? theme.spacing(47.5) : 0,
+        pr: theme.spacing(47.5),
         transition: 'padding-right 0.3s',
       })}
     >
       <PageShell>
-        {activeView === 'search' && (
-          <>
-            <PageHeader title={t('title')} summary={t('subtitle')} />
+        <PageHeader title={t('title')} summary={t('subtitle')} />
 
-            {/* Main Search Layout */}
-            <Box sx={{ display: 'flex', gap: 3, position: 'relative' }}>
-              {/* Center Content - AI Search */}
-              <Box sx={{ flex: 1 }}>
-                <SearchFilters
-                  onSearch={handleManualSearch}
-                  onAISearchResults={(results) => {
-                    // the API says which page and size it answered with
-                    setSearchError(null);
-                    setCurrentPage(results.page);
-                    setPageSize(results.pageSize);
-                    setSearchResults(results);
-                  }}
-                  isLoading={searchLoading}
-                  initialFilters={currentFilters}
-                />
-              </Box>
-            </Box>
-          </>
-        )}
+        {/* Main Search Layout */}
+        <Box sx={{ display: 'flex', gap: 3, position: 'relative' }}>
+          {/* Center Content - AI Search */}
+          <Box sx={{ flex: 1 }}>
+            <SearchFilters
+              onSearch={handleManualSearch}
+              onAISearchResults={(results) => {
+                // the API says which page and size it answered with
+                setSearchError(null);
+                setCurrentPage(results.page);
+                setPageSize(results.pageSize);
+                setSearchResults(results);
+              }}
+              isLoading={searchLoading}
+              initialFilters={currentFilters}
+            />
+          </Box>
+        </Box>
 
-        {activeView === 'favorites' && canAccessFavorites && <FavoritesView />}
-
-        {searchError && activeView === 'search' && <Alert severity="error">{searchError}</Alert>}
+        {searchError && <Alert severity="error">{searchError}</Alert>}
 
         {/* Search Results */}
-        {searchResults && activeView === 'search' && (
+        {searchResults && (
           <AuctionList
             auctions={searchResults.items}
             total={searchResults.total}

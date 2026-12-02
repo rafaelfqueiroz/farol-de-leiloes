@@ -14,6 +14,18 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   outputFileTracingRoot: projectRoot,
   turbopack: { root: projectRoot },
+  // SPEC-005 (#5): favourites left the search page for their own route; the old address is kept
+  // working for bookmarks. Permanent (308), and only for the exact `view=favorites` query.
+  async redirects() {
+    return [
+      {
+        source: '/search',
+        has: [{ type: 'query', key: 'view', value: 'favorites' }],
+        destination: '/favorites',
+        permanent: true,
+      },
+    ];
+  },
   // SC-17: applies to every route, including static assets and BFF responses.
   async headers() {
     return [

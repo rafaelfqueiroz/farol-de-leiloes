@@ -121,6 +121,7 @@ The session token lives only in an `httpOnly`, `SameSite=Lax`, `Path=/` cookie t
 
 ### Daily Caixa import (SPEC-004, issue #4 frame)
 
+- `/favorites` (`app/(shell)/(authenticated)/favorites/page.tsx`): the existing `FavoritesView` on its own signed-in page, any plan tier; `/search?view=favorites` redirects to it permanently (`next.config.ts`), and `robots.txt` disallows it.
 - `/admin/imports` (`components/admin/ImportRunsPage.tsx`), admin only through `RequireAdmin` (and the same screen if the API answers 403): the Import Runs, newest first, 20 a page, read-only. BFF route `GET /api/admin/import-runs` (`page`, `pageSize`). A table that scrolls inside its card from a 720 px content width (`DataTable`'s `wide` variant), cards below it.
 - "Motivos da falha" is catalogue text chosen by the failure code (`adminImports.reasonText`, `components/admin/import-run-view.ts`), never exception text (SC-15). `test/structural/import-catalogue.test.ts` reads the backend's lists of outcomes and codes and fails for one without a text.
 
