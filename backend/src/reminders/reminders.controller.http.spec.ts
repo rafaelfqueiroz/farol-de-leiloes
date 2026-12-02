@@ -155,6 +155,39 @@ describe('RemindersController over HTTP', () => {
     expect(reminders.create).not.toHaveBeenCalled();
   });
 
+  it('SC-10: an auctionCode over 40 characters is a 400 VALIDATION_FAILED naming it, before the service', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/reminders')
+      .send({ auctionCode: 'x'.repeat(10_000), roundLabel: '2º Leilão', leadMinutes: 60 })
+      .expect(400);
+
+    expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(JSON.stringify(res.body)).toContain('auctionCode');
+    expect(reminders.create).not.toHaveBeenCalled();
+  });
+
+  it('SC-10: a legacy auctionId over 40 characters is a 400 VALIDATION_FAILED naming it', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/reminders')
+      .send({
+        auctionId: 'x'.repeat(10_000),
+        channel: 'EMAIL',
+        scheduledAt: '2026-02-01T09:00:00.000Z',
+      })
+      .expect(400);
+
+    expect(JSON.stringify(res.body)).toContain('auctionId');
+    expect(reminders.create).not.toHaveBeenCalled();
+  });
+
+  it('SC-10: a code of exactly 40 characters is accepted', async () => {
+    reminders.create.mockResolvedValue({ _id: 'abc' });
+    await request(app.getHttpServer())
+      .post('/api/reminders')
+      .send({ auctionCode: 'x'.repeat(40), roundLabel: '2º Leilão', leadMinutes: 60 })
+      .expect(201);
+  });
+
   it('POST /api/reminders answers 409 REMINDER_DUPLICATE for an identical scheduled reminder', async () => {
     reminders.create.mockRejectedValue(new DomainError('REMINDER_DUPLICATE'));
 

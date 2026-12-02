@@ -13,6 +13,7 @@ import {
 } from 'class-validator';
 import { ReminderChannel } from '../schemas/reminder.schema.js';
 import { MAX_LEAD_MINUTES } from '../domain/reminder-schedule.js';
+import { MAX_AUCTION_CODE_LENGTH } from '../../favorites/dto/add-favorite.dto.js';
 
 /**
  * Two shapes, one endpoint (AR-28): the NEW one (`auctionCode`, `roundLabel`, `leadMinutes`) and the
@@ -24,6 +25,7 @@ export class CreateReminderDto {
   @ValidateIf((dto: CreateReminderDto) => dto.auctionId === undefined)
   @IsString()
   @IsNotEmpty()
+  @MaxLength(MAX_AUCTION_CODE_LENGTH) // SC-10: the same cap as a favorite's code
   auctionCode?: string;
 
   @ApiPropertyOptional({
@@ -56,6 +58,7 @@ export class CreateReminderDto {
   @IsOptional()
   @IsString()
   @IsNotEmpty()
+  @MaxLength(MAX_AUCTION_CODE_LENGTH) // SC-10: a property number or an id (24 hex), both within it
   auctionId?: string;
 
   @ApiPropertyOptional({
