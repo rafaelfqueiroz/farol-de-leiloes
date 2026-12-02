@@ -506,6 +506,30 @@ describe('SearchView: the chips, the sort and the pages', () => {
     await waitFor(() => expect(lastSearch()).toContain('pageSize=40'));
   });
 
+  it.each([
+    [false, 'smooth'],
+    [true, 'auto'],
+  ])('scrolls to the top on a new page (reduced motion %s: %s)', async (reduced, behavior) => {
+    const user = userEvent.setup();
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          matches: reduced && query === '(prefers-reduced-motion: reduce)',
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+          addListener: () => undefined,
+          removeListener: () => undefined,
+        }) as unknown as MediaQueryList,
+    );
+    searchReply = () => list(100, 1, 20);
+    await open();
+
+    await user.click(screen.getByRole('button', { name: 'Ir para a página 2' }));
+
+    await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior }));
+  });
+
   it('steps back to the last page when the one asked for is past the end', async () => {
     searchReply = (params) =>
       params.get('page') === '9'
@@ -519,8 +543,7 @@ describe('SearchView: the chips, the sort and the pages', () => {
 });
 
 describe('SearchView: empty and error', () => {
-  it('says no property matches and offers to clear the filters, chips still removable', async () => {
-    const user = userEvent.setup();
+  it('with filters applied and no match: says no property matches those filters, chips still removable', async () => {
     searchReply = () => ({ status: 200, body: { items: [], total: 0, page: 1, pageSize: 20 } });
     await open('/search?state=RN&minDiscount=60');
 
@@ -531,20 +554,34 @@ describe('SearchView: empty and error', () => {
     expect(
       screen.getByRole('button', { name: 'Remover filtro Desconto mínimo: 60%' }),
     ).toBeVisible();
+    expect(
+      screen.queryByRole('heading', { name: 'Nenhum imóvel disponível agora' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('with filters applied and no match: "Limpar filtros" goes back to the unfiltered search', async () => {
+    const user = userEvent.setup();
+    searchReply = () => ({ status: 200, body: { items: [], total: 0, page: 1, pageSize: 20 } });
+    await open('/search?state=RN&minDiscount=60');
+    await screen.findByRole('heading', { name: 'Nenhum imóvel com esses filtros' });
 
     await user.click(
       screen.getAllByRole('button', { name: 'Limpar filtros' }).at(-1) as HTMLElement,
     );
+
     await waitFor(() => expect(env.pushed.at(-1)).toBe('/search'));
   });
 
-  it('says there is nothing to show when no filter is applied', async () => {
+  it('with no filter applied and an empty catalogue: says there is nothing to show yet', async () => {
     searchReply = () => ({ status: 200, body: { items: [], total: 0, page: 1, pageSize: 20 } });
     await open();
 
     expect(
       await screen.findByRole('heading', { name: 'Nenhum imóvel disponível agora' }),
     ).toBeVisible();
+    expect(
+      screen.queryByRole('heading', { name: 'Nenhum imóvel com esses filtros' }),
+    ).not.toBeInTheDocument();
   });
 
   it('announces a failed search, keeps the filters and asks again on "Tentar de novo"', async () => {
@@ -717,6 +754,31 @@ describe('SearchView: visitor and account', () => {
     await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP&sort=price_asc'));
   });
 
+  it('shows the placeholder once the filters are changed by hand, so choosing the filter again applies it', async () => {
+    const user = userEvent.setup();
+    env.auth = { isAuthenticated: true };
+    env.saved.isAuthenticated = true;
+    env.saved.savedFilters = [saved({ state: 'SP' }, 'Casas em SP')];
+    await open();
+    const picker = () => within(panel()).getByLabelText('Filtros salvos');
+
+    await user.selectOptions(picker(), 'f1');
+    await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP'));
+    expect(picker()).toHaveValue('f1');
+    expect(within(panel()).getByRole('button', { name: 'Excluir filtro' })).toBeVisible();
+
+    await user.click(within(panel()).getByRole('checkbox', { name: 'FGTS' }));
+    await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP&paymentMethods=FGTS'));
+    expect(picker()).toHaveValue('');
+    expect(
+      within(panel()).queryByRole('button', { name: 'Excluir filtro' }),
+    ).not.toBeInTheDocument();
+
+    await user.selectOptions(picker(), 'f1');
+    await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP'));
+    expect(picker()).toHaveValue('f1');
+  });
+
   it('deletes a saved filter after a confirmation', async () => {
     const user = userEvent.setup();
     env.auth = { isAuthenticated: true };
@@ -757,6 +819,18 @@ describe('SearchView: the phone dialog works on a draft', () => {
     await user.click(dialog.getByRole('button', { name: 'Ver 12 imóveis' }));
 
     await waitFor(() => expect(env.pushed).toEqual(['/search?paymentMethods=FGTS']));
+  });
+
+  it('writes no history entry when "Ver imóveis" applies what is already applied', async () => {
+    const user = userEvent.setup();
+    await open('/search?state=RN');
+
+    await user.click(screen.getByRole('button', { name: /^Filtros/ }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Filtros' }));
+    await user.click(await dialog.findByRole('button', { name: /^Ver (\d+ )?imóve/ }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Filtros' })).toBeNull());
+    expect(env.pushed).toEqual([]);
   });
 
   it('applies a typed price without leaving the field', async () => {

@@ -8,7 +8,7 @@ import TextField from '@mui/material/TextField';
 import type { SxProps, Theme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import { visuallyHidden } from '@mui/utils';
-import { useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import AuctionCard, { useAuctionLabels } from '@/app/components/AuctionCard';
@@ -81,6 +81,7 @@ function pathOf(search: SearchState): string {
 function SearchPage({ updatedAt }: SearchViewProps) {
   const t = useTranslations('search');
   const tCard = useTranslations('auctionCard');
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const apiErrorMessage = useApiErrorMessage();
   const labels = useAuctionLabels();
@@ -133,10 +134,19 @@ function SearchPage({ updatedAt }: SearchViewProps) {
   }, [apiQuery, key, search, apiErrorMessage]);
 
   const navigate = (next: SearchState, { toTop = false } = {}) => {
+    // An address the page is already on is no new place: no history entry for Back to step over
+    // (Back means "the search before this one"), and no scroll.
+    const query = searchParams.toString();
+    const target = pathOf(next);
+    if (target === (query === '' ? pathname : `${pathname}?${query}`)) return;
     // The App Router follows `pushState` (usePathname and useSearchParams update at once), so a
     // filter changes the address without asking the server for the page again.
-    window.history.pushState(null, '', pathOf(next));
-    if (toTop) window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.history.pushState(null, '', target);
+    if (toTop) {
+      // WCAG 2.3.3: the page moves at once for a person who asked for less motion
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+    }
   };
   // `next` is complete (a change already made on `search` or on a draft): only the page is left
   // to decide, and the neighborhoods it carries are the ones already checked.
@@ -408,6 +418,7 @@ function SearchPage({ updatedAt }: SearchViewProps) {
             {(value, setValue, mode) => (
               <>
                 <SavedFiltersPicker
+                  value={value}
                   onPick={(filter) => setValue(searchFromFilterData(filter.filters, value))}
                 />
                 <SearchFilterFields
