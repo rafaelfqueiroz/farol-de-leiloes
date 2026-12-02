@@ -63,4 +63,21 @@ describe('DocumentRow', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
+
+  it("says in the name's place that Caixa published none, with no action (BR-005-21)", async () => {
+    const { container } = renderWithProviders(
+      <DocumentRow
+        name="Matrícula"
+        retrievedAt="2026-11-28T13:00:00Z"
+        missing="A Caixa não publicou a matrícula deste imóvel"
+        href="https://caixa.example/x"
+      />,
+    );
+
+    expect(screen.getByText('Matrícula')).toBeVisible();
+    expect(screen.getByText('A Caixa não publicou a matrícula deste imóvel')).toBeVisible();
+    expect(screen.queryByText(/Copiado em/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
 });
