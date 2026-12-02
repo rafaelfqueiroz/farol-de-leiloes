@@ -127,6 +127,25 @@ describe('MultiSelectField', () => {
     expect(field).toHaveValue('4 selecionados');
   });
 
+  it.each(['sao', 'SÃO', 'São'])(
+    'finds "São Paulo" typing %j, ignoring accents and case',
+    async (typed) => {
+      const user = userEvent.setup();
+      renderWithProviders(
+        <MultiSelectField
+          label="Cidades"
+          options={['São Paulo', 'Santos']}
+          value={[]}
+          onChange={vi.fn()}
+        />,
+      );
+
+      await user.type(screen.getByRole('combobox', { name: 'Cidades' }), typed);
+
+      expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['São Paulo']);
+    },
+  );
+
   it('says so when nothing matches', async () => {
     const user = userEvent.setup();
     renderWithProviders(<Host />);

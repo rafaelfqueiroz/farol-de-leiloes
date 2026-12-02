@@ -2,7 +2,7 @@
 
 import CheckBoxOutlineBlankOutlined from '@mui/icons-material/CheckBoxOutlineBlankOutlined';
 import CheckBoxOutlined from '@mui/icons-material/CheckBoxOutlined';
-import Autocomplete from '@mui/material/Autocomplete';
+import Autocomplete, { createFilterOptions } from '@mui/material/Autocomplete';
 import TextField from '@mui/material/TextField';
 import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
@@ -18,6 +18,9 @@ export interface MultiSelectFieldProps {
   loading?: boolean;
 }
 
+// "sao" finds "São Paulo": spelled out, not left to the library default
+const filterOptions = createFilterOptions<string>({ ignoreAccents: true, ignoreCase: true });
+
 /** The most names the field spells out; from the next one it counts them ("3 selecionados"). */
 const MAX_NAMED = 2;
 
@@ -26,7 +29,8 @@ const MAX_NAMED = 2;
  * choices with a check each and shows what is picked as a summary in the field ("Natal,
  * Parnamirim", "3 selecionados"), never as chips inside it: a picked value is removed from the
  * list or from the applied-filter chips. While the field has focus the summary moves to the
- * placeholder so typing can search the options.
+ * placeholder so typing can search the options (ignoring accents and case). The list is not
+ * virtualised: fine up to about 1,000 options.
  */
 export default function MultiSelectField({
   label,
@@ -54,6 +58,7 @@ export default function MultiSelectField({
       disabled={disabled}
       loading={loading}
       options={options}
+      filterOptions={filterOptions}
       value={picked}
       onChange={(_event, next) => onChange(next)}
       inputValue={focused ? query : summary}
