@@ -14,7 +14,11 @@ import {
 import { DomainError } from '../common/errors/domain-error.js';
 import { type PageRequest, type Paginated, paginated } from '../common/pagination/paginated.js';
 
-/** The duplicate key is the place (`slot`) another request took first, not a name. */
+/**
+ * The duplicate key is the place (`slot`) another request took first, not a name. AR-15, AR-37: this
+ * relies on the driver's `keyPattern`, which the MongoDB server sends with E11000 for a duplicate key;
+ * a missing pattern reads as a name conflict (409), never a 500.
+ */
 function takesPlace(error: unknown): boolean {
   return duplicateKeyPattern(error)?.['slot'] !== undefined;
 }
