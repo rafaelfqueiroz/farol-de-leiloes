@@ -9,7 +9,7 @@ import RadioGroup from '@mui/material/RadioGroup';
 import TextField from '@mui/material/TextField';
 import { useTranslations } from 'next-intl';
 import { useId, type ReactNode } from 'react';
-import { useAuctionLabels } from '@/app/components/AuctionCard';
+import { useAuctionLabels } from '@/app/components/auction/labels';
 import MoneyRangeField from '@/app/components/patterns/MoneyRangeField';
 import MultiSelectField from '@/app/components/patterns/MultiSelectField';
 import { BRAZILIAN_STATES } from '@/lib/brazilian-states';

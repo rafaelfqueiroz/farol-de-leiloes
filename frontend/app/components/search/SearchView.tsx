@@ -11,7 +11,8 @@ import { visuallyHidden } from '@mui/utils';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
-import AuctionCard, { useAuctionLabels } from '@/app/components/AuctionCard';
+import AuctionCard from '@/app/components/AuctionCard';
+import { useAuctionLabels } from '@/app/components/auction/labels';
 import { useAccountPrompt } from '@/app/components/account/AccountPrompt';
 import AppliedFilterChips, {
   type AppliedFilter,

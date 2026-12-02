@@ -1,5 +1,3 @@
-'use client';
-
 import OpenInNew from '@mui/icons-material/OpenInNew';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -16,7 +14,7 @@ import {
   hasDiscount,
   caixaListingUrl,
 } from '@/lib/auction-view';
-import { useAuctionLabels } from '../AuctionCard';
+import { useAuctionLabels } from './labels';
 import DateText from '../patterns/DateText';
 import InlineAlert from '../patterns/InlineAlert';
 import KeyFactsGrid, { type KeyFact } from '../patterns/KeyFactsGrid';
@@ -47,7 +45,7 @@ function priceLabel(auction: AuctionRecord): PriceLabel {
  * the modalidade and the round's date; the RNF-27 notice that bids and payments happen only on
  * Caixa's channels, with the link to the property there; and when the data is from. Money is the
  * API's string (AR-17); every instant is Brasília time through `DateText` (AR-24). Off sale, the
- * card is muted and the badge is neutral. Nothing here holds state: it renders on the server.
+ * card is muted and the badge is neutral. Nothing here holds state and nothing needs the browser: it renders on the server.
  */
 export default function AuctionPricePanel({ auction, updatedAt }: AuctionPricePanelProps) {
   const t = useTranslations('auctionParts');
