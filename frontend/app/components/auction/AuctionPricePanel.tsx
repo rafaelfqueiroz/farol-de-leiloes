@@ -6,7 +6,7 @@ import Typography from '@mui/material/Typography';
 import { visuallyHidden } from '@mui/utils';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
-import type { AuctionRecord } from '@/lib/auction';
+import type { AuctionRecord, AuctionRound } from '@/lib/auction';
 import {
   detailsPending,
   forSale,
@@ -33,10 +33,26 @@ export interface AuctionPricePanelProps {
 
 type PriceLabel = 'current' | 'list' | 'last';
 
-/** BR-005-23: a property off sale shows its last minimum bid; BR-005-22: before details, Caixa's list price. */
-function priceLabel(auction: AuctionRecord): PriceLabel {
-  if (!forSale(auction)) return 'last';
-  return detailsPending(auction) ? 'list' : 'current';
+/**
+ * The price card's label and amount. On sale the server's `currentMinimumPrice` (BR-005-19); before
+ * the details, Caixa's list price (BR-005-22). Off sale (BR-005-23) the card shows the last round's
+ * own minimum bid, never the list price under the "last" label; with no round or no price on it, the
+ * list price under its own label. A property off sale that still has a current round keeps the
+ * server's price. Money stays the API's string (AR-17).
+ */
+function priceOf(
+  auction: AuctionRecord,
+  round: AuctionRound | null,
+): { label: PriceLabel; amount: string | null } {
+  const server = auction.currentMinimumPrice;
+  if (forSale(auction)) {
+    return { label: detailsPending(auction) ? 'list' : 'current', amount: server };
+  }
+  if (auction.currentRound !== null) return { label: 'last', amount: server };
+  if (round !== null && round.minimumPrice !== null) {
+    return { label: 'last', amount: round.minimumPrice };
+  }
+  return { label: 'list', amount: server };
 }
 
 /**
@@ -50,12 +66,12 @@ function priceLabel(auction: AuctionRecord): PriceLabel {
 export default function AuctionPricePanel({ auction, updatedAt }: AuctionPricePanelProps) {
   const t = useTranslations('auctionParts');
   const labels = useAuctionLabels();
-  const label = priceLabel(auction);
-  const offSale = label === 'last';
+  const offSale = !forSale(auction);
   const pending = detailsPending(auction);
   const discount = hasDiscount(auction) ? formatDiscount(auction) : null;
   const phase = auction.currentPhase ?? auction.phases[auction.phases.length - 1];
   const round = auction.currentRound ?? (offSale ? lastRound(auction) : null);
+  const { label, amount } = priceOf(auction, round);
   const caixaUrl = caixaListingUrl(auction.detailsUrl);
 
   let roundValue: ReactNode = <NotYetAvailable />;
@@ -103,7 +119,7 @@ export default function AuctionPricePanel({ auction, updatedAt }: AuctionPricePa
           component="p"
           sx={{ m: 0, color: offSale ? 'text.secondary' : 'text.primary' }}
         >
-          <Money value={auction.currentMinimumPrice} />
+          <Money value={amount} />
         </Typography>
         {discount !== null ? (
           <Box sx={{ mt: 0.75 }}>
@@ -152,8 +168,18 @@ export default function AuctionPricePanel({ auction, updatedAt }: AuctionPricePa
   );
 }
 
-/** The last round of an off-sale property that no longer has a current one (null = none known). */
-function lastRound(auction: AuctionRecord) {
-  const rounds = auction.rounds;
-  return rounds?.at(-1) ?? null;
+/**
+ * The last auction of an off-sale property that no longer has a current round: the one with the
+ * latest date, whatever the order Caixa listed them in. Rounds without a date are ignored unless
+ * none has one, then the last listed. null = none known.
+ */
+function lastRound(auction: AuctionRecord): AuctionRound | null {
+  const rounds = auction.rounds ?? [];
+  const dated = rounds.filter((round) => round.date !== null);
+  if (dated.length === 0) return rounds.at(-1) ?? null;
+  return dated.reduce((latest, round) =>
+    new Date(round.date as string).getTime() > new Date(latest.date as string).getTime()
+      ? round
+      : latest,
+  );
 }

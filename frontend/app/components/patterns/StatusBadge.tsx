@@ -26,6 +26,7 @@ export default function StatusBadge({ status, label }: StatusBadgeProps) {
   return (
     <Box
       component="span"
+      data-status={status}
       sx={(theme) => ({
         display: 'inline-flex',
         alignItems: 'center',

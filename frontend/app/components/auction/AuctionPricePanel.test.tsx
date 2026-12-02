@@ -65,33 +65,35 @@ describe('AuctionPricePanel', () => {
     expect(screen.getByText('Leilão SFI')).toBeVisible();
   });
 
-  it('says "Último lance mínimo" and takes the last round when the property is no longer for sale', () => {
+  const FIRST_ROUND = {
+    label: '1º Leilão',
+    minimumPrice: '192622.00',
+    date: '2026-10-15T13:00:00.000Z',
+    current: false,
+    past: true,
+  };
+  const SECOND_ROUND = {
+    label: '2º Leilão',
+    minimumPrice: '140000.00',
+    date: '2026-10-29T13:00:00.000Z',
+    current: false,
+    past: true,
+  };
+
+  it('shows the last round\'s own minimum next to "Último lance mínimo" when the property is no longer for sale (BR-005-23)', () => {
     renderPanel({
       active: false,
-      currentMinimumPrice: '140000.00',
+      currentMinimumPrice: '192622.00',
       discountPercent: '44.00',
       currentRound: null,
-      rounds: [
-        {
-          label: '1º Leilão',
-          minimumPrice: '192622.00',
-          date: '2026-10-15T13:00:00.000Z',
-          current: false,
-          past: true,
-        },
-        {
-          label: '2º Leilão',
-          minimumPrice: '140000.00',
-          date: '2026-10-29T13:00:00.000Z',
-          current: false,
-          past: true,
-        },
-      ],
+      rounds: [FIRST_ROUND, SECOND_ROUND],
     });
 
-    expect(screen.getByText('Último lance mínimo')).toBeVisible();
+    const label = screen.getByText('Último lance mínimo');
+    expect(label).toBeVisible();
+    expect(label.parentElement).toHaveTextContent('R$ 140.000,00');
+    expect(screen.queryByText('R$ 192.622,00')).not.toBeInTheDocument();
     expect(screen.queryByText('Lance mínimo atual')).not.toBeInTheDocument();
-    expect(screen.getByText('R$ 140.000,00')).toBeVisible();
     expect(screen.getByText('Último leilão')).toBeVisible();
     expect(screen.getByText('29/10/2026 10:00').closest('dd')).toHaveTextContent(
       '2º Leilão · 29/10/2026 10:00 (horário de Brasília)',
@@ -99,10 +101,94 @@ describe('AuctionPricePanel', () => {
     expect(screen.getByText('44,0% de desconto')).toBeVisible();
   });
 
-  it('prefers "Último lance mínimo" over the list price for a pending property that left sale', () => {
+  it('chooses the round with the latest date, not the last one listed', () => {
+    renderPanel({
+      active: false,
+      currentRound: null,
+      rounds: [SECOND_ROUND, FIRST_ROUND],
+    });
+
+    expect(screen.getByText('29/10/2026 10:00').closest('dd')).toHaveTextContent('2º Leilão');
+    expect(screen.getByText('Último lance mínimo').parentElement).toHaveTextContent(
+      'R$ 140.000,00',
+    );
+  });
+
+  it('ignores a round without a date unless none has one, then takes the last listed', () => {
+    const open = { ...SECOND_ROUND, label: 'Venda Direta', date: null, minimumPrice: '90000.00' };
+    renderPanel({ active: false, currentRound: null, rounds: [FIRST_ROUND, open] });
+    expect(screen.getByText('15/10/2026 10:00').closest('dd')).toHaveTextContent('1º Leilão');
+  });
+
+  it('takes the last listed round when none has a date', () => {
+    const undated = (label: string, minimumPrice: string) => ({
+      ...FIRST_ROUND,
+      label,
+      date: null,
+      minimumPrice,
+    });
+    renderPanel({
+      active: false,
+      currentRound: null,
+      rounds: [undated('1º Leilão', '1.00'), undated('2º Leilão', '2.00')],
+    });
+
+    expect(screen.getByText('2º Leilão · sem data de encerramento')).toBeVisible();
+    expect(screen.getByText('Último lance mínimo').parentElement).toHaveTextContent('R$ 2,00');
+  });
+
+  it('shows the list price under its own label when an off-sale property has no round', () => {
+    renderPanel({
+      active: false,
+      currentMinimumPrice: '192622.00',
+      currentRound: null,
+      rounds: [],
+    });
+
+    expect(screen.getByText('Preço da lista da Caixa').parentElement).toHaveTextContent(
+      'R$ 192.622,00',
+    );
+    expect(screen.queryByText('Último lance mínimo')).not.toBeInTheDocument();
+  });
+
+  it('shows the list price when the last round has no price', () => {
+    renderPanel({
+      active: false,
+      currentMinimumPrice: '192622.00',
+      currentRound: null,
+      rounds: [{ ...SECOND_ROUND, minimumPrice: null }],
+    });
+
+    expect(screen.getByText('Preço da lista da Caixa')).toBeVisible();
+    expect(screen.getByText('R$ 192.622,00')).toBeVisible();
+  });
+
+  it('keeps the server price and the current round for an off-sale property that still has one', () => {
+    renderPanel({
+      active: false,
+      currentMinimumPrice: '150000.00',
+      currentRound: { label: '2º Leilão', date: '2026-12-22T13:00:00.000Z' },
+      rounds: [FIRST_ROUND, SECOND_ROUND],
+    });
+
+    expect(screen.getByText('Último lance mínimo').parentElement).toHaveTextContent(
+      'R$ 150.000,00',
+    );
+    expect(screen.getByText('22/12/2026 10:00').closest('dd')).toHaveTextContent('2º Leilão');
+  });
+
+  it('shows the neutral badge off sale and the on-time one on sale', () => {
+    const { unmount } = renderPanel({ active: false, currentRound: null, rounds: [SECOND_ROUND] });
+    expect(screen.getByText('25,0% de desconto')).toHaveAttribute('data-status', 'cancelled');
+    unmount();
+    renderPanel();
+    expect(screen.getByText('25,0% de desconto')).toHaveAttribute('data-status', 'onTime');
+  });
+
+  it('says "Preço da lista da Caixa" for a pending property that left sale and has no round', () => {
     renderPanel({ active: false, detailsCollectedAt: null, currentRound: null, rounds: null });
 
-    expect(screen.getByText('Último lance mínimo')).toBeVisible();
+    expect(screen.getByText('Preço da lista da Caixa')).toBeVisible();
   });
 
   it('says "Ainda não disponível" for a missing modalidade', () => {
