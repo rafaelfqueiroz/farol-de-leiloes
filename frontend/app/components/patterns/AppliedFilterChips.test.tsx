@@ -84,8 +84,8 @@ describe('AppliedFilterChips', () => {
       const found = classes.flatMap((name) => {
         const body = new RegExp(`\\.${name}\\{([^}]*)\\}`, 'g');
         return Array.from(css.matchAll(body)).flatMap((rule) =>
-          Array.from(rule[1].matchAll(new RegExp(`(?:^|;)${property}:([^;]+)`, 'g'))).map(
-            (match) => match[1],
+          Array.from((rule[1] ?? '').matchAll(new RegExp(`(?:^|;)${property}:([^;]+)`, 'g'))).map(
+            (match) => match[1] ?? '',
           ),
         );
       });
