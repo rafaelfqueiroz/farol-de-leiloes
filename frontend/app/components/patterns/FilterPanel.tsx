@@ -11,9 +11,7 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
 import Paper from '@mui/material/Paper';
-import { useTheme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
-import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTranslations } from 'next-intl';
 import { useId, useState, type ReactNode } from 'react';
 
@@ -50,7 +48,11 @@ export interface FilterPanelProps<T> {
 
 /**
  * DS-17 (SPEC-005 frame, replaces the `FilterDrawer`): the search filters as a 296 px column from
- * `md` up, and below it a button "Filtros" that opens a full-screen dialog. The dialog edits a
+ * `md` up, and below it a button "Filtros" that opens a full-screen dialog. Both are in the markup
+ * and the breakpoint (DS-01, through the theme) shows one and hides the other, so the server's HTML
+ * is right for either screen and nothing shifts after hydration; the dialog mounts only once it is
+ * opened, on the client. The column and the dialog each render `children`: a hidden column is out
+ * of the accessibility tree and the tab order (`display: none`). The dialog edits a
  * local draft, with a sticky footer "Ver N imóveis" (applies) and "Limpar filtros"; the close
  * button and Esc drop the draft. MUI's dialog traps focus and gives it back to the opener.
  */
@@ -65,21 +67,34 @@ export default function FilterPanel<T>({
   top,
 }: FilterPanelProps<T>) {
   const t = useTranslations('patterns.filterPanel');
-  const theme = useTheme();
-  const wide = useMediaQuery(theme.breakpoints.up('md'));
-  const headingId = useId();
+  const columnHeadingId = useId();
+  const dialogHeadingId = useId();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value);
 
-  if (wide) {
-    return (
+  const updateDraft = (next: T) => {
+    setDraft(next);
+    onDraftChange?.(next);
+  };
+  const close = () => setOpen(false);
+
+  return (
+    <>
       <Paper
         component="aside"
-        aria-labelledby={headingId}
-        sx={{ width: 296, flexShrink: 0, p: 2, display: 'flex', flexDirection: 'column', gap: 2 }}
+        aria-labelledby={columnHeadingId}
+        sx={(theme) => ({
+          width: 296,
+          flexShrink: 0,
+          p: 2,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 2,
+          [theme.breakpoints.down('md')]: { display: 'none' },
+        })}
       >
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Typography variant="h4" component="h2" id={headingId}>
+          <Typography variant="h4" component="h2" id={columnHeadingId}>
             {t('title')}
           </Typography>
           {appliedCount > 0 ? (
@@ -91,19 +106,9 @@ export default function FilterPanel<T>({
         {top}
         {children(value, onChange, { commitOn: 'blur' })}
       </Paper>
-    );
-  }
-
-  const updateDraft = (next: T) => {
-    setDraft(next);
-    onDraftChange?.(next);
-  };
-  const close = () => setOpen(false);
-
-  return (
-    <>
       <Button
         variant="outlined"
+        sx={(theme) => ({ [theme.breakpoints.up('md')]: { display: 'none' } })}
         aria-haspopup="dialog"
         aria-label={t('opener', { count: appliedCount })}
         startIcon={<TuneOutlined />}
@@ -121,9 +126,9 @@ export default function FilterPanel<T>({
           {t('title')}
         </Badge>
       </Button>
-      <Dialog open={open} onClose={close} fullScreen aria-labelledby={headingId}>
+      <Dialog open={open} onClose={close} fullScreen aria-labelledby={dialogHeadingId}>
         <DialogTitle
-          id={headingId}
+          id={dialogHeadingId}
           component="div"
           sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
         >

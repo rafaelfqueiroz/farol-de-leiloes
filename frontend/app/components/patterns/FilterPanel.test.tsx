@@ -1,7 +1,7 @@
 import TextField from '@mui/material/TextField';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { axe, renderWithProviders } from '@/test/render';
 import FilterPanel from './FilterPanel';
 import MoneyRangeField from './MoneyRangeField';
@@ -12,29 +12,29 @@ interface Value {
 
 const EMPTY: Value = { city: '' };
 
-const originalMatchMedia = window.matchMedia;
-
-// MUI's `md` and up is 900 px: the mock answers a min-width query for the width it was given
-function setWidth(width: number) {
-  window.matchMedia = ((query: string) => {
-    const min = /min-width:\s*([\d.]+)px/.exec(query);
-    return {
-      matches: min ? width >= Number(min[1]) : false,
-      media: query,
-      onchange: null,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-      addListener: () => undefined,
-      removeListener: () => undefined,
-      dispatchEvent: () => false,
-    } as MediaQueryList;
-  }) as typeof window.matchMedia;
+// jsdom evaluates no media query: both layouts are in the DOM and the rules that choose between
+// them are read from the stylesheet (DS-01, breakpoint `md` = 900 px)
+function displayNoneAt(element: Element, query: RegExp) {
+  const hits: string[] = [];
+  const visit = (rules: CSSRuleList, media: string | null) => {
+    for (const rule of Array.from(rules)) {
+      if (rule instanceof CSSMediaRule) visit(rule.cssRules, rule.conditionText);
+      else if (
+        rule instanceof CSSStyleRule &&
+        media !== null &&
+        query.test(media) &&
+        element.matches(rule.selectorText) &&
+        rule.style.display === 'none'
+      )
+        hits.push(media);
+    }
+  };
+  for (const sheet of Array.from(document.styleSheets)) visit(sheet.cssRules, null);
+  return hits.length > 0;
 }
 
-beforeEach(() => setWidth(1280));
-afterEach(() => {
-  window.matchMedia = originalMatchMedia;
-});
+const panelOf = () => screen.getByRole('complementary', { name: 'Filtros' });
+const inDialog = () => within(screen.getByRole('dialog'));
 
 function renderPanel(
   props: Partial<React.ComponentProps<typeof FilterPanel<Value>>> & {
@@ -67,7 +67,7 @@ function renderPanel(
   return { ...view, onChange, onDraftChange };
 }
 
-describe('FilterPanel on a wide screen', () => {
+describe('FilterPanel layout (both in the markup, one shown by breakpoint)', () => {
   it.each(['light', 'dark'] as const)(
     'is a labelled column with the filters and passes axe (%s)',
     async (scheme) => {
@@ -77,16 +77,27 @@ describe('FilterPanel on a wide screen', () => {
       expect(within(panel).getByLabelText('Cidade')).toHaveValue('Natal');
       expect(within(panel).getByText('Filtros salvos aqui')).toBeInTheDocument();
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /^Filtros/ })).not.toBeInTheDocument();
       expect(await axe(container)).toHaveNoViolations();
     },
   );
+
+  it('renders the column and the opener together, and the breakpoint hides one each', () => {
+    renderPanel();
+
+    const panel = screen.getByRole('complementary', { name: 'Filtros' });
+    const opener = screen.getByRole('button', { name: 'Filtros, 1 aplicado' });
+    // the column is hidden below md (max-width), the opener from md up (min-width)
+    expect(displayNoneAt(panel, /max-width/)).toBe(true);
+    expect(displayNoneAt(panel, /min-width/)).toBe(false);
+    expect(displayNoneAt(opener, /min-width:\s*900px/)).toBe(true);
+    expect(displayNoneAt(opener, /max-width/)).toBe(false);
+  });
 
   it('hands every change to the parent at once, with no draft', async () => {
     const user = userEvent.setup();
     const { onChange, onDraftChange } = renderPanel({ value: EMPTY, appliedCount: 0 });
 
-    await user.type(screen.getByLabelText('Cidade'), 'N');
+    await user.type(within(panelOf()).getByLabelText('Cidade'), 'N');
 
     expect(onChange).toHaveBeenCalledWith({ city: 'N' });
     expect(onDraftChange).not.toHaveBeenCalled();
@@ -106,8 +117,6 @@ describe('FilterPanel on a wide screen', () => {
 });
 
 describe('FilterPanel on a phone', () => {
-  beforeEach(() => setWidth(360));
-
   it.each([
     [0, 'Filtros'],
     [1, 'Filtros, 1 aplicado'],
@@ -117,7 +126,6 @@ describe('FilterPanel on a phone', () => {
 
     const opener = screen.getByRole('button', { name });
     expect(opener).toHaveAttribute('aria-haspopup', 'dialog');
-    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
@@ -178,7 +186,7 @@ describe('FilterPanel on a phone', () => {
 
     await user.click(screen.getByRole('button', { name: /^Filtros/ }));
     onDraftChange.mockClear();
-    await user.type(screen.getByLabelText('Cidade'), 'x');
+    await user.type(inDialog().getByLabelText('Cidade'), 'x');
     expect(onDraftChange).toHaveBeenLastCalledWith({ city: 'Natalx' });
     expect(onChange).not.toHaveBeenCalled();
 
@@ -202,14 +210,14 @@ describe('FilterPanel on a phone', () => {
     const { onChange } = renderPanel();
 
     await user.click(screen.getByRole('button', { name: /^Filtros/ }));
-    await user.type(screen.getByLabelText('Cidade'), 'x');
+    await user.type(inDialog().getByLabelText('Cidade'), 'x');
     await close(user);
     expect(onChange).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     // reopened, it starts from what is applied
     await user.click(screen.getByRole('button', { name: /^Filtros/ }));
-    expect(screen.getByLabelText('Cidade')).toHaveValue('Natal');
+    expect(inDialog().getByLabelText('Cidade')).toHaveValue('Natal');
   });
 
   it('"Limpar filtros" empties the draft but applies nothing until confirmed', async () => {
@@ -219,7 +227,7 @@ describe('FilterPanel on a phone', () => {
     await user.click(screen.getByRole('button', { name: /^Filtros/ }));
     await user.click(screen.getByRole('button', { name: 'Limpar filtros' }));
 
-    expect(screen.getByLabelText('Cidade')).toHaveValue('');
+    expect(inDialog().getByLabelText('Cidade')).toHaveValue('');
     expect(onDraftChange).toHaveBeenLastCalledWith(EMPTY);
     expect(onChange).not.toHaveBeenCalled();
 
@@ -255,7 +263,7 @@ describe('FilterPanel on a phone', () => {
     );
 
     await user.click(screen.getByRole('button', { name: /^Filtros/ }));
-    await user.type(screen.getByLabelText('De'), '150000');
+    await user.type(inDialog().getByLabelText('De'), '150000');
     // iOS Safari may not blur the input on a tap: click without moving focus
     fireEvent.click(screen.getByRole('button', { name: 'Ver 3 imóveis' }));
 
