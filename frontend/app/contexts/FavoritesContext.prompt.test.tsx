@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Auction } from '@/lib/auction';
+import type { AuctionRecord } from '@/lib/auction';
 import { renderWithProviders as render } from '@/test/render';
 import { FavoritesProvider, useFavorites } from './FavoritesContext';
 
@@ -35,7 +35,7 @@ beforeEach(() => {
 function Heart() {
   const { toggleFavorite } = useFavorites();
   return (
-    <button type="button" onClick={() => toggleFavorite({ code: 'ABC123' } as Auction)}>
+    <button type="button" onClick={() => toggleFavorite({ code: 'ABC123' } as AuctionRecord)}>
       Favoritar
     </button>
   );

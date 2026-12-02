@@ -13,6 +13,7 @@ import {
   formatDiscount,
   hasDiscount,
   caixaListingUrl,
+  modalityOf,
 } from '@/lib/auction-view';
 import { useAuctionLabels } from './labels';
 import DateText from '../patterns/DateText';
@@ -69,7 +70,7 @@ export default function AuctionPricePanel({ auction, updatedAt }: AuctionPricePa
   const offSale = !forSale(auction);
   const pending = detailsPending(auction);
   const discount = hasDiscount(auction) ? formatDiscount(auction) : null;
-  const phase = auction.currentPhase ?? auction.phases[auction.phases.length - 1];
+  const modality = modalityOf(auction);
   const last = offSale ? lastRound(auction) : null;
   const round = auction.currentRound ?? last;
   const { label, amount } = priceOf(auction, last);
@@ -101,7 +102,7 @@ export default function AuctionPricePanel({ auction, updatedAt }: AuctionPricePa
     {
       id: 'modality',
       label: t('price.modality'),
-      value: phase === undefined ? <NotYetAvailable /> : labels.modality(phase.modality),
+      value: modality === null ? <NotYetAvailable /> : labels.modality(modality),
     },
   ];
 

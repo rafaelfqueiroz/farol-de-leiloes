@@ -18,7 +18,7 @@ import DateText from './patterns/DateText';
 import StatusBadge from './patterns/StatusBadge';
 import type { AuctionRecord } from '@/lib/auction';
 import { useAuctionLabels } from './auction/labels';
-import { cardHeading, formatDiscount, occupancyState } from '@/lib/auction-view';
+import { cardHeading, formatDiscount, modalityOf, occupancyState } from '@/lib/auction-view';
 
 interface AuctionCardProps {
   auction: AuctionRecord;
@@ -40,7 +40,7 @@ export default function AuctionCard({ auction, isFavorite, onToggleFavorite }: A
   const { title, place } = cardHeading(auction);
   const discount = formatDiscount(auction);
   const occupancy = occupancyState(auction);
-  const phase = auction.currentPhase ?? auction.phases[auction.phases.length - 1];
+  const modality = modalityOf(auction);
   const roundDate = auction.currentRound?.date ?? null;
   const photo = auction.photoUrls[0] ?? auction.imageUrl;
   // the address that failed to load, so a card handed another photo tries it (never DOM mutation)
@@ -170,14 +170,14 @@ export default function AuctionCard({ auction, isFavorite, onToggleFavorite }: A
         </Box>
 
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mt: 'auto', pt: 1 }}>
-          {phase !== undefined && (
+          {modality !== null && (
             <Typography
               variant="body2"
               color="text.secondary"
               sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
             >
               <GavelOutlined aria-hidden fontSize="small" />
-              {labels.modality(phase.modality)}
+              {labels.modality(modality)}
             </Typography>
           )}
           <Typography

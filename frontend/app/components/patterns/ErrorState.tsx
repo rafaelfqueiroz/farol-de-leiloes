@@ -16,7 +16,7 @@ export interface ErrorStateProps {
   code?: string;
   onRetry: () => void;
   /** Heading level of the title; follows the page outline (DS-15). */
-  titleComponent?: 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
+  titleComponent?: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
 }
 
 export default function ErrorState({

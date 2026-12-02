@@ -87,7 +87,7 @@ describe('AuctionCard', () => {
     ['DIRECT_ONLINE_SALES', 'Venda Direta Online'],
     ['ONLINE_SALES', 'Venda Online'],
   ] as const)('labels the modalidade %s with the catalogue wording (DS-28)', (modality, label) => {
-    renderCard({ currentPhase: { modality, minimumPrice: null } });
+    renderCard({ currentPhase: { modality } });
 
     expect(screen.getByText(label)).toBeVisible();
   });
@@ -95,7 +95,7 @@ describe('AuctionCard', () => {
   it('falls back to the last phase when the property has no current phase', () => {
     renderCard({
       currentPhase: null,
-      phases: [{ modality: 'OPEN_BIDDING', minimumPrice: null }],
+      phases: [{ modality: 'OPEN_BIDDING' }],
     });
 
     expect(screen.getByText('Licitação Aberta')).toBeVisible();
