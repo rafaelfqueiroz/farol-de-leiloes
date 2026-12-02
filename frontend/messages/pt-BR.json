@@ -140,10 +140,35 @@
       "next": "Próxima página",
       "page": "Página {page} de {pages}",
       "goTo": "Ir para a página {page}",
-      "current": "Página {page}"
+      "current": "Página {page}",
+      "pageSize": "Por página"
     },
     "countedTextField": {
       "counter": "{count} de {max}"
+    },
+    "moneyRangeField": {
+      "from": "De",
+      "to": "Até",
+      "prefix": "R$",
+      "invalid": "Digite um valor em reais, como 150.000 ou 150.000,50.",
+      "range": "O valor de “De” não pode ser maior que o de “Até”."
+    },
+    "multiSelectField": {
+      "summaryCount": "{count} selecionados",
+      "noOptions": "Nenhuma opção encontrada"
+    },
+    "filterPanel": {
+      "title": "Filtros",
+      "clear": "Limpar filtros",
+      "close": "Fechar filtros",
+      "opener": "{count, plural, =0 {Filtros} one {Filtros, # aplicado} other {Filtros, # aplicados}}",
+      "apply": "{count, plural, =0 {Ver 0 imóveis} one {Ver # imóvel} other {Ver # imóveis}}",
+      "applyUnknown": "Ver imóveis"
+    },
+    "appliedFilterChips": {
+      "label": "Filtros aplicados",
+      "remove": "Remover filtro {filter}",
+      "clear": "Limpar filtros"
     }
   },
   "errors": {

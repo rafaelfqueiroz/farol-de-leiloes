@@ -95,6 +95,31 @@ export function parseMoneyInput(raw: string): string | null {
   return new D(normalised).toFixed(2);
 }
 
+// pt-BR typing: "150.000", "150.000,50", "150000,5". Grouping dots are accepted only in groups of
+// three; a lone dot ("150.5") is not a decimal point here, so it is refused rather than guessed.
+const PT_BR_GROUPED = /^\d{1,3}(\.\d{3})+(,\d{1,2})?$/;
+const PT_BR_PLAIN = /^\d+(,\d{1,2})?$/;
+const MAX_INPUT_INTEGER_DIGITS = 15; // the backend's MONEY_PATTERN
+
+/**
+ * Reads what a person typed in a pt-BR money field into the API's money string ("150.000,5" ->
+ * "150000.50"). Null for anything else (a sign, letters, a third decimal, a misplaced dot) and for
+ * an amount over 15 integer digits, which the backend refuses. Never a JS number (AR-17).
+ */
+export function parseMoneyPtBr(raw: string): string | null {
+  const text = raw.trim();
+  if (!PT_BR_GROUPED.test(text) && !PT_BR_PLAIN.test(text)) return null;
+  const normalised = parseMoneyInput(text.replace(/\./g, '').replace(',', '.'));
+  if (normalised === null) return null;
+  return (normalised.split('.')[0] ?? '').length <= MAX_INPUT_INTEGER_DIGITS ? normalised : null;
+}
+
+/** The money string as a field shows it: "150000.00" -> "150.000", "150000.50" -> "150.000,50". */
+export function formatMoneyInput(value: string): string {
+  const decimal = new D(value);
+  return groupPtBr(decimal.isInteger() ? decimal.toFixed(0) : decimal.toFixed(2));
+}
+
 // A <Slider> holds a JS number for its thumbs; that is its API, not a money amount. These two
 // functions are the only crossing between the slider and money strings (AR-17): the number lives
 // in component state while the thumb moves, and leaves it as a string at the API boundary.
