@@ -5,7 +5,10 @@ import type { AuctionSort, OCCUPANCY_FILTERS } from '../../auctions/domain/searc
 /**
  * A saved filter's criteria in code: the filter set of GET /api/auctions (SPEC-005) and its sort,
  * the list filters always as lists, the price bounds reais and the discount a percentage, both as
- * Decimal (AR-17). A filter saved before SPEC-005's fields holds only state to maxPrice.
+ * Decimal (AR-17). A filter saved before SPEC-005's fields holds only state to maxPrice. A read
+ * returns every stored text as saved (BR-007-10, BR-010-08), so a value may lie outside the
+ * search's sets: a saved filter is revalidated through ListAuctionsQueryDto before it becomes a
+ * query, never spread into one.
  */
 export interface FilterData {
   state?: string;

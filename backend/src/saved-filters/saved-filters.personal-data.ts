@@ -34,8 +34,7 @@ export class SavedFiltersPersonalData implements PersonalDataProvider {
         const filters = saved.filters ?? {};
         return {
           name: saved.name,
-          // AR-17: money and the discount are strings, never a JS number; the two price bounds not given
-          // are shown as null, as the export always showed them.
+          // AR-17: money and the discount are strings, never a JS number.
           filters: exportedFilters(filters),
           createdAt: saved.createdAt,
         };
@@ -51,9 +50,9 @@ export class SavedFiltersPersonalData implements PersonalDataProvider {
 
 function exportedFilters(stored: StoredFilterData): Record<string, unknown> {
   const shown = new FilterDataResponseDto(fromStoredFilterData(stored));
-  return {
-    ...shown,
-    minPrice: shown.minPrice ?? null,
-    maxPrice: shown.maxPrice ?? null,
-  };
+  // Only the keys that are held (BR-010-08: the export shows what is held)...
+  const held = Object.fromEntries(Object.entries(shown).filter(([, value]) => value !== undefined));
+  // ...except the two price bounds, which the export has always shown as null when not given
+  // (the privacy export's contract, kept so its readers see no change).
+  return { ...held, minPrice: shown.minPrice ?? null, maxPrice: shown.maxPrice ?? null };
 }

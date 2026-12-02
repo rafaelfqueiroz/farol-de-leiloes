@@ -9,6 +9,8 @@ import { getModelToken, MongooseModule } from '@nestjs/mongoose';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { type Model, Types } from 'mongoose';
 import { AuctionsService } from '../../src/auctions/auctions.service.js';
+import { PaymentMethod } from '../../src/auctions/domain/detail-data.js';
+import { AuctionSort } from '../../src/auctions/domain/search.js';
 import {
   AuctionEntity,
   AuctionSchema,
@@ -43,8 +45,6 @@ import { testBusinessConfig, testConfigService } from '../support/test-env.js';
 import businessConfig from '../../src/config/business.config.js';
 
 const NOW = new Date('2026-01-15T12:00:00.000Z');
-import { PaymentMethod } from '../../src/auctions/domain/detail-data.js';
-import { AuctionSort } from '../../src/auctions/domain/search.js';
 
 const USER = new Types.ObjectId('64b7f0000000000000000a01');
 const ctx = await anAccessContext(USER.toHexString()); // SPEC-002: services take the context

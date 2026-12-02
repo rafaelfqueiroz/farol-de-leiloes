@@ -62,38 +62,56 @@ describe('saved filter mapper', () => {
     expect(fromStoredFilterData({ state: 'SP', $where: '1' } as never)).toEqual({ state: 'SP' });
   });
 
-  // SC-10: a document written before the DTO existed may hold anything; only a value of the
-  // expected type is read back, the rest is dropped (BR-007-10 never reapplies a bad value).
-  it('SC-10: drops every stored value that is not of the expected type', () => {
+  // SC-10, BR-007-10, BR-010-08: a document written before the DTO existed may hold anything. A
+  // value of the wrong type is dropped; any stored text is kept as saved (the export shows what is
+  // held), and ListAuctionsQueryDto revalidates it before it becomes a query.
+  it('SC-10: drops every stored value of the wrong type', () => {
     expect(
       fromStoredFilterData({
         state: { $gt: '' },
         city: { $ne: null },
-        paymentMethods: ['NOPE'],
-        occupancy: 'ANY',
-        sort: 'x',
+        neighborhood: [{ $ne: 1 }, 7],
+        propertyType: 5,
+        modality: true,
+        paymentMethods: [1, null],
+        occupancy: { $ne: null },
+        sort: 3,
       } as never),
     ).toEqual({});
   });
 
-  it('SC-10: drops the bad items of a list and the money that is not Decimal128', () => {
+  it('BR-007-10: keeps any stored text as saved, even outside the search sets', () => {
+    expect(fromStoredFilterData({ state: 'Rio Grande do Norte' })).toEqual({
+      state: 'Rio Grande do Norte',
+    });
+    expect(
+      fromStoredFilterData({ paymentMethods: ['NOPE'], occupancy: 'ANY', sort: 'x' } as never),
+    ).toEqual({ paymentMethods: ['NOPE'], occupancy: 'ANY', sort: 'x' });
+  });
+
+  it('SC-10: drops the items of a list that are not text, keeps the texts', () => {
     expect(
       fromStoredFilterData({
         state: 'sp',
         city: ['Natal', { $ne: 1 }, 7],
         paymentMethods: ['FGTS', 'NOPE'],
-        minPrice: 100,
-        maxPrice: '5',
-        minDiscount: { $gt: 0 },
         occupancy: 'OCCUPIED',
         sort: 'price_asc',
       } as never),
     ).toEqual({
       state: 'sp',
       city: ['Natal'],
-      paymentMethods: ['FGTS'],
+      paymentMethods: ['FGTS', 'NOPE'],
       occupancy: 'OCCUPIED',
-      sort: AuctionSort.PRICE_ASC,
+      sort: 'price_asc',
     });
+  });
+
+  // AR-17, DV-34: a stored amount that is not Decimal128 means the money migration was not run;
+  // that is a fault to see, not a bound to drop.
+  it('AR-17: refuses a stored price or discount that is not Decimal128', () => {
+    expect(() => fromStoredFilterData({ minPrice: 100 } as never)).toThrow(TypeError);
+    expect(() => fromStoredFilterData({ maxPrice: '5' } as never)).toThrow(TypeError);
+    expect(() => fromStoredFilterData({ minDiscount: { $gt: 0 } } as never)).toThrow(TypeError);
   });
 });
