@@ -190,7 +190,9 @@ export class RemindersService {
     let derivedFromDate = false;
 
     if (dto.leadMinutes !== undefined) {
-      if (!reminder.dateAt) throw new DomainError('REMINDER_ROUND_NOT_FOUND'); // a fixed-time one
+      // Covers a fixed-time reminder, and a row the previous release wrote after 0017 (no dateAt
+      // until the contract reconcile): neither can take a lead time, so it answers 422 (AR-28).
+      if (!reminder.dateAt) throw new DomainError('REMINDER_ROUND_NOT_FOUND');
       const planned = this.accepted(
         planLeadChange({
           dateAt: reminder.dateAt,

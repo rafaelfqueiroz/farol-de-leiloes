@@ -261,6 +261,16 @@ describe('RemindersService.update', () => {
     );
   });
 
+  it('AR-28: a row the previous release wrote after 0017 (no state, no dateAt) cannot take a lead time: 422 REMINDER_ROUND_NOT_FOUND, writing nothing', async () => {
+    const { service, repository } = anUpdatable(
+      aScheduled({ state: undefined, roundLabel: undefined, dateAt: undefined }),
+    );
+    await expect(service.update(ctx, 'r1', { leadMinutes: 60 })).rejects.toEqual(
+      new DomainError('REMINDER_ROUND_NOT_FOUND'),
+    );
+    expect(repository.updateById).not.toHaveBeenCalled();
+  });
+
   it('AR-37: a lead time that makes the reminder identical to another is REMINDER_DUPLICATE', async () => {
     const { service, repository } = anUpdatable(aScheduled());
     repository.updateById.mockRejectedValue(Object.assign(new Error('E11000'), { code: 11000 }));
