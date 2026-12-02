@@ -4,6 +4,7 @@ import GoogleIcon from '@mui/icons-material/Google';
 import Button from '@mui/material/Button';
 import { useTranslations } from 'next-intl';
 import { publicEnv } from '@/lib/env';
+import { rememberSignInReturn } from '@/lib/sign-in-return';
 
 export interface GoogleSignInButtonProps {
   /**
@@ -16,6 +17,12 @@ export interface GoogleSignInButtonProps {
   variant?: 'outlined' | 'contained';
   /** Replaces the default text of the intent (from the catalogue). */
   label?: string;
+  /**
+   * SPEC-005 BR-005-03: the same-site path to come back to after the Google round trip. Kept in
+   * sessionStorage (a path, not a credential) and read again by `/auth/callback`. Only a sign-in
+   * uses it.
+   */
+  next?: string | null;
 }
 
 /**
@@ -27,6 +34,7 @@ export default function GoogleSignInButton({
   intent = 'signin',
   variant = 'outlined',
   label,
+  next = null,
 }: GoogleSignInButtonProps) {
   const t = useTranslations('account');
   return (
@@ -36,6 +44,7 @@ export default function GoogleSignInButton({
       variant={variant}
       startIcon={<GoogleIcon />}
       onClick={() => {
+        if (intent === 'signin') rememberSignInReturn(next);
         const query = intent === 'reauth' ? '?intent=reauth' : '';
         // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- the Google sign-in starts on the API (a redirect to the provider), not on a Next page, so it needs a full-page navigation
         window.location.assign(`${publicEnv.apiUrl}/api/auth/google${query}`);

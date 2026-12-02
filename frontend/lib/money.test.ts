@@ -8,10 +8,10 @@ import {
   formatPercent,
   isMoneyString,
   isPositiveMoney,
-  moneyFromSlider,
-  moneyToSlider,
+  formatMoneyInput,
   parseMoneyInput,
   sumMoney,
+  parseMoneyPtBr,
 } from './money';
 
 const NBSP = '\u00a0';
@@ -128,13 +128,6 @@ describe('money strings at the form boundary', () => {
     expect(parseMoneyInput('1.234,56')).toBeNull();
     expect(parseMoneyInput('dez')).toBeNull();
   });
-
-  it('moves between slider positions and money strings', () => {
-    expect(moneyFromSlider(0)).toBe('0.00');
-    expect(moneyFromSlider(1_250_000)).toBe('1250000.00');
-    expect(moneyToSlider('1250000.00')).toBe(1_250_000);
-    expect(moneyToSlider('50000.5')).toBe(50_000);
-  });
 });
 
 describe('discountPercent', () => {
@@ -188,5 +181,39 @@ describe('sumMoney, absMoney, isPositiveMoney (SPEC-012 preview lines)', () => {
     expect(isPositiveMoney('0.01')).toBe(true);
     expect(isPositiveMoney('0')).toBe(false);
     expect(isPositiveMoney('-1')).toBe(false);
+  });
+});
+
+describe('pt-BR money field text (SPEC-005 filters)', () => {
+  it.each([
+    ['150', '150.00'],
+    ['150.000', '150000.00'],
+    ['150.000,50', '150000.50'],
+    ['150000,5', '150000.50'],
+    [' 1.234.567,89 ', '1234567.89'],
+    ['0', '0.00'],
+  ])('reads %j as %j', (raw, expected) => {
+    expect(parseMoneyPtBr(raw)).toBe(expected);
+  });
+
+  it.each([
+    '',
+    'abc',
+    '-5',
+    '150.5',
+    '1.50.000',
+    '150,505',
+    '1,5,0',
+    'R$ 150',
+    '1e3',
+    '9'.repeat(16),
+  ])('refuses %j', (raw) => {
+    expect(parseMoneyPtBr(raw)).toBeNull();
+  });
+
+  it('shows a money string the way it is typed', () => {
+    expect(formatMoneyInput('150000.00')).toBe('150.000');
+    expect(formatMoneyInput('150000.50')).toBe('150.000,50');
+    expect(formatMoneyInput('0.00')).toBe('0');
   });
 });

@@ -293,6 +293,32 @@ describe('AuthCallbackPage', () => {
       expect(env.replace).not.toHaveBeenCalled();
     });
 
+    it('BR-005-03: "Entrar com o Google" after the expiry keeps the page the person came from', async () => {
+      window.sessionStorage.setItem('farol.signInReturn', '/search?city=Rio&page=2');
+      const user = userEvent.setup();
+      await arrive({
+        '/api/auth/google/complete': json({ code: 'INVALID_GOOGLE_CODE', context: {} }, 400),
+      });
+      // reading the kept page cleared it on arrival; the retry must put it back
+      expect(window.sessionStorage.getItem('farol.signInReturn')).toBeNull();
+      await user.click(screen.getByRole('checkbox', { name: TERMS }));
+      await user.click(screen.getByRole('button', { name: 'Aceitar e criar conta' }));
+      await screen.findByRole('heading', { level: 1, name: 'O tempo para aceitar acabou' });
+
+      const original = window.location;
+      Object.defineProperty(window, 'location', {
+        value: { ...original, assign: vi.fn() },
+        writable: true,
+      });
+      try {
+        await user.click(screen.getByRole('button', { name: 'Entrar com o Google' }));
+      } finally {
+        Object.defineProperty(window, 'location', { value: original, writable: true });
+      }
+
+      expect(window.sessionStorage.getItem('farol.signInReturn')).toBe('/search?city=Rio&page=2');
+    });
+
     it('BR-010-01: TERMS_VERSION_OUTDATED says the documents changed, reads the new versions and asks again, creating nothing', async () => {
       const user = userEvent.setup();
       await arrive({
@@ -388,6 +414,41 @@ describe('AuthCallbackPage', () => {
     expect(window.location.search).toBe('');
     expect(window.location.pathname).toBe('/auth/callback');
   });
+
+  it('SPEC-005 BR-005-03: returns to the page kept before leaving for Google, and forgets it', async () => {
+    window.sessionStorage.setItem('farol.signInReturn', '/search?city=S%C3%A3o+Paulo&page=2');
+    env.search = 'code=abc123';
+    env.fetch.mockResolvedValue(json({ status: 'signed_in', user: {} }));
+    render(<AuthCallbackPage />);
+
+    await waitFor(() =>
+      expect(env.replace).toHaveBeenCalledWith('/search?city=S%C3%A3o+Paulo&page=2'),
+    );
+    expect(window.sessionStorage.getItem('farol.signInReturn')).toBeNull();
+  });
+
+  it('BR-005-03: a failed exchange leaves no kept page behind in the session', async () => {
+    window.sessionStorage.setItem('farol.signInReturn', '/search');
+    env.search = 'code=abc123';
+    env.fetch.mockResolvedValue(json({ code: 'INVALID_GOOGLE_CODE', context: {} }, 400));
+    render(<AuthCallbackPage />);
+
+    await screen.findByRole('heading', { level: 1, name: 'Não foi possível entrar com o Google' });
+    expect(window.sessionStorage.getItem('farol.signInReturn')).toBeNull();
+  });
+
+  it.each(['https://evil.example/', '//evil.example', '/api/auth/logout'])(
+    'drops an unsafe kept page (%s) and goes home',
+    async (kept) => {
+      window.sessionStorage.setItem('farol.signInReturn', kept);
+      env.search = 'code=abc123';
+      env.fetch.mockResolvedValue(json({ status: 'signed_in', user: {} }));
+      render(<AuthCallbackPage />);
+
+      await waitFor(() => expect(env.replace).toHaveBeenCalledWith('/'));
+      expect(window.sessionStorage.getItem('farol.signInReturn')).toBeNull();
+    },
+  );
 
   it('never pushes a history entry: every redirect replaces the callback', async () => {
     env.search = 'code=abc123';

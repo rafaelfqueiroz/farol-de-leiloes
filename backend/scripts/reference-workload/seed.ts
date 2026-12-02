@@ -91,6 +91,30 @@ export async function seedReferenceWorkload(options: SeedOptions): Promise<SeedR
   }
 }
 
+/**
+ * The detail fields the importer sets only once an auction's details are collected. Not
+ * `propertyType`: the list writes it on insert, so a pending property keeps it (BR-004-15).
+ */
+const DETAIL_KEYS = [
+  'occupancy',
+  'paymentMethods',
+  'expenseRules',
+  'rounds',
+  'photos',
+  'image',
+  'edital',
+  'matricula',
+  'documentVersions',
+] as const;
+
+function unsetMissingDetails(auction: SeededAuction): { $unset?: Record<string, ''> } {
+  const record = auction as unknown as Record<string, unknown>;
+  const missing = DETAIL_KEYS.filter((key) => record[key] === undefined);
+  return missing.length === 0
+    ? {}
+    : { $unset: Object.fromEntries(missing.map((key) => [key, ''])) };
+}
+
 async function upsertCatalog(model: Model<AuctionEntity>, options: SeedOptions): Promise<number> {
   let count = 0;
   let batch: SeededAuction[] = [];
@@ -100,7 +124,12 @@ async function upsertCatalog(model: Model<AuctionEntity>, options: SeedOptions):
       batch.map((auction) => ({
         updateOne: {
           filter: { code: auction.code },
-          update: { $set: auction, $setOnInsert: { createdAt: options.referenceDate } },
+          update: {
+            $set: auction,
+            $setOnInsert: { createdAt: options.referenceDate },
+            // TS-27: a re-seed with another seed must not leave the old detail fields behind.
+            ...unsetMissingDetails(auction),
+          },
           upsert: true,
         },
       })),

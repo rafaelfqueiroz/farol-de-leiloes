@@ -77,6 +77,29 @@ describe('favorites, saved filters, reminders and delivery logs', () => {
     expect(await provider.purge(ID)).toEqual({ deleted: 2 });
   });
 
+  it('saved filters: the discount is exported as a string, and a filter without it has no such key (BR-010-08, AR-17)', async () => {
+    const repo = {
+      findAllForExport: async () => ({
+        items: [
+          {
+            name: 'Com',
+            createdAt: AT,
+            filters: { minDiscount: Types.Decimal128.fromString('40') },
+          },
+          { name: 'Sem', createdAt: AT, filters: { state: 'RN' } },
+        ],
+        total: 2,
+      }),
+    };
+    const provider = new SavedFiltersPersonalData(new PersonalDataRegistry(), repo as never);
+
+    const { items } = (await provider.collect(ctx)) as { items: { filters: object }[] };
+
+    expect(items[0]?.filters).toMatchObject({ minDiscount: '40.00' });
+    expect(items[1]?.filters).not.toHaveProperty('minDiscount');
+    expect(items[1]?.filters).not.toHaveProperty('sort');
+  });
+
   it('reminders: the auction code (null when the auction is gone), the channel and the note', async () => {
     const repo = {
       findAllForExport: async () => ({

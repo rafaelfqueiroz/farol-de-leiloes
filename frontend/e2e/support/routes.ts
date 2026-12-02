@@ -96,8 +96,10 @@ export const ROUTES: readonly AppRoute[] = [
     as: 'public',
     heading: 'Página não encontrada',
   },
-  // /search is signed-in only today; SPEC-005 (#5) opens it to the public.
-  { name: 'search', path: '/search', as: 'investor', heading: 'Busca de imóveis' },
+  // SPEC-005 BR-005-01: the search is public (the guest top bar for a visitor, the full shell for
+  // a signed-in account); the same page serves both.
+  { name: 'search (visitor)', path: '/search', as: 'public', heading: 'Buscar imóveis' },
+  { name: 'search (signed in)', path: '/search', as: 'investor', heading: 'Buscar imóveis' },
   // SPEC-012 owner decision 11: the plans page is public (a visitor sees the catalogue, seeded in
   // the stack) and the same page serves a signed-in account without an office.
   { name: 'plans (visitor)', path: '/plans', as: 'public', heading: 'Planos' },
@@ -134,6 +136,8 @@ export const ROUTES: readonly AppRoute[] = [
     as: 'public',
     heading: 'Sua conta foi encerrada',
   },
+  // SPEC-005: favourites have their own signed-in page; the seeded investor has none saved
+  { name: 'favorites', path: '/favorites', as: 'investor', heading: 'Leilões favoritos' },
   { name: 'reminders', path: '/reminders', as: 'investor', heading: 'Meus Lembretes' },
   // SPEC-009: /support is public; a visitor, a confirmed account and an unconfirmed one each get
   // their own card, so each is checked. The admin screens about one record need an id that exists

@@ -2,6 +2,12 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET as auctionByCode } from './auctions/[code]/route';
+import { GET as matriculaLink } from './auctions/[code]/matricula-link/route';
+import { GET as lastUpdate } from './auctions/last-update/route';
+import { GET as neighborhoods } from './auctions/neighborhoods/route';
+import { GET as cityOptions } from './auctions/options/cities/route';
+import { GET as propertyTypeOptions } from './auctions/options/property-types/route';
+import { GET as search } from './search/route';
 import { POST as changePassword } from './auth/change-password/route';
 import { POST as googleCancel } from './auth/google/cancel/route';
 import { POST as googleComplete } from './auth/google/complete/route';
@@ -136,6 +142,15 @@ const RECORD = '64b7f0000000000000000a01';
 
 const routes: RouteCase[] = [
   publicRoute('GET', '/api/auctions/1444400000001', auctionByCode, { code: '1444400000001' }),
+  { ...publicRoute('GET', '/api/search', search), backendPath: '/auctions' },
+  publicRoute('GET', '/api/auctions/last-update', lastUpdate),
+  publicRoute('GET', '/api/auctions/options/cities', cityOptions),
+  publicRoute('GET', '/api/auctions/options/property-types', propertyTypeOptions),
+  publicRoute('GET', '/api/auctions/neighborhoods', neighborhoods),
+  // SPEC-005 BR-005-28: the BFF grants nothing; the backend decides who may open the link
+  signedInRoute('GET', '/api/auctions/1444400000001/matricula-link', matriculaLink, {
+    code: '1444400000001',
+  }),
   publicRoute('POST', '/api/auth/login', login),
   publicRoute('POST', '/api/auth/google/exchange', googleExchange),
   publicRoute('POST', '/api/auth/google/complete', googleComplete),
@@ -433,7 +448,6 @@ describe.each(routes)('$name', (route) => {
 
 describe('dynamic segments', () => {
   it.each([
-    ['GET /api/auctions/[code]', auctionByCode, 'GET', 'a/b?c', '/auctions/a%2Fb%3Fc'],
     ['DELETE /api/favorites/[code]', deleteFavorite, 'DELETE', 'a/b', '/favorites/a%2Fb'],
     [
       'PATCH /api/coupons/[id]/invalidate',

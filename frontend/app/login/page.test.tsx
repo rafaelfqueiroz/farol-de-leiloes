@@ -126,6 +126,21 @@ describe('LoginPage', () => {
     window.history.pushState({}, '', '/');
   });
 
+  it('SPEC-005 BR-005-03: returns to a filtered search, accents and commas included', async () => {
+    const next = '/search?city=S%C3%A3o+Paulo&type=house,apartment';
+    window.history.pushState({}, '', `/login?next=${encodeURIComponent(next)}`);
+    env.login.mockResolvedValue(undefined);
+    await submit();
+
+    expect(env.push).toHaveBeenCalledWith(next);
+    // the way to the sign-up keeps it
+    expect(screen.getByRole('link', { name: 'Criar conta' })).toHaveAttribute(
+      'href',
+      `/register?next=${encodeURIComponent(next)}`,
+    );
+    window.history.pushState({}, '', '/');
+  });
+
   it('never follows a ?next that leaves the site', async () => {
     window.history.pushState({}, '', '/login?next=https%3A%2F%2Fevil.example');
     env.login.mockResolvedValue(undefined);

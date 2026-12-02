@@ -45,8 +45,8 @@ const ROUTE_GROUPS = [
     budgetMs: 2000,
     enabled: true,
     routes: [
-      // `/search` requires sign-in today; SPEC-005 (#5) opens it to the public.
-      { name: 'search results', path: '/search?state=SP&pageSize=10', as: 'investor' },
+      // SPEC-005 BR-005-01: the search is public, so it is measured as a visitor, 20 per page.
+      { name: 'search results', path: '/search?state=SP&pageSize=20', as: 'public' },
       // The fixed auction every seeded catalog carries (reference-workload/catalog.ts).
       { name: 'property page', path: '/auction/9000000000001', as: 'public' },
     ],

@@ -1,0 +1,80 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { EMPTY_SEARCH } from '@/lib/search-query';
+import { renderWithProviders as render } from '@/test/render';
+import SaveFilterDialog from './SaveFilterDialog';
+
+// SPEC-005 BR-007-10: "Salvar filtro" says "saved" only when a filter was saved.
+const env = vi.hoisted(() => ({
+  saved: {
+    isAuthenticated: true,
+    saveFilter: vi.fn(),
+  },
+}));
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/search',
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
+}));
+vi.mock('@/app/contexts/SavedFiltersContext', () => ({ useSavedFilters: () => env.saved }));
+vi.mock('@/lib/report-client-error', () => ({ reportClientError: vi.fn() }));
+
+beforeEach(() => {
+  env.saved.isAuthenticated = true;
+  env.saved.saveFilter = vi.fn();
+});
+
+function Dialog({ onSaved, onClose }: { onSaved: () => void; onClose: () => void }) {
+  return <SaveFilterDialog open search={EMPTY_SEARCH} onClose={onClose} onSaved={onSaved} />;
+}
+
+describe('SaveFilterDialog', () => {
+  it('reports a saved filter and closes', async () => {
+    const user = userEvent.setup();
+    env.saved.saveFilter.mockResolvedValue({ _id: '1', name: 'Natal' });
+    const onSaved = vi.fn();
+    const onClose = vi.fn();
+    render(<Dialog onSaved={onSaved} onClose={onClose} />);
+
+    await user.type(screen.getByLabelText('Nome do filtro'), 'Natal');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('does not say "saved" when nothing was saved (no signed-in account): it closes and invites to sign in', async () => {
+    const user = userEvent.setup();
+    env.saved.saveFilter.mockResolvedValue(null);
+    const onSaved = vi.fn();
+    const onClose = vi.fn();
+    render(<Dialog onSaved={onSaved} onClose={onClose} />);
+
+    await user.type(screen.getByLabelText('Nome do filtro'), 'Natal');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Filtro salvo/)).not.toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Entrar' })).toBeInTheDocument();
+  });
+
+  it('closes when the account signs out while it is open', async () => {
+    const onClose = vi.fn();
+    const view = render(<Dialog onSaved={vi.fn()} onClose={onClose} />);
+    expect(onClose).not.toHaveBeenCalled();
+
+    env.saved.isAuthenticated = false;
+    view.rerender(<Dialog onSaved={vi.fn()} onClose={onClose} />);
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+});

@@ -140,10 +140,35 @@
       "next": "Próxima página",
       "page": "Página {page} de {pages}",
       "goTo": "Ir para a página {page}",
-      "current": "Página {page}"
+      "current": "Página {page}",
+      "pageSize": "Por página"
     },
     "countedTextField": {
       "counter": "{count} de {max}"
+    },
+    "moneyRangeField": {
+      "from": "De",
+      "to": "Até",
+      "prefix": "R$",
+      "invalid": "Digite um valor em reais, como 150.000 ou 150.000,50.",
+      "range": "O valor de “De” não pode ser maior que o de “Até”."
+    },
+    "multiSelectField": {
+      "summaryCount": "{count} selecionados",
+      "noOptions": "Nenhuma opção encontrada"
+    },
+    "filterPanel": {
+      "title": "Filtros",
+      "clear": "Limpar filtros",
+      "close": "Fechar filtros",
+      "opener": "{count, plural, =0 {Filtros} one {Filtros, # aplicado} other {Filtros, # aplicados}}",
+      "apply": "{count, plural, =0 {Ver 0 imóveis} one {Ver # imóvel} other {Ver # imóveis}}",
+      "applyUnknown": "Ver imóveis"
+    },
+    "appliedFilterChips": {
+      "label": "Filtros aplicados",
+      "remove": "Remover filtro {filter}",
+      "clear": "Limpar filtros"
     }
   },
   "errors": {
@@ -425,8 +450,10 @@
     "token": {
       "loadingTitle": "Verificando e-mail...",
       "loadingHint": "Aguarde enquanto verificamos seu e-mail.",
-      "successTitle": "E-mail verificado!",
-      "successHint": "Seu e-mail foi verificado com sucesso. Você será redirecionado para o login.",
+      "successTitle": "E-mail confirmado",
+      "successHint": "Pronto: sua conta está confirmada e todos os recursos estão liberados.",
+      "backToPage": "Voltar para onde eu estava",
+      "goToSearch": "Buscar imóveis",
       "errorTitle": "Erro na verificação",
       "errorHint": "O link de verificação pode estar expirado ou ser inválido. Entre na sua conta para solicitar um novo e-mail de verificação.",
       "goToLogin": "Ir para o login"
@@ -520,18 +547,26 @@
     "addressMissing": "Endereço não informado",
     "appraisal": "Valor de avaliação",
     "minimumBid": "Lance mínimo",
-    "date": "Data",
-    "labelled": "{label}:",
     "phasesRegistered": "{count, plural, =1 {# fase registrada} other {# fases registradas}}",
-    "viewDetails": "Ver detalhes completos",
+    "photoMissing": "Foto ainda não disponível",
+    "photoAlt": "Foto de {title}",
+    "currentMinimumBid": "Lance mínimo atual",
+    "appraisalValue": "Avaliação",
+    "discount": "{percent} de desconto",
+    "occupancy": {
+      "OCCUPIED": "Ocupado",
+      "UNOCCUPIED": "Desocupado",
+      "unknown": "Ocupação não informada"
+    },
+    "roundOn": "{label} · <date></date>",
+    "noDate": "Venda direta, sem data",
+    "favoriteProperty": {
+      "add": "Favoritar: {title}",
+      "remove": "Remover dos favoritos: {title}"
+    },
     "favorite": {
       "add": "Adicionar aos favoritos",
       "remove": "Remover dos favoritos"
-    },
-    "countdown": {
-      "today": "Hoje",
-      "tomorrow": "Amanhã",
-      "days": "{count, plural, =1 {# dia} other {# dias}}"
     },
     "modality": {
       "SFI_AUCTION": "Leilão SFI",
@@ -544,17 +579,6 @@
       "FGTS": "FGTS",
       "FINANCING": "Financiamento"
     }
-  },
-  "auctionList": {
-    "loading": "Carregando leilões…",
-    "emptyTitle": "Nenhum leilão encontrado",
-    "emptyHint": "Tente ajustar os filtros de busca",
-    "title": "Resultado da busca",
-    "results": "{count, plural, =1 {{formatted} resultado} other {{formatted} resultados}}",
-    "resultsShowing": "{count, plural, =1 {{formatted} resultado} other {{formatted} resultados}} (mostrando {shown})",
-    "perPage": "Por página",
-    "viewCards": "Visualização em cards",
-    "viewList": "Visualização em lista"
   },
   "favorites": {
     "emptyTitle": "Nenhum leilão favorito",
@@ -606,69 +630,107 @@
     }
   },
   "search": {
-    "title": "Busca de imóveis",
-    "subtitle": "Encontre as melhores oportunidades de imóveis de leilões da Caixa Econômica Federal"
-  },
-  "searchFilters": {
-    "toggle": {
-      "open": "Abrir filtros de busca",
-      "close": "Fechar filtros de busca"
+    "meta": {
+      "title": "Buscar imóveis · Farol dos Leilões",
+      "description": "Busque imóveis de leilão e venda direta da Caixa por estado, cidade, tipo, preço, desconto e forma de pagamento. A busca é aberta a todos e atualizada todo dia."
     },
-    "ai": {
-      "title": "Busque por IA",
-      "placeholder": "Ex: apartamento em santos até 300 mil",
-      "searching": "Buscando…",
-      "locked": {
-        "title": "Recurso disponível para escritórios com o plano de assessor",
-        "description": "Assine o plano de assessor do seu escritório para usar a busca por IA",
-        "action": "Assine agora"
+    "title": "Buscar imóveis",
+    "subtitle": "Imóveis de leilão e venda direta da Caixa, atualizados todo dia.",
+    "loading": "Carregando imóveis",
+    "resultsHeading": "Imóveis",
+    "results": "{count, plural, =0 {0 imóveis} one {# imóvel} other {# imóveis}}",
+    "updatedAt": "Atualizado em <date></date>",
+    "sort": {
+      "label": "Ordenar por",
+      "options": {
+        "date_asc": "Data do leilão (mais próxima)",
+        "price_asc": "Lance mínimo (menor primeiro)",
+        "price_desc": "Lance mínimo (maior primeiro)",
+        "discount_desc": "Desconto (maior primeiro)"
       }
     },
-    "panelTitle": "Filtros de Busca",
+    "filters": {
+      "state": {
+        "label": "Estado",
+        "all": "Todos os estados"
+      },
+      "city": {
+        "label": "Cidades",
+        "pickState": "Escolha um estado primeiro."
+      },
+      "neighborhood": {
+        "label": "Bairros",
+        "pickCity": "Escolha ao menos uma cidade."
+      },
+      "propertyType": {
+        "legend": "Tipo de imóvel"
+      },
+      "modality": {
+        "legend": "Modalidade"
+      },
+      "price": {
+        "legend": "Lance mínimo atual"
+      },
+      "minDiscount": {
+        "label": "Desconto mínimo",
+        "any": "Qualquer",
+        "option": "{percent}%"
+      },
+      "payment": {
+        "legend": "Formas de pagamento",
+        "help": "Mostra só imóveis que aceitam todas as formas marcadas."
+      },
+      "occupancy": {
+        "legend": "Ocupação",
+        "any": "Qualquer",
+        "help": "Imóveis sem informação de ocupação também aparecem, marcados como “ocupação não informada”."
+      },
+      "optionsFailed": "Não foi possível carregar as opções deste filtro. Tente de novo em instantes."
+    },
+    "chips": {
+      "state": "Estado: {value}",
+      "city": "Cidade: {value}",
+      "neighborhood": "Bairro: {value}",
+      "propertyType": "Tipo: {value}",
+      "modality": "Modalidade: {value}",
+      "paymentMethods": "Pagamento: {value}",
+      "occupancy": "Ocupação: {value}",
+      "minDiscount": "Desconto mínimo: {value}",
+      "minPrice": "Lance mínimo atual: a partir de {value}",
+      "maxPrice": "Lance mínimo atual: até {value}"
+    },
+    "empty": {
+      "title": "Nenhum imóvel com esses filtros",
+      "description": "Tente remover o desconto mínimo ou as formas de pagamento: são os filtros que mais reduzem os resultados.",
+      "noneTitle": "Nenhum imóvel disponível agora",
+      "noneDescription": "A lista é atualizada todo dia. Volte mais tarde para ver novos imóveis.",
+      "clear": "Limpar filtros"
+    },
+    "error": {
+      "title": "Não foi possível carregar os imóveis",
+      "kept": "Seus filtros foram mantidos. Tente de novo em instantes.",
+      "retry": "Tentar de novo"
+    },
+    "range": "{from, number}–{to, number} de {total, number} {total, plural, one {imóvel} other {imóveis}}",
     "saved": {
-      "title": "Filtros Salvos",
-      "select": "Selecione um filtro",
-      "none": "Nenhum selecionado",
-      "delete": "Excluir filtro {name}",
-      "saveCurrent": "Salvar Filtros Atuais",
-      "limitReached": "Limite de {max} filtros atingido"
-    },
-    "location": {
-      "title": "Localização",
-      "state": "Estado",
-      "allStates": "Todos os estados",
-      "city": "Cidade",
-      "cityPlaceholder": "Digite para buscar cidade...",
-      "noCities": "Nenhuma cidade encontrada",
-      "neighborhood": "Bairro",
-      "neighborhoodPlaceholder": "Digite para buscar bairro...",
-      "selectCityFirst": "Selecione uma cidade primeiro",
-      "noNeighborhoods": "Nenhum bairro encontrado"
-    },
-    "modality": {
-      "title": "Modalidade do Leilão"
-    },
-    "price": {
-      "title": "Lance mínimo",
-      "range": "Faixa de lance mínimo",
-      "minThumb": "Lance mínimo, valor inicial",
-      "maxThumb": "Lance mínimo, valor final",
-      "rangeValue": "{min} - {max}"
-    },
-    "actions": {
-      "search": "Buscar imóveis",
-      "searching": "Buscando…",
-      "reset": "Limpar Filtros"
-    },
-    "saveDialog": {
-      "title": "Salvar Filtro",
-      "name": "Nome do filtro",
-      "saving": "Salvando...",
-      "nameRequired": "Digite um nome para o filtro"
-    },
-    "snackbar": {
-      "saved": "Filtro salvo com sucesso!",
-      "removed": "Filtro removido com sucesso!"
+      "label": "Filtros salvos",
+      "placeholder": "Escolha um filtro",
+      "none": "Você ainda não salvou nenhum filtro.",
+      "delete": "Excluir filtro",
+      "deleteTitle": "Excluir o filtro “{name}”?",
+      "deleteDescription": "Ele deixa de aparecer em Filtros salvos. Isso não pode ser desfeito.",
+      "deleteConfirm": "Excluir",
+      "deleteFailed": "Não foi possível excluir o filtro. Tente de novo.",
+      "save": "Salvar filtro",
+      "savedToast": "Filtro salvo.",
+      "dialog": {
+        "title": "Salvar filtro",
+        "name": "Nome do filtro",
+        "help": "Salva os filtros e a ordenação de agora.",
+        "nameRequired": "Digite um nome para o filtro.",
+        "saving": "Salvando…"
+      },
+      "deleting": "Excluindo…"
     }
   },
   "reminders": {
@@ -1322,6 +1384,16 @@
       "signOut": "Sair da conta",
       "rights": "Seus direitos continuam disponíveis: <link>ver meus dados, exportar ou excluir a conta</link>."
     }
+  },
+  "accountPrompt": {
+    "title": "Entre ou crie sua conta",
+    "search": "Para favoritar imóveis, salvar filtros e receber alertas você precisa de uma conta. É grátis e você volta para esta busca com os mesmos filtros.",
+    "property": "Para favoritar imóveis, salvar filtros e receber alertas você precisa de uma conta. É grátis e você volta para este imóvel.",
+    "matricula": "A matrícula traz nomes de pessoas e só é aberta por quem tem uma conta. É grátis e você volta para este imóvel.",
+    "favorite": "Para favoritar imóveis você precisa de uma conta. É grátis e você volta para esta página.",
+    "signIn": "Entrar",
+    "register": "Criar conta",
+    "later": "Agora não"
   },
   "privacy": {
     "title": "Privacidade e dados",

@@ -43,7 +43,7 @@ describe('robots', () => {
       rules: {
         userAgent: '*',
         allow: '/',
-        disallow: ['/profile/', '/reminders/', '/admin/', '/api/'],
+        disallow: ['/profile/', '/reminders/', '/favorites', '/admin/', '/api/'],
       },
       sitemap: `${SITE}/sitemap.xml`,
     });

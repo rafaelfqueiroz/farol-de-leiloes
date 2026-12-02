@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+import type { AuctionRecord } from './auction';
+import {
+  cardHeading,
+  detailsPending,
+  expenseState,
+  forSale,
+  formatDiscount,
+  occupancyState,
+  paymentState,
+  propertyTitle,
+  roundStatus,
+} from './auction-view';
+
+describe('three-state fields (BR-004-15, BR-005-22)', () => {
+  it('null is unknown, [] is "Caixa published none", a list is the values', () => {
+    expect(paymentState({ paymentMethods: null })).toEqual({ kind: 'unknown' });
+    expect(paymentState({ paymentMethods: [] })).toEqual({ kind: 'none' });
+    expect(paymentState({ paymentMethods: ['FGTS'] })).toEqual({
+      kind: 'value',
+      value: ['FGTS'],
+    });
+    expect(expenseState({ expenseRules: null })).toEqual({ kind: 'unknown' });
+    expect(expenseState({ expenseRules: [] })).toEqual({ kind: 'none' });
+    const rules = [{ type: 'Condomínio', description: 'Pago pelo comprador' }];
+    expect(expenseState({ expenseRules: rules })).toEqual({ kind: 'value', value: rules });
+  });
+
+  it('occupancy null is unknown, never "unoccupied"', () => {
+    expect(occupancyState({ occupancy: null })).toEqual({ kind: 'unknown' });
+    expect(occupancyState({ occupancy: 'OCCUPIED' })).toEqual({ kind: 'value', value: 'OCCUPIED' });
+  });
+
+  it('details are pending until they were collected', () => {
+    expect(detailsPending({ detailsCollectedAt: null })).toBe(true);
+    expect(detailsPending({ detailsCollectedAt: '2026-12-01T10:00:00.000Z' })).toBe(false);
+  });
+});
+
+describe('roundStatus', () => {
+  it('follows the server flags, not a clock', () => {
+    expect(roundStatus({ current: true, past: false })).toBe('current');
+    expect(roundStatus({ current: false, past: true })).toBe('past');
+    expect(roundStatus({ current: false, past: false })).toBe('upcoming');
+  });
+});
+
+describe('forSale and formatDiscount', () => {
+  it('forSale is the server active flag', () => {
+    expect(forSale({ active: true })).toBe(true);
+    expect(forSale({ active: false })).toBe(false);
+  });
+
+  it('formats the discount in pt-BR and keeps unknown as null', () => {
+    expect(formatDiscount({ discountPercent: '25.00' })).toBe('25,0%');
+    expect(formatDiscount({ discountPercent: '-5.50' })).toBe('-5,5%');
+    expect(formatDiscount({ discountPercent: null })).toBeNull();
+  });
+
+  // The backend filters and sorts on the discount rounded to two places, so a figure shown rounded
+  // to one place could read 40,0% for 39.96 under a "40% or more" filter: the tenth is cut, not rounded.
+  it.each([
+    ['39.96', '39,9%'], // 39.9|6 -> cut after the tenth
+    ['40.00', '40,0%'],
+    ['25.04', '25,0%'], // 25.0|4
+    ['0.99', '0,9%'], // 0.9|9
+    ['-0.04', '0,0%'], // -0.0|4 is zero, never "-0,0%"
+    ['-5.59', '-5,5%'],
+  ])('shows %s as %s, truncated to one place', (value, shown) => {
+    expect(formatDiscount({ discountPercent: value })).toBe(shown);
+  });
+});
+
+describe('propertyTitle', () => {
+  const base: Pick<AuctionRecord, 'code' | 'title' | 'propertyType' | 'address'> = {
+    code: '123',
+    title: 'Título da Caixa',
+    propertyType: 'Casa',
+    address: { city: 'Natal', state: 'RN' },
+  };
+
+  it('uses the type and the place', () => {
+    expect(propertyTitle(base)).toBe('Casa em Natal/RN');
+  });
+
+  it('does not invent a type: falls back to the Caixa title, then the place, then the code', () => {
+    expect(propertyTitle({ ...base, propertyType: null })).toBe('Título da Caixa');
+    expect(propertyTitle({ ...base, propertyType: null, title: null })).toBe('Imóvel em Natal/RN');
+    expect(propertyTitle({ ...base, propertyType: null, title: null, address: null })).toBe(
+      'Imóvel 123',
+    );
+  });
+});
+
+describe('cardHeading', () => {
+  const base: Pick<AuctionRecord, 'code' | 'title' | 'propertyType' | 'address'> = {
+    code: '123',
+    title: 'Título da Caixa',
+    propertyType: 'Casa',
+    address: { neighborhood: 'Ponta Negra', city: 'Natal', state: 'RN' },
+  };
+
+  it('heads with the type and the neighbourhood and puts the place below', () => {
+    expect(cardHeading(base)).toEqual({ title: 'Casa em Ponta Negra', place: 'Natal/RN' });
+  });
+
+  it('without a neighbourhood the heading is propertyTitle and the place is not repeated', () => {
+    const address = { city: 'Natal', state: 'RN' };
+    expect(cardHeading({ ...base, address })).toEqual({ title: 'Casa em Natal/RN', place: null });
+  });
+
+  it('without a type keeps the Caixa title and still shows the place', () => {
+    expect(cardHeading({ ...base, propertyType: null })).toEqual({
+      title: 'Título da Caixa',
+      place: 'Natal/RN',
+    });
+  });
+
+  it('has no place line when the address is unknown', () => {
+    expect(cardHeading({ ...base, propertyType: null, title: null, address: null })).toEqual({
+      title: 'Imóvel 123',
+      place: null,
+    });
+  });
+});

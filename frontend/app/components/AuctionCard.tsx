@@ -1,25 +1,28 @@
 'use client';
 
-import { Card, CardContent, Box, Link, Typography, Chip, IconButton } from '@mui/material';
-import HomeIcon from '@mui/icons-material/Home';
-import OpenInNewOutlined from '@mui/icons-material/OpenInNewOutlined';
+import { useState } from 'react';
+import Box from '@mui/material/Box';
+import Card from '@mui/material/Card';
+import IconButton from '@mui/material/IconButton';
+import Link from '@mui/material/Link';
+import Typography from '@mui/material/Typography';
+import EventOutlined from '@mui/icons-material/EventOutlined';
 import FavoriteIcon from '@mui/icons-material/Favorite';
 import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder';
+import GavelOutlined from '@mui/icons-material/GavelOutlined';
+import ImageOutlined from '@mui/icons-material/ImageOutlined';
+import NextLink from 'next/link';
 import { useTranslations } from 'next-intl';
-import ReminderButton from './ReminderButton';
 import Money from './patterns/Money';
 import DateText from './patterns/DateText';
-import type { Auction, AuctionPhase } from '@/lib/auction';
-import { instantToWallClock, parseDate, relativeParts, wallClockToCalendar } from '@/lib/dates';
+import StatusBadge from './patterns/StatusBadge';
+import type { AuctionRecord } from '@/lib/auction';
+import { cardHeading, formatDiscount, occupancyState } from '@/lib/auction-view';
 
 interface AuctionCardProps {
-  auction: Auction;
+  auction: AuctionRecord;
   isFavorite: boolean;
   onToggleFavorite: () => void;
-  detailUrl: string;
-  showDate?: boolean;
-  /** The clock for the countdown chip; injectable so tests do not depend on today. */
-  now?: Date;
 }
 
 const MODALITIES = ['SFI_AUCTION', 'OPEN_BIDDING', 'DIRECT_ONLINE_SALES', 'ONLINE_SALES'] as const;
@@ -42,253 +45,176 @@ export function useAuctionLabels() {
   };
 }
 
-// decoration, not copy (DS-20): hidden from assistive technology
-const APPRAISAL_ICON = '💰';
-const MINIMUM_BID_ICON = '🏷️';
-const DATE_ICON = '📅';
-const PHASES_ICON = '📊';
-
-export type Countdown = { kind: 'today' } | { kind: 'tomorrow' } | { kind: 'days'; count: number };
-
-/** The Brasília calendar day (YYYY-MM-DD) an ISO instant falls on (AR-23). */
-function brasiliaDay(value: string): string {
-  return parseDate(value).kind === 'calendar'
-    ? value
-    : wallClockToCalendar(instantToWallClock(value));
-}
-
 /**
- * Days from `now` to the nearest phase date that is today or later, counted in Brasília calendar
- * days (AR-23) through `relativeParts`. A date that cannot be read is skipped.
+ * SPEC-005 result card (frame "Resultado"): photo, "Tipo em Bairro" and the place, the current
+ * minimum bid and the appraisal, the discount and occupancy pills, the modalidade and the current
+ * round. Everything the server decides (current round, discount, occupancy) is shown as it came:
+ * an unknown value gets its own wording, never zero or "no" (BR-005-22, BR-005-27). The whole card
+ * opens the property through the title link's stretched hit area; the heart sits beside that link,
+ * not inside it, so the two controls never nest.
  */
-export function getCountdown(currentPhase: AuctionPhase | undefined, now: Date): Countdown | null {
-  if (!currentPhase) return null;
-  if (currentPhase.modality === 'DIRECT_ONLINE_SALES') return null;
-
-  let nearest: number | null = null;
-  for (const value of currentPhase.phaseDates ?? []) {
-    let parts;
-    try {
-      parts = relativeParts(brasiliaDay(value), now);
-    } catch (error: unknown) {
-      if (error instanceof RangeError) continue;
-      throw error;
-    }
-    if (parts.direction === 'past') continue;
-    if (nearest === null || parts.count < nearest) nearest = parts.count;
-  }
-
-  if (nearest === null) return null;
-  if (nearest === 0) return { kind: 'today' };
-  if (nearest === 1) return { kind: 'tomorrow' };
-  return { kind: 'days', count: nearest };
-}
-
-export default function AuctionCard({
-  auction,
-  isFavorite,
-  onToggleFavorite,
-  detailUrl,
-  showDate = false,
-  now,
-}: AuctionCardProps) {
+export default function AuctionCard({ auction, isFavorite, onToggleFavorite }: AuctionCardProps) {
   const t = useTranslations('auctionCard');
   const labels = useAuctionLabels();
-  const lastPhase = auction.phases[auction.phases.length - 1];
-  const countdown = getCountdown(auction.currentPhase ?? lastPhase, now ?? new Date());
-  const address = [
-    auction.address.street,
-    auction.address.neighborhood,
-    auction.address.city,
-    auction.address.state,
-  ]
-    .filter(Boolean)
-    .join(', ');
+  const { title, place } = cardHeading(auction);
+  const discount = formatDiscount(auction);
+  const occupancy = occupancyState(auction);
+  const phase = auction.currentPhase ?? auction.phases[auction.phases.length - 1];
+  const roundDate = auction.currentRound?.date ?? null;
+  const photo = auction.photoUrls[0] ?? auction.imageUrl;
+  // the address that failed to load, so a card handed another photo tries it (never DOM mutation)
+  const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
+  const showPhoto = photo !== null && photo !== failedPhoto;
+  const heartLabel = t(isFavorite ? 'favoriteProperty.remove' : 'favoriteProperty.add', { title });
 
   return (
     <Card
+      component="article"
       sx={(theme) => ({
-        transition: 'all 0.3s',
-        '&:hover': {
-          boxShadow: 4,
-          transform: `translateY(${theme.spacing(-0.25)})`,
+        position: 'relative',
+        display: 'flex',
+        flexDirection: 'column',
+        minWidth: 0,
+        transition: 'box-shadow 0.2s',
+        '&:hover': { boxShadow: 4 },
+        '&:has(a:focus-visible)': {
+          outline: `${theme.spacing(0.25)} solid ${theme.palette.primary.main}`,
+          outlineOffset: theme.spacing(0.25),
         },
       })}
     >
-      {/* Property Image */}
       <Box
         sx={{
-          width: '100%',
-          height: 200,
-          overflow: 'hidden',
-          backgroundColor: 'background.muted',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
           position: 'relative',
+          aspectRatio: '16 / 10',
+          overflow: 'hidden',
+          bgcolor: 'background.muted',
+          borderBottom: 1,
+          borderColor: 'divider',
         }}
       >
-        {countdown && (
-          <Chip
-            label={
-              countdown.kind === 'days'
-                ? t('countdown.days', { count: countdown.count })
-                : t(`countdown.${countdown.kind}`)
-            }
-            size="small"
-            sx={{
-              position: 'absolute',
-              top: 8,
-              left: 8,
-              zIndex: 1,
-              backgroundColor: countdown.kind === 'today' ? 'success.soft' : 'background.muted',
-              color: countdown.kind === 'today' ? 'success.main' : 'text.primary',
-            }}
-          />
-        )}
-        {auction.imageUrl ? (
+        {showPhoto ? (
           // eslint-disable-next-line @next/next/no-img-element -- Caixa-hosted photos on hosts we do not control: next/image would route them through our optimizer (SC-24) and needs every host allow-listed
           <img
-            src={auction.imageUrl}
-            alt={auction.title || t('property')}
-            style={{
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-            }}
-            onError={(e) => {
-              e.currentTarget.style.display = 'none';
-              const parent = e.currentTarget.parentElement;
-              if (parent) {
-                const placeholder = parent.querySelector('.placeholder-text');
-                if (placeholder) {
-                  (placeholder as HTMLElement).style.display = 'flex';
-                }
-              }
-            }}
+            src={photo}
+            alt={t('photoAlt', { title })}
+            loading="lazy"
+            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+            onError={() => setFailedPhoto(photo)}
           />
-        ) : null}
-        <Box
-          className="placeholder-text"
+        ) : (
+          <Box
+            sx={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 0.5,
+              color: 'text.secondary',
+            }}
+          >
+            <ImageOutlined aria-hidden fontSize="large" />
+            <Typography variant="caption" color="text.secondary">
+              {t('photoMissing')}
+            </Typography>
+          </Box>
+        )}
+        <IconButton
+          onClick={onToggleFavorite}
+          aria-pressed={isFavorite}
+          aria-label={heartLabel}
           sx={{
-            display: auction.imageUrl ? 'none' : 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'text.secondary',
             position: 'absolute',
-            inset: 0,
+            top: (theme) => theme.spacing(1),
+            right: (theme) => theme.spacing(1),
+            zIndex: 2,
+            bgcolor: 'background.paper',
+            color: isFavorite ? 'error.main' : 'text.secondary',
+            '&:hover': { bgcolor: 'background.paper', color: 'error.main' },
           }}
         >
-          <HomeIcon fontSize="large" sx={{ mb: 1, opacity: 0.7 }} />
-          <Typography variant="body2" color="text.secondary">
-            {t('noImage')}
+          {isFavorite ? <FavoriteIcon aria-hidden /> : <FavoriteBorderIcon aria-hidden />}
+        </IconButton>
+      </Box>
+
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, p: 2, flex: 1, minWidth: 0 }}>
+        <Box>
+          <Typography variant="h5" component="h3">
+            <Link
+              component={NextLink}
+              href={`/auction/${encodeURIComponent(auction.code)}`}
+              color="text.primary"
+              underline="none"
+              sx={{
+                '&::after': { content: '""', position: 'absolute', inset: 0, zIndex: 1 },
+                '&:focus-visible': { outline: 'none' },
+              }}
+            >
+              {title}
+            </Link>
+          </Typography>
+          {place !== null && (
+            <Typography variant="body2" color="text.secondary">
+              {place}
+            </Typography>
+          )}
+        </Box>
+
+        <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+          <Typography variant="caption" color="text.secondary">
+            {t('currentMinimumBid')}
+          </Typography>
+          <Typography variant="metric" component="p">
+            <Money value={auction.currentMinimumPrice} />
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            {t('appraisalValue')} <Money value={auction.appraisalPrice} />
+          </Typography>
+        </Box>
+
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+          {discount !== null && (
+            <StatusBadge status="onTime" label={t('discount', { percent: discount })} />
+          )}
+          {occupancy.kind === 'unknown' ? (
+            <StatusBadge status="cancelled" label={t('occupancy.unknown')} />
+          ) : (
+            <StatusBadge
+              status={occupancy.value === 'UNOCCUPIED' ? 'done' : 'neutral'}
+              label={t(`occupancy.${occupancy.value}`)}
+            />
+          )}
+        </Box>
+
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mt: 'auto', pt: 1 }}>
+          {phase !== undefined && (
+            <Typography
+              variant="body2"
+              color="text.secondary"
+              sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
+            >
+              <GavelOutlined aria-hidden fontSize="small" />
+              {labels.modality(phase.modality)}
+            </Typography>
+          )}
+          <Typography
+            variant="body2"
+            sx={{ display: 'flex', alignItems: 'center', gap: 1, fontWeight: 600 }}
+          >
+            <EventOutlined aria-hidden fontSize="small" />
+            <span>
+              {roundDate !== null && auction.currentRound !== null
+                ? t.rich('roundOn', {
+                    label: auction.currentRound.label,
+                    date: () => <DateText value={roundDate} withTime />,
+                  })
+                : t('noDate')}
+            </span>
           </Typography>
         </Box>
       </Box>
-
-      <CardContent>
-        {/* Header with Title, Modality and Actions */}
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 2 }}>
-          <Box>
-            <Typography variant="h5" component="h3" sx={{ mb: 0.5 }}>
-              {auction.title || t('untitled')}
-            </Typography>
-            <Typography variant="caption" color="text.secondary">
-              {t('code', { code: auction.code })}
-            </Typography>
-          </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            {lastPhase && (
-              <Chip label={labels.modality(lastPhase.modality)} size="small" color="primary" />
-            )}
-            <IconButton
-              onClick={onToggleFavorite}
-              size="small"
-              sx={{
-                color: isFavorite ? 'error.main' : 'action.active',
-                '&:hover': {
-                  color: 'error.main',
-                },
-              }}
-              title={isFavorite ? t('favorite.remove') : t('favorite.add')}
-            >
-              {isFavorite ? <FavoriteIcon /> : <FavoriteBorderIcon />}
-            </IconButton>
-            <ReminderButton
-              auctionCode={auction.code}
-              auctionTitle={auction.title}
-              auctionDate={lastPhase?.date}
-            />
-          </Box>
-        </Box>
-
-        {/* Property Details */}
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, mb: 2 }}>
-          <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
-            <HomeIcon fontSize="small" sx={{ color: 'text.secondary', mt: 0.25 }} />
-            <Typography variant="body2" color="text.primary">
-              {address || t('addressMissing')}
-            </Typography>
-          </Box>
-
-          {auction.appraisalPrice !== null && (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Typography variant="body2" color="text.secondary">
-                <span aria-hidden>{APPRAISAL_ICON}</span> {t('labelled', { label: t('appraisal') })}
-              </Typography>
-              <Typography variant="subtitle2" component="p" color="text.primary">
-                <Money value={auction.appraisalPrice} />
-              </Typography>
-            </Box>
-          )}
-
-          {lastPhase?.minimumPrice != null && (
-            <Box>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                <span aria-hidden>{MINIMUM_BID_ICON}</span>{' '}
-                {t('labelled', { label: t('minimumBid') })}
-              </Typography>
-              <Typography variant="metric" component="p" color="text.primary">
-                <Money value={lastPhase.minimumPrice} />
-              </Typography>
-            </Box>
-          )}
-
-          {showDate && lastPhase?.date && (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Typography variant="body2" color="text.secondary">
-                <span aria-hidden>{DATE_ICON}</span> {t('labelled', { label: t('date') })}
-              </Typography>
-              <Typography variant="subtitle2" component="p" color="text.primary">
-                <DateText value={lastPhase.date} />
-              </Typography>
-            </Box>
-          )}
-
-          {auction.phases.length > 1 && (
-            <Typography variant="caption" color="text.secondary">
-              <span aria-hidden>{PHASES_ICON}</span>{' '}
-              {t('phasesRegistered', { count: auction.phases.length })}
-            </Typography>
-          )}
-        </Box>
-
-        {/* Details Link */}
-        <Box sx={{ pt: 2, borderTop: 1, borderColor: 'divider' }}>
-          <Link
-            href={detailUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            variant="subtitle2"
-            underline="hover"
-            sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}
-          >
-            {t('viewDetails')}
-            <OpenInNewOutlined aria-hidden fontSize="inherit" />
-          </Link>
-        </Box>
-      </CardContent>
     </Card>
   );
 }

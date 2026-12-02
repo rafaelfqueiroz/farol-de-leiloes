@@ -346,7 +346,7 @@ describe('AppShell — navigation by role', () => {
     [
       'free',
       ['Busca', 'Conta'],
-      ['Buscar imóveis', 'Perfil', 'Assinatura', 'Privacidade', 'Suporte'],
+      ['Buscar imóveis', 'Favoritos', 'Perfil', 'Assinatura', 'Privacidade', 'Suporte'],
     ],
     [
       'standard',
@@ -378,7 +378,7 @@ describe('AppShell — navigation by role', () => {
     [
       'admin',
       ['Busca', 'Conta'],
-      ['Buscar imóveis', 'Perfil', 'Assinatura', 'Privacidade', 'Suporte'],
+      ['Buscar imóveis', 'Favoritos', 'Perfil', 'Assinatura', 'Privacidade', 'Suporte'],
     ],
   ] as const)('shows %s its groups and destinations in the fixed order', (role, groups, links) => {
     setViewport(DESKTOP);
@@ -426,6 +426,7 @@ describe('AppShell — navigation by role', () => {
       ['Busca', 'Conta', 'Administração'],
       [
         'Buscar imóveis',
+        'Favoritos',
         'Perfil',
         'Assinatura',
         'Privacidade',
@@ -484,7 +485,7 @@ describe('AppShell — navigation by role', () => {
 
   it.each([
     ['/search', '', 'Buscar imóveis'],
-    ['/search', 'view=favorites', 'Favoritos'],
+    ['/favorites', '', 'Favoritos'],
     ['/admin/coupons/novo', '', 'Cupons'],
     ['/auction/1444419920935', '', 'Buscar imóveis'],
     ['/plans', '', 'Assinatura'],
@@ -646,7 +647,7 @@ describe('AppShell — phone drawer', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('shows the free role no reminders shortcut and no Favoritos', async () => {
+  it('shows the free role Favoritos (no plan tier) but no reminders shortcut', async () => {
     setViewport(PHONE);
     signIn('free');
     const user = userEvent.setup();
@@ -657,6 +658,7 @@ describe('AppShell — phone drawer', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Menu' });
     expect(linkNames(within(dialog).getByRole('navigation'))).toEqual([
       'Buscar imóveis',
+      'Favoritos',
       'Perfil',
       'Assinatura',
       'Privacidade',

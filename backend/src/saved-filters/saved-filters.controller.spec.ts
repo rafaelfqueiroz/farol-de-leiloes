@@ -106,6 +106,176 @@ describe('SavedFiltersController over HTTP', () => {
       expect(savedFilters.create).not.toHaveBeenCalled();
     });
 
+    // SPEC-005 filters and the sort (owner decision on #5; the rules are the search's own).
+    const EVERY_FIELD = {
+      state: 'sp',
+      city: ['Campinas'],
+      neighborhood: ['Centro'],
+      propertyType: ['Casa'],
+      modality: ['SFI_AUCTION', 'ONLINE_SALES'],
+      paymentMethods: ['FGTS', 'FINANCING'],
+      occupancy: 'UNOCCUPIED',
+      minPrice: '50000.00',
+      maxPrice: '300000.00',
+      minDiscount: '39.90',
+      sort: 'discount_desc',
+    };
+
+    it('accepts every search filter and the sort, money and discount as Decimal', async () => {
+      savedFilters.create.mockClear();
+      savedFilters.create.mockResolvedValue(FILTER);
+
+      await request(app.getHttpServer())
+        .post('/api/saved-filters')
+        .send({ name: 'Tudo', filters: EVERY_FIELD })
+        .expect(201);
+
+      expect(savedFilters.create).toHaveBeenCalledWith(AS_TEST_USER, 'Tudo', {
+        ...EVERY_FIELD,
+        minPrice: new Decimal('50000'),
+        maxPrice: new Decimal('300000'),
+        minDiscount: new Decimal('39.9'),
+      });
+    });
+
+    it('SC-10 / AR-34: refuses a bad value of each new field, naming it', async () => {
+      savedFilters.create.mockClear();
+      const response = await request(app.getHttpServer())
+        .post('/api/saved-filters')
+        .send({
+          name: 'x',
+          filters: {
+            state: 'SPX',
+            propertyType: [''],
+            modality: ['Venda Direta'],
+            paymentMethods: ['BARTER'],
+            occupancy: 'MAYBE',
+            minDiscount: '101',
+            sort: 'cheapest',
+          },
+        })
+        .expect(400);
+
+      expect([...response.body.context.fields].sort()).toEqual(
+        [
+          'filters.minDiscount',
+          'filters.modality',
+          'filters.occupancy',
+          'filters.paymentMethods',
+          'filters.propertyType',
+          'filters.sort',
+          'filters.state',
+        ].sort(),
+      );
+      expect(savedFilters.create).not.toHaveBeenCalled();
+    });
+
+    it('SC-10 / BR-007-10: refuses a list text with a comma, which the search would split', async () => {
+      savedFilters.create.mockClear();
+      const response = await request(app.getHttpServer())
+        .post('/api/saved-filters')
+        .send({ name: 'x', filters: { city: ['A,B'] } })
+        .expect(400);
+
+      expect(response.body.context.fields).toContain('filters.city');
+      expect(savedFilters.create).not.toHaveBeenCalled();
+    });
+
+    it('AR-34: caps every list at 30 values and every text at 100 characters', async () => {
+      savedFilters.create.mockClear();
+      const response = await request(app.getHttpServer())
+        .post('/api/saved-filters')
+        .send({
+          name: 'x',
+          filters: {
+            city: Array.from({ length: 31 }, (_, i) => `C${i}`),
+            neighborhood: ['x'.repeat(101)],
+            propertyType: Array.from({ length: 31 }, (_, i) => `T${i}`),
+            modality: Array(31).fill('SFI_AUCTION'),
+            paymentMethods: Array(31).fill('FGTS'),
+          },
+        })
+        .expect(400);
+
+      expect([...response.body.context.fields].sort()).toEqual(
+        [
+          'filters.city',
+          'filters.modality',
+          'filters.neighborhood',
+          'filters.paymentMethods',
+          'filters.propertyType',
+        ].sort(),
+      );
+      expect(savedFilters.create).not.toHaveBeenCalled();
+    });
+
+    it('AR-17 / BR-005-10: refuses a discount as a number and a minimum price above the maximum', async () => {
+      const response = await request(app.getHttpServer())
+        .post('/api/saved-filters')
+        .send({ name: 'x', filters: { minDiscount: 40, minPrice: '9.00', maxPrice: '5.00' } })
+        .expect(400);
+
+      expect([...response.body.context.fields].sort()).toEqual([
+        'filters.minDiscount',
+        'filters.minPrice',
+      ]);
+    });
+
+    it('SC-10: refuses an operator-shaped value in any field', async () => {
+      savedFilters.create.mockClear();
+      const fields = [
+        'state',
+        'city',
+        'neighborhood',
+        'propertyType',
+        'modality',
+        'paymentMethods',
+        'occupancy',
+        'minPrice',
+        'maxPrice',
+        'minDiscount',
+        'sort',
+      ];
+      for (const field of fields) {
+        for (const operator of [{ $ne: null }, [{ $ne: null }]]) {
+          const response = await request(app.getHttpServer())
+            .post('/api/saved-filters')
+            .send({ name: 'x', filters: { [field]: operator } })
+            .expect(400);
+          expect(response.body.context.fields).toContain(`filters.${field}`);
+        }
+      }
+      expect(savedFilters.create).not.toHaveBeenCalled();
+    });
+
+    it('answers every field, money and discount as strings', async () => {
+      savedFilters.findPage.mockResolvedValue({
+        items: [
+          {
+            ...FILTER,
+            filters: {
+              ...EVERY_FIELD,
+              minPrice: new Decimal('50000'),
+              maxPrice: new Decimal('300000'),
+              minDiscount: new Decimal('39.9'),
+            },
+          },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 20,
+      });
+
+      const response = await request(app.getHttpServer()).get('/api/saved-filters').expect(200);
+
+      expect(response.body.items[0].filters).toEqual({
+        ...EVERY_FIELD,
+        minPrice: '50000.00',
+        maxPrice: '300000.00',
+        minDiscount: '39.90',
+      });
+    });
+
     it('AR-34: refuses a body without filters', async () => {
       await request(app.getHttpServer())
         .post('/api/saved-filters')

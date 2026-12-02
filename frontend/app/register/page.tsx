@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import {
@@ -21,6 +21,8 @@ import TermsAcceptance from '@/app/components/account/TermsAcceptance';
 import { useCurrentLegal } from '@/app/components/account/use-current-legal';
 import { ApiError, useApiErrorMessage } from '@/lib/api-error';
 import { LEGAL_PATHS, versionsOf } from '@/lib/legal';
+import { rememberEmailLinkReturn } from '@/lib/email-link-return';
+import { safeNextPath, withNext } from '@/lib/safe-redirect';
 import {
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
@@ -51,6 +53,14 @@ export default function RegisterPage() {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [termsMissing, setTermsMissing] = useState(false);
   const [loading, setLoading] = useState(false);
+  // SPEC-005 BR-005-03: where to end once the account is made (`?next=` from the account prompt);
+  // a same-site path only
+  const [next, setNext] = useState<string | null>(null);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the query string is an external system, readable only after mount
+    setNext(safeNextPath(new URLSearchParams(window.location.search).get('next')));
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,7 +104,11 @@ export default function RegisterPage() {
         ...versionsOf(legal.legal),
         whatsappConsent: whatsapp,
       });
-      router.push('/verify-email');
+      // BR-001-04: an unconfirmed account is signed in and may use the site, so it goes straight
+      // back to the page it came from (home when none). The e-mail link, opened later and maybe in
+      // another tab, finds that page again through localStorage (BR-005-03, SC-02)
+      rememberEmailLinkReturn(next);
+      router.push(next ?? '/');
     } catch (err: unknown) {
       if (err instanceof ApiError && err.code === 'TERMS_VERSION_OUTDATED') {
         // nothing was created: read the new documents and accept again
@@ -217,13 +231,13 @@ export default function RegisterPage() {
         </Typography>
       </Divider>
 
-      <GoogleSignInButton />
+      <GoogleSignInButton next={next} />
       <Typography variant="caption" sx={{ color: 'text.secondary', textAlign: 'center' }}>
         {tAccount('googleSignUpNote')}
       </Typography>
 
       <Typography variant="body2" sx={{ textAlign: 'center' }}>
-        <MuiLink component={Link} href="/login" variant="subtitle2">
+        <MuiLink component={Link} href={withNext('/login', next)} variant="subtitle2">
           {t('hasAccount')}
         </MuiLink>
       </Typography>

@@ -33,7 +33,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const auctionCodes = await fetchAuctionCodes();
 
   const auctionUrls: MetadataRoute.Sitemap = auctionCodes.map((auction) => ({
-    url: `${SITE_URL}/auction/${auction.code}`,
+    url: `${SITE_URL}/auction/${encodeURIComponent(auction.code)}`,
     lastModified: new Date(auction.updatedAt),
     changeFrequency: 'daily',
     priority: 0.8,

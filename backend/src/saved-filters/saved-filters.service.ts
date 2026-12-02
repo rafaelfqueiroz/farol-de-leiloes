@@ -1,12 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import type { AccessContext } from '../access/access-context.js';
-import { StoredFilterData } from './schemas/saved-filter.schema.js';
+import { fromStoredFilterData, toStoredFilterData } from './saved-filters.mapper.js';
 import { SavedFiltersRepository, type SavedFilterRecord } from './saved-filters.repository.js';
 import { FilterData, SavedFilter } from './interfaces/saved-filter.interface.js';
 import businessConfig from '../config/business.config.js';
 import { DomainError } from '../common/errors/domain-error.js';
-import { fromDecimal128OrNull, toDecimal128 } from '../common/money/decimal128.js';
 import { type PageRequest, type Paginated, paginated } from '../common/pagination/paginated.js';
 
 @Injectable()
@@ -67,23 +66,4 @@ export class SavedFiltersService {
       createdAt: doc.createdAt,
     };
   }
-}
-
-/** AR-17: the price bounds are written as Decimal128. */
-function toStoredFilterData(filters: FilterData): StoredFilterData {
-  const { minPrice, maxPrice, ...criteria } = filters;
-  const stored: StoredFilterData = { ...criteria };
-  if (minPrice !== undefined) stored.minPrice = toDecimal128(minPrice);
-  if (maxPrice !== undefined) stored.maxPrice = toDecimal128(maxPrice);
-  return stored;
-}
-
-function fromStoredFilterData(stored: StoredFilterData): FilterData {
-  const { minPrice, maxPrice, ...criteria } = stored;
-  const filters: FilterData = { ...criteria };
-  const min = fromDecimal128OrNull(minPrice);
-  const max = fromDecimal128OrNull(maxPrice);
-  if (min !== null) filters.minPrice = min;
-  if (max !== null) filters.maxPrice = max;
-  return filters;
 }

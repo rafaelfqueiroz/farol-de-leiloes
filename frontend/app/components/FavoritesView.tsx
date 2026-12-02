@@ -7,7 +7,7 @@ import { Box, Button, Pagination } from '@mui/material';
 import FavoriteBorderOutlined from '@mui/icons-material/FavoriteBorderOutlined';
 import { useTranslations } from 'next-intl';
 import { useFavorites } from '../contexts/FavoritesContext';
-import type { Auction } from '@/lib/auction';
+import type { AuctionRecord } from '@/lib/auction';
 import { useAuth } from '../contexts/AuthContext';
 import AuctionCard from './AuctionCard';
 import EmptyState from './patterns/EmptyState';
@@ -25,12 +25,12 @@ const PAGE_SIZE = 20;
 export default function FavoritesView() {
   const t = useTranslations('favorites');
   const tLoadFailed = useTranslations('loadFailed.favorites');
-  const { favoriteCodes, loading: favoritesLoading, toggleFavorite } = useFavorites();
+  const { favoriteCodes, loading: favoritesLoading, removeFavorite } = useFavorites();
   const { isAuthenticated, loading: authLoading } = useAuth();
   const router = useRouter();
   const apiErrorMessage = useApiErrorMessage();
   const [page, setPage] = useState(1);
-  const [result, setResult] = useState<Paginated<Auction> | null>(null);
+  const [result, setResult] = useState<Paginated<AuctionRecord> | null>(null);
   const [error, setError] = useState<string | null>(null);
   // bumped by the error state's retry, which loads the list again
   const [attempt, setAttempt] = useState(0);
@@ -42,7 +42,7 @@ export default function FavoritesView() {
     let current = true;
     const load = async () => {
       try {
-        const body = await apiJson<Paginated<Auction>>(
+        const body = await apiJson<Paginated<AuctionRecord>>(
           `/api/favorites?page=${page}&pageSize=${PAGE_SIZE}`,
         );
         if (!current) return;
@@ -131,14 +131,12 @@ export default function FavoritesView() {
     );
   }
 
-  const renderAuctionCard = (auction: Auction) => (
+  const renderAuctionCard = (auction: AuctionRecord) => (
     <AuctionCard
       key={auction.code}
       auction={auction}
       isFavorite={true}
-      onToggleFavorite={() => toggleFavorite(auction)}
-      detailUrl={`/auction/${auction.code}`}
-      showDate={true}
+      onToggleFavorite={() => removeFavorite(auction.code)}
     />
   );
 

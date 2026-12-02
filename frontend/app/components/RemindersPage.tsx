@@ -172,7 +172,7 @@ export default function RemindersPage() {
   };
 
   const handleNavigateToAuction = (auctionCode: string) => {
-    router.push(`/auction/${auctionCode}`);
+    router.push(`/auction/${encodeURIComponent(auctionCode)}`);
   };
 
   // DS-14: the shell owns <main>; the page only picks its width. DS-15: one h1 in every state.

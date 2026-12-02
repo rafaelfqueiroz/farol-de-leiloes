@@ -5,6 +5,7 @@ import ChevronRightOutlined from '@mui/icons-material/ChevronRightOutlined';
 import Box from '@mui/material/Box';
 import IconButton from '@mui/material/IconButton';
 import Pagination from '@mui/material/Pagination';
+import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useTranslations } from 'next-intl';
 
@@ -18,6 +19,11 @@ export interface PagerProps {
   disabled?: boolean;
   /** The page numbers instead of "Página 1 de 3": for a list wide enough to hold them. */
   numbered?: boolean;
+  /** The page sizes to offer (SPEC-005: 20, 40, 60) with "Por página"; none, none shown. */
+  pageSizes?: readonly number[];
+  /** The size in use; one of `pageSizes`. */
+  pageSize?: number;
+  onPageSizeChange?: (pageSize: number) => void;
 }
 
 /**
@@ -32,6 +38,9 @@ export default function Pager({
   onChange,
   disabled,
   numbered = false,
+  pageSizes,
+  pageSize,
+  onPageSizeChange,
 }: PagerProps) {
   const t = useTranslations('patterns.pager');
   const button = { border: 1, borderColor: 'border.control', borderRadius: 1 } as const;
@@ -50,6 +59,25 @@ export default function Pager({
     justifyContent: 'space-between',
     gap: 1,
   } as const;
+
+  const sizes =
+    pageSizes && pageSizes.length > 0 && onPageSizeChange ? (
+      <TextField
+        select
+        size="small"
+        label={t('pageSize')}
+        value={pageSize ?? pageSizes[0]}
+        disabled={disabled}
+        onChange={(event) => onPageSizeChange(Number(event.target.value))}
+        slotProps={{ select: { native: true } }}
+      >
+        {pageSizes.map((size) => (
+          <option key={size} value={size}>
+            {size}
+          </option>
+        ))}
+      </TextField>
+    ) : null;
 
   if (numbered) {
     return (
@@ -70,6 +98,7 @@ export default function Pager({
             return selected ? t('current', values) : t('goTo', values);
           }}
         />
+        {sizes}
       </Box>
     );
   }
@@ -98,6 +127,7 @@ export default function Pager({
           <ChevronRightOutlined />
         </IconButton>
       </Box>
+      {sizes}
     </Box>
   );
 }

@@ -14,8 +14,10 @@ import { useAuth } from './AuthContext';
 import { useReloadOnUserChange } from './use-reload-on-user-change';
 import { apiFetch } from '@/lib/api-client';
 import { isEmailVerificationRequired, readApiError } from '@/lib/api-error';
+import { useAccountPrompt } from '@/app/components/account/AccountPrompt';
 import { reportClientError } from '@/lib/report-client-error';
-import type { Auction } from '@/lib/auction';
+import type { AuctionRecord } from '@/lib/auction';
+import { withNext } from '@/lib/safe-redirect';
 
 interface FavoritesContextType {
   /**
@@ -25,18 +27,29 @@ interface FavoritesContextType {
    */
   favoriteCodes: string[];
   isFavorite: (code: string) => boolean;
-  toggleFavorite: (auction: Auction) => void;
+  toggleFavorite: (auction: Pick<AuctionRecord, 'code'>) => void;
   removeFavorite: (code: string) => void;
   loading: boolean;
 }
 
 const FavoritesContext = createContext<FavoritesContextType | undefined>(undefined);
 
+/**
+ * BR-005-03: where a session that ended mid-action sends the person: the sign-in, with the page
+ * they were on (path and query) to come back to. Read when it happens, from the address, so the
+ * provider needs no router hooks; the home page is the default and needs no `next`.
+ */
+function loginForCurrentPage(): string {
+  const here = `${window.location.pathname}${window.location.search}`;
+  return withNext('/login', here === '/' ? null : here);
+}
+
 export function FavoritesProvider({ children }: { children: ReactNode }) {
   const [favoriteCodes, setFavoriteCodes] = useState<string[]>([]);
   const codeSet = useMemo(() => new Set(favoriteCodes), [favoriteCodes]);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
+  const { show: showAccountPrompt, prompt: accountPrompt } = useAccountPrompt();
   // SC-02: "signed in" is the user AuthContext loaded; the session cookie is not readable here
   const { user } = useAuth();
 
@@ -87,11 +100,12 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
     return codeSet.has(code);
   };
 
-  const toggleFavorite = async (auction: Auction) => {
+  const toggleFavorite = async (auction: Pick<AuctionRecord, 'code'>) => {
     // Check if user is authenticated
     if (!user) {
-      // Redirect to login if not authenticated
-      router.push('/login');
+      // SPEC-005 BR-005-02: a visitor is invited to sign in or create an account, and comes back
+      // here (BR-005-03); nothing is saved
+      showAccountPrompt('favorite');
       return;
     }
 
@@ -102,13 +116,15 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
     if (exists) {
       // Remove from favorites
       try {
-        const response = await apiFetch(`/api/favorites/${auction.code}`, { method: 'DELETE' });
+        const response = await apiFetch(`/api/favorites/${encodeURIComponent(auction.code)}`, {
+          method: 'DELETE',
+        });
         if (!sameAccount()) return; // #42: started by an account that has since signed out
         if (response.ok || response.status === 204) {
           setFavoriteCodes((prev) => prev.filter((code) => code !== auction.code));
         } else if (response.status === 401) {
           // Session ended (apiFetch told the app), redirect to login
-          router.push('/login');
+          router.push(loginForCurrentPage());
         }
       } catch (error) {
         reportClientError(error, { where: 'FavoritesContext.toggleFavorite' });
@@ -132,7 +148,7 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
           );
         } else if (response.status === 401) {
           // Session ended (apiFetch told the app), redirect to login
-          router.push('/login');
+          router.push(loginForCurrentPage());
         } else {
           const error = await readApiError(response);
           // BR-001-04: the action is not done and the banner already says why: no second alert
@@ -149,7 +165,9 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
   const removeFavorite = async (code: string) => {
     const generation = accountGeneration.current;
     try {
-      const response = await apiFetch(`/api/favorites/${code}`, { method: 'DELETE' });
+      const response = await apiFetch(`/api/favorites/${encodeURIComponent(code)}`, {
+        method: 'DELETE',
+      });
       // #42: started by an account that has since signed out
       if (generation !== accountGeneration.current) return;
       if (response.ok || response.status === 204) {
@@ -165,6 +183,7 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
       value={{ favoriteCodes, isFavorite, toggleFavorite, removeFavorite, loading }}
     >
       {children}
+      {accountPrompt}
     </FavoritesContext.Provider>
   );
 }

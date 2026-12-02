@@ -21,3 +21,17 @@ describe('SC-17 Next response headers', () => {
     );
   });
 });
+
+describe('SPEC-005 retired favourites address', () => {
+  it('sends /search?view=favorites to /favorites permanently, and nothing else', async () => {
+    const rules = await config.redirects?.();
+    expect(rules).toEqual([
+      {
+        source: '/search',
+        has: [{ type: 'query', key: 'view', value: 'favorites' }],
+        destination: '/favorites',
+        permanent: true,
+      },
+    ]);
+  });
+});

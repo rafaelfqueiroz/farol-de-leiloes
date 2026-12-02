@@ -33,8 +33,6 @@ import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import DownloadIcon from '@mui/icons-material/Download';
 import DescriptionIcon from '@mui/icons-material/Description';
 import { useFavorites } from '@/app/contexts/FavoritesContext';
-import { useAuth } from '@/app/contexts/AuthContext';
-import { hasMinimumPlan } from '@/app/components/RequireRole';
 import { useAuctionLabels } from '@/app/components/AuctionCard';
 import PageShell from '@/app/components/patterns/PageShell';
 import PageHeader from '@/app/components/patterns/PageHeader';
@@ -57,8 +55,6 @@ export default function AuctionDetailClient({ auction }: AuctionDetailClientProp
   const labels = useAuctionLabels();
   const router = useRouter();
   const { isFavorite, toggleFavorite } = useFavorites();
-  const { role } = useAuth();
-  const canAccessFavorites = hasMinimumPlan(role, 'standard');
 
   const getReturnUrl = () => {
     if (typeof window !== 'undefined') {
@@ -107,7 +103,8 @@ export default function AuctionDetailClient({ auction }: AuctionDetailClientProp
     </Breadcrumbs>
   );
 
-  const favoriteAction = canAccessFavorites ? (
+  // BR-005-02, AR-51: always offered; a visitor's click opens the account prompt (FavoritesContext)
+  const favoriteAction = (
     <IconButton
       aria-label={isFavorite(auction.code) ? tCard('favorite.remove') : tCard('favorite.add')}
       onClick={() => toggleFavorite(auction)}
@@ -121,7 +118,7 @@ export default function AuctionDetailClient({ auction }: AuctionDetailClientProp
     >
       {isFavorite(auction.code) ? <FavoriteIcon /> : <FavoriteBorderIcon />}
     </IconButton>
-  ) : undefined;
+  );
 
   return (
     // DS-14: the AppShell owns <main>; the page sets no width or padding of its own
