@@ -43,31 +43,17 @@ const env = vi.hoisted(() => {
   };
 });
 
-vi.mock('next/navigation', () => {
-  // one object for the whole run, as the real router is
-  const router = {
-    push: (url: string) => {
-      env.pushed.push(url);
-      env.store.set(url);
-    },
-    replace: (url: string) => {
-      env.replaced.push(url);
-      env.store.set(url);
-    },
-  };
-  return {
-    useRouter: () => router,
-    usePathname: () => '/search',
-    useSearchParams: () => {
-      const url = useSyncExternalStore(
-        env.store.subscribe,
-        () => env.store.url,
-        () => env.store.url,
-      );
-      return useMemo(() => new URLSearchParams(url.split('?')[1] ?? ''), [url]);
-    },
-  };
-});
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/search',
+  useSearchParams: () => {
+    const url = useSyncExternalStore(
+      env.store.subscribe,
+      () => env.store.url,
+      () => env.store.url,
+    );
+    return useMemo(() => new URLSearchParams(url.split('?')[1] ?? ''), [url]);
+  },
+}));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
     <a href={href} {...props}>
@@ -128,6 +114,15 @@ beforeEach(() => {
     refreshFilters: vi.fn(),
   };
   searchReply = () => list(2);
+  // the App Router follows pushState and replaceState: the page writes the address through them
+  vi.spyOn(window.history, 'pushState').mockImplementation((_state, _title, url) => {
+    env.pushed.push(String(url));
+    env.store.set(String(url));
+  });
+  vi.spyOn(window.history, 'replaceState').mockImplementation((_state, _title, url) => {
+    env.replaced.push(String(url));
+    env.store.set(String(url));
+  });
   vi.stubGlobal('scrollTo', vi.fn());
   vi.stubGlobal(
     'fetch',
@@ -153,6 +148,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 

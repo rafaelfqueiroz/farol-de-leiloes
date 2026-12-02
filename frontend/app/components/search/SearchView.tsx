@@ -8,7 +8,7 @@ import TextField from '@mui/material/TextField';
 import type { SxProps, Theme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import { visuallyHidden } from '@mui/utils';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import AuctionCard, { useAuctionLabels } from '@/app/components/AuctionCard';
@@ -76,7 +76,6 @@ function pathOf(search: SearchState): string {
 function SearchPage({ updatedAt }: SearchViewProps) {
   const t = useTranslations('search');
   const tCard = useTranslations('auctionCard');
-  const router = useRouter();
   const searchParams = useSearchParams();
   const apiErrorMessage = useApiErrorMessage();
   const labels = useAuctionLabels();
@@ -105,7 +104,11 @@ function SearchPage({ updatedAt }: SearchViewProps) {
         if (!current) return;
         if (data.items.length === 0 && data.total > 0 && search.page > 1) {
           // a page past the end (a stale link, a list that got shorter): the last one
-          router.replace(pathOf({ ...search, page: pageCount(data.total, search.pageSize) }));
+          window.history.replaceState(
+            null,
+            '',
+            pathOf({ ...search, page: pageCount(data.total, search.pageSize) }),
+          );
           return;
         }
         setLoaded({ key, data });
@@ -119,10 +122,12 @@ function SearchPage({ updatedAt }: SearchViewProps) {
     return () => {
       current = false;
     };
-  }, [apiQuery, key, search, router, apiErrorMessage]);
+  }, [apiQuery, key, search, apiErrorMessage]);
 
   const navigate = (next: SearchState, { toTop = false } = {}) => {
-    router.push(pathOf(next), { scroll: false });
+    // The App Router follows `pushState` (usePathname and useSearchParams update at once), so a
+    // filter changes the address without asking the server for the page again.
+    window.history.pushState(null, '', pathOf(next));
     if (toTop) window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   // `next` is complete (a change already made on `search` or on a draft): only the page is left

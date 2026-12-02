@@ -82,6 +82,23 @@ describe('AccountPrompt', () => {
     expect(screen.getByRole('link', { name: 'Criar conta' })).toHaveAttribute('href', '/register');
   });
 
+  it('closes itself when the person lands on another page, instead of staying over the sign-in', async () => {
+    const onClose = vi.fn();
+    const { rerender } = render(<AccountPrompt open context="favorite" onClose={onClose} />);
+    await screen.findByRole('dialog');
+    expect(onClose).not.toHaveBeenCalled();
+
+    // a change of the query alone is the same page
+    env.search = 'state=RN';
+    rerender(<AccountPrompt open context="favorite" onClose={onClose} />);
+    expect(onClose).not.toHaveBeenCalled();
+
+    env.pathname = '/login';
+    rerender(<AccountPrompt open context="favorite" onClose={onClose} />);
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
   it('"Agora não" and Esc close it', async () => {
     const onClose = vi.fn();
     const user = userEvent.setup();

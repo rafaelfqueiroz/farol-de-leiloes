@@ -40,6 +40,15 @@ async function filters(page: Page): Promise<Locator> {
   return page.getByRole('dialog', { name: 'Filtros' });
 }
 
+/**
+ * A choice of the filters is applied after a short step (the URL, or the draft, takes it), so it
+ * is clicked and then waited for, never checked in one go: the next click starts from this one.
+ */
+async function choose(choice: Locator) {
+  await choice.click();
+  await expect(choice).toBeChecked();
+}
+
 /** On the phone the draft is applied by "Ver N imóveis"; on a desktop every change applied itself. */
 async function applied(page: Page) {
   if (isPhone()) await page.getByRole('button', { name: /^Ver (\d+ )?imóve/ }).click();
@@ -65,13 +74,16 @@ test.describe('BR-005-01..BR-005-11: a visitor searches with filters', () => {
     await panel.getByLabel('Estado').selectOption('RN');
     await expect(panel.getByLabel('Cidades')).toBeEnabled();
     await panel.getByLabel('Cidades').click();
-    await page.getByRole('option', { name: 'Natal' }).click();
-    await page.getByRole('option', { name: 'Parnamirim' }).click();
+    for (const city of ['Natal', 'Parnamirim']) {
+      const option = page.getByRole('option', { name: city });
+      await option.click();
+      await expect(option).toHaveAttribute('aria-selected', 'true');
+    }
     await page.keyboard.press('Escape');
-    await panel.getByRole('checkbox', { name: 'Casa' }).check();
-    await panel.getByRole('checkbox', { name: 'FGTS' }).check();
-    await panel.getByRole('checkbox', { name: 'Financiamento' }).check();
-    await panel.getByRole('radio', { name: 'Desocupado' }).check();
+    await choose(panel.getByRole('checkbox', { name: 'Casa' }));
+    await choose(panel.getByRole('checkbox', { name: 'FGTS' }));
+    await choose(panel.getByRole('checkbox', { name: 'Financiamento' }));
+    await choose(panel.getByRole('radio', { name: 'Desocupado' }));
     if (isPhone()) await check(page);
     await applied(page);
 
@@ -157,7 +169,7 @@ test.describe('BR-005-12..BR-005-14: sort, pages and page size', () => {
     await check(page);
 
     // a new page size starts again from page 1
-    await page.getByLabel('Por página').selectOption('40');
+    await page.getByLabel('Por página', { exact: true }).selectOption('40');
     await expect.poll(queryOf(page)).toBe('sort=price_asc&pageSize=40');
     await expect(page.getByRole('article')).toHaveCount(40);
     await check(page);

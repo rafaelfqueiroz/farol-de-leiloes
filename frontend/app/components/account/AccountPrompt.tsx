@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useId, useState, type ReactElement } from 'react';
+import { Suspense, useCallback, useEffect, useId, useState, type ReactElement } from 'react';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
@@ -34,6 +34,12 @@ function AccountPromptDialog({ open, context, onClose }: AccountPromptProps) {
   const titleId = useId();
   const textId = useId();
   const query = nextQuery(pathname, search);
+  // Following "Entrar" or "Criar conta" changes the page, and a prompt held above the pages (the
+  // favourites provider's) must not stay open on the sign-in screen with that screen as its `next`.
+  const [openedOn] = useState(pathname);
+  useEffect(() => {
+    if (pathname !== openedOn) onClose();
+  }, [pathname, openedOn, onClose]);
 
   return (
     <Dialog
