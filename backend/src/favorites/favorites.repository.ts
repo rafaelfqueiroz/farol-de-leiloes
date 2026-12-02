@@ -10,6 +10,9 @@ import { isDuplicateKey } from '../common/mongo/duplicate-key.js';
 import { skipOf, type PageRequest } from '../common/pagination/paginated.js';
 import { FavoriteEntity } from './schemas/favorite.schema.js';
 
+/** AR-37: how many times `addIfAbsent` inserts when the row that refused it keeps vanishing. */
+const ADD_ATTEMPTS = 3;
+
 /** A favorite as stored. */
 export interface FavoriteRecord {
   _id: Types.ObjectId;
@@ -38,19 +41,23 @@ export class FavoritesRepository extends AccountScopedRepository<FavoriteRecord>
    * BR-007-04 / #158: favorites the auction once, however many requests race. The insert goes
    * first; the unique `{ userId, auctionCode }` index refuses the loser, which then reads the
    * winner's row (never an error, never a second row). Answers the account's favorite either way.
+   * When the winner's row was removed again between the refusal and the read, the insert is tried
+   * again (AR-37: a race never answers a 500), a bounded number of times.
    */
   async addIfAbsent(
     ctx: AccessContext,
     auctionCode: string,
     auction: Types.ObjectId,
   ): Promise<FavoriteRecord> {
-    try {
-      return await this.create(ctx, { auctionCode, auction });
-    } catch (error) {
-      if (!isDuplicateKey(error)) throw error;
-      const winner = await this.findByCode(ctx, auctionCode);
-      if (winner) return winner;
-      throw error; // removed again between the two: let the caller see the original fault
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.create(ctx, { auctionCode, auction });
+      } catch (error) {
+        if (!isDuplicateKey(error)) throw error;
+        const winner = await this.findByCode(ctx, auctionCode);
+        if (winner) return winner;
+        if (attempt >= ADD_ATTEMPTS) throw error; // it keeps vanishing: the caller sees the fault
+      }
     }
   }
 
