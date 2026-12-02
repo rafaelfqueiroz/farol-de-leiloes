@@ -14,7 +14,7 @@ export interface CaixaTextProps {
 
 /**
  * DS-17 (SPEC-005 frame): text Caixa wrote, shown as it was published and nothing else (a React
- * text node through `PlainText`: never HTML, SC-20), with "Texto publicado pela Caixa.". Without
+ * text node through `PlainText`: never HTML, SC-17, SC-24), with "Texto publicado pela Caixa.". Without
  * text it says "Não informado" and "A Caixa não publicou esta informação." (BR-005-20/21): the
  * three-state rule's "published none", not "not collected yet" (`NotYetAvailable`).
  */

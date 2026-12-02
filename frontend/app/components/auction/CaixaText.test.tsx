@@ -38,7 +38,7 @@ describe('CaixaText', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('renders markup as characters, never as HTML (SC-20)', () => {
+  it('renders markup as characters, never as HTML (SC-17, SC-24)', () => {
     const { container } = renderWithProviders(
       <CaixaText text={'Pago <b>pelo</b> comprador <img src=x onerror=alert(1)>\nSegunda linha'} />,
     );

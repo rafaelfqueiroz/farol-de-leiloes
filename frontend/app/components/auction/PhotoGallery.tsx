@@ -12,7 +12,7 @@ import { useTranslations } from 'next-intl';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 
 export interface PhotoGalleryProps {
-  /** Caixa's photo addresses, in order; none = the placeholder. */
+  /** The addresses of our public-bucket copies of the photos, in order (SC-18, BR-004-22); none = the placeholder. */
   photos: readonly string[];
   /** The property's title, for the main photo's text alternative. */
   title: string;
@@ -50,7 +50,8 @@ function Placeholder({ text }: { text: string }) {
  * counter in a polite live region, 44 px thumbnails and "+N" that shows the rest. Arrow keys move
  * between photos from anywhere inside it; every control is a button. A photo that fails to load is
  * replaced by the neutral placeholder (state, never DOM mutation), as is a property with no photo.
- * Caixa-hosted photos are plain `<img>`: `next/image` would route them through our optimizer (SC-24).
+ * The photos are copies in our public bucket (SC-18, BR-004-22), shown as plain `<img>`: `next/image`
+ * would route them through our optimizer and need the bucket's host configured.
  */
 export default function PhotoGallery({ photos, title }: PhotoGalleryProps) {
   const t = useTranslations('auctionParts.gallery');
@@ -99,7 +100,7 @@ export default function PhotoGallery({ photos, title }: PhotoGalleryProps) {
         {failed.has(current) ? (
           <Placeholder text={t('broken')} />
         ) : (
-          // eslint-disable-next-line @next/next/no-img-element -- Caixa-hosted photos on hosts we do not control (SC-24)
+          // eslint-disable-next-line @next/next/no-img-element -- our public-bucket copies, not run through the optimizer (SC-18)
           <img
             key={current}
             src={current}
@@ -167,7 +168,7 @@ export default function PhotoGallery({ photos, title }: PhotoGalleryProps) {
               {failed.has(url) ? (
                 <ImageOutlined aria-hidden fontSize="small" color="disabled" />
               ) : (
-                // eslint-disable-next-line @next/next/no-img-element -- Caixa-hosted photos (SC-24)
+                // eslint-disable-next-line @next/next/no-img-element -- our public-bucket copies, not run through the optimizer (SC-18)
                 <img
                   src={url}
                   alt={''}
