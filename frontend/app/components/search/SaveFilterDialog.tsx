@@ -7,7 +7,8 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import TextField from '@mui/material/TextField';
 import { useTranslations } from 'next-intl';
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useAccountPrompt } from '@/app/components/account/AccountPrompt';
 import BusyButton from '@/app/components/patterns/BusyButton';
 import { useSavedFilters } from '@/app/contexts/SavedFiltersContext';
 import { useApiErrorMessage } from '@/lib/api-error';
@@ -39,11 +40,18 @@ export default function SaveFilterDialog({
   const t = useTranslations('search.saved.dialog');
   const tCommon = useTranslations('common');
   const apiErrorMessage = useApiErrorMessage();
-  const { saveFilter } = useSavedFilters();
+  const { saveFilter, isAuthenticated } = useSavedFilters();
+  const { show: showAccountPrompt, prompt: accountPrompt } = useAccountPrompt();
   const titleId = useId();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // SC-02: the account may sign out (or its session end) while the dialog is open; nothing can be
+  // saved then, so the dialog goes away
+  useEffect(() => {
+    if (open && !isAuthenticated) onClose();
+  }, [open, isAuthenticated, onClose]);
 
   const close = () => {
     if (saving) return;
@@ -62,10 +70,15 @@ export default function SaveFilterDialog({
     setSaving(true);
     setError(null);
     try {
-      await saveFilter(trimmed, toFilterData(search));
+      const saved = await saveFilter(trimmed, toFilterData(search));
       setName('');
       onClose();
-      onSaved();
+      if (saved === null) {
+        // no signed-in account (BR-005-02): nothing was sent or saved, so it is not reported as saved
+        showAccountPrompt('search');
+      } else {
+        onSaved();
+      }
     } catch (failure: unknown) {
       setError(apiErrorMessage(failure));
     } finally {
@@ -74,34 +87,37 @@ export default function SaveFilterDialog({
   };
 
   return (
-    <Dialog open={open} onClose={close} maxWidth="xs" fullWidth aria-labelledby={titleId}>
-      <form onSubmit={submit} noValidate>
-        <DialogTitle id={titleId} variant="h4" component="h2">
-          {t('title')}
-        </DialogTitle>
-        <DialogContent>
-          <TextField
-            // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves to the name field when this modal dialog opens (DS-21)
-            autoFocus
-            margin="dense"
-            fullWidth
-            label={t('name')}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            error={error !== null}
-            helperText={error ?? t('help')}
-            slotProps={{ htmlInput: { maxLength: MAX_NAME_LENGTH } }}
-          />
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button variant="text" onClick={close} disabled={saving}>
-            {tCommon('cancel')}
-          </Button>
-          <BusyButton type="submit" variant="contained" busy={saving} busyLabel={t('saving')}>
-            {tCommon('save')}
-          </BusyButton>
-        </DialogActions>
-      </form>
-    </Dialog>
+    <>
+      <Dialog open={open} onClose={close} maxWidth="xs" fullWidth aria-labelledby={titleId}>
+        <form onSubmit={submit} noValidate>
+          <DialogTitle id={titleId} variant="h4" component="h2">
+            {t('title')}
+          </DialogTitle>
+          <DialogContent>
+            <TextField
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves to the name field when this modal dialog opens (DS-21)
+              autoFocus
+              margin="dense"
+              fullWidth
+              label={t('name')}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              error={error !== null}
+              helperText={error ?? t('help')}
+              slotProps={{ htmlInput: { maxLength: MAX_NAME_LENGTH } }}
+            />
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2 }}>
+            <Button variant="text" onClick={close} disabled={saving}>
+              {tCommon('cancel')}
+            </Button>
+            <BusyButton type="submit" variant="contained" busy={saving} busyLabel={t('saving')}>
+              {tCommon('save')}
+            </BusyButton>
+          </DialogActions>
+        </form>
+      </Dialog>
+      {accountPrompt}
+    </>
   );
 }
