@@ -121,12 +121,12 @@ The session token lives only in an `httpOnly`, `SameSite=Lax`, `Path=/` cookie t
 
 ### Daily Caixa import (SPEC-004, issue #4 frame)
 
-- `/favorites` (`app/(shell)/(authenticated)/favorites/page.tsx`): the existing `FavoritesView` on its own signed-in page, any plan tier; `/search?view=favorites` redirects to it permanently (`next.config.ts`), and `robots.txt` disallows it.
 - `/admin/imports` (`components/admin/ImportRunsPage.tsx`), admin only through `RequireAdmin` (and the same screen if the API answers 403): the Import Runs, newest first, 20 a page, read-only. BFF route `GET /api/admin/import-runs` (`page`, `pageSize`). A table that scrolls inside its card from a 720 px content width (`DataTable`'s `wide` variant), cards below it.
 - "Motivos da falha" is catalogue text chosen by the failure code (`adminImports.reasonText`, `components/admin/import-run-view.ts`), never exception text (SC-15). `test/structural/import-catalogue.test.ts` reads the backend's lists of outcomes and codes and fails for one without a text.
 
 ### Public search (SPEC-005, issue #5)
 
+- `/favorites` (`app/(shell)/(authenticated)/favorites/page.tsx`): the existing `FavoritesView` on its own signed-in page, any plan tier; `/search?view=favorites` redirects to it permanently (`next.config.ts`), and `robots.txt` disallows it.
 - BFF routes added: `GET /api/auctions/options/cities`, `GET /api/auctions/options/property-types`, `GET /api/auctions/neighborhoods`, `GET /api/auctions/last-update` and `GET /api/auctions/[code]/matricula-link` (signed-in only, `no-store`). `GET /api/search` forwards every SPEC-005 filter, the sort and the page, with repeated keys for the list filters. `GET /api/auctions/[code]` answers 404 for a code that is not 6 to 20 digits without calling the backend. The neighborhoods lookup in `app/components/SearchFilters.tsx` is still a direct browser call today; it changes in the `/search` PR.
 
 ### Privacy and data rights (SPEC-010, issue #10 frames)

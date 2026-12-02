@@ -9,6 +9,7 @@ export default function robots(): MetadataRoute.Robots {
       userAgent: '*',
       allow: '/',
       // SPEC-009: the admin screens are private; /support is public. SPEC-005: favourites are private
+      // '/favorites' has no trailing slash on purpose: /favorites is a single page, so the page itself matches
       disallow: ['/profile/', '/reminders/', '/favorites', '/admin/', '/api/'],
     },
     sitemap: `${SITE_URL}/sitemap.xml`,

@@ -58,6 +58,7 @@ vi.mock('@/app/components/AuctionList', () => ({
     </div>
   ),
 }));
+// kept to prove that `?view=favorites` no longer renders the favourites on /search (it has its own page)
 vi.mock('@/app/components/FavoritesView', () => ({
   default: () => <p>Lista de favoritos</p>,
 }));
