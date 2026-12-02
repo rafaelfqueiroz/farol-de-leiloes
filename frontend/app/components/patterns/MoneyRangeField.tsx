@@ -20,15 +20,26 @@ export interface MoneyRangeFieldProps {
   legend: string;
   value: MoneyRange;
   /**
-   * Called on blur or Enter, and only with a range that is valid: each side a money string or
-   * null (empty), and `min` not above `max`. While the text is invalid the caller keeps the last
-   * valid range and the fields show the error.
+   * Called on blur or Enter (`commitOn` "blur") or on every change ("change"), and only with a
+   * range that is valid: each side a money string or null (empty), and `min` not above `max`, and
+   * never for the amounts `value` already holds. While the text is invalid the caller keeps the
+   * last valid range and the fields show the error (after the field is left).
    */
   onChange: (next: MoneyRange) => void;
+  /**
+   * When a valid range leaves: "blur" (default; desktop, where every emit applies a search) or
+   * "change" (a draft that is applied by a button, like the phone dialog of `FilterPanel`, which
+   * hands it to its children: iOS Safari may not blur the input when a button is tapped).
+   */
+  commitOn?: 'blur' | 'change';
   disabled?: boolean;
 }
 
 type Side = 'min' | 'max';
+
+/** The same amount (AR-17): "150000" equals "150000.00"; null equals only null. */
+const sameAmount = (a: string | null, b: string | null) =>
+  a === null || b === null ? a === b : new Decimal(a).eq(new Decimal(b));
 
 const textOf = (value: string | null) => (value === null ? '' : formatMoneyInput(value));
 
@@ -41,6 +52,7 @@ export default function MoneyRangeField({
   legend,
   value,
   onChange,
+  commitOn = 'blur',
   disabled,
 }: MoneyRangeFieldProps) {
   const t = useTranslations('patterns.moneyRangeField');
@@ -66,20 +78,27 @@ export default function MoneyRangeField({
     setTouched({ min: false, max: false });
   }
 
-  const read = (side: Side) => (text[side].trim() === '' ? null : parseMoneyPtBr(text[side]));
-  const invalid = (side: Side) => text[side].trim() !== '' && parseMoneyPtBr(text[side]) === null;
+  const readText = (typed: string) => (typed.trim() === '' ? null : parseMoneyPtBr(typed));
+  const invalidText = (typed: string) => typed.trim() !== '' && parseMoneyPtBr(typed) === null;
   const isInverted = (min: string | null, max: string | null) =>
     min !== null && max !== null && new Decimal(min).gt(new Decimal(max));
-  const inverted = isInverted(read('min'), read('max'));
-  const showInvalid = (side: Side) => touched[side] && invalid(side);
+  const inverted = isInverted(readText(text.min), readText(text.max));
+  const showInvalid = (side: Side) => touched[side] && invalidText(text[side]);
   const showInverted = inverted && (touched.min || touched.max);
+
+  // emits the range the given text means, when it is valid and not what `value` already holds
+  const emit = (next: Record<Side, string>) => {
+    if (invalidText(next.min) || invalidText(next.max)) return;
+    const nextMin = readText(next.min);
+    const nextMax = readText(next.max);
+    if (isInverted(nextMin, nextMax)) return;
+    if (sameAmount(nextMin, value.min) && sameAmount(nextMax, value.max)) return;
+    onChange({ min: nextMin, max: nextMax });
+  };
 
   const commit = (side: Side) => {
     setTouched((current) => ({ ...current, [side]: true }));
-    const nextMin = read('min');
-    const nextMax = read('max');
-    if (invalid('min') || invalid('max') || isInverted(nextMin, nextMax)) return;
-    if (nextMin !== value.min || nextMax !== value.max) onChange({ min: nextMin, max: nextMax });
+    emit(text);
   };
 
   const field = (side: Side, label: string) => {
@@ -94,7 +113,11 @@ export default function MoneyRangeField({
         value={text[side]}
         disabled={disabled}
         error={fieldError || showInverted}
-        onChange={(event) => setText((current) => ({ ...current, [side]: event.target.value }))}
+        onChange={(event) => {
+          const next = { ...text, [side]: event.target.value };
+          setText(next);
+          if (commitOn === 'change') emit(next);
+        }}
         onBlur={() => commit(side)}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {

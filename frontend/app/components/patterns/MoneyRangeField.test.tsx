@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -156,6 +156,48 @@ describe('MoneyRangeField', () => {
 
     expect(screen.getByLabelText('De')).toHaveValue('');
     expect(screen.getByLabelText('Até')).toHaveValue('');
+  });
+
+  it.each([
+    ['150000', '150000.00'],
+    ['150000.5', '150000.50'],
+  ])('does not emit when a field is entered and left unchanged (%s vs %s)', async (incoming) => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderWithProviders(<Host initial={{ min: incoming, max: null }} onChange={onChange} />);
+
+    await user.click(screen.getByLabelText('De'));
+    await user.tab();
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('in change mode emits a valid range on every change and nothing for invalid or inverted text', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderWithProviders(
+      <MoneyRangeField
+        legend="Lance mínimo atual"
+        value={{ min: null, max: '100.00' }}
+        onChange={onChange}
+        commitOn="change"
+      />,
+    );
+
+    await user.type(screen.getByLabelText('De'), '5');
+    expect(onChange).toHaveBeenLastCalledWith({ min: '5.00', max: '100.00' });
+
+    onChange.mockClear();
+    fireEvent.change(screen.getByLabelText('De'), { target: { value: '500' } }); // above 100
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument(); // the error waits for the blur
+    await user.tab();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText('De'));
+    onChange.mockClear();
+    await user.type(screen.getByLabelText('De'), 'x');
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it('puts the "R$" prefix in each field', () => {

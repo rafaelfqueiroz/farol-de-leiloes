@@ -17,6 +17,11 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTranslations } from 'next-intl';
 import { useId, useState, type ReactNode } from 'react';
 
+export interface FilterPanelMode {
+  /** "blur" on the desktop column (every emit applies), "change" in the phone draft dialog. */
+  commitOn: 'blur' | 'change';
+}
+
 export interface FilterPanelProps<T> {
   /** The applied filters. */
   value: T;
@@ -33,8 +38,12 @@ export interface FilterPanelProps<T> {
   resultCount?: number | null;
   /** Phone only: the draft changed, so the caller can look up `resultCount` for it. */
   onDraftChange?: (draft: T) => void;
-  /** The filters, as a function of the value they edit and the setter to use for it. */
-  children: (value: T, setValue: (next: T) => void) => ReactNode;
+  /**
+   * The filters, as a function of the value they edit, the setter to use for it and the commit
+   * mode for their text fields: pass `commitOn` to a `MoneyRangeField` so that, in the phone
+   * dialog, a typed price counts without leaving the field.
+   */
+  children: (value: T, setValue: (next: T) => void, mode: FilterPanelMode) => ReactNode;
   /** Top of the panel, above the filters: where "Filtros salvos" goes for a signed-in person. */
   top?: ReactNode;
 }
@@ -80,7 +89,7 @@ export default function FilterPanel<T>({
           ) : null}
         </Box>
         {top}
-        {children(value, onChange)}
+        {children(value, onChange, { commitOn: 'blur' })}
       </Paper>
     );
   }
@@ -127,7 +136,7 @@ export default function FilterPanel<T>({
         </DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           {top}
-          {children(draft, updateDraft)}
+          {children(draft, updateDraft, { commitOn: 'change' })}
         </DialogContent>
         <DialogActions
           sx={{

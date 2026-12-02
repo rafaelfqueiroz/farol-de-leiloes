@@ -1,9 +1,10 @@
 import TextField from '@mui/material/TextField';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe, renderWithProviders } from '@/test/render';
 import FilterPanel from './FilterPanel';
+import MoneyRangeField from './MoneyRangeField';
 
 interface Value {
   city: string;
@@ -224,5 +225,40 @@ describe('FilterPanel on a phone', () => {
 
     await user.click(screen.getByRole('button', { name: /^Ver/ }));
     expect(onChange).toHaveBeenCalledWith(EMPTY);
+  });
+
+  it('applies a price typed and not blurred when "Ver N imóveis" is tapped (change mode)', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    interface Prices {
+      minPrice: string | null;
+      maxPrice: string | null;
+    }
+    const none: Prices = { minPrice: null, maxPrice: null };
+    renderWithProviders(
+      <FilterPanel<Prices>
+        value={none}
+        emptyValue={none}
+        onChange={onChange}
+        appliedCount={0}
+        resultCount={3}
+      >
+        {(value, setValue, { commitOn }) => (
+          <MoneyRangeField
+            legend="Lance mínimo atual"
+            value={{ min: value.minPrice, max: value.maxPrice }}
+            onChange={(next) => setValue({ minPrice: next.min, maxPrice: next.max })}
+            commitOn={commitOn}
+          />
+        )}
+      </FilterPanel>,
+    );
+
+    await user.click(screen.getByRole('button', { name: /^Filtros/ }));
+    await user.type(screen.getByLabelText('De'), '150000');
+    // iOS Safari may not blur the input on a tap: click without moving focus
+    fireEvent.click(screen.getByRole('button', { name: 'Ver 3 imóveis' }));
+
+    expect(onChange).toHaveBeenCalledWith({ minPrice: '150000.00', maxPrice: null });
   });
 });
