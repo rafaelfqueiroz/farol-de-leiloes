@@ -98,11 +98,10 @@ test.describe('BR-005-01..BR-005-11: a visitor searches with filters', () => {
     const unknown = card(page, FIXTURE_AUCTIONS.RN_NATAL_OCCUPANCY_UNKNOWN);
     await expect(unknown).toBeVisible();
     await expect(unknown.getByText('Ocupação não informada')).toBeVisible();
-    // ...and none of the others of the same state: occupied, financing unknown, other payment only
+    // ...and none of the others: occupied, payment methods unknown, another state
     for (const code of [
       FIXTURE_AUCTIONS.RN_PARNAMIRIM_FGTS_ONLY,
       FIXTURE_AUCTIONS.RN_NATAL_PAYMENTS_UNKNOWN,
-      FIXTURE_AUCTIONS.RN_NATAL_DISCOUNT_39_9,
       FIXTURE_AUCTIONS.SFI_SECOND_ROUND_CURRENT,
     ]) {
       await expect(card(page, code)).toHaveCount(0);
@@ -211,5 +210,116 @@ test.describe('BR-005-02, BR-005-03: the account prompt', () => {
     await expect(page.getByRole('dialog', { name: 'Entre ou crie sua conta' })).toBeVisible();
     await page.getByRole('button', { name: 'Agora não' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+});
+
+/** The codes of the property cards on the page, in the order shown (each card's first link). */
+const codesOnPage = (page: Page) =>
+  page
+    .getByRole('article')
+    .evaluateAll((cards) =>
+      cards.map((c) => c.querySelector('a[href^="/auction/"]')?.getAttribute('href') ?? ''),
+    );
+
+test.describe('SPEC-005 acceptance criteria held by the seeded fixtures', () => {
+  // the filter column and the URL are the same on the phone (the dialog only applies them later):
+  // the criteria are about what the API answers, so a desktop run holds them
+  test.skip(
+    ({ viewport }) => (viewport?.width ?? 1280) < 500,
+    'the criteria are read off the address; the phone dialog is covered above',
+  );
+
+  test('AC-11: a minimum discount of 40 % keeps the 40,00 % property and drops the 39,90 % one', async ({
+    page,
+  }) => {
+    await page.goto('/search?state=RN&city=Natal&minDiscount=40&pageSize=60');
+    await expect(card(page, FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING)).toBeVisible();
+    await expect(card(page, FIXTURE_AUCTIONS.RN_NATAL_DISCOUNT_39_9)).toHaveCount(0);
+    await page.goto('/search?state=RN&city=Natal&pageSize=60');
+    await expect(card(page, FIXTURE_AUCTIONS.RN_NATAL_DISCOUNT_39_9)).toBeVisible();
+  });
+
+  test('AC-9: unknown payment methods are included with no payment filter and excluded with FGTS', async ({
+    page,
+  }) => {
+    const unknown = card(page, FIXTURE_AUCTIONS.RN_NATAL_PAYMENTS_UNKNOWN);
+    await page.goto('/search?state=RN&city=Natal&pageSize=60');
+    await expect(card(page, FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING)).toBeVisible();
+    await expect(unknown).toBeVisible();
+
+    await page.goto('/search?state=RN&city=Natal&paymentMethods=FGTS&pageSize=60');
+    await expect(card(page, FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING)).toBeVisible();
+    await expect(unknown).toHaveCount(0);
+  });
+
+  test('AC-10: unknown occupancy stays with Ocupado and with Desocupado, marked as unknown', async ({
+    page,
+  }) => {
+    const unknown = card(page, FIXTURE_AUCTIONS.RN_NATAL_OCCUPANCY_UNKNOWN);
+    for (const [occupancy, other] of [
+      ['OCCUPIED', FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING],
+      ['UNOCCUPIED', FIXTURE_AUCTIONS.RN_NATAL_DISCOUNT_39_9],
+    ] as const) {
+      await page.goto(`/search?state=RN&city=Natal&occupancy=${occupancy}&pageSize=60`);
+      await expect(unknown).toBeVisible();
+      await expect(unknown.getByText('Ocupação não informada')).toBeVisible();
+      // the property of the opposite occupancy is the one that leaves; the one of this occupancy stays
+      if (occupancy === 'OCCUPIED') await expect(card(page, other)).toHaveCount(0);
+      else await expect(card(page, other)).toBeVisible();
+    }
+  });
+
+  test('AC-14: paging through a result set lists each property once, the undated ones last', async ({
+    page,
+  }) => {
+    await page.goto('/search?state=RN&city=Natal');
+    const heading = page.getByRole('heading', { level: 2, name: /^\d+ imóve(l|is)$/ });
+    await expect(heading).toBeVisible();
+    const total = Number((await heading.innerText()).match(/\d+/)?.[0]);
+    expect(total).toBeGreaterThan(20); // more than one page, or there is nothing to page through
+    expect(total).toBeLessThanOrEqual(80); // and a short run
+
+    const seen: string[] = [];
+    let previous: string[] = [];
+    for (let number = 1; seen.length < total; number += 1) {
+      if (number > 1) {
+        await page.getByRole('button', { name: `Ir para a página ${number}` }).click();
+        await expect.poll(() => codesOnPage(page)).not.toEqual(previous);
+      }
+      await expect.poll(async () => (await codesOnPage(page)).length).toBeGreaterThan(0);
+      previous = await codesOnPage(page);
+      seen.push(...previous);
+    }
+    expect(seen).toHaveLength(total);
+    expect(new Set(seen).size).toBe(total);
+    // a dated property (a round in 10 days) comes before the online direct sale with no date
+    const natalDated = `/auction/${FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING}`;
+    const natalUndated = `/auction/${FIXTURE_AUCTIONS.RN_NATAL_PAYMENTS_UNKNOWN}`;
+    expect(seen.indexOf(natalDated)).toBeGreaterThanOrEqual(0);
+    expect(seen.indexOf(natalUndated)).toBeGreaterThan(seen.indexOf(natalDated));
+  });
+
+  test('AC-15: the neighbourhoods offered for Natal leave out the one with no active property', async ({
+    page,
+  }) => {
+    await page.goto('/search?state=RN&city=Natal');
+    const column = page.getByRole('complementary', { name: 'Filtros' });
+    await expect(column.getByLabel('Bairros')).toBeEnabled();
+    await column.getByLabel('Bairros').click();
+    await expect(page.getByRole('option', { name: 'Bairro 1', exact: true })).toBeVisible();
+    await expect(page.getByRole('option', { name: 'Bairro Inativo' })).toHaveCount(0);
+  });
+});
+
+test.describe('BR-005-17: when the data was last updated', () => {
+  test('shows "Atualizado em" with the last completed update, in Brasília time', async ({
+    page,
+  }) => {
+    await page.goto('/search');
+    // the seeded Import Runs (import-runs.ts): the latest to complete its update ended on
+    // 18/11/2026 at 08:47 Brasília, the 23rd's still being under way
+    await expect(page.getByText(/^Atualizado em /)).toHaveText(
+      'Atualizado em 18/11/2026 08:47 (horário de Brasília)',
+    );
   });
 });
