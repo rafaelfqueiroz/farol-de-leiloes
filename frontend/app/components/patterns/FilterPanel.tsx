@@ -119,11 +119,13 @@ export default function FilterPanel<T>({
         }}
       >
         <Badge
-          badgeContent={appliedCount}
+          // no badge at 0: its "0" would be visible text the button's name ("Filtros") lacks
+          badgeContent={appliedCount > 0 ? appliedCount : null}
           color="primary"
           sx={{ '& .MuiBadge-badge': { position: 'static', transform: 'none', ml: 1 } }}
         >
           {t('title')}
+          {/* a space, so the visible text reads "Filtros 5" and is part of the name "Filtros, 5 aplicados" (WCAG 2.5.3) */}{' '}
         </Badge>
       </Button>
       <Dialog open={open} onClose={close} fullScreen aria-labelledby={dialogHeadingId}>

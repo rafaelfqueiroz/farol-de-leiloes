@@ -121,7 +121,7 @@ describe('BR-003-06: the budgets', () => {
 describe('what is measured', () => {
   it('measures only enabled groups, against the stack on the E2E port by default', () => {
     expect(buildConfig({}).ci.collect.url).toEqual([
-      'http://localhost:38101/search?state=SP&pageSize=10',
+      'http://localhost:38101/search?state=SP&pageSize=20',
       `http://localhost:38101/auction/${BRASILIA_TEN_AM_AUCTION}`,
     ]);
     expect(measuredRoutes().map((route) => route.budgetMs)).toEqual([2000, 2000]);
@@ -136,10 +136,11 @@ describe('what is measured', () => {
     );
   });
 
-  it('signs the account in with a script, and opens the property page as a visitor', () => {
+  it('signs the account in with a script, and opens the search and the property page as a visitor', () => {
     expect(buildConfig({}).ci.collect.puppeteerScript).toBe('./perf/login.cjs');
     const [search, property] = measuredRoutes();
-    expect(search?.as).toBe('investor');
+    expect(search?.as).toBe('public');
+    expect(search?.path).toBe('/search?state=SP&pageSize=20');
     expect(property?.as).toBe('public');
     expect(property?.path).toBe(`/auction/${BRASILIA_TEN_AM_AUCTION}`);
   });
