@@ -16,6 +16,7 @@ import {
 } from '../../src/auctions/schemas/auction.schema.js';
 import { applyMongooseDefaults } from '../../src/common/mongo/query-safety.js';
 import { Clock } from '../../src/common/clock/clock.js';
+import { waitForIndexes } from '../support/model-indexes.js';
 import { FakeClock } from '../fakes/fake-clock.js';
 import { FavoritesRepository } from '../../src/favorites/favorites.repository.js';
 import { FavoritesService } from '../../src/favorites/favorites.service.js';
@@ -75,6 +76,8 @@ describe('FavoritesService (integration)', () => {
       ],
     }).compile();
     service = moduleRef.get(FavoritesService);
+    // AR-15: the one-row-per-pair guarantee is the unique index; wait for it (#242).
+    await waitForIndexes(moduleRef.get<Model<FavoriteEntity>>(getModelToken(FavoriteEntity.name)));
 
     const auctions = moduleRef.get<Model<AuctionEntity>>(getModelToken(AuctionEntity.name));
     // BR-004-16: closed means every round date has passed. It was read from the phase's own
@@ -176,7 +179,6 @@ describe('FavoritesService (integration)', () => {
     it('two requests at once for the same code both answer the property, with one row', async () => {
       const userId = new Types.ObjectId();
       const ctx = await anAccessContext(userId.toHexString());
-      await moduleRef.get<Model<FavoriteEntity>>(getModelToken(FavoriteEntity.name)).init();
 
       const answers = await Promise.all(Array.from({ length: 6 }, () => service.create(ctx, 'A1')));
 
