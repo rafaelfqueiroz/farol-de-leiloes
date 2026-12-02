@@ -74,8 +74,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     };
   }
 
-  // Only structured fields (type, neighbourhood, city, UF, price, our own photo): never the Caixa
-  // title or description, which are free text (SC-17, SC-24).
+  // Structured fields first (type, neighbourhood, city, UF, price, our own photo); the Caixa
+  // `title` is only the last fallback of `cardHeading`, when the type or place is missing, so the
+  // metadata matches the page's h1. It is plain text that Next escapes in metadata, and the JSON-LD
+  // escapes `<` (SC-17). The Caixa description is never used (SC-24).
   const { title } = cardHeading(auction);
   const description = [
     t('summary', { location: placeOf(auction.address) || t('location') }),

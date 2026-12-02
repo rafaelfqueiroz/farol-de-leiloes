@@ -188,6 +188,14 @@ describe('generateMetadata', () => {
     expect(metadata.title).toBe(`Imóvel ${CODE} | Farol dos Leilões`);
   });
 
+  it('falls back to the Caixa title, as the page heading does, when the property type is unknown (SC-17)', async () => {
+    backendAnswers(200, anAuction({ propertyType: null }));
+
+    const metadata = await generateMetadata(params(CODE));
+
+    expect(metadata.title).toBe('Título da Caixa | Farol dos Leilões');
+  });
+
   it('says the property was not found when the API answers 404, and is not indexed', async () => {
     backendAnswers(404, { code: 'AUCTION_NOT_FOUND', context: {} });
 
