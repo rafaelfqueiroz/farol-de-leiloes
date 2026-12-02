@@ -16,6 +16,7 @@ import {
 } from '../../src/auctions/schemas/auction.schema.js';
 import { applyMongooseDefaults } from '../../src/common/mongo/query-safety.js';
 import { Clock } from '../../src/common/clock/clock.js';
+import { waitForIndexes } from '../support/model-indexes.js';
 import { FakeClock } from '../fakes/fake-clock.js';
 import { FavoritesRepository } from '../../src/favorites/favorites.repository.js';
 import { FavoritesService } from '../../src/favorites/favorites.service.js';
@@ -75,6 +76,8 @@ describe('FavoritesService (integration)', () => {
       ],
     }).compile();
     service = moduleRef.get(FavoritesService);
+    // AR-15: the one-row-per-pair guarantee is the unique index; wait for it (#242).
+    await waitForIndexes(moduleRef.get<Model<FavoriteEntity>>(getModelToken(FavoriteEntity.name)));
 
     const auctions = moduleRef.get<Model<AuctionEntity>>(getModelToken(AuctionEntity.name));
     // BR-004-16: closed means every round date has passed. It was read from the phase's own
@@ -164,6 +167,108 @@ describe('FavoritesService (integration)', () => {
       await expect(
         service.findCodes(await anAccessContext(new Types.ObjectId().toString())),
       ).resolves.toEqual([]);
+    });
+  });
+
+  describe('create (BR-007-04, #158)', () => {
+    const rowsOf = (userId: Types.ObjectId, code: string) =>
+      moduleRef
+        .get<Model<FavoriteEntity>>(getModelToken(FavoriteEntity.name))
+        .countDocuments({ userId, auctionCode: code });
+
+    it('two requests at once for the same code both answer the property, with one row', async () => {
+      const userId = new Types.ObjectId();
+      const ctx = await anAccessContext(userId.toHexString());
+
+      const answers = await Promise.all(Array.from({ length: 6 }, () => service.create(ctx, 'A1')));
+
+      expect(answers.map((answer) => answer.code)).toEqual(Array(6).fill('A1'));
+      expect(await rowsOf(userId, 'A1')).toBe(1);
+    });
+
+    it('favoriting again answers the property and keeps one row', async () => {
+      const userId = new Types.ObjectId();
+      const ctx = await anAccessContext(userId.toHexString());
+
+      await service.create(ctx, 'A2');
+      await expect(service.create(ctx, 'A2')).resolves.toMatchObject({ code: 'A2' });
+
+      expect(await rowsOf(userId, 'A2')).toBe(1);
+    });
+
+    it('allows an unavailable and a past property (owner decision on #5)', async () => {
+      const userId = new Types.ObjectId();
+      const ctx = await anAccessContext(userId.toHexString());
+
+      await expect(service.create(ctx, 'A4-unavailable')).resolves.toMatchObject({
+        code: 'A4-unavailable',
+        available: false,
+        active: false,
+      });
+      await expect(service.create(ctx, 'A3-closed')).resolves.toMatchObject({ active: false });
+
+      expect(await service.findCodes(ctx)).toEqual(['A3-closed', 'A4-unavailable']);
+    });
+
+    it('refuses an unknown code and leaves no orphan row', async () => {
+      const userId = new Types.ObjectId();
+      const ctx = await anAccessContext(userId.toHexString());
+
+      await expect(service.create(ctx, 'does-not-exist')).rejects.toMatchObject({
+        code: 'AUCTION_NOT_FOUND',
+      });
+
+      expect(await service.findCodes(ctx)).toEqual([]);
+    });
+  });
+
+  describe('findPageIncludingUnavailable (AR-28, BR-007-03)', () => {
+    it('lists every favorite newest first: active, withdrawn, past and a deleted property', async () => {
+      const userId = new Types.ObjectId();
+      const ctx = await anAccessContext(userId.toHexString());
+      const auctions = moduleRef.get<Model<AuctionEntity>>(getModelToken(AuctionEntity.name));
+      const favorites = moduleRef.get<Model<FavoriteEntity>>(getModelToken(FavoriteEntity.name));
+      const byCode = async (code: string) => (await auctions.findOne({ code }))?._id;
+      const at = (minute: number) => new Date(Date.UTC(2026, 1, 1, 12, minute));
+      await favorites.collection.insertMany([
+        { userId, auctionCode: 'A1', auction: await byCode('A1'), createdAt: at(1) },
+        { userId, auctionCode: 'GHOST', auction: new Types.ObjectId(), createdAt: at(2) },
+        {
+          userId,
+          auctionCode: 'A4-unavailable',
+          auction: await byCode('A4-unavailable'),
+          createdAt: at(3),
+        },
+        { userId, auctionCode: 'A3-closed', auction: await byCode('A3-closed'), createdAt: at(4) },
+      ]);
+
+      const page = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 20 });
+
+      expect(page.total).toBe(4);
+      expect(page.items.map((item) => [item.code, item.active, item.auction === null])).toEqual([
+        ['A3-closed', false, false],
+        ['A4-unavailable', false, false],
+        ['GHOST', false, true],
+        ['A1', true, false],
+      ]);
+      // the default listing still drops everything that is not active
+      const active = await service.findPage(ctx, { page: 1, pageSize: 20 });
+      expect(active.items.map((item) => item.code)).toEqual(['A1']);
+    });
+
+    it('cuts pages in the database without repeating or skipping, and AR-12: never another account', async () => {
+      const ctx = await anAccessContext(USER_A.toHexString());
+
+      const first = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 3 });
+      const second = await service.findPageIncludingUnavailable(ctx, { page: 2, pageSize: 3 });
+
+      expect([first.total, second.total]).toEqual([4, 4]);
+      expect([...first.items, ...second.items].map((item) => item.code)).toEqual([
+        'A4-unavailable',
+        'A3-closed',
+        'A2',
+        'A1',
+      ]);
     });
   });
 });

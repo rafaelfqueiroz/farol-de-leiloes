@@ -75,6 +75,7 @@ const AUCTION_JSON = {
 describe('FavoritesController over HTTP', () => {
   const favorites = {
     findPage: vi.fn(),
+    findPageIncludingUnavailable: vi.fn(),
     findCodes: vi.fn(),
     create: vi.fn(),
     remove: vi.fn(),
@@ -111,6 +112,56 @@ describe('FavoritesController over HTTP', () => {
     });
   });
 
+  describe('GET /api/favorites?includeUnavailable=true (AR-28 expand)', () => {
+    it('answers every favorite with its active flag, a deleted property as auction null', async () => {
+      favorites.findPageIncludingUnavailable.mockResolvedValue({
+        items: [
+          { code: AUCTION.code, active: true, addedAt: AUCTION.updatedAt, auction: AUCTION },
+          { code: 'DELETED', active: false, addedAt: AUCTION.updatedAt, auction: null },
+        ],
+        total: 2,
+        page: 1,
+        pageSize: 20,
+      });
+
+      const response = await request(app.getHttpServer())
+        .get('/api/favorites?includeUnavailable=true')
+        .expect(200);
+
+      expect(response.body).toEqual({
+        items: [
+          {
+            code: AUCTION.code,
+            active: true,
+            addedAt: '2026-01-15T12:00:00.000Z',
+            auction: AUCTION_JSON,
+          },
+          { code: 'DELETED', active: false, addedAt: '2026-01-15T12:00:00.000Z', auction: null },
+        ],
+        total: 2,
+        page: 1,
+        pageSize: 20,
+      });
+      expect(favorites.findPageIncludingUnavailable).toHaveBeenCalledWith(AS_TEST_USER, {
+        page: 1,
+        pageSize: 20,
+      });
+    });
+
+    it('keeps the default answer when the flag is false or absent', async () => {
+      favorites.findPage.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 });
+      favorites.findPageIncludingUnavailable.mockClear();
+
+      await request(app.getHttpServer()).get('/api/favorites?includeUnavailable=false').expect(200);
+
+      expect(favorites.findPageIncludingUnavailable).not.toHaveBeenCalled();
+    });
+
+    it('refuses a flag that is not true or false', async () => {
+      await request(app.getHttpServer()).get('/api/favorites?includeUnavailable=1').expect(400);
+    });
+  });
+
   describe('GET /api/favorites/codes', () => {
     it('answers every favorited code of the signed-in user as { codes }', async () => {
       favorites.findCodes.mockResolvedValue(['B', 'A']);
@@ -133,6 +184,13 @@ describe('FavoritesController over HTTP', () => {
         .expect(201, AUCTION_JSON);
 
       expect(favorites.create).toHaveBeenCalledWith(AS_TEST_USER, AUCTION.code);
+    });
+
+    it('AR-34: refuses a code longer than a Caixa code can be', async () => {
+      await request(app.getHttpServer())
+        .post('/api/favorites')
+        .send({ code: 'A'.repeat(41) })
+        .expect(400);
     });
 
     it('AR-34: refuses a body without a code, or with another owner id', async () => {

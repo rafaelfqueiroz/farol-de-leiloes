@@ -3,6 +3,11 @@
 // A deleting B's filter answers exactly like a random id and leaves it; an account id planted in
 // the request is refused or ignored (BR-002-11).
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import request from 'supertest';
+import { getModelToken } from '@nestjs/mongoose';
+import type { Model } from 'mongoose';
+import { SavedFilterEntity } from '../../src/saved-filters/schemas/saved-filter.schema.js';
+import { waitForIndexes } from '../support/model-indexes.js';
 import { SavedFiltersModule } from '../../src/saved-filters/saved-filters.module.js';
 import { useTestDatabase } from '../support/test-database.js';
 import {
@@ -32,6 +37,10 @@ isolationSpecFor('SavedFilterEntity', () => {
   beforeAll(async () => {
     // A limit of 2: B's filters must not count towards A's.
     app = await createIsolationApp(db, [SavedFiltersModule], { SAVED_FILTERS_MAX_PER_USER: '2' });
+    // AR-15: the limit and the duplicate name are refused by the unique indexes; wait for them (#242).
+    await waitForIndexes(
+      app.harness.moduleRef.get<Model<unknown>>(getModelToken(SavedFilterEntity.name)),
+    );
     [a, b] = await app.signUpAll('a', 'b');
     await app
       .as(b)
@@ -136,5 +145,60 @@ isolationSpecFor('SavedFilterEntity', () => {
       minDiscount: '40.00',
       sort: 'price_desc',
     });
+  });
+
+  it('BR-007-11 / AR-14: A renaming B’s filter answers exactly like a random id, and B’s name stays', async () => {
+    const bTudo = (await app.as(b).get('/api/saved-filters').expect(200)).body as {
+      items: { _id: string; name: string }[];
+    };
+    const bId = bTudo.items.find((item) => item.name === 'Tudo')?._id ?? '';
+    expect(bId).not.toBe('');
+
+    const foreign = await answerOf(
+      app.as(a).patch(`/api/saved-filters/${bId}`).send({ name: 'Sequestrado' }),
+    );
+
+    expect(foreign).toEqual(
+      await answerOf(
+        app.as(a).patch(`/api/saved-filters/${RANDOM_ID}`).send({ name: 'Sequestrado' }),
+      ),
+    );
+    expect(foreign).toEqual({ status: 404, body: { code: 'SAVED_FILTER_NOT_FOUND', context: {} } });
+    expect(
+      await answerOf(app.as(a).patch('/api/saved-filters/not-an-id').send({ name: 'x' })),
+    ).toEqual(foreign);
+    // Even a name B already holds does not make it a 409 for A: nothing of B's is visible to A.
+    expect(
+      await answerOf(app.as(a).patch(`/api/saved-filters/${bId}`).send({ name: 'Natal' })),
+    ).toEqual(foreign);
+    expect((await listOf(b)).names).toEqual(['Natal', 'Tudo']);
+  });
+
+  it('BR-007-09: B’s names never make A’s rename a duplicate', async () => {
+    const aList = (await app.as(a).get('/api/saved-filters').expect(200)).body as {
+      items: { _id: string; name: string }[];
+    };
+    const aRecife = aList.items.find((item) => item.name === 'Recife')?._id ?? '';
+
+    // 'Tudo' exists only for B.
+    const renamed = await app
+      .as(a)
+      .patch(`/api/saved-filters/${aRecife}`)
+      .send({ name: 'tudo ' })
+      .expect(200);
+
+    expect((renamed.body as { name: string }).name).toBe('tudo');
+    expect((await listOf(a)).names).toEqual(['Natal', 'tudo']);
+    expect((await listOf(b)).names).toEqual(['Natal', 'Tudo']);
+  });
+
+  it('BR-007-11: a rename without a signed-in account is 401, and changes nothing', async () => {
+    const response = await request(app.harness.app.getHttpServer())
+      .patch(`/api/saved-filters/${RANDOM_ID}`)
+      .send({ name: 'x' })
+      .expect(401);
+
+    expect(response.body).toMatchObject({ code: 'UNAUTHENTICATED' });
+    expect((await listOf(b)).names).toEqual(['Natal', 'Tudo']);
   });
 });
