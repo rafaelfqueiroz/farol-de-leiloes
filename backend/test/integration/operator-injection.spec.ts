@@ -17,6 +17,7 @@ import {
 import { applyMongooseDefaults } from '../../src/common/mongo/query-safety.js';
 import { Clock } from '../../src/common/clock/clock.js';
 import { Decimal } from '../../src/common/money/money.js';
+import { waitForIndexes } from '../support/model-indexes.js';
 import { FakeClock } from '../fakes/fake-clock.js';
 import { FavoritesService } from '../../src/favorites/favorites.service.js';
 import { FavoriteEntity, FavoriteSchema } from '../../src/favorites/schemas/favorite.schema.js';
@@ -152,6 +153,8 @@ describe('SC-10: Mongo operator injection (integration)', () => {
     const savedFilterModel = moduleRef.get<Model<SavedFilterEntity>>(
       getModelToken(SavedFilterEntity.name),
     );
+    // AR-15: duplicates and limits are refused by the unique indexes, so wait for them (#242).
+    await waitForIndexes(favoriteModel, savedFilterModel);
     await savedFilterModel.collection.insertOne({
       userId: USER_B,
       name: 'Casas em SP',

@@ -4,6 +4,10 @@
 // the request is refused or ignored (BR-002-11).
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import request from 'supertest';
+import { getModelToken } from '@nestjs/mongoose';
+import type { Model } from 'mongoose';
+import { SavedFilterEntity } from '../../src/saved-filters/schemas/saved-filter.schema.js';
+import { waitForIndexes } from '../support/model-indexes.js';
 import { SavedFiltersModule } from '../../src/saved-filters/saved-filters.module.js';
 import { useTestDatabase } from '../support/test-database.js';
 import {
@@ -33,6 +37,10 @@ isolationSpecFor('SavedFilterEntity', () => {
   beforeAll(async () => {
     // A limit of 2: B's filters must not count towards A's.
     app = await createIsolationApp(db, [SavedFiltersModule], { SAVED_FILTERS_MAX_PER_USER: '2' });
+    // AR-15: the limit and the duplicate name are refused by the unique indexes; wait for them (#242).
+    await waitForIndexes(
+      app.harness.moduleRef.get<Model<unknown>>(getModelToken(SavedFilterEntity.name)),
+    );
     [a, b] = await app.signUpAll('a', 'b');
     await app
       .as(b)
