@@ -223,6 +223,10 @@ describe('MatriculaRow', { timeout: 30_000 }, () => {
       ['a 200 that is not JSON', () => new Response('<html>oops</html>', { status: 200 })],
       ['a 200 with no link', () => answer(200, { expiresInSeconds: 60 })],
       ['a link that is not http(s)', () => answer(200, { url: 'javascript:alert(1)' })],
+      [
+        'a link over plain http',
+        () => answer(200, { url: 'http://private.example.test/m.pdf?signature=x' }),
+      ],
     ])(
       'says it could not open, with %s, and shows nothing from the answer',
       async (_name, make) => {

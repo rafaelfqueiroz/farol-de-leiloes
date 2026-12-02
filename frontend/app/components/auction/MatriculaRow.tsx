@@ -11,7 +11,7 @@ import { useAccountPrompt } from '@/app/components/account/AccountPrompt';
 import { useAuth } from '@/app/contexts/AuthContext';
 import { apiFetch, currentAuthGeneration } from '@/lib/api-client';
 import { readApiError } from '@/lib/api-error';
-import { safeHttpUrl } from '@/lib/auction-view';
+import { safeHttpsUrl } from '@/lib/auction-view';
 import { reportClientError } from '@/lib/report-client-error';
 import InlineAlert from '../patterns/InlineAlert';
 import DocumentRow from './DocumentRow';
@@ -37,7 +37,7 @@ async function failureOf(response: Response): Promise<'session' | Failure> {
 }
 
 /**
- * The link of a 200 answer, or null when the body is not `{ url }` with an http(s) address. A body
+ * The link of a 200 answer, or null when the body is not `{ url }` with an https address. A body
  * that does not parse is reported with a fixed message: a parser's own message quotes the text it
  * choked on, and this one names people (SC-15, SC-25).
  */
@@ -52,7 +52,9 @@ async function linkOf(response: Response): Promise<string | null> {
     return null;
   }
   const url = typeof body === 'object' && body !== null ? Reflect.get(body, 'url') : undefined;
-  return typeof url === 'string' ? safeHttpUrl(url) : null;
+  // SC-17, SC-18: the backend signs with https only, so a plain http link is refused. The host is
+  // not pinned: the private storage endpoint is not public configuration.
+  return typeof url === 'string' ? safeHttpsUrl(url) : null;
 }
 
 /**
