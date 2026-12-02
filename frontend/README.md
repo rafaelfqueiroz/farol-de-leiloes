@@ -75,7 +75,11 @@ variables; scripts never allow `unsafe-inline` or `unsafe-eval`. Connections are
 origin and the configured public API/Sentry origins; property images may load over HTTPS.
 
 Reading request headers in the root layout makes HTML dynamic. Do not cache HTML in a CDN: it
-would reuse a nonce. Auction data fetches still revalidate hourly, independently of HTML rendering.
+would reuse a nonce. The property page (`/auction/[code]`) is `force-dynamic` and reads the API with
+`cache: 'no-store'` on every request, with a 5 s timeout (BR-005-23); it is never revalidated. Two
+other reads still use the Next data cache, independently of HTML rendering: the sitemap's code list
+revalidates hourly (`app/sitemap.ts`) and the search page's last-update stamp every 5 minutes
+(`app/(shell)/search/page.tsx`).
 The proxy leaves `Cache-Control` to Next: dynamic HTML and errors are not stored, while icons,
 brand images, robots and the sitemap retain their normal caching. JSON-LD is a non-executable
 data block; escaping `<` protects its contents without a nonce.
