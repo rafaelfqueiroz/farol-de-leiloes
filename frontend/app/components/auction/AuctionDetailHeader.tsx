@@ -1,0 +1,82 @@
+'use client';
+
+import FavoriteIcon from '@mui/icons-material/Favorite';
+import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder';
+import Breadcrumbs from '@mui/material/Breadcrumbs';
+import IconButton from '@mui/material/IconButton';
+import Link from '@mui/material/Link';
+import Typography from '@mui/material/Typography';
+import NextLink from 'next/link';
+import { useTranslations } from 'next-intl';
+import { useFavorites } from '@/app/contexts/FavoritesContext';
+import type { AuctionRecord } from '@/lib/auction';
+import { cardHeading, modalityOf } from '@/lib/auction-view';
+import { useAuctionLabels } from './labels';
+import PageHeader from '../patterns/PageHeader';
+
+export interface AuctionDetailHeaderProps {
+  auction: AuctionRecord;
+}
+
+/**
+ * DS-17, DS-30 (SPEC-005 frame "Imóvel ativo"): the property page's identity and actions. The
+ * heading names the type, neighbourhood and city/UF (`cardHeading`, never an invented type); the
+ * line under it gives the code and the modalidade; the way back is a plain link to /search, with
+ * no parameter read from the address (#130). The favourite is offered to a visitor too: the click
+ * goes to the favourites context, which opens the account prompt and saves nothing (BR-005-02,
+ * AR-51). "Simular viabilidade" and "Análise jurídica" are not here: they have no destination yet.
+ */
+export default function AuctionDetailHeader({ auction }: AuctionDetailHeaderProps) {
+  const t = useTranslations('auctionDetail');
+  const tCard = useTranslations('auctionCard');
+  const labels = useAuctionLabels();
+  const { isFavorite, toggleFavorite } = useFavorites();
+  const favorite = isFavorite(auction.code);
+  const { title, place } = cardHeading(auction);
+  const heading = place ? `${title}, ${place}` : title;
+  const modality = modalityOf(auction);
+
+  const breadcrumbs = (
+    <Breadcrumbs aria-label={t('breadcrumbs.label')}>
+      <Link
+        component={NextLink}
+        href="/search"
+        variant="body2"
+        underline="hover"
+        color="text.secondary"
+      >
+        {t('breadcrumbs.search')}
+      </Link>
+      <Typography variant="body2" aria-current="page" sx={{ color: 'text.primary' }}>
+        {heading}
+      </Typography>
+    </Breadcrumbs>
+  );
+
+  return (
+    <PageHeader
+      title={heading}
+      summary={
+        modality
+          ? t('summary', { code: auction.code, modality: labels.modality(modality) })
+          : t('summaryNoModality', { code: auction.code })
+      }
+      breadcrumbs={breadcrumbs}
+      actions={
+        <IconButton
+          aria-label={favorite ? tCard('favorite.remove') : tCard('favorite.add')}
+          aria-pressed={favorite}
+          onClick={() => toggleFavorite(auction)}
+          sx={{
+            width: 44,
+            height: 44,
+            color: favorite ? 'error.main' : 'action.active',
+            '&:hover': { color: 'error.main', backgroundColor: 'action.hover' },
+          }}
+        >
+          {favorite ? <FavoriteIcon /> : <FavoriteBorderIcon />}
+        </IconButton>
+      }
+    />
+  );
+}

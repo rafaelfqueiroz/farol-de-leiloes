@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api-error';
-import type { Auction } from '@/lib/auction';
+import type { AuctionRecord } from '@/lib/auction';
 import { FavoritesProvider, useFavorites } from './FavoritesContext';
 import { RemindersProvider, useReminders, type Reminder } from './RemindersContext';
 import { SavedFiltersProvider, useSavedFilters, type SavedFilter } from './SavedFiltersContext';
@@ -76,7 +76,7 @@ afterEach(() => {
 const page = (items: unknown[]) => ({ items, total: items.length, page: 1, pageSize: 100 });
 const reportedWhere = () => env.report.mock.calls.map(([, context]) => context.where);
 
-const auction = (code: string) => ({ code }) as Auction;
+const auction = (code: string) => ({ code }) as AuctionRecord;
 
 describe('FavoritesProvider', () => {
   const wrapper = ({ children }: { children: ReactNode }) => (
