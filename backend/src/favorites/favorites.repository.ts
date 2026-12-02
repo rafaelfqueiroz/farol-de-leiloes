@@ -6,6 +6,8 @@ import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 import { AccountScopedRepository } from '../access/account-scoped.repository.js';
 import type { AccessContext } from '../access/access-context.js';
+import { isDuplicateKey } from '../common/mongo/duplicate-key.js';
+import { skipOf, type PageRequest } from '../common/pagination/paginated.js';
 import { FavoriteEntity } from './schemas/favorite.schema.js';
 
 /** A favorite as stored. */
@@ -21,6 +23,35 @@ export interface FavoriteRecord {
 export class FavoritesRepository extends AccountScopedRepository<FavoriteRecord> {
   constructor(@InjectModel(FavoriteEntity.name) model: Model<FavoriteEntity>) {
     super(model as unknown as Model<FavoriteRecord>);
+  }
+
+  /** AR-35: one page of the account's favorites, most recent first (`_id` breaks createdAt ties). */
+  findPage(ctx: AccessContext, page: PageRequest): Promise<FavoriteRecord[]> {
+    return this.find(
+      ctx,
+      {},
+      { sort: { createdAt: -1, _id: -1 }, skip: skipOf(page), limit: page.pageSize },
+    );
+  }
+
+  /**
+   * BR-007-04 / #158: favorites the auction once, however many requests race. The insert goes
+   * first; the unique `{ userId, auctionCode }` index refuses the loser, which then reads the
+   * winner's row (never an error, never a second row). Answers the account's favorite either way.
+   */
+  async addIfAbsent(
+    ctx: AccessContext,
+    auctionCode: string,
+    auction: Types.ObjectId,
+  ): Promise<FavoriteRecord> {
+    try {
+      return await this.create(ctx, { auctionCode, auction });
+    } catch (error) {
+      if (!isDuplicateKey(error)) throw error;
+      const winner = await this.findByCode(ctx, auctionCode);
+      if (winner) return winner;
+      throw error; // removed again between the two: let the caller see the original fault
+    }
   }
 
   /** Every code the account favorited, most recent first (`_id` breaks createdAt ties). */
