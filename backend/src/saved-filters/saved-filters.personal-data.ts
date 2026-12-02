@@ -2,16 +2,16 @@
 // account, for the export, the "my data" view and the purge (AR-09: through its own repository).
 import { Injectable } from '@nestjs/common';
 import type { AccessContext } from '../access/access-context.js';
-import { fromDecimal128OrNull } from '../common/money/decimal128.js';
-import { moneyToJson } from '../common/money/money-dto.js';
 import { listSection } from '../privacy/domain/export-document.js';
 import { PersonalDataRegistry } from '../privacy/registry/personal-data-registry.js';
 import type {
   CollectOptions,
   PersonalDataProvider,
 } from '../privacy/registry/personal-data-provider.js';
+import { FilterDataResponseDto } from './dto/filter-data.dto.js';
+import { fromStoredFilterData } from './saved-filters.mapper.js';
 import { SavedFiltersRepository } from './saved-filters.repository.js';
-import { SavedFilterEntity } from './schemas/saved-filter.schema.js';
+import { SavedFilterEntity, type StoredFilterData } from './schemas/saved-filter.schema.js';
 
 @Injectable()
 export class SavedFiltersPersonalData implements PersonalDataProvider {
@@ -34,15 +34,9 @@ export class SavedFiltersPersonalData implements PersonalDataProvider {
         const filters = saved.filters ?? {};
         return {
           name: saved.name,
-          filters: {
-            state: filters.state,
-            city: filters.city,
-            neighborhood: filters.neighborhood,
-            modality: filters.modality,
-            // AR-17: the price bounds are strings, never a JS number.
-            minPrice: moneyToJson(fromDecimal128OrNull(filters.minPrice)),
-            maxPrice: moneyToJson(fromDecimal128OrNull(filters.maxPrice)),
-          },
+          // AR-17: money and the discount are strings, never a JS number; the two price bounds not given
+          // are shown as null, as the export always showed them.
+          filters: exportedFilters(filters),
           createdAt: saved.createdAt,
         };
       }),
@@ -53,4 +47,13 @@ export class SavedFiltersPersonalData implements PersonalDataProvider {
   async purge(userId: string): Promise<{ deleted: number }> {
     return { deleted: await this.savedFilters.purgeAccountByJob(userId) };
   }
+}
+
+function exportedFilters(stored: StoredFilterData): Record<string, unknown> {
+  const shown = new FilterDataResponseDto(fromStoredFilterData(stored));
+  return {
+    ...shown,
+    minPrice: shown.minPrice ?? null,
+    maxPrice: shown.maxPrice ?? null,
+  };
 }

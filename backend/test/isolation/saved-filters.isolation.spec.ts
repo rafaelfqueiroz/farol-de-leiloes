@@ -101,4 +101,40 @@ isolationSpecFor('SavedFilterEntity', () => {
     expect((viaHeader.body as { total: number }).total).toBe(2);
     expect((await listOf(b)).names).toEqual(['Natal', 'Recife']);
   });
+  it('#5: a filter holding every SPEC-005 field is B’s alone: A never reads it, and cannot delete it', async () => {
+    // B's limit is 2: free a slot first (the earlier tests are done with Recife).
+    await app.as(b).delete(`/api/saved-filters/${bFilterId}`).expect(204);
+    const created = await app
+      .as(b)
+      .post('/api/saved-filters')
+      .send({
+        name: 'Tudo',
+        filters: {
+          state: 'SP',
+          city: ['Campinas'],
+          propertyType: ['Casa'],
+          modality: ['SFI_AUCTION'],
+          paymentMethods: ['FGTS'],
+          occupancy: 'OCCUPIED',
+          minDiscount: '40',
+          sort: 'price_desc',
+        },
+      })
+      .expect(201);
+    const id = (created.body as { _id: string })._id;
+
+    expect((await listOf(a)).names).not.toContain('Tudo');
+    expect(await answerOf(app.as(a).delete(`/api/saved-filters/${id}`))).toEqual({
+      status: 404,
+      body: { code: 'SAVED_FILTER_NOT_FOUND', context: {} },
+    });
+    const own = (await app.as(b).get('/api/saved-filters').expect(200)).body as {
+      items: { name: string; filters: Record<string, unknown> }[];
+    };
+    expect(own.items.find((item) => item.name === 'Tudo')?.filters).toMatchObject({
+      propertyType: ['Casa'],
+      minDiscount: '40.00',
+      sort: 'price_desc',
+    });
+  });
 });

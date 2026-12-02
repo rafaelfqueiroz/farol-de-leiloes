@@ -8,12 +8,19 @@ import { markIsolation } from '../../access/isolation-mark.js';
  */
 export interface StoredFilterData {
   state?: string;
-  city?: string[];
-  neighborhood?: string[];
-  modality?: string[];
+  // A list as written today; a string is how the oldest documents may hold one (read as a list).
+  city?: string[] | string;
+  neighborhood?: string[] | string;
+  propertyType?: string[] | string;
+  modality?: string[] | string;
+  paymentMethods?: string[] | string;
+  occupancy?: string;
   // AR-17: price bounds in reais, as Decimal128.
   minPrice?: Types.Decimal128 | null;
   maxPrice?: Types.Decimal128 | null;
+  // AR-17: the minimum discount, a percentage, as Decimal128 too.
+  minDiscount?: Types.Decimal128 | null;
+  sort?: string;
 }
 
 @Schema({ collection: 'savedfilters', timestamps: true })

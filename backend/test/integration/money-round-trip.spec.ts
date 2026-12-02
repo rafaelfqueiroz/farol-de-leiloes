@@ -43,6 +43,9 @@ import { testBusinessConfig, testConfigService } from '../support/test-env.js';
 import businessConfig from '../../src/config/business.config.js';
 
 const NOW = new Date('2026-01-15T12:00:00.000Z');
+import { PaymentMethod } from '../../src/auctions/domain/detail-data.js';
+import { AuctionSort } from '../../src/auctions/domain/search.js';
+
 const USER = new Types.ObjectId('64b7f0000000000000000a01');
 const ctx = await anAccessContext(USER.toHexString()); // SPEC-002: services take the context
 const PAGE = { page: 1, pageSize: 20 };
@@ -326,6 +329,47 @@ describe('Money round trip through MongoDB (integration)', () => {
         maxPrice: new Decimal('250000.5'),
       });
       expect(byName.get('Até 300 mil')?.maxPrice?.toFixed()).toBe('300000.5');
+    });
+
+    it('SPEC-005 / #5: creates a filter with every search filter and the sort and reads each back', async () => {
+      const every = {
+        state: 'SP',
+        city: ['Campinas'],
+        neighborhood: ['Centro'],
+        propertyType: ['Casa'],
+        modality: ['SFI_AUCTION'],
+        paymentMethods: [PaymentMethod.FGTS],
+        occupancy: 'UNOCCUPIED' as const,
+        minPrice: new Decimal('50000.10'),
+        maxPrice: new Decimal('300000'),
+        minDiscount: new Decimal('39.9'),
+        sort: AuctionSort.DISCOUNT_DESC,
+      };
+
+      await savedFilters.create(ctx, 'Tudo', every);
+
+      const raw = await savedFilterModel.collection.findOne({ name: 'Tudo' });
+      expect(raw?.filters.minDiscount).toEqual(Types.Decimal128.fromString('39.9'));
+      expect(raw?.filters.sort).toBe('discount_desc');
+      const page = await savedFilters.findPage(ctx, PAGE);
+      expect(page.items.find((filter) => filter.name === 'Tudo')?.filters).toEqual(every);
+    });
+
+    it('BR-007-10: a filter stored before those fields, or with a list as one text, still reads', async () => {
+      await savedFilterModel.collection.insertOne({
+        userId: USER,
+        name: 'Antigo',
+        filters: { state: 'RN', city: 'Natal', modality: ['Venda Direta'] },
+        createdAt: new Date('2024-01-01T00:00:00.000Z'),
+        updatedAt: NOW,
+      });
+
+      const page = await savedFilters.findPage(ctx, PAGE);
+      expect(page.items.find((filter) => filter.name === 'Antigo')?.filters).toEqual({
+        state: 'RN',
+        city: ['Natal'],
+        modality: ['Venda Direta'],
+      });
     });
   });
 });
