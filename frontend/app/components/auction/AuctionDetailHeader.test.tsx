@@ -1,11 +1,31 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { auctionRecord } from '@/test/auction-record';
 import { axe, renderWithProviders } from '@/test/render';
 import AuctionDetailHeader from './AuctionDetailHeader';
 
-const env = vi.hoisted(() => ({ toggleFavorite: vi.fn(), favorites: [] as string[] }));
+const env = vi.hoisted(() => ({
+  toggleFavorite: vi.fn(),
+  favorites: [] as string[],
+  signedIn: true,
+  createReminder: vi.fn(),
+}));
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/auction/1444400000001',
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock('@/app/contexts/AuthContext', () => ({
+  useAuth: () => ({ role: 'free', isAuthenticated: env.signedIn }),
+}));
+vi.mock('@/app/contexts/RemindersContext', () => ({
+  useReminders: () => ({
+    hasReminderForAuction: () => false,
+    getReminderForAuction: () => undefined,
+    createReminder: env.createReminder,
+    deleteReminder: vi.fn(),
+  }),
+}));
 vi.mock('@/app/contexts/FavoritesContext', () => ({
   useFavorites: () => ({
     isFavorite: (code: string) => env.favorites.includes(code),
@@ -16,6 +36,8 @@ vi.mock('@/app/contexts/FavoritesContext', () => ({
 beforeEach(() => {
   env.toggleFavorite.mockReset();
   env.favorites = [];
+  env.signedIn = true;
+  env.createReminder.mockReset().mockResolvedValue({});
   window.history.replaceState(null, '', '/auction/1444400000001?returnUrl=https://other.test');
 });
 
@@ -81,6 +103,67 @@ describe('AuctionDetailHeader', { timeout: 30_000 }, () => {
 
     expect(screen.queryByText(/Simular/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Análise jurídica/)).not.toBeInTheDocument();
+  });
+
+  // SPEC-005 BR-005-02, BR-005-26, owner decision i: "Criar lembrete" is for a property for sale
+  describe('"Criar lembrete"', () => {
+    it('opens the reminder form, starting an hour before the current round', async () => {
+      renderWithProviders(<AuctionDetailHeader auction={auctionRecord()} />);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Criar lembrete' }));
+
+      expect(screen.getByRole('dialog', { name: 'Criar Lembrete' })).toBeVisible();
+      expect(
+        within(screen.getByRole('dialog', { name: 'Criar Lembrete' })).getByText(
+          'Casa em Ponta Negra, Natal/RN',
+        ),
+      ).toBeVisible();
+      // 13:00 UTC is 10:00 in Brasília; the form starts at 09:00 (AR-23)
+      expect(
+        screen.getByRole('group', { name: /Data e hora do lembrete/ }).querySelector('input'),
+      ).toHaveValue('09/12/2026 09:00');
+      await userEvent.click(screen.getByRole('button', { name: 'Criar Lembrete' }));
+      expect(env.createReminder).toHaveBeenCalledWith(
+        expect.objectContaining({
+          auctionId: '1444400000001',
+          channel: 'EMAIL',
+          scheduledAt: '2026-12-09T12:00:00.000Z',
+        }),
+      );
+    });
+
+    it('starts with no date when the property has no round date: the person picks one', async () => {
+      renderWithProviders(
+        <AuctionDetailHeader
+          auction={auctionRecord({ currentRound: { label: 'Venda direta', date: null } })}
+        />,
+      );
+
+      await userEvent.click(screen.getByRole('button', { name: 'Criar lembrete' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Criar Lembrete' }));
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Selecione a data e hora do lembrete');
+      expect(env.createReminder).not.toHaveBeenCalled();
+    });
+
+    it('is offered to a visitor, who gets the account prompt and nothing is saved', async () => {
+      env.signedIn = false;
+      renderWithProviders(<AuctionDetailHeader auction={auctionRecord()} />);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Criar lembrete' }));
+
+      expect(await screen.findByRole('dialog', { name: 'Entre ou crie sua conta' })).toBeVisible();
+      expect(screen.queryByRole('dialog', { name: 'Criar Lembrete' })).not.toBeInTheDocument();
+      expect(env.createReminder).not.toHaveBeenCalled();
+    });
+
+    it('is not offered for a property no longer for sale, which keeps the heart', () => {
+      renderWithProviders(<AuctionDetailHeader auction={auctionRecord({ active: false })} />);
+
+      expect(screen.queryByRole('button', { name: /lembrete/i })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Adicionar aos favoritos' })).toBeVisible();
+      expect(screen.queryByText(/Simular/)).not.toBeInTheDocument();
+    });
   });
 
   it('passes axe', async () => {
