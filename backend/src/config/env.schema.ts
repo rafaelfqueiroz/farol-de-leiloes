@@ -141,7 +141,6 @@ export const envSchema = z
     SUPPORT_EMAIL: z.email(),
 
     // Notifications
-    SMS_PROVIDER_API_KEY: required,
     WHATSAPP_API_KEY: required,
 
     // AI search: only the selected provider's key is required (superRefine below).

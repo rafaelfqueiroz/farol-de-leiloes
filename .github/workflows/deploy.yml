@@ -111,7 +111,6 @@ jobs:
           SMTP_USER: ${{ vars.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
-          SMS_PROVIDER_API_KEY: ${{ secrets.SMS_PROVIDER_API_KEY }}
           WHATSAPP_API_KEY: ${{ secrets.WHATSAPP_API_KEY }}
           LLM_PROVIDER: ${{ vars.LLM_PROVIDER }}
           OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL }}
