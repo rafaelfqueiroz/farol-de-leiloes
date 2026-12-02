@@ -12,9 +12,19 @@ export interface FilterData {
   city?: string[];
   neighborhood?: string[];
   modality?: string[];
+  // The rest of the SPEC-005 search filters and the sort, saved since the owner decision on #5
+  // (the search page that fills and applies them is built on top of this type)
+  propertyType?: string[];
+  paymentMethods?: string[];
+  // A saved filter is read as saved (BR-007-10), so these may hold text outside the search's sets;
+  // the search revalidates when the filter is applied.
+  occupancy?: string;
   // BRL price bounds as money strings ("50000.00"); the API refuses JSON numbers (AR-17)
   minPrice?: string;
   maxPrice?: string;
+  // a percentage 0 to 100 as a string ("40.00")
+  minDiscount?: string;
+  sort?: string;
 }
 
 export interface SavedFilter {
