@@ -42,8 +42,9 @@ export class ReminderEntity extends Document {
   @Prop({ required: false, maxlength: 500 })
   description?: string;
 
-  // SPEC-007 BR-007-17 (expand step, AR-28). Written by this release; a reminder the previous
-  // release writes after a rollback has none of them until the migration is run again.
+  // SPEC-007 BR-007-17 (expand step, AR-28). Written by this release; a row the previous
+  // release writes after 0017 (a migrate window or a rollback) has none of them. Reads derive
+  // them from the legacy fields until the contract step's reconcile fills them (AR-28).
 
   /** The property number, so the reminder reads and counts without joining `auctions`. */
   @Prop({ type: String })
