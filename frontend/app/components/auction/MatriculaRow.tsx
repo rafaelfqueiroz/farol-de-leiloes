@@ -75,7 +75,10 @@ export default function MatriculaRow({ code, retrievedAt }: MatriculaRowProps) {
   const { user, loading } = useAuth();
   const { show: showAccountPrompt, prompt: accountPrompt } = useAccountPrompt();
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<Failure | null>(null);
+  // SC-02, BR-001-18: the message is stored with the account it was for and shown only to that
+  // account, so a sign-out or an account switch drops it without an effect
+  const [shown, setShown] = useState<{ userId: string; failure: Failure } | null>(null);
+  const failure = shown && user && shown.userId === user._id ? shown.failure : null;
   // the state is one render behind a quick second click; the ref is not
   const running = useRef(false);
 
@@ -88,11 +91,11 @@ export default function MatriculaRow({ code, retrievedAt }: MatriculaRowProps) {
     }
     running.current = true;
     setBusy(true);
-    setFailure(null);
+    setShown(null);
     // inside the click, before any await: the only place a popup blocker lets a window open
     const tab = window.open('', '_blank');
     if (!tab) {
-      setFailure('blocked');
+      setShown({ userId: user._id, failure: 'blocked' });
       running.current = false;
       setBusy(false);
       return;
@@ -128,7 +131,7 @@ export default function MatriculaRow({ code, retrievedAt }: MatriculaRowProps) {
     } else if (result !== null) {
       tab.close();
       if (result === 'session') showAccountPrompt('matricula');
-      else setFailure(result);
+      else setShown({ userId: user._id, failure: result });
     }
     running.current = false;
     setBusy(false);

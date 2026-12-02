@@ -345,6 +345,62 @@ describe('MatriculaRow', { timeout: 30_000 }, () => {
     });
   });
 
+  // SC-02, BR-001-18: a message belongs to the account that caused it
+  describe('when the account changes after a message was shown', () => {
+    const refuseUnconfirmed = () =>
+      env2.fetch.mockResolvedValue(
+        answer(403, { code: 'EMAIL_VERIFICATION_REQUIRED', context: {} }),
+      );
+
+    it('drops the message when the person signs out', async () => {
+      refuseUnconfirmed();
+      const { rerender } = renderWithProviders(
+        <MatriculaRow code="9000000000011" retrievedAt={null} />,
+      );
+      await userEvent.click(button());
+      expect(await screen.findByRole('alert')).toHaveTextContent('Confirme seu e-mail');
+
+      env.user = null;
+      rerender(<MatriculaRow code="9000000000011" retrievedAt={null} />);
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('drops the message for another account, and keeps it for the same one', async () => {
+      refuseUnconfirmed();
+      const { rerender } = renderWithProviders(
+        <MatriculaRow code="9000000000011" retrievedAt={null} />,
+      );
+      await userEvent.click(button());
+      await screen.findByRole('alert');
+
+      rerender(<MatriculaRow code="9000000000011" retrievedAt="2026-11-28T13:00:00Z" />);
+      expect(screen.getByRole('alert')).toBeVisible();
+
+      env.user = { _id: 'u2' };
+      rerender(<MatriculaRow code="9000000000011" retrievedAt="2026-11-28T13:00:00Z" />);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
+
+  it('opens the link once and warns of nothing when it is left before the answer', async () => {
+    const errors = vi.spyOn(console, 'error');
+    let release: (response: Response) => void = () => {};
+    env2.fetch.mockReturnValue(new Promise<Response>((resolve) => (release = resolve)));
+    const { unmount } = renderWithProviders(
+      <MatriculaRow code="9000000000011" retrievedAt={null} />,
+    );
+
+    await userEvent.click(button());
+    unmount();
+    await act(async () => {
+      release(answer(200, { url: SIGNED, expiresInSeconds: 60 }));
+    });
+
+    expect(env2.tab.location.replace).toHaveBeenCalledOnce();
+    expect(errors).not.toHaveBeenCalled();
+  });
+
   it('does not touch a tab the person already closed', async () => {
     env2.fetch.mockResolvedValue(answer(200, { url: SIGNED, expiresInSeconds: 60 }));
     Object.assign(env2.tab, { closed: true });
