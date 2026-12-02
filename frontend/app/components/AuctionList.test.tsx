@@ -1,6 +1,7 @@
 import { screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { Auction } from '@/lib/auction';
+import type { AuctionRecord } from '@/lib/auction';
+import { auctionRecord } from '@/test/auction-record';
 import { axe, renderWithProviders } from '@/test/render';
 import AuctionList from './AuctionList';
 
@@ -11,8 +12,8 @@ vi.mock('./AuctionCard', () => ({
   default: ({ auction }: { auction: { code: string } }) => <p>{`leilão ${auction.code}`}</p>,
 }));
 
-const auctions = (count: number): Auction[] =>
-  Array.from({ length: count }, (_, i) => ({ code: `A${i}` }) as Auction);
+const auctions = (count: number): AuctionRecord[] =>
+  Array.from({ length: count }, (_, i) => auctionRecord({ code: `A${i}` }));
 
 describe('AuctionList', () => {
   it('counts the results with pt-BR grouping and says how many are shown (DS-29)', async () => {

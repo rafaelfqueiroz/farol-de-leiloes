@@ -1,7 +1,8 @@
 // SPEC-005: what a property's fields MEAN on screen. Pure. The server decides which round is
 // running and whether a property is for sale (its clock, at the time of the request); the browser
-// never compares dates (BR-005-18). `null` is "not known yet", `[]` is "Caixa published none":
-// they are shown differently and never merged (BR-004-15, BR-005-22).
+// never compares dates (BR-005-19 highlights the server's current round, BR-005-23 the server's
+// `active`; AR-24 keeps the clock out of the browser). `null` is "not known yet", `[]` is "Caixa
+// published none": they are shown differently and never merged (BR-004-15, BR-005-22).
 import type { AuctionRecord, AuctionRound } from '@/lib/auction';
 import { formatPercentTruncated } from '@/lib/money';
 
@@ -70,4 +71,22 @@ export function propertyTitle(
   if (auction.propertyType && place) return `${auction.propertyType} em ${place}`;
   if (auction.title) return auction.title;
   return place ? `Imóvel em ${place}` : `Imóvel ${auction.code}`;
+}
+
+/**
+ * The heading and the place line of a result card (SPEC-005 frame): "Casa em Ponta Negra" over
+ * "Natal/RN". Without a property type or a neighbourhood the heading is `propertyTitle`, which
+ * already names the place, so the place line is left out when it would repeat it. Never invents a
+ * type or a neighbourhood.
+ */
+export function cardHeading(
+  auction: Pick<AuctionRecord, 'code' | 'title' | 'propertyType' | 'address'>,
+): { title: string; place: string | null } {
+  const place = [auction.address?.city, auction.address?.state].filter(Boolean).join('/');
+  const neighbourhood = auction.address?.neighborhood;
+  if (auction.propertyType && neighbourhood) {
+    return { title: `${auction.propertyType} em ${neighbourhood}`, place: place || null };
+  }
+  const title = propertyTitle(auction);
+  return { title, place: auction.propertyType && place ? null : place || null };
 }

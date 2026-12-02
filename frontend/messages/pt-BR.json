@@ -522,18 +522,26 @@
     "addressMissing": "Endereço não informado",
     "appraisal": "Valor de avaliação",
     "minimumBid": "Lance mínimo",
-    "date": "Data",
-    "labelled": "{label}:",
     "phasesRegistered": "{count, plural, =1 {# fase registrada} other {# fases registradas}}",
-    "viewDetails": "Ver detalhes completos",
+    "photoMissing": "Foto ainda não disponível",
+    "photoAlt": "Foto de {title}",
+    "currentMinimumBid": "Lance mínimo atual",
+    "appraisalValue": "Avaliação",
+    "discount": "{percent} de desconto",
+    "occupancy": {
+      "OCCUPIED": "Ocupado",
+      "UNOCCUPIED": "Desocupado",
+      "unknown": "Ocupação não informada"
+    },
+    "roundOn": "{label} · <date></date>",
+    "noDate": "Venda direta, sem data",
+    "favoriteProperty": {
+      "add": "Favoritar: {title}",
+      "remove": "Remover dos favoritos: {title}"
+    },
     "favorite": {
       "add": "Adicionar aos favoritos",
       "remove": "Remover dos favoritos"
-    },
-    "countdown": {
-      "today": "Hoje",
-      "tomorrow": "Amanhã",
-      "days": "{count, plural, =1 {# dia} other {# dias}}"
     },
     "modality": {
       "SFI_AUCTION": "Leilão SFI",

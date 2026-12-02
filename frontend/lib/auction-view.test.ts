@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AuctionRecord } from './auction';
 import {
+  cardHeading,
   detailsPending,
   expenseState,
   forSale,
@@ -88,5 +89,37 @@ describe('propertyTitle', () => {
     expect(propertyTitle({ ...base, propertyType: null, title: null, address: null })).toBe(
       'Imóvel 123',
     );
+  });
+});
+
+describe('cardHeading', () => {
+  const base: Pick<AuctionRecord, 'code' | 'title' | 'propertyType' | 'address'> = {
+    code: '123',
+    title: 'Título da Caixa',
+    propertyType: 'Casa',
+    address: { neighborhood: 'Ponta Negra', city: 'Natal', state: 'RN' },
+  };
+
+  it('heads with the type and the neighbourhood and puts the place below', () => {
+    expect(cardHeading(base)).toEqual({ title: 'Casa em Ponta Negra', place: 'Natal/RN' });
+  });
+
+  it('without a neighbourhood the heading is propertyTitle and the place is not repeated', () => {
+    const address = { city: 'Natal', state: 'RN' };
+    expect(cardHeading({ ...base, address })).toEqual({ title: 'Casa em Natal/RN', place: null });
+  });
+
+  it('without a type keeps the Caixa title and still shows the place', () => {
+    expect(cardHeading({ ...base, propertyType: null })).toEqual({
+      title: 'Título da Caixa',
+      place: 'Natal/RN',
+    });
+  });
+
+  it('has no place line when the address is unknown', () => {
+    expect(cardHeading({ ...base, propertyType: null, title: null, address: null })).toEqual({
+      title: 'Imóvel 123',
+      place: null,
+    });
   });
 });

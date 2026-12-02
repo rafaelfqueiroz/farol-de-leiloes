@@ -36,7 +36,7 @@ import LockIcon from '@mui/icons-material/Lock';
 import { useSavedFilters } from '../contexts/SavedFiltersContext';
 import { useAuth } from '../contexts/AuthContext';
 import { hasMinimumPlan } from './RequireRole';
-import type { Auction } from '@/lib/auction';
+import type { AuctionRecord } from '@/lib/auction';
 import { formatMoney, formatMoneyCompact, moneyFromSlider, moneyToSlider } from '@/lib/money';
 import { publicEnv } from '@/lib/env';
 import { reportClientError } from '@/lib/report-client-error';
@@ -45,7 +45,7 @@ import type { Paginated } from '@/lib/pagination';
 
 interface SearchFiltersProps {
   onSearch: (filters: AuctionFilters) => void;
-  onAISearchResults?: (results: Paginated<Auction>) => void;
+  onAISearchResults?: (results: Paginated<AuctionRecord>) => void;
   isLoading?: boolean;
   initialFilters?: AuctionFilters;
 }

@@ -14,12 +14,12 @@ import PageHeader from '@/app/components/patterns/PageHeader';
 import PageShell from '@/app/components/patterns/PageShell';
 import { shellContentMinHeight } from '@/app/components/patterns/shell-content';
 import { readApiError, useApiErrorMessage } from '@/lib/api-error';
-import type { Auction } from '@/lib/auction';
+import type { AuctionRecord } from '@/lib/auction';
 import { isMoneyString } from '@/lib/money';
 import type { Paginated } from '@/lib/pagination';
 import { reportClientError } from '@/lib/report-client-error';
 
-type SearchResult = Paginated<Auction>;
+type SearchResult = Paginated<AuctionRecord>;
 
 // AR-35: how many auctions a page shows until the user picks another size (1..100).
 const DEFAULT_PAGE_SIZE = 10;

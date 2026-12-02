@@ -17,7 +17,7 @@ import ViewModuleIcon from '@mui/icons-material/ViewModule';
 import ViewListIcon from '@mui/icons-material/ViewList';
 import SearchOutlined from '@mui/icons-material/SearchOutlined';
 import { useFavorites } from '../contexts/FavoritesContext';
-import type { Auction } from '@/lib/auction';
+import type { AuctionRecord } from '@/lib/auction';
 import { formatCount } from '@/lib/numbers';
 import AuctionCard from './AuctionCard';
 import EmptyState from './patterns/EmptyState';
@@ -25,7 +25,7 @@ import EmptyState from './patterns/EmptyState';
 const PAGE_SIZES = [10, 20, 50, 100] as const;
 
 interface AuctionListProps {
-  auctions: Auction[];
+  auctions: AuctionRecord[];
   total: number;
   isLoading?: boolean;
   page?: number;
@@ -131,7 +131,6 @@ export default function AuctionList({
             auction={auction}
             isFavorite={isFavorite(auction.code)}
             onToggleFavorite={() => toggleFavorite(auction)}
-            detailUrl={`/auction/${auction.code}`}
           />
         ))}
       </Box>
