@@ -36,7 +36,9 @@ afterAll(async () => {
 
 describe('BR-003-08: seedReferenceWorkload', () => {
   it('writes the fixtures and the generated catalog', async () => {
-    expect(await connection.collection('auctions').countDocuments()).toBe(301);
+    expect(await connection.collection('auctions').countDocuments()).toBe(
+      300 + Object.keys(FIXTURE_AUCTIONS).length,
+    );
   });
 
   it('builds the auction indexes the schema declares before writing (AR-35)', async () => {
@@ -60,6 +62,49 @@ describe('BR-003-08: seedReferenceWorkload', () => {
     expect(auction.currentPhase?.phaseDates).toEqual([new Date('2026-01-26T13:00:00.000Z')]);
     expect(auction.currentPhase?.minimumPrice?.toFixed(2)).toBe('180000.00');
     expect(auction.available).toBe(true);
+  });
+
+  const read = async (code: string) => {
+    const stored = await connection.collection<AuctionRecord>('auctions').findOne({ code });
+    if (!stored) throw new Error(`fixture ${code} missing`);
+    return toAuction(stored, new Date('2026-03-02T12:00:00.000Z'));
+  };
+
+  it('BR-005-22, AC-9, AC-10, AC-17: unknown reads null, collected-with-none reads []', async () => {
+    // pending: the list never wrote a payment method, the detail page was not read
+    expect((await read(FIXTURE_AUCTIONS.RN_NATAL_PAYMENTS_UNKNOWN)).paymentMethods).toBeNull();
+    // collected, occupancy not stated by Caixa
+    expect((await read(FIXTURE_AUCTIONS.RN_NATAL_OCCUPANCY_UNKNOWN)).occupancy).toBeNull();
+    // collected, Caixa published nothing: an empty list, not unknown
+    const none = await read(FIXTURE_AUCTIONS.COLLECTED_NO_LISTS);
+    expect(none.paymentMethods).toEqual([]);
+    expect(none.expenseRules).toEqual([]);
+  });
+
+  it('SPEC-005: the API reads the fixtures back in their three states', async () => {
+    const sfi = await read(FIXTURE_AUCTIONS.SFI_SECOND_ROUND_CURRENT);
+    expect(sfi.currentRound?.label).toBe('2º Leilão');
+    expect(sfi.currentMinimumPrice?.toFixed(2)).toBe('140000.00');
+    expect(sfi.active).toBe(true);
+    const pending = await read(FIXTURE_AUCTIONS.DETAILS_PENDING);
+    expect([pending.paymentMethods, pending.expenseRules, pending.occupancy]).toEqual([
+      null,
+      null,
+      null,
+    ]);
+    expect(pending.photoUrls).toEqual([]);
+    const natal = await read(FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING);
+    expect(natal.paymentMethods).toEqual(['FGTS', 'FINANCING']);
+    expect(natal.documents.edital.available).toBe(true);
+    expect(natal.documents.matricula.available).toBe(true);
+    expect(natal.photoUrls).toHaveLength(3);
+    const gone = await read(FIXTURE_AUCTIONS.UNAVAILABLE_30_DAYS);
+    expect([gone.available, gone.active]).toEqual([false, false]);
+    expect(gone.listSeenAt).toEqual(new Date('2026-01-31T12:00:00.000Z'));
+    // The shared page of the axe and performance runs stays active; a past round is what ends it.
+    expect((await read(FIXTURE_AUCTIONS.BRASILIA_TEN_AM)).active).toBe(true);
+    const past = await read(FIXTURE_AUCTIONS.PAST_ROUND);
+    expect([past.available, past.active]).toEqual([true, false]);
   });
 
   it('seeds the accounts, verified or not as stated, with passwords that verify as UsersService hashes them', async () => {
@@ -112,9 +157,25 @@ describe('BR-003-08: seedReferenceWorkload', () => {
     expect(await connection.collection('importruns').countDocuments()).toBe(
       SEED_IMPORT_RUNS.length,
     );
-    expect(await connection.collection('auctions').countDocuments()).toBe(301);
+    expect(await connection.collection('auctions').countDocuments()).toBe(
+      300 + Object.keys(FIXTURE_AUCTIONS).length,
+    );
     expect(await connection.collection('users').countDocuments()).toBe(3);
     expect(await connection.collection('consents').countDocuments()).toBe(6);
+  });
+
+  it('SC-18, TS-27: re-seeding with another seed leaves no stale detail fields on pending auctions', async () => {
+    await seedReferenceWorkload({ ...options, seed: 4 });
+    const pending = await connection
+      .collection('auctions')
+      .find({ detailsCollectedAt: null })
+      .toArray();
+    expect(pending.length).toBeGreaterThan(0);
+    for (const auction of pending) {
+      for (const key of ['paymentMethods', 'rounds', 'photos', 'matricula']) {
+        expect(auction, `${String(auction.code)} ${key}`).not.toHaveProperty(key);
+      }
+    }
   });
 
   it('refuses a host it was not told is a test database (DV-19)', async () => {
