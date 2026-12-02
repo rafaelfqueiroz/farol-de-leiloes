@@ -49,6 +49,14 @@ isolationSpecFor('FavoriteEntity', () => {
         updatedAt: new Date('2999-01-01T00:00:00.000Z'),
       })),
     );
+    // An unavailable property that only B favorites: the listing that includes them must not show it to A.
+    await auctions.collection.insertOne({
+      code: 'GONEB001',
+      available: false,
+      phases: [phase],
+      currentPhase: phase,
+      updatedAt: new Date('2999-01-01T00:00:00.000Z'),
+    });
     [a, b, advisorOfB] = await app.signUpAll('a', 'b', 'advisor');
     // B is a client of office A, whose member is advisorOfB.
     app.sources
@@ -62,6 +70,7 @@ isolationSpecFor('FavoriteEntity', () => {
       [a, 'ONLYA001'],
       [b, 'SHARED01'],
       [b, 'ONLYB001'],
+      [b, 'GONEB001'],
     ] as const) {
       await app.as(account).post('/api/favorites').send({ code }).expect(201);
     }
@@ -73,10 +82,22 @@ isolationSpecFor('FavoriteEntity', () => {
 
   it('BR-002-02 / TS-16: B’s favorites never appear in A’s list, count or codes', async () => {
     expect((await codesOf(a)).sort()).toEqual(['ONLYA001', 'SHARED01']);
-    expect((await codesOf(b)).sort()).toEqual(['ONLYB001', 'SHARED01']);
+    expect((await codesOf(b)).sort()).toEqual(['GONEB001', 'ONLYB001', 'SHARED01']);
     const page = await pageOf(a);
     expect(page.total).toBe(2);
     expect(page.items.map((item) => item.code).sort()).toEqual(['ONLYA001', 'SHARED01']);
+  });
+
+  it('BR-002-02 / TS-15: includeUnavailable lists A’s favorites only, never B’s unavailable one', async () => {
+    const page = await pageOf(a, '?includeUnavailable=true');
+
+    expect(page.items.map((item) => item.code).sort()).toEqual(['ONLYA001', 'SHARED01']);
+    expect(page.total).toBe(2);
+    expect((await pageOf(b, '?includeUnavailable=true')).items.map((i) => i.code).sort()).toEqual([
+      'GONEB001',
+      'ONLYB001',
+      'SHARED01',
+    ]);
   });
 
   it('DL-002-08: an advisor of B’s office sees none of B’s favorites', async () => {
@@ -89,14 +110,14 @@ isolationSpecFor('FavoriteEntity', () => {
     expect(await answerOf(as.delete('/api/favorites/ONLYB001'))).toEqual(
       await answerOf(as.delete('/api/favorites/NOSUCH01')),
     );
-    expect((await codesOf(b)).sort()).toEqual(['ONLYB001', 'SHARED01']);
+    expect((await codesOf(b)).sort()).toEqual(['GONEB001', 'ONLYB001', 'SHARED01']);
   });
 
   it('BR-002-02: A removing a code both favorited removes A’s only', async () => {
     await app.as(a).delete('/api/favorites/SHARED01').expect(204);
 
     expect(await codesOf(a)).toEqual(['ONLYA001']);
-    expect((await codesOf(b)).sort()).toEqual(['ONLYB001', 'SHARED01']);
+    expect((await codesOf(b)).sort()).toEqual(['GONEB001', 'ONLYB001', 'SHARED01']);
     await app.as(a).post('/api/favorites').send({ code: 'SHARED01' }).expect(201);
   });
 
@@ -112,6 +133,6 @@ isolationSpecFor('FavoriteEntity', () => {
     await as.get(`/api/favorites?userId=${b.id}`).expect(400);
     const viaHeader = await as.get('/api/favorites/codes').set('X-User-Id', b.id).expect(200);
     expect((viaHeader.body as { codes: string[] }).codes.sort()).toEqual(['ONLYA001', 'SHARED01']);
-    expect((await codesOf(b)).sort()).toEqual(['ONLYB001', 'SHARED01']);
+    expect((await codesOf(b)).sort()).toEqual(['GONEB001', 'ONLYB001', 'SHARED01']);
   });
 });
