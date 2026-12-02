@@ -116,7 +116,9 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
     if (exists) {
       // Remove from favorites
       try {
-        const response = await apiFetch(`/api/favorites/${auction.code}`, { method: 'DELETE' });
+        const response = await apiFetch(`/api/favorites/${encodeURIComponent(auction.code)}`, {
+          method: 'DELETE',
+        });
         if (!sameAccount()) return; // #42: started by an account that has since signed out
         if (response.ok || response.status === 204) {
           setFavoriteCodes((prev) => prev.filter((code) => code !== auction.code));
@@ -163,7 +165,9 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
   const removeFavorite = async (code: string) => {
     const generation = accountGeneration.current;
     try {
-      const response = await apiFetch(`/api/favorites/${code}`, { method: 'DELETE' });
+      const response = await apiFetch(`/api/favorites/${encodeURIComponent(code)}`, {
+        method: 'DELETE',
+      });
       // #42: started by an account that has since signed out
       if (generation !== accountGeneration.current) return;
       if (response.ok || response.status === 204) {
