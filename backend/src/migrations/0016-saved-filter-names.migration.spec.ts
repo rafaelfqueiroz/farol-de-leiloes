@@ -25,6 +25,21 @@ describe('planBackfill', () => {
     ]);
   });
 
+  it('gives a whitespace-only name a default and stores every name trimmed (BR-007-09)', () => {
+    const plan = planBackfill([
+      { _id: 1, name: '  ' },
+      { _id: 2, name: '   ' },
+      { _id: 3, name: ' ' },
+    ]);
+
+    const names = plan.map((step) => step.set.name);
+    expect(names.sort()).toEqual(['Filtro salvo (2)', 'Filtro salvo (3)', 'Filtro salvo']);
+    for (const step of plan) {
+      expect(step.set.name).toBe(step.set.name?.trim());
+      expect(step.set.nameKey).toBe(step.set.name?.toLocaleLowerCase('pt-BR'));
+    }
+  });
+
   it('trims the stored name', () => {
     const [step] = planBackfill([{ _id: 1, name: '  Natal  ' }]);
 

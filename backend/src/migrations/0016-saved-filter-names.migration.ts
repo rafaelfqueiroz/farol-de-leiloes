@@ -65,6 +65,9 @@ export interface BackfillStep {
   readonly suffixed: boolean;
 }
 
+/** The base of a name that is only whitespace (BR-007-09: a saved filter always has a name). */
+const DEFAULT_NAME = 'Filtro salvo';
+
 function keyOf(name: string): string {
   return name.trim().toLocaleLowerCase('pt-BR');
 }
@@ -89,13 +92,14 @@ export function planBackfill(rows: readonly StoredFilterRow[]): BackfillStep[] {
     let suffixed = false;
     if (typeof row.nameKey !== 'string') {
       const current = typeof row.name === 'string' ? row.name : '';
-      const trimmed = current.trim();
+      // BR-007-09: a name is never empty; a whitespace-only one takes the default as its base.
+      const trimmed = current.trim() || DEFAULT_NAME;
       let name = trimmed;
       // The first filter of a key keeps its trimmed name; a later one takes the first free
       // " (n)", one no filter holds as its exact name now either (the old exact index, below).
       for (let n = 2; keys.has(keyOf(name)) || (suffixed && exactNames.has(name)); n++) {
         const suffix = ` (${n})`;
-        name = `${trimmed.slice(0, MAX_NAME_LENGTH - suffix.length).trimEnd()}${suffix}`;
+        name = `${trimmed.slice(0, MAX_NAME_LENGTH - suffix.length).trimEnd()}${suffix}`.trim();
         suffixed = true;
       }
       keys.add(keyOf(name));
