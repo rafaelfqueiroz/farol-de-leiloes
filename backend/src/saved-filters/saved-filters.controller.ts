@@ -4,6 +4,7 @@ import {
   Get,
   Post,
   Delete,
+  Patch,
   Body,
   Param,
   Query,
@@ -11,7 +12,9 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import {
+  ApiConflictResponse,
   ApiCreatedResponse,
+  ApiOkResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOperation,
@@ -24,6 +27,7 @@ import { ApiJwtAuth } from '../auth/decorators/api-jwt-auth.decorator.js';
 import { ApiConfirmedEmail } from '../auth/decorators/api-confirmed-email.decorator.js';
 import { ConfirmedEmailGuard } from '../auth/guards/confirmed-email.guard.js';
 import { SavedFilterResponseDto } from './dto/saved-filter-response.dto.js';
+import { RenameSavedFilterDto } from './dto/rename-saved-filter.dto.js';
 import { CreateSavedFilterDto } from './dto/create-saved-filter.dto.js';
 import { ApiErrorResponses } from '../common/errors/api-error-responses.decorator.js';
 import { ErrorResponseDto } from '../common/errors/error-response.dto.js';
@@ -54,6 +58,12 @@ export class SavedFiltersController {
   @Post()
   @ApiOperation({ summary: 'Save the current search filters under a name' })
   @ApiCreatedResponse({ type: SavedFilterResponseDto })
+  @ApiConflictResponse({
+    description:
+      'SAVED_FILTER_NAME_TAKEN (the name, ignoring case and spaces, is already one of the ' +
+      "user's) or SAVED_FILTER_LIMIT_REACHED (the limit holds however many requests race)",
+    type: ErrorResponseDto,
+  })
   async create(
     @Access() access: AccessContext,
     @Body() body: CreateSavedFilterDto,
@@ -64,6 +74,22 @@ export class SavedFiltersController {
       body.filters.toFilterData(),
     );
     return new SavedFilterResponseDto(filter);
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: 'Rename a saved filter (BR-007-11); its criteria never change' })
+  @ApiOkResponse({ type: SavedFilterResponseDto })
+  @ApiNotFoundResponse({
+    description: 'SAVED_FILTER_NOT_FOUND (also for another account’s id, AR-14)',
+    type: ErrorResponseDto,
+  })
+  @ApiConflictResponse({ description: 'SAVED_FILTER_NAME_TAKEN', type: ErrorResponseDto })
+  async rename(
+    @Access() access: AccessContext,
+    @Param('id') id: string,
+    @Body() body: RenameSavedFilterDto,
+  ): Promise<SavedFilterResponseDto> {
+    return new SavedFilterResponseDto(await this.savedFiltersService.rename(access, id, body.name));
   }
 
   @Delete(':id')
