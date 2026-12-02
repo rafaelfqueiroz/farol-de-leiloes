@@ -182,7 +182,9 @@ export default function PhotoGallery({ photos, title }: PhotoGalleryProps) {
           {collapsible ? (
             <ButtonBase
               aria-expanded={expanded}
-              aria-label={expanded ? t('showFewer') : t('showAll', { total })}
+              aria-label={
+                expanded ? t('showFewer') : t('showAll', { total, count: total - MAX_THUMBS })
+              }
               onClick={() => setExpanded((open) => !open)}
               sx={(theme) => ({
                 ...thumbSx(false)(theme),

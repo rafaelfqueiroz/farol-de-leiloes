@@ -125,13 +125,15 @@ describe('PhotoGallery', () => {
     renderWithProviders(<PhotoGallery photos={photos(8)} title={TITLE} />);
 
     expect(screen.getAllByRole('button', { name: /^Foto \d de 8$/ })).toHaveLength(4);
-    const more = screen.getByRole('button', { name: 'Ver todas as 8 fotos' });
+    const more = screen.getByRole('button', { name: 'Ver todas as 8 fotos (+4)' });
     expect(more).toHaveTextContent('+4');
+    // WCAG 2.5.3: the name contains the visible text ("+4", later "Menos")
+    expect(more.getAttribute('aria-label')).toContain('+4');
     expect(more).toHaveAttribute('aria-expanded', 'false');
 
     await user.click(more);
     expect(screen.getAllByRole('button', { name: /^Foto \d de 8$/ })).toHaveLength(8);
-    const less = screen.getByRole('button', { name: 'Mostrar menos fotos' });
+    const less = screen.getByRole('button', { name: 'Menos fotos' });
     expect(less).toHaveAttribute('aria-expanded', 'true');
 
     await user.click(less);

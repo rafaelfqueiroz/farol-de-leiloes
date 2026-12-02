@@ -640,8 +640,8 @@
       "next": "Próxima foto",
       "counter": "{position} de {total}",
       "more": "+{count}",
-      "showAll": "Ver todas as {total} fotos",
-      "showFewer": "Mostrar menos fotos",
+      "showAll": "Ver todas as {total} fotos (+{count})",
+      "showFewer": "Menos fotos",
       "less": "Menos"
     },
     "notYetAvailable": "Ainda não disponível",
