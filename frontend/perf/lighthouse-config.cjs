@@ -60,10 +60,10 @@ function buildConfig(env) {
         url: measuredRoutes().map((route) => `${origin}${route.path}`),
         numberOfRuns: runsPerUrl(env),
         // A route that needs a signed-in account (none is measured today; `search` and the
-        // property page are public): perf/login.cjs signs the seeded account in and leaves its
-        // token in the page's localStorage, which Lighthouse's storage reset keeps (it clears the
-        // HTTP cache and the cache/service-worker stores, not local storage), so every run still
-        // starts with a cold cache. For a public route it removes the token.
+        // property page are public): perf/login.cjs signs the seeded account in through
+        // POST /api/auth/login, which sets the session cookie (SC-02), and Lighthouse's storage
+        // reset keeps it (it clears the HTTP cache and the cache/service-worker stores, not
+        // cookies), so every run still starts with a cold cache. For a public route it signs out.
         puppeteerScript: './perf/login.cjs',
         puppeteerLaunchOptions: {
           // CI's runner needs --no-sandbox (user namespaces are restricted on ubuntu-24.04).
