@@ -534,20 +534,14 @@
       "action": "Buscar imóveis"
     },
     "auction": {
-      "title": "Imóvel indisponível",
-      "description": "Este imóvel não foi encontrado ou não está mais disponível para leilão.",
+      "title": "Imóvel não encontrado",
+      "description": "Não temos nenhum imóvel com o número {code}.",
+      "descriptionNoCode": "Não temos nenhum imóvel com este número.",
       "action": "Buscar imóveis"
     }
   },
   "auctionCard": {
-    "untitled": "Imóvel sem título",
     "property": "Imóvel",
-    "code": "Código: {code}",
-    "noImage": "Sem imagem",
-    "addressMissing": "Endereço não informado",
-    "appraisal": "Valor de avaliação",
-    "minimumBid": "Lance mínimo",
-    "phasesRegistered": "{count, plural, =1 {# fase registrada} other {# fases registradas}}",
     "photoMissing": "Foto ainda não disponível",
     "photoAlt": "Foto de {title}",
     "currentMinimumBid": "Lance mínimo atual",
@@ -593,40 +587,49 @@
       "label": "Você está em",
       "search": "Buscar imóveis"
     },
-    "info": "Informações do imóvel",
-    "address": "Endereço",
-    "zipcode": "CEP: {zipcode}",
-    "currentMinimumBid": "Lance mínimo atual",
-    "discount": "{percent} de desconto",
-    "auctionDates": "{count, plural, =1 {Data do leilão} other {Datas do leilão}}",
-    "nthAuctionDate": "{position}º leilão: <date></date>",
-    "paymentMethods": "Formas de pagamento aceitas",
-    "expenseRules": "Regras para pagamento das despesas",
-    "documents": {
-      "title": "Documentos disponíveis",
-      "matricula": "Matrícula do imóvel",
-      "edital": "Edital e anexos"
-    },
-    "caixaLink": "Ver detalhes completos no site da Caixa",
-    "phases": {
-      "title": "Histórico de fases",
-      "phase": "Fase",
-      "number": "#{number}",
-      "modality": "Modalidade",
-      "dates": "Data(s)",
-      "payment": "Pagamento",
-      "noPayment": "-"
-    },
-    "updatedAt": "Última atualização: <date></date>",
     "metadata": {
       "siteTitle": "{title} | {siteName}",
       "notFound": "Leilão não encontrado",
       "notFoundDescription": "O leilão solicitado não foi encontrado.",
       "location": "Localização não informada",
-      "fallbackTitle": "Imóvel em {location}",
       "fallbackName": "Imóvel em leilão",
       "summary": "Imóvel em leilão em {location}.",
-      "minimumBid": "Lance mínimo: {price}"
+      "minimumBid": "Lance mínimo atual: {price}"
+    },
+    "summary": "Imóvel nº {code} · {modality}",
+    "summaryNoModality": "Imóvel nº {code}",
+    "offSale": {
+      "title": "Este imóvel não está mais à venda",
+      "text": "A Caixa retirou o imóvel da venda ou os leilões terminaram. Os dados abaixo são os últimos que coletamos, em <date></date>."
+    },
+    "pending": "Os detalhes deste imóvel ainda estão sendo coletados. Volte em breve.",
+    "payment": {
+      "title": "Formas de pagamento",
+      "accepted": "Aceita",
+      "notAccepted": "Não aceita"
+    },
+    "occupancy": {
+      "title": "Ocupação",
+      "asReported": "Conforme informado pela Caixa."
+    },
+    "expenses": {
+      "title": "Despesas",
+      "taxes": "Tributos (IPTU)",
+      "condominium": "Condomínio"
+    },
+    "description": {
+      "title": "Descrição",
+      "listOnly": "Texto curto da lista da Caixa; a descrição completa chega com os detalhes."
+    },
+    "documents": {
+      "title": "Documentos",
+      "edital": "Edital",
+      "editalMissing": "A Caixa não publicou o edital deste imóvel"
+    },
+    "loading": "Carregando imóvel",
+    "error": {
+      "title": "Não foi possível carregar o imóvel",
+      "message": "Tivemos um problema ao buscar os dados deste imóvel. Tente de novo em instantes."
     }
   },
   "auctionParts": {
@@ -673,7 +676,24 @@
       "updatedAt": "Dados atualizados em <date></date>",
       "lastCollected": "Últimos dados coletados em <date></date>"
     },
-    "opensInNewTab": "(abre em nova aba)"
+    "opensInNewTab": "(abre em nova aba)",
+    "rounds": {
+      "title": "Leilões",
+      "zone": "Horário de Brasília.",
+      "caption": "Leilões do imóvel",
+      "openEnded": "Sem data de encerramento",
+      "columns": {
+        "round": "Leilão",
+        "price": "Lance mínimo",
+        "date": "Data e hora",
+        "status": "Situação"
+      },
+      "status": {
+        "current": "Atual",
+        "past": "Encerrado",
+        "upcoming": "Próximo"
+      }
+    }
   },
   "search": {
     "meta": {

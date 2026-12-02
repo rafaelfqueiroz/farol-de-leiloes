@@ -1,48 +1,33 @@
 import { screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe, renderWithProviders } from '@/test/render';
 import AuctionNotFound from './not-found';
 
-const router = vi.hoisted(() => ({ push: vi.fn() }));
+const nav = vi.hoisted(() => ({ pathname: '/auction/8555500000000' }));
+vi.mock('next/navigation', () => ({ usePathname: () => nav.pathname }));
 
-vi.mock('next/navigation', () => ({ useRouter: () => router }));
+beforeEach(() => {
+  nav.pathname = '/auction/8555500000000';
+});
 
-beforeEach(() => router.push.mockReset());
-
+// SPEC-005 frame "Imóvel não encontrado" (BR-005-24): the title is the only h1; the number typed
+// comes from the route.
 describe('AuctionNotFound', () => {
-  it('is a centred state whose title is the only h1, with a way back to the search', async () => {
+  it('names the number from the route and links back to the search', async () => {
     const { container } = renderWithProviders(<AuctionNotFound />);
 
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(
-      screen.getByRole('heading', { level: 1, name: 'Imóvel indisponível' }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText('Este imóvel não foi encontrado ou não está mais disponível para leilão.'),
-    ).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Buscar imóveis' }));
-    expect(router.push).toHaveBeenCalledWith('/search');
+    expect(screen.getByRole('heading', { level: 1, name: 'Imóvel não encontrado' })).toBeVisible();
+    expect(screen.getByText('Não temos nenhum imóvel com o número 8555500000000.')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Buscar imóveis' })).toHaveAttribute('href', '/search');
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('says the property is unavailable', async () => {
-    const { container } = renderWithProviders(<AuctionNotFound />);
-
-    expect(screen.getByRole('heading', { name: 'Imóvel indisponível' })).toBeVisible();
-    expect(
-      screen.getByText('Este imóvel não foi encontrado ou não está mais disponível para leilão.'),
-    ).toBeVisible();
-    expect(await axe(container)).toHaveNoViolations();
-  });
-
-  it('takes the visitor to the search', async () => {
-    const user = userEvent.setup();
+  it('never echoes a segment that is not a Caixa number (SC-17)', () => {
+    nav.pathname = '/auction/<script>alert(1)</script>';
     renderWithProviders(<AuctionNotFound />);
 
-    await user.click(screen.getByRole('button', { name: 'Buscar imóveis' }));
-
-    expect(router.push).toHaveBeenCalledWith('/search');
+    expect(screen.getByText('Não temos nenhum imóvel com este número.')).toBeVisible();
+    expect(screen.queryByText(/script/)).not.toBeInTheDocument();
   });
 });

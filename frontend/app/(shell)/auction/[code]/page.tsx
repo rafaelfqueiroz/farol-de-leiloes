@@ -1,89 +1,99 @@
-import { Metadata } from 'next';
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
-import AuctionDetailClient from './AuctionDetailClient';
+import { cache } from 'react';
+import AuctionDetail from '@/app/components/auction/AuctionDetail';
+import { isAuctionCode, type AuctionRecord } from '@/lib/auction';
+import { cardHeading, forSale, safeHttpUrl } from '@/lib/auction-view';
 import { backendFetch } from '@/lib/backend';
 import { publicEnv } from '@/lib/env';
-import type { AuctionDetail } from '@/lib/auction';
 import { formatMoney } from '@/lib/money';
-import { reportClientError } from '@/lib/report-client-error';
 
 const SITE_URL = publicEnv.siteUrl;
 
-async function fetchAuction(code: string): Promise<AuctionDetail | null> {
-  try {
-    const response = await backendFetch(`/auctions/${encodeURIComponent(code)}`, {
-      next: { revalidate: 3600 },
-    });
+// BR-005-23: never prerendered or cached; see `loadAuction`.
+export const dynamic = 'force-dynamic';
 
-    if (!response.ok) {
-      return null;
-    }
+// BR-005-23: whether a property is still for sale is decided by the server at the time of the
+// request, so the page is never served from a cache: `no-store` below makes it dynamic.
+class AuctionUnavailableError extends Error {}
 
-    return response.json();
-  } catch (error) {
-    reportClientError(error, { where: 'auction/[code] page' });
-    return null;
-  }
-}
-
-function formatLocation(address: AuctionDetail['address'], fallback: string): string {
-  const parts = [address.neighborhood, address.city, address.state].filter(Boolean);
-  return parts.join(', ') || fallback;
-}
-
-type MetadataTranslator = Awaited<ReturnType<typeof getTranslations<'auctionDetail.metadata'>>>;
+/**
+ * The property, or null when the API does not know the code (BR-005-24). Any other failure throws,
+ * so the route's `error.tsx` answers instead of a false "not found". One request per render
+ * (`cache`): the page and its metadata share the answer.
+ */
+const loadAuction = cache(async (code: string): Promise<AuctionRecord | null> => {
+  // SC-10: only a Caixa number goes into the backend path
+  if (!isAuctionCode(code)) return null;
+  const response = await backendFetch(`/auctions/${encodeURIComponent(code)}`, {
+    cache: 'no-store',
+  });
+  if (response.status === 404) return null;
+  // the status only (SC-15): never the body
+  if (!response.ok)
+    throw new AuctionUnavailableError(`GET /auctions/:code answered ${response.status}`);
+  return (await response.json()) as AuctionRecord;
+});
 
 type PageProps = {
   params: Promise<{ code: string }>;
 };
 
+function placeOf(address: AuctionRecord['address']): string {
+  return [address?.city, address?.state].filter(Boolean).join('/');
+}
+
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { code } = await params;
-  const auction = await fetchAuction(code);
   const t = await getTranslations('auctionDetail.metadata');
   const siteName = (await getTranslations('patterns.logo'))('name');
+
+  let auction: AuctionRecord | null;
+  try {
+    auction = await loadAuction(code);
+  } catch {
+    // the page itself shows the error; the metadata stays generic and does not fail the render
+    return {
+      title: t('siteTitle', { title: t('fallbackName'), siteName }),
+      description: t('summary', { location: t('location') }),
+      robots: { index: false },
+    };
+  }
 
   if (!auction) {
     return {
       title: t('siteTitle', { title: t('notFound'), siteName }),
       description: t('notFoundDescription'),
+      robots: { index: false },
     };
   }
 
-  const lastPhase = auction.phases[auction.phases.length - 1];
-  const locationText = formatLocation(auction.address, t('location'));
-  const priceText = lastPhase?.minimumPrice
-    ? t('minimumBid', { price: formatMoney(lastPhase.minimumPrice) })
-    : '';
-
-  const title = auction.title || t('fallbackTitle', { location: locationText });
+  // Only structured fields (type, neighbourhood, city, UF, price, our own photo): never the Caixa
+  // title or description, which are free text (SC-17, SC-24).
+  const { title } = cardHeading(auction);
   const description = [
-    t('summary', { location: locationText }),
-    priceText,
-    auction.description?.slice(0, 100),
+    t('summary', { location: placeOf(auction.address) || t('location') }),
+    auction.currentMinimumPrice
+      ? t('minimumBid', { price: formatMoney(auction.currentMinimumPrice) })
+      : '',
   ]
     .filter(Boolean)
     .join(' ');
+  const photo = safeHttpUrl(auction.photoUrls[0]);
+  const url = `${SITE_URL}/auction/${encodeURIComponent(auction.code)}`;
 
   return {
     title: t('siteTitle', { title, siteName }),
     description,
+    // BR-005-23, owner decision j: reachable by its address, out of the search engines
+    ...(forSale(auction) ? {} : { robots: { index: false } }),
     openGraph: {
       title,
       description,
       type: 'website',
-      url: `${SITE_URL}/auction/${encodeURIComponent(code)}`,
-      images: auction.imageUrl
-        ? [
-            {
-              url: auction.imageUrl,
-              width: 1200,
-              height: 630,
-              alt: title,
-            },
-          ]
-        : undefined,
+      url,
+      images: photo ? [{ url: photo, width: 1200, height: 630, alt: title }] : undefined,
       locale: 'pt_BR',
       siteName,
     },
@@ -91,40 +101,35 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       card: 'summary_large_image',
       title,
       description,
-      images: auction.imageUrl ? [auction.imageUrl] : undefined,
+      images: photo ? [photo] : undefined,
     },
-    alternates: {
-      canonical: `${SITE_URL}/auction/${encodeURIComponent(code)}`,
-    },
+    alternates: { canonical: url },
   };
 }
 
-function generateJsonLd(auction: AuctionDetail, t: MetadataTranslator) {
-  const lastPhase = auction.phases[auction.phases.length - 1];
-
+function generateJsonLd(auction: AuctionRecord) {
+  const photo = safeHttpUrl(auction.photoUrls[0]);
+  const { address } = auction;
   return {
     '@context': 'https://schema.org',
     '@type': 'Product',
-    name: auction.title || t('fallbackName'),
-    description:
-      auction.description ||
-      t('summary', { location: formatLocation(auction.address, t('location')) }),
-    image: auction.imageUrl,
+    name: cardHeading(auction).title,
+    ...(photo ? { image: photo } : {}),
     offers: {
       '@type': 'Offer',
       // schema.org takes the price as a decimal string, which is what the API sends (AR-17)
-      price: lastPhase?.minimumPrice ?? undefined,
+      price: auction.currentMinimumPrice ?? undefined,
       priceCurrency: 'BRL',
-      availability: auction.available ? 'https://schema.org/InStock' : 'https://schema.org/SoldOut',
+      availability: forSale(auction) ? 'https://schema.org/InStock' : 'https://schema.org/SoldOut',
       url: `${SITE_URL}/auction/${encodeURIComponent(auction.code)}`,
     },
-    ...(auction.address && {
+    ...(address && {
       address: {
         '@type': 'PostalAddress',
-        streetAddress: auction.address.street,
-        addressLocality: auction.address.city,
-        addressRegion: auction.address.state,
-        postalCode: auction.address.zipcode,
+        streetAddress: address.street,
+        addressLocality: address.city,
+        addressRegion: address.state,
+        postalCode: address.zipcode,
         addressCountry: 'BR',
       },
     }),
@@ -133,22 +138,19 @@ function generateJsonLd(auction: AuctionDetail, t: MetadataTranslator) {
 
 export default async function AuctionDetailPage({ params }: PageProps) {
   const { code } = await params;
-  const auction = await fetchAuction(code);
-
-  if (!auction) {
-    notFound();
-  }
-
-  const jsonLd = generateJsonLd(auction, await getTranslations('auctionDetail.metadata'));
+  const auction = await loadAuction(code);
+  if (!auction) notFound();
 
   return (
     <>
       <script
         type="application/ld+json"
-        // SC-17: auction text must never terminate the JSON script element.
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
+        // SC-17: property text must never terminate the JSON script element.
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(generateJsonLd(auction)).replace(/</g, '\\u003c'),
+        }}
       />
-      <AuctionDetailClient auction={auction} />
+      <AuctionDetail auction={auction} />
     </>
   );
 }
