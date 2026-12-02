@@ -14,7 +14,7 @@ import {
   forSale,
   formatDiscount,
   hasDiscount,
-  safeHttpUrl,
+  caixaListingUrl,
 } from '@/lib/auction-view';
 import { useAuctionLabels } from '../AuctionCard';
 import DateText from '../patterns/DateText';
@@ -58,7 +58,7 @@ export default function AuctionPricePanel({ auction, updatedAt }: AuctionPricePa
   const discount = hasDiscount(auction) ? formatDiscount(auction) : null;
   const phase = auction.currentPhase ?? auction.phases[auction.phases.length - 1];
   const round = auction.currentRound ?? (offSale ? lastRound(auction) : null);
-  const caixaUrl = safeHttpUrl(auction.detailsUrl);
+  const caixaUrl = caixaListingUrl(auction.detailsUrl);
 
   let roundValue: ReactNode = <NotYetAvailable />;
   if (!pending && round !== null) {

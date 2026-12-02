@@ -12,7 +12,7 @@ function renderPanel(overrides: Partial<AuctionRecord> = {}, scheme: 'light' | '
     <AuctionPricePanel
       auction={auctionRecord({
         detailsCollectedAt: '2026-11-30T09:00:00.000Z',
-        detailsUrl: 'https://venda-imoveis.caixa.example/imovel?hdnimovel=1444400000001',
+        detailsUrl: 'https://venda-imoveis.caixa.gov.br/imovel?hdnimovel=1444400000001',
         ...overrides,
       })}
       updatedAt={UPDATED_AT}
@@ -153,11 +153,18 @@ describe('AuctionPricePanel', () => {
     });
     expect(link).toHaveAttribute(
       'href',
-      'https://venda-imoveis.caixa.example/imovel?hdnimovel=1444400000001',
+      'https://venda-imoveis.caixa.gov.br/imovel?hdnimovel=1444400000001',
     );
     expect(link).toHaveAttribute('target', '_blank');
     expect(link.getAttribute('rel')).toContain('noopener');
     expect(link.getAttribute('rel')).toContain('noreferrer');
+  });
+
+  it("keeps the notice but drops the link when the address is not on Caixa's site", () => {
+    renderPanel({ detailsUrl: 'https://evil.example/x' });
+
+    expect(screen.getByText(/canais oficiais da Caixa/)).toBeVisible();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('keeps the notice but drops the link when Caixa has no usable address', () => {

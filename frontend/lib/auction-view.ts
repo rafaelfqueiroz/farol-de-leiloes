@@ -92,12 +92,37 @@ export function cardHeading(
   return { title, place: auction.propertyType && place ? null : place || null };
 }
 
-/** Whether a stored Caixa address is safe to put in an `href`: http(s) only, never `javascript:` (SC-20). */
+/**
+ * The normalised address when `url` is http(s) with no user name or password, else null: never
+ * `javascript:` and never a `user@host` address that reads as another host (SC-17: no unsanitised
+ * input in an `href`; SC-24: what Caixa published is untrusted). For an address in our own bucket.
+ */
 export function safeHttpUrl(url: string | null | undefined): string | null {
   if (!url) return null;
   try {
-    const { protocol } = new URL(url);
-    return protocol === 'https:' || protocol === 'http:' ? url : null;
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (parsed.username !== '' || parsed.password !== '') return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+/** Caixa's own site, the same origin the backend follows (`backend/src/common/caixa-site.ts`, SC-24). */
+export const CAIXA_ORIGIN = 'https://venda-imoveis.caixa.gov.br';
+
+/**
+ * The normalised address when `url` is on Caixa's own origin (https, host and port) with no user
+ * name or password, else null. The link to Caixa's listing goes only there (SC-24).
+ */
+export function caixaListingUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.origin !== CAIXA_ORIGIN) return null;
+    if (parsed.username !== '' || parsed.password !== '') return null;
+    return parsed.href;
   } catch {
     return null;
   }

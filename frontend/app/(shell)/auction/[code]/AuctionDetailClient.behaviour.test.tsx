@@ -310,12 +310,12 @@ describe('AuctionDetailClient payment, expenses and documents', () => {
   it('links to the Caixa page safely in a new tab, only when there is one', () => {
     const { unmount } = render(
       <AuctionDetailClient
-        auction={anAuction({ detailsUrl: 'https://caixa.example.test/imovel/1' })}
+        auction={anAuction({ detailsUrl: 'https://venda-imoveis.caixa.gov.br/imovel/1' })}
       />,
     );
 
     const link = screen.getByRole('link', { name: 'Ver detalhes completos no site da Caixa' });
-    expect(link).toHaveAttribute('href', 'https://caixa.example.test/imovel/1');
+    expect(link).toHaveAttribute('href', 'https://venda-imoveis.caixa.gov.br/imovel/1');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     unmount();
@@ -351,7 +351,7 @@ describe('AuctionDetailClient payment, expenses and documents', () => {
           auction={anAuction({
             imageUrl: 'https://img.example.test/a.jpg',
             matriculaUrl: 'https://docs.example.test/matricula.pdf',
-            detailsUrl: 'https://caixa.example.test/imovel/1',
+            detailsUrl: 'https://venda-imoveis.caixa.gov.br/imovel/1',
           })}
         />
       </main>,

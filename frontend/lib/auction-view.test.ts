@@ -12,6 +12,7 @@ import {
   propertyTitle,
   roundStatus,
   safeHttpUrl,
+  caixaListingUrl,
 } from './auction-view';
 
 describe('three-state fields (BR-004-15, BR-005-22)', () => {
@@ -131,6 +132,10 @@ describe('safeHttpUrl', () => {
     ['https://venda-imoveis.caixa.gov.br/x?a=1', 'https://venda-imoveis.caixa.gov.br/x?a=1'],
     ['http://example.com/doc.pdf', 'http://example.com/doc.pdf'],
     ['javascript:alert(1)', null],
+    ['https://venda-imoveis.caixa.gov.br@evil.example/', null],
+    ['https://user:pw@example.com/doc.pdf', null],
+    ['https:example.com', 'https://example.com/'],
+    ['https://example.com', 'https://example.com/'],
     ['data:text/html,<b>x</b>', null],
     ['not a url', null],
     ['', null],
@@ -138,6 +143,27 @@ describe('safeHttpUrl', () => {
     [undefined, null],
   ])('%s -> %s', (input, expected) => {
     expect(safeHttpUrl(input)).toBe(expected);
+  });
+});
+
+describe('caixaListingUrl', () => {
+  it.each([
+    [
+      'https://venda-imoveis.caixa.gov.br/sistema/detalhe-imovel.asp?hdnimovel=1',
+      'https://venda-imoveis.caixa.gov.br/sistema/detalhe-imovel.asp?hdnimovel=1',
+    ],
+    ['https://evil.example/x', null],
+    ['https://venda-imoveis.caixa.gov.br.evil.example/x', null],
+    ['https://venda-imoveis.caixa.gov.br@evil.example/', null],
+    ['https://user:pw@venda-imoveis.caixa.gov.br/x', null],
+    ['http://venda-imoveis.caixa.gov.br/x', null],
+    ['https://venda-imoveis.caixa.gov.br:8443/x', null],
+    ['javascript:alert(1)', null],
+    ['', null],
+    [null, null],
+    [undefined, null],
+  ])('%s -> %s', (input, expected) => {
+    expect(caixaListingUrl(input)).toBe(expected);
   });
 });
 
