@@ -865,7 +865,9 @@ describe('SearchView: the phone dialog works on a draft', () => {
   });
 });
 
-describe('SearchView: accessibility (TS-19)', () => {
+// axe walks the whole search page (cards, filter panel, dialogs) in jsdom: 5 to 6 s on a CI runner,
+// past the 5 s default. The time is given to the checks; nothing they assert is relaxed (TS-19).
+describe('SearchView: accessibility (TS-19)', { timeout: 30_000 }, () => {
   it.each(['light', 'dark'] as const)('has no violations with results (%s)', async (scheme) => {
     const { container } = await open('/search?state=RN&city=Natal&occupancy=UNOCCUPIED', scheme);
 
