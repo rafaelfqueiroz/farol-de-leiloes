@@ -27,8 +27,9 @@
 // and each write also requires the field to be absent, so a re-run, a run that died halfway or a
 // concurrent write changes nothing it should not. createIndexes with the same keys and options is
 // a no-op. The collection is named here, not reached through the schema (migration.ts), and the two
-// rules of the name are this file's own copy of saved-filters/domain/saved-filter-name.ts (a
-// migration keeps doing what it did when it was written; the spec holds the two equal).
+// key and trim rule of the name are this file's own copy of saved-filters/domain/saved-filter-name.ts
+// (a migration keeps doing what it did when it was written; that spec holds those two equal). The
+// suffix algorithm exists only here.
 import { Logger } from '@nestjs/common';
 import type { mongo } from 'mongoose';
 import type { Migration } from './migration.js';

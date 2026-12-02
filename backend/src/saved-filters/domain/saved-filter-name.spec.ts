@@ -1,14 +1,8 @@
 // SPEC-007 BR-007-09: how a saved filter's name is stored and compared; and that migration 0016's
-// own copy of the rule gives the same names (a migration never imports app code).
+// own copy of the key and trim rule stores the same names (a migration never imports app code).
 import { describe, expect, it } from 'vitest';
 import { planBackfill } from '../../migrations/0016-saved-filter-names.migration.js';
-import {
-  lowestFreeSlot,
-  MAX_SAVED_FILTER_NAME_LENGTH,
-  savedFilterNameKey,
-  storedSavedFilterName,
-  uniqueSavedFilterName,
-} from './saved-filter-name.js';
+import { lowestFreeSlot, savedFilterNameKey, storedSavedFilterName } from './saved-filter-name.js';
 
 describe('storedSavedFilterName', () => {
   it('stores the trimmed name and keys it trimmed and lower-cased in pt-BR', () => {
@@ -33,30 +27,6 @@ describe('storedSavedFilterName', () => {
   });
 });
 
-describe('uniqueSavedFilterName', () => {
-  it('keeps a free name, trimmed', () => {
-    expect(uniqueSavedFilterName(' Casas ', new Set())).toEqual({
-      name: 'Casas',
-      nameKey: 'casas',
-    });
-  });
-
-  it('suffixes " (2)", " (3)"... to the first free one', () => {
-    const taken = new Set(['casas', 'casas (2)']);
-
-    expect(uniqueSavedFilterName('Casas', taken).name).toBe('Casas (3)');
-  });
-
-  it('cuts the base so the suffixed name still fits', () => {
-    const long = 'x'.repeat(MAX_SAVED_FILTER_NAME_LENGTH);
-
-    const result = uniqueSavedFilterName(long, new Set([long]));
-
-    expect(result.name).toHaveLength(MAX_SAVED_FILTER_NAME_LENGTH);
-    expect(result.name.endsWith(' (2)')).toBe(true);
-  });
-});
-
 describe('lowestFreeSlot', () => {
   it('takes the lowest place nobody holds, within 1..max', () => {
     expect(lowestFreeSlot([], 3)).toBe(1);
@@ -74,18 +44,16 @@ describe('lowestFreeSlot', () => {
   });
 });
 
-describe('migration 0016 keeps the same rule', () => {
-  it('gives the names the app would give the same collisions', () => {
-    const names = ['Casas', 'casas ', 'CASAS'];
+describe('migration 0016 keeps the same key and trim rule', () => {
+  it('stores the trimmed name and the key the app stores, for names that do not collide', () => {
+    const names = ['  Natal Casas ', 'SÃO PAULO ÁREA', 'Recife  '];
     const plan = planBackfill(names.map((name, i) => ({ _id: i, name })));
-    const taken = new Set<string>();
-    const app = names.map((name) => {
-      const stored = uniqueSavedFilterName(name, taken);
-      taken.add(stored.nameKey);
-      return stored.name;
-    });
 
-    const migrated = names.map((name, i) => plan.find((s) => s._id === i)?.set.name ?? name.trim());
-    expect(migrated).toEqual(app);
+    names.forEach((name, i) => {
+      const app = storedSavedFilterName(name);
+      const step = plan.find((s) => s._id === i);
+      expect(step?.set.name ?? name.trim()).toBe(app.name);
+      expect(step?.set.nameKey).toBe(app.nameKey);
+    });
   });
 });
