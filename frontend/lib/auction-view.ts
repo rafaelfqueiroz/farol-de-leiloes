@@ -4,6 +4,7 @@
 // `active`; AR-24 keeps the clock out of the browser). `null` is "not known yet", `[]` is "Caixa
 // published none": they are shown differently and never merged (BR-004-15, BR-005-22).
 import type { AuctionRecord, AuctionRound } from '@/lib/auction';
+import Decimal from 'decimal.js';
 import { formatPercentTruncated } from '@/lib/money';
 
 /** The details page has not been collected yet: payment, expenses and occupancy are unknown. */
@@ -89,4 +90,52 @@ export function cardHeading(
   }
   const title = propertyTitle(auction);
   return { title, place: auction.propertyType && place ? null : place || null };
+}
+
+/**
+ * The normalised address when `url` is http(s) with no user name or password, else null: never
+ * `javascript:` and never a `user@host` address that reads as another host (SC-17: no unsanitised
+ * input in an `href`; SC-24: what Caixa published is untrusted). For an address in our own bucket.
+ */
+export function safeHttpUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (parsed.username !== '' || parsed.password !== '') return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+/** Caixa's own site, the same origin the backend follows (`backend/src/common/caixa-site.ts`, SC-24). */
+export const CAIXA_ORIGIN = 'https://venda-imoveis.caixa.gov.br';
+
+/**
+ * The normalised address when `url` is on Caixa's own origin (https, host and port) with no user
+ * name or password, else null. The link to Caixa's listing goes only there (SC-24).
+ */
+export function caixaListingUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.origin !== CAIXA_ORIGIN) return null;
+    if (parsed.username !== '' || parsed.password !== '') return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A discount worth a badge: the value as `formatDiscount` shows it (cut to one place) is above
+ * zero, so the badge never reads "0,0% de desconto" (BR-005-10). Unknown, zero and negative (above
+ * the appraisal) show none. Decimal arithmetic (AR-17).
+ */
+export function hasDiscount(auction: Pick<AuctionRecord, 'discountPercent'>): boolean {
+  return (
+    auction.discountPercent !== null &&
+    new Decimal(auction.discountPercent).toDecimalPlaces(1, Decimal.ROUND_DOWN).gt(0)
+  );
 }

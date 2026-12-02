@@ -10,7 +10,7 @@ export interface PlainTextProps {
 /**
  * DS-17 (SPEC-009 frames): free text a person typed, as a block that keeps its line breaks. It is a
  * React text node and nothing else, so markup in it is shown as characters and never interpreted
- * (BR-009-11, SC-20): no HTML, no Markdown, no links.
+ * (BR-009-11, SC-17, SC-24): no HTML, no Markdown, no links.
  */
 export default function PlainText({ text }: PlainTextProps) {
   return (

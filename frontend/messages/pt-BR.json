@@ -629,6 +629,52 @@
       "minimumBid": "Lance mínimo: {price}"
     }
   },
+  "auctionParts": {
+    "gallery": {
+      "label": "Fotos do imóvel",
+      "empty": "Fotos ainda não disponíveis",
+      "broken": "Não foi possível carregar esta foto",
+      "photoAlt": "Foto {position} de {total}: {title}",
+      "photoName": "Foto {position} de {total}",
+      "previous": "Foto anterior",
+      "next": "Próxima foto",
+      "counter": "{position} de {total}",
+      "more": "+{count}",
+      "showAll": "Ver todas as {total} fotos (+{count})",
+      "showFewer": "Menos fotos",
+      "less": "Menos"
+    },
+    "notYetAvailable": "Ainda não disponível",
+    "notPublished": {
+      "title": "Não informado",
+      "hint": "A Caixa não publicou esta informação."
+    },
+    "caixaText": {
+      "caption": "Texto publicado pela Caixa."
+    },
+    "document": {
+      "retrievedOn": "Copiado em <date></date>",
+      "open": "Abrir {name}"
+    },
+    "price": {
+      "label": "Preço e leilão",
+      "current": "Lance mínimo atual",
+      "list": "Preço da lista da Caixa",
+      "last": "Último lance mínimo",
+      "discount": "{percent} de desconto",
+      "appraisal": "Avaliação",
+      "modality": "Modalidade",
+      "currentRound": "Leilão atual",
+      "lastRound": "Último leilão",
+      "round": "{label} · <date></date>",
+      "roundOpenEnded": "{label} · sem data de encerramento",
+      "official": "O Farol dos Leilões não faz lances nem pagamentos. Lances e pagamentos são feitos só nos canais oficiais da Caixa.",
+      "caixaLink": "Ver este imóvel no site da Caixa",
+      "updatedAt": "Dados atualizados em <date></date>",
+      "lastCollected": "Últimos dados coletados em <date></date>"
+    },
+    "opensInNewTab": "(abre em nova aba)"
+  },
   "search": {
     "meta": {
       "title": "Buscar imóveis · Farol dos Leilões",

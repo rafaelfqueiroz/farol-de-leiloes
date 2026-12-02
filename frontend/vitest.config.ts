@@ -9,6 +9,8 @@ const dateTests = [
   'app/components/patterns/DateText.test.tsx',
   // BR-003-23, AR-24: the round date on a result card is Brasília time on any device.
   'app/components/AuctionCard.dates.test.tsx',
+  // BR-005-17, AR-24: the property page's price panel stamps Brasília time on any device.
+  'app/components/auction/AuctionPricePanel.dates.test.tsx',
   // BR-003-23: the maintenance notice reads the same on any device.
   'app/components/maintenance/MaintenanceBanner.dates.test.tsx',
 ];

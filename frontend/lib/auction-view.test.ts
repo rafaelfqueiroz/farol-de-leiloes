@@ -5,11 +5,14 @@ import {
   detailsPending,
   expenseState,
   forSale,
+  hasDiscount,
   formatDiscount,
   occupancyState,
   paymentState,
   propertyTitle,
   roundStatus,
+  safeHttpUrl,
+  caixaListingUrl,
 } from './auction-view';
 
 describe('three-state fields (BR-004-15, BR-005-22)', () => {
@@ -121,5 +124,58 @@ describe('cardHeading', () => {
       title: 'Imóvel 123',
       place: null,
     });
+  });
+});
+
+describe('safeHttpUrl', () => {
+  it.each([
+    ['https://venda-imoveis.caixa.gov.br/x?a=1', 'https://venda-imoveis.caixa.gov.br/x?a=1'],
+    ['http://example.com/doc.pdf', 'http://example.com/doc.pdf'],
+    ['javascript:alert(1)', null],
+    ['https://venda-imoveis.caixa.gov.br@evil.example/', null],
+    ['https://user:pw@example.com/doc.pdf', null],
+    ['https:example.com', 'https://example.com/'],
+    ['https://example.com', 'https://example.com/'],
+    ['data:text/html,<b>x</b>', null],
+    ['not a url', null],
+    ['', null],
+    [null, null],
+    [undefined, null],
+  ])('%s -> %s', (input, expected) => {
+    expect(safeHttpUrl(input)).toBe(expected);
+  });
+});
+
+describe('caixaListingUrl', () => {
+  it.each([
+    [
+      'https://venda-imoveis.caixa.gov.br/sistema/detalhe-imovel.asp?hdnimovel=1',
+      'https://venda-imoveis.caixa.gov.br/sistema/detalhe-imovel.asp?hdnimovel=1',
+    ],
+    ['https://evil.example/x', null],
+    ['https://venda-imoveis.caixa.gov.br.evil.example/x', null],
+    ['https://venda-imoveis.caixa.gov.br@evil.example/', null],
+    ['https://user:pw@venda-imoveis.caixa.gov.br/x', null],
+    ['http://venda-imoveis.caixa.gov.br/x', null],
+    ['https://venda-imoveis.caixa.gov.br:8443/x', null],
+    ['javascript:alert(1)', null],
+    ['', null],
+    [null, null],
+    [undefined, null],
+  ])('%s -> %s', (input, expected) => {
+    expect(caixaListingUrl(input)).toBe(expected);
+  });
+});
+
+describe('hasDiscount', () => {
+  it.each([
+    ['25.00', true],
+    ['0.10', true],
+    ['0.04', false],
+    ['0.00', false],
+    ['-5.00', false],
+    [null, false],
+  ])('%s -> %s', (discountPercent, expected) => {
+    expect(hasDiscount({ discountPercent })).toBe(expected);
   });
 });

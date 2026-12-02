@@ -33,7 +33,7 @@ import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import DownloadIcon from '@mui/icons-material/Download';
 import DescriptionIcon from '@mui/icons-material/Description';
 import { useFavorites } from '@/app/contexts/FavoritesContext';
-import { useAuctionLabels } from '@/app/components/AuctionCard';
+import { useAuctionLabels } from '@/app/components/auction/labels';
 import PageShell from '@/app/components/patterns/PageShell';
 import PageHeader from '@/app/components/patterns/PageHeader';
 import FigureDelta from '@/app/components/patterns/FigureDelta';
