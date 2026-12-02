@@ -6,8 +6,6 @@
 // value of the wrong type (an object, a number, an operator-shaped value) is dropped (SC-10). What
 // the search would refuse is refused when the saved filter goes through ListAuctionsQueryDto
 // again before it becomes a query, never here.
-import type { PaymentMethod } from '../auctions/domain/detail-data.js';
-import type { AuctionSort, OCCUPANCY_FILTERS } from '../auctions/domain/search.js';
 import { fromDecimal128OrNull, toDecimal128 } from '../common/money/decimal128.js';
 import type { Types } from 'mongoose';
 import type { Decimal } from '../common/money/money.js';
@@ -35,8 +33,8 @@ function asList(value: unknown): string[] | undefined {
 }
 
 /** A stored text as saved, else absent (SC-10, BR-007-10). */
-function asText<T extends string>(value: unknown): T | undefined {
-  return typeof value === 'string' ? (value as T) : undefined;
+function asText(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
 }
 
 /**
@@ -57,12 +55,12 @@ export function fromStoredFilterData(storedOrNone: StoredFilterData | undefined)
     neighborhood: asList(stored.neighborhood),
     propertyType: asList(stored.propertyType),
     modality: asList(stored.modality),
-    paymentMethods: asList(stored.paymentMethods) as PaymentMethod[] | undefined,
-    occupancy: asText<(typeof OCCUPANCY_FILTERS)[number]>(stored.occupancy),
+    paymentMethods: asList(stored.paymentMethods),
+    occupancy: asText(stored.occupancy),
     minPrice: money(stored.minPrice),
     maxPrice: money(stored.maxPrice),
     minDiscount: money(stored.minDiscount),
-    sort: asText<AuctionSort>(stored.sort),
+    sort: asText(stored.sort),
   };
   // Only what is there: a stored null or an absent path both mean "not given".
   return Object.fromEntries(
