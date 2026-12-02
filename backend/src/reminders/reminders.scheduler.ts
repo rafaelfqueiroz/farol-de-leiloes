@@ -100,9 +100,11 @@ export class RemindersScheduler implements OnModuleInit {
         return;
       }
 
-      // SC-09, BR-008-09: delivery is by e-mail to the account's own address, and only a confirmed
-      // one (an old SMS or WhatsApp row of an unconfirmed account is not mailed to an address nobody
-      // owns). The reminder is skipped and stays scheduled; only its id is logged (SC-15).
+      // BR-001-04, BR-008-09: an unconfirmed account receives no notifications other than account
+      // ones, and only confirmed addresses receive notifications: delivery is by e-mail to the
+      // account's own address, and only a confirmed one (an old SMS or WhatsApp row of an
+      // unconfirmed account is not mailed to an address nobody owns). The reminder is skipped and
+      // stays scheduled; only its id is logged (SC-15).
       if (user.emailVerified !== true) {
         this.logger.warn(`Reminder ${due._id} not sent: the account's e-mail is not confirmed`);
         return;

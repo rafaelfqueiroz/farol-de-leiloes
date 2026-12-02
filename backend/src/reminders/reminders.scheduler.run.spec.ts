@@ -328,7 +328,7 @@ describe('RemindersScheduler delivery', () => {
   });
 
   it.each([false, undefined])(
-    'SC-09, BR-008-09: nothing is sent to an e-mail the owner never confirmed (emailVerified %s); it stays scheduled and only its id is logged',
+    'BR-001-04, BR-008-09: nothing is sent to an e-mail the owner never confirmed (emailVerified %s); it stays scheduled and only its id is logged',
     async (emailVerified) => {
       const logger = spyOnLogger();
       const { usersService, remindersService, emailService, deliver } = build();
