@@ -16,6 +16,10 @@ export const dynamic = 'force-dynamic';
 
 // BR-005-23: whether a property is still for sale is decided by the server at the time of the
 // request, so the page is never served from a cache: `no-store` below makes it dynamic.
+// The request is no-store on every view (BR-005-23), so a hung backend must fail fast to error.tsx
+// rather than hold the render. Precedent: MAINTENANCE_TIMEOUT_MS in lib/maintenance-server.ts.
+export const AUCTION_FETCH_TIMEOUT_MS = 5_000;
+
 class AuctionUnavailableError extends Error {}
 
 /**
@@ -28,6 +32,7 @@ const loadAuction = cache(async (code: string): Promise<AuctionRecord | null> =>
   if (!isAuctionCode(code)) return null;
   const response = await backendFetch(`/auctions/${encodeURIComponent(code)}`, {
     cache: 'no-store',
+    signal: AbortSignal.timeout(AUCTION_FETCH_TIMEOUT_MS),
   });
   if (response.status === 404) return null;
   // the status only (SC-15): never the body

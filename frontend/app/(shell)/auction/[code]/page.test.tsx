@@ -73,6 +73,24 @@ describe('data', () => {
     expect(fetchMock.mock.calls[0]?.[1]).not.toHaveProperty('next');
   });
 
+  it('gives the request a timeout, so a hung backend fails fast instead of holding the render (BR-005-23)', async () => {
+    backendAnswers(200, anAuction());
+
+    await AuctionDetailPage(params(CODE));
+
+    expect(fetchMock.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('fails the render, not a 404, when the request times out; the metadata stays out of the search engines', async () => {
+    const timeout = () => new DOMException('The operation timed out.', 'TimeoutError');
+    fetchMock.mockRejectedValueOnce(timeout());
+    await expect(AuctionDetailPage(params(CODE))).rejects.toMatchObject({ name: 'TimeoutError' });
+    expect(env.notFound).not.toHaveBeenCalled();
+
+    fetchMock.mockRejectedValueOnce(timeout());
+    expect((await generateMetadata(params(CODE))).robots).toMatchObject({ index: false });
+  });
+
   it('is not found for a code that is not a Caixa number, without asking the API (SC-10)', async () => {
     for (const code of ['..', 'a/b', '12', '1'.repeat(21), '12345a']) {
       await expect(AuctionDetailPage(params(code))).rejects.toThrow('NEXT_NOT_FOUND');
