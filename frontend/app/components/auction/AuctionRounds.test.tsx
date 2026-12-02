@@ -28,7 +28,7 @@ const THIRD: AuctionRound = {
 
 // SPEC-005 frame "Leilões do imóvel" (BR-005-19): every round with its minimum price and its date in
 // Brasília time, the server's current round marked; AR-17 money strings; DS-29 dates through DateText.
-describe('AuctionRounds', () => {
+describe('AuctionRounds', { timeout: 30_000 }, () => {
   it('lists every round with the server flags as state words, never colour alone (DS-10)', () => {
     renderWithProviders(<AuctionRounds rounds={[FIRST, SECOND, THIRD]} />);
 

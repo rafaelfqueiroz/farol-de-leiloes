@@ -82,13 +82,13 @@ export const ROUTES: readonly AppRoute[] = [
     name: 'property page',
     path: `/auction/${BRASILIA_TEN_AM_AUCTION}`,
     as: 'public',
-    heading: 'Casa de referência E2E em Bairro 1, Rio de Janeiro/RJ',
+    heading: 'Casa em Bairro 1, Rio de Janeiro/RJ',
   },
   {
     name: 'property not found',
     path: '/auction/0000000000000',
     as: 'public',
-    heading: 'Imóvel indisponível',
+    heading: 'Imóvel não encontrado',
   },
   {
     name: 'not found',

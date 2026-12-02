@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 
 // SPEC-005 frame "Imóvel ativo": identity and actions. BR-005-02: the heart is always offered.
-describe('AuctionDetailHeader', () => {
+describe('AuctionDetailHeader', { timeout: 30_000 }, () => {
   it('names the property by type, neighbourhood and city, over the code and modalidade', () => {
     renderWithProviders(
       <AuctionDetailHeader

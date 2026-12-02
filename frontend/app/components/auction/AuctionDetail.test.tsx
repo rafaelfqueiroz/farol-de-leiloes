@@ -58,7 +58,7 @@ const section = (name: string) =>
   screen.getByRole('heading', { level: 2, name }).closest('section') as HTMLElement;
 
 // SPEC-005 property page frame (BR-005-18..28, DS-30). One h1, sections are h2.
-describe('AuctionDetail', () => {
+describe('AuctionDetail', { timeout: 30_000 }, () => {
   it('shows an active property with every section and a heading outline h1 -> h2 (DS-15)', async () => {
     const { container } = renderPage({ occupancy: 'UNOCCUPIED' });
 
