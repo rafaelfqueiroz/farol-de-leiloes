@@ -9,8 +9,6 @@ import {
   isMoneyString,
   isPositiveMoney,
   formatMoneyInput,
-  moneyFromSlider,
-  moneyToSlider,
   parseMoneyInput,
   sumMoney,
   parseMoneyPtBr,
@@ -129,13 +127,6 @@ describe('money strings at the form boundary', () => {
     expect(parseMoneyInput('10,555')).toBeNull();
     expect(parseMoneyInput('1.234,56')).toBeNull();
     expect(parseMoneyInput('dez')).toBeNull();
-  });
-
-  it('moves between slider positions and money strings', () => {
-    expect(moneyFromSlider(0)).toBe('0.00');
-    expect(moneyFromSlider(1_250_000)).toBe('1250000.00');
-    expect(moneyToSlider('1250000.00')).toBe(1_250_000);
-    expect(moneyToSlider('50000.5')).toBe(50_000);
   });
 });
 

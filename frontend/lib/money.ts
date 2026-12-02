@@ -120,20 +120,6 @@ export function formatMoneyInput(value: string): string {
   return groupPtBr(decimal.isInteger() ? decimal.toFixed(0) : decimal.toFixed(2));
 }
 
-// A <Slider> holds a JS number for its thumbs; that is its API, not a money amount. These two
-// functions are the only crossing between the slider and money strings (AR-17): the number lives
-// in component state while the thumb moves, and leaves it as a string at the API boundary.
-
-/** Slider thumb position (whole reais) -> the API's money string. */
-export function moneyFromSlider(value: number): string {
-  return new D(value).toFixed(2);
-}
-
-/** The API's money string -> a slider thumb position (whole reais). */
-export function moneyToSlider(value: string): number {
-  return new D(value).toDecimalPlaces(0, Decimal.ROUND_HALF_EVEN).toNumber();
-}
-
 /**
  * How far below the appraisal the minimum bid is, in percent ((appraisal - minimum) / appraisal).
  * Null when either amount is missing or the appraisal is not positive. Decimal arithmetic (AR-17).
