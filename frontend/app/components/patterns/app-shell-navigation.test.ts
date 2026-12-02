@@ -41,7 +41,11 @@ describe('app-shell navigation config', () => {
   });
 
   it.each([
-    ['free', ['search', 'account'], ['search', 'profile', 'subscription', 'privacy', 'support']],
+    [
+      'free',
+      ['search', 'account'],
+      ['search', 'favorites', 'profile', 'subscription', 'privacy', 'support'],
+    ],
     [
       'standard',
       ['search', 'tracking', 'account'],
@@ -72,6 +76,7 @@ describe('app-shell navigation config', () => {
     expect(ids('free', true)).toEqual(['search', 'account', 'admin']);
     expect(itemIds('admin', true)).toEqual([
       'search',
+      'favorites',
       'profile',
       'subscription',
       'privacy',
@@ -127,8 +132,9 @@ describe('app-shell navigation config', () => {
 
   it.each([
     ['/search', '', 'search'],
-    ['/search', 'view=favorites', 'favorites'],
-    ['/search', 'state=RN&view=favorites', 'favorites'],
+    ['/favorites', '', 'favorites'],
+    // a retired address: /search?view=favorites is redirected, and the page is the search
+    ['/search', 'view=favorites', 'search'],
     ['/search', 'view=other', 'search'],
     ['/auction/1444419920935', '', 'search'],
     ['/reminders', '', 'reminders'],
@@ -155,11 +161,18 @@ describe('app-shell navigation config', () => {
     ).toBe(expected);
   });
 
-  it('does not mark a destination the role cannot see', () => {
-    // a free user on /search?view=favorites sees the search view (the page checks the role too)
-    expect(currentItemId(visibleGroups(as('free')), '/search', query('view=favorites'))).toBe(
-      'search',
-    );
+  it('does not mark a destination the account cannot see', () => {
+    // an account that is not an office member has no Plano do escritório to be current on
+    expect(currentItemId(visibleGroups(as('free')), '/office/plan', query())).toBeNull();
+  });
+
+  it('SPEC-005: Favoritos is for any signed-in plan, with no tier gate, and points at /favorites', () => {
+    const item = visibleGroups(as('free'))
+      .flatMap((group) => group.items)
+      .find((i) => i.id === 'favorites');
+    expect(item?.href).toBe('/favorites');
+    expect(item?.count).toBe('favorites');
+    expect(currentItemId(visibleGroups(as('free')), '/favorites', query())).toBe('favorites');
   });
 
   it.each([

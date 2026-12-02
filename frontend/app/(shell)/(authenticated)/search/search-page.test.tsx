@@ -5,13 +5,12 @@ import messages from '@/messages/pt-BR.json';
 import { renderWithProviders as render } from '@/test/render';
 import SearchPage from './page';
 
-// #42: the search page follows the URL — view, filters, page and results — on every change, not
+// #42: the search page follows the URL — filters, page and results — on every change, not
 // only on mount. The router, the auth context and the heavy children are stand-ins (TS-03: no
 // port to fake); what is asserted is what the page does with the URL.
 const env = vi.hoisted(() => ({
   search: '',
   push: vi.fn(),
-  role: 'standard',
 }));
 
 vi.mock('@/lib/report-client-error', () => ({ reportClientError: vi.fn() }));
@@ -19,7 +18,6 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(env.search),
   useRouter: () => ({ push: env.push }),
 }));
-vi.mock('@/app/contexts/AuthContext', () => ({ useAuth: () => ({ role: env.role }) }));
 vi.mock('@/app/contexts/SavedFiltersContext', () => ({
   SavedFiltersProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -60,6 +58,7 @@ vi.mock('@/app/components/AuctionList', () => ({
     </div>
   ),
 }));
+// kept to prove that `?view=favorites` no longer renders the favourites on /search (it has its own page)
 vi.mock('@/app/components/FavoritesView', () => ({
   default: () => <p>Lista de favoritos</p>,
 }));
@@ -73,7 +72,6 @@ let pending: Pending[] = [];
 
 beforeEach(() => {
   env.search = '';
-  env.role = 'standard';
   env.push.mockReset();
   pending = [];
   vi.stubGlobal('scrollTo', vi.fn());
@@ -115,15 +113,21 @@ function navigate(rerender: (ui: React.ReactElement) => void, search: string) {
 }
 
 describe('search page — URL-driven state', () => {
-  it('switches from favourites to a filtered search on Back', async () => {
+  it('SPEC-005: a retired /search?view=favorites is only the search page, with no favourites', () => {
     env.search = 'view=favorites';
-    const { rerender } = render(<SearchPage />);
-    expect(screen.getByText('Lista de favoritos')).toBeInTheDocument();
+    render(<SearchPage />);
+
+    expect(screen.queryByText('Lista de favoritos')).not.toBeInTheDocument();
+    expect(screen.getByTestId('form')).toBeInTheDocument();
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('runs the filtered search a Back navigation lands on', async () => {
+    env.search = '';
+    const { rerender } = render(<SearchPage />);
 
     navigate(rerender, 'state=SP&page=2');
 
-    expect(screen.queryByText('Lista de favoritos')).not.toBeInTheDocument();
     expect(form()).toBe(JSON.stringify({ state: 'SP' }));
     expect(pending).toHaveLength(1);
     // AR-35: page 2 of 10 per page
@@ -141,9 +145,6 @@ describe('search page — URL-driven state', () => {
     await answer(0, 7);
     expect(screen.getByTestId('results')).toBeInTheDocument();
 
-    navigate(rerender, 'view=favorites');
-    expect(screen.getByText('Lista de favoritos')).toBeInTheDocument();
-
     navigate(rerender, '');
     expect(screen.queryByTestId('results')).not.toBeInTheDocument();
     expect(form()).toBe('{}');
@@ -156,15 +157,6 @@ describe('search page — URL-driven state', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Busca de imóveis' })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.queryByRole('main')).not.toBeInTheDocument();
-  });
-
-  it('shows the search view to a role without favourites', () => {
-    env.role = 'free';
-    env.search = 'view=favorites';
-    render(<SearchPage />);
-
-    expect(screen.queryByText('Lista de favoritos')).not.toBeInTheDocument();
-    expect(screen.getByTestId('form')).toBeInTheDocument();
   });
 
   it('keeps only the latest search when an older response arrives late', async () => {

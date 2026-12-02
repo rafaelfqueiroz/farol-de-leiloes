@@ -126,6 +126,7 @@ The session token lives only in an `httpOnly`, `SameSite=Lax`, `Path=/` cookie t
 
 ### Public search (SPEC-005, issue #5)
 
+- `/favorites` (`app/(shell)/(authenticated)/favorites/page.tsx`): the existing `FavoritesView` on its own signed-in page, any plan tier; `/search?view=favorites` redirects to it permanently (`next.config.ts`), and `robots.txt` disallows it.
 - BFF routes added: `GET /api/auctions/options/cities`, `GET /api/auctions/options/property-types`, `GET /api/auctions/neighborhoods`, `GET /api/auctions/last-update` and `GET /api/auctions/[code]/matricula-link` (signed-in only, `no-store`). `GET /api/search` forwards every SPEC-005 filter, the sort and the page, with repeated keys for the list filters. `GET /api/auctions/[code]` answers 404 for a code that is not 6 to 20 digits without calling the backend. The neighborhoods lookup in `app/components/SearchFilters.tsx` is still a direct browser call today; it changes in the `/search` PR.
 
 ### Privacy and data rights (SPEC-010, issue #10 frames)
