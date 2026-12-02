@@ -1,5 +1,5 @@
 import { screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AuctionRound } from '@/lib/auction';
 import { axe, renderWithProviders } from '@/test/render';
 import AuctionRounds from './AuctionRounds';
@@ -60,6 +60,32 @@ describe('AuctionRounds', { timeout: 30_000 }, () => {
 
     expect(screen.getByRole('heading', { level: 2, name: 'Leilões' })).toBeVisible();
     expect(screen.getByText('Ainda não disponível')).toBeVisible();
+    expect(screen.queryByRole('table', { hidden: true })).not.toBeInTheDocument();
+  });
+
+  it('keeps two rounds that share a label as two rows, with no duplicate-key warning', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      renderWithProviders(
+        <AuctionRounds rounds={[SECOND, { ...SECOND, minimumPrice: '90000.00' }]} />,
+      );
+
+      const table = screen.getByRole('table', { hidden: true });
+      // header + two rounds
+      expect(within(table).getAllByRole('row', { hidden: true })).toHaveLength(3);
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  // BR-005-22: the API sends `null` for unknown, never `[]`; if it ever did, an empty list is
+  // Caixa's "Não informado" (AuctionDetail), not a table with headers and no rows.
+  it('says "Não informado" for an empty list, with no table (BR-005-22)', () => {
+    renderWithProviders(<AuctionRounds rounds={[]} />);
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Leilões' })).toBeVisible();
+    expect(screen.getByText('Não informado')).toBeVisible();
     expect(screen.queryByRole('table', { hidden: true })).not.toBeInTheDocument();
   });
 

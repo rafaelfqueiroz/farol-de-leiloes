@@ -5,6 +5,7 @@ import Typography from '@mui/material/Typography';
 import { useTranslations } from 'next-intl';
 import type { AuctionRound } from '@/lib/auction';
 import { roundStatus, type RoundStatus } from '@/lib/auction-view';
+import CaixaText from './CaixaText';
 import DetailSection from './DetailSection';
 import NotYetAvailable from './NotYetAvailable';
 import DataTable, { type DataColumn } from '../patterns/DataTable';
@@ -13,7 +14,7 @@ import Money from '../patterns/Money';
 import StatusBadge, { type Status } from '../patterns/StatusBadge';
 
 export interface AuctionRoundsProps {
-  /** null = no round known yet (BR-005-22); the API never sends an empty list. */
+  /** null = no round known yet (BR-005-22); the API never sends an empty list (if it did: "Não informado"). */
   rounds: readonly AuctionRound[] | null;
 }
 
@@ -41,6 +42,18 @@ export default function AuctionRounds({ rounds }: AuctionRoundsProps) {
       </DetailSection>
     );
   }
+
+  // BR-005-22: an empty list is "published none", not an empty table.
+  if (rounds.length === 0) {
+    return (
+      <DetailSection title={t('title')}>
+        <CaixaText text={null} />
+      </DetailSection>
+    );
+  }
+
+  // The DTO does not promise unique labels: the position keeps two equal ones apart.
+  const keys = new Map(rounds.map((round, index) => [round, `${index}:${round.label}`]));
 
   const status = (round: AuctionRound) => (
     <StatusBadge status={STATUS[roundStatus(round)]} label={t(`status.${roundStatus(round)}`)} />
@@ -72,7 +85,7 @@ export default function AuctionRounds({ rounds }: AuctionRoundsProps) {
         caption={t('caption')}
         columns={columns}
         rows={rounds}
-        rowKey={(round) => round.label}
+        rowKey={(round) => keys.get(round) ?? round.label}
         cardLabel={(round) => round.label}
         renderCard={(round) => (
           <>
