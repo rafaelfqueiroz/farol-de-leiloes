@@ -7,6 +7,7 @@
 #   ssh <server> bash -s -- prepare        < deploy/release.sh   # prints the SHA to roll back to
 #   ssh <server> bash -s -- deploy <sha>   < deploy/release.sh
 #   ssh <server> bash -s -- rollback <sha> < deploy/release.sh
+#   ssh <server> bash -s -- prune <sha> <previous> < deploy/release.sh
 #
 # prepare   Empties /srv/farol/.incoming, where the workflow then copies this commit's
 #           compose.production.yml and Caddyfile, and into .incoming/env the env files it rendered
@@ -19,10 +20,18 @@
 #           else, because the migration reads them too. Then pulls, runs the gated migration
 #           (DV-34), replaces the single backend, starts frontend and Caddy, reloads Caddy and
 #           waits for the backend's Docker health check (AR-48). Writes the SHA to
-#           /srv/farol/.release, and the files to /srv/farol/.released, only on success.
+#           /srv/farol/.release, and the files to /srv/farol/.released, only on success. It does not
+#           remove old images: that is `prune`, a separate workflow step, so a slow or dropped
+#           cleanup can never be taken for a failed deploy and roll back a healthy release.
 # rollback  Restores the files, env files included, from /srv/farol/.previous and redeploys the
 #           given (previous) SHA without migrations: they are forward-only and expand/contract
 #           (AR-28, DV-33).
+# prune     Removes the app's older images (best effort, see prune_old_images): only <sha>, the
+#           release that runs, and <previous> (optional: the SHA the job recorded as running before
+#           the deploy, the rollback target; empty on the first deploy) stay on the disk. The
+#           workflow runs it after the external health check passed, never after a failure or a
+#           rollback. A rollback always runs `dc pull` from GHCR, so keeping <previous> only makes
+#           that pull fast; it is not what makes a rollback possible.
 #
 # The files form two sets, each backed up and restored whole: the compose file and Caddyfile, and
 # the three env files. A server whose last release predates ADR-004 has no env set yet: its first
@@ -35,7 +44,8 @@
 # reload re-reads the Caddyfile, not the container's environment.
 #
 # Exit codes: 0 done; 1 failed before the backend was touched, so the running version is
-# untouched and there is nothing to roll back; 2 failed after the backend was replaced.
+# untouched and there is nothing to roll back (also a usage error); 2 failed after the backend was
+# replaced. `prune` exits 0 whatever the cleanup does (a usage error aside, which is 1).
 #
 # Secrets reach the server only as the env files the workflow copies over SSH, never on a command
 # line. They are kept in directories of mode 700, in files of mode 600 owned by `deploy`, and
@@ -56,6 +66,7 @@ readonly HEALTH_WAIT_SECONDS=300
 
 log() { printf '==> %s\n' "$*" >&2; }
 error() { printf '::error::%s\n' "$*" >&2; }
+warn() { printf '::warning::%s\n' "$*" >&2; }
 
 is_sha() { [[ "$1" =~ ^[0-9a-f]{40}$ ]]; }
 
@@ -256,6 +267,50 @@ back_up_set() {
   fi
 }
 
+# prune_old_images <new sha> <previous sha or empty>: removes every local image of the app's
+# frontend and backend repositories whose tag is neither of the two SHAs, so the disk does not fill
+# with one pair of images per deploy. Run by `prune` only, after a successful deploy and its health
+# check, never by prepare, deploy or rollback. Best effort: the release is already live and a
+# cleanup problem must not turn it into a failed deploy, so every failure here is a warning.
+#
+# The repositories come from the compose file for the new SHA (the images that carry it), not from
+# a constant, so a renamed image is followed. Images go one by one by exact repository:tag, never
+# `docker image prune -a`, so Caddy and anything else on the host stay. An image a container still
+# uses is refused by docker and left. A rollback always runs `dc pull` from GHCR, which holds every
+# SHA, so the kept previous image only makes that pull fast; removing it does not block a rollback.
+# The final prune takes dangling layers only (no tag at all).
+prune_old_images() {
+  local new="$1" previous="$2" image repo ref tag
+  local images repos=() keep=("$new")
+  if is_sha "$previous"; then
+    keep+=("$previous")
+  fi
+  images="$(dc config --images)" || {
+    warn "Image cleanup skipped: docker compose config failed"
+    return 0
+  }
+  while IFS= read -r image; do
+    if [[ "$image" == *":$new" ]]; then
+      repos+=("${image%":$new"}")
+    fi
+  done <<<"$images"
+  if ((${#repos[@]} == 0)); then
+    warn "Image cleanup skipped: no image for $new in the compose file"
+    return 0
+  fi
+  log "Removing the app's images other than ${keep[*]}"
+  for repo in $(printf '%s\n' "${repos[@]}" | sort -u); do
+    while IFS= read -r ref; do
+      tag="${ref##*:}"
+      if [[ -z "$tag" || "$tag" == "<none>" || " ${keep[*]} " == *" $tag "* ]]; then
+        continue
+      fi
+      docker image rm "$ref" >/dev/null || warn "Could not remove image $ref"
+    done < <(docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' || true)
+  done
+  docker image prune -f >/dev/null || warn "Could not prune dangling image layers"
+}
+
 prepare() {
   install -d -m 700 "$INCOMING_DIR"
   chmod 700 "$INCOMING_DIR"
@@ -301,6 +356,14 @@ deploy() {
   log "Released $sha"
 }
 
+# prune <new sha> [<previous sha>]: always returns 0 (a cleanup is never a failure). `dc config`
+# needs RELEASE_SHA to interpolate the compose file.
+prune() {
+  export RELEASE_SHA="$1"
+  prune_old_images "$1" "${2:-}" || warn "Image cleanup failed; the release is live"
+  return 0
+}
+
 # Puts back the files of the running version, env files included, after a failure before the
 # backend was touched. Its containers never read the new ones, so none needs recreating.
 restore_files() {
@@ -325,7 +388,7 @@ rollback() {
 }
 
 main() {
-  local command="${1:-}" sha="${2:-}"
+  local command="${1:-}" sha="${2:-}" previous="${3:-}"
   cd "$APP_DIR"
   case "$command" in
     prepare)
@@ -338,8 +401,15 @@ main() {
       fi
       "$command" "$sha"
       ;;
+    prune)
+      if ! is_sha "$sha"; then
+        error "Usage: release.sh prune <full 40-character commit SHA> [<previous SHA>]"
+        return 1
+      fi
+      prune "$sha" "$previous"
+      ;;
     *)
-      error "Usage: release.sh prepare | deploy <sha> | rollback <sha>"
+      error "Usage: release.sh prepare | deploy <sha> | rollback <sha> | prune <sha> [<previous>]"
       return 1
       ;;
   esac

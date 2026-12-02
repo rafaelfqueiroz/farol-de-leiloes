@@ -61,6 +61,7 @@
 4. **Replace the backend, one instance only:** `dc stop backend && dc up -d backend`. Then `dc up -d frontend caddy` (a no-op when unchanged).
 5. **Check health (AR-48):** wait for the container to leave `starting` (`dc ps`), then `curl -s -o /dev/null -w '%{http_code}\n' https://<api-domain>/api/health`. 200 is `ok` or `degraded` (the API is serving, see [health-check.md](health-check.md)); 503 is `down`. Also open the site and a property page.
 6. **Record the release** once it is healthy, so the deploy job knows what runs: `echo "$RELEASE_SHA" > .release`.
+   Then remove the older images as in [Old images on the server](#old-images-on-the-server), keeping this release and the previous one (the SHA you noted in step 1).
 7. **Roll back if it fails** (below).
 
 ### The deploy job (`deploy.yml`)
@@ -73,7 +74,45 @@ Once [turned on](#turn-on-the-deploy-job), every push to `main` deploys itself a
 4. **Pull, then migrate (DV-34).** A failed pull or migration stops the job with the running version untouched and the previous files, env files included, put back; nothing is rolled back because nothing changed.
 5. **Replace the backend (one instance), recreate any container whose env file changed (Caddy included: a reload does not re-read its environment), start frontend and Caddy, reload Caddy's configuration,** and wait up to 5 minutes for the backend's Docker health check. Once it is healthy, the SHA is written to `/srv/farol/.release` and the files to `/srv/farol/.released/`.
 6. **Health check from the runner (AR-48):** `GET <NEXT_PUBLIC_AUCTIONS_API_URL>/api/health` and the site must answer 200, retried for about 2 minutes ([`deploy/check-health.sh`](../../deploy/check-health.sh)).
-7. **Roll back on failure after step 5** (or a dropped connection during it): the job restores the previous files and env files, redeploys the previous SHA without migrations (AR-28), checks health again, and **fails** with an error naming both SHAs. On the first deploy there is no previous SHA: the job fails and the site may be down; fix the cause and run the job again.
+7. **Remove old images (best effort):** only after step 6 passed, a separate step runs `release.sh prune <this SHA> <the SHA recorded in step 2>` with its own 10-minute timeout and `continue-on-error`, so a slow cleanup, a killed step or a dropped connection shows as a warning, never fails the job and never triggers step 8 ([below](#old-images-on-the-server)).
+8. **Roll back on failure after step 5** (or a dropped connection during it): the job restores the previous files and env files, redeploys the previous SHA without migrations (AR-28), checks health again, and **fails** with an error naming both SHAs. On the first deploy there is no previous SHA: the job fails and the site may be down; fix the cause and run the job again.
+
+### Old images on the server
+
+Every deploy pulls a new pair of images tagged by commit SHA, and each old one keeps its tag, so they pile up (111 images, about 79 GB, filled the disk to 88% on 2026-12-01). After a **successful** deploy and its external health check (never after `prepare`, a rollback or a failed deploy), the job's "Remove old images" step runs `release.sh prune`, which removes every local image of `farol-de-leiloes-frontend` and `farol-de-leiloes-backend` except two: the new release's and the previous one's (the SHA the job recorded as running before the deploy in its "Record the running release" step, the one a rollback goes to; on the first deploy there is none). The repositories are read from `compose.production.yml`, images are removed one by one by exact `repository:tag` (Caddy and any other image stay), and dangling layers are pruned. The step is separate from the deploy step on purpose: a cleanup problem (a slow `docker image rm`, a dropped SSH connection) only logs a `::warning::` or a failed, ignored step, and cannot make the job roll back a healthy release or delay the health check. A rollback always runs `dc pull` from GHCR, which holds every SHA: keeping the previous image only makes that pull fast, and removing it does not stop a rollback.
+
+If the disk fills anyway, check `docker system df` and `df -h /`, then clean by hand, keeping the running release and the previous one. Take the running SHA from `cat /srv/farol/.release` and the previous one from the last successful deploy run's log: the "Record the running release" step prints `Running release: <sha>` (before that run's deploy). If unsure, keep only the running one: a rollback then pulls the previous image from GHCR again.
+
+The simplest way is the script itself, from a checkout of the repository, through SSH as `deploy`, with both values validated by the script (a SHA that is not 40 lowercase hex characters is ignored, and the new one is refused):
+
+```
+ssh deploy@<server> bash -s -- prune <running full SHA> <previous full SHA> < deploy/release.sh
+```
+
+By hand on the server, as `deploy`: the first command validates both values and lists what would go (on a bad value it prints an error and no list), the second removes it. Set `keep_previous` to the same value as `keep_new` when there is no previous one:
+
+```
+cd /srv/farol
+keep_new="<running full SHA>"
+keep_previous="<previous full SHA>"
+candidates() {
+  local v
+  for v in "$keep_new" "$keep_previous"; do
+    [[ "$v" =~ ^[0-9a-f]{40}$ ]] || { echo "not a full SHA: $v" >&2; return 1; }
+  done
+  docker image ls --format '{{.Repository}}:{{.Tag}}' \
+    | grep -E '^ghcr\.io/rafaelfqueiroz/farol-de-leiloes-(frontend|backend):' \
+    | grep -v -e ":$keep_new\$" -e ":$keep_previous\$" -e ':<none>$'
+}
+candidates                                 # 1. read this list: nothing else may be in it
+```
+
+```
+candidates | xargs -r -n1 docker image rm  # 2. then remove
+docker image prune -f
+```
+
+Never use `docker image prune -a` or `docker system prune -a` here: they remove every image no container uses, the previous release's included, so a rollback would be slower and depend on GHCR being reachable.
 
 Runs never overlap: a run waits for the one in progress, and a newer push replaces a run that is still waiting. After a failed run, write down what failed and open an issue, as for a manual rollback. To redeploy a SHA, re-run its `deploy.yml` run (a re-run reads the environment's current secrets and variables); to deploy an older SHA on purpose, follow [Roll back](#roll-back-dv-33) by hand.
 
