@@ -25,7 +25,7 @@ const PAGE_SIZE = 20;
 export default function FavoritesView() {
   const t = useTranslations('favorites');
   const tLoadFailed = useTranslations('loadFailed.favorites');
-  const { favoriteCodes, loading: favoritesLoading, toggleFavorite } = useFavorites();
+  const { favoriteCodes, loading: favoritesLoading, removeFavorite } = useFavorites();
   const { isAuthenticated, loading: authLoading } = useAuth();
   const router = useRouter();
   const apiErrorMessage = useApiErrorMessage();
@@ -136,7 +136,7 @@ export default function FavoritesView() {
       key={auction.code}
       auction={auction}
       isFavorite={true}
-      onToggleFavorite={() => toggleFavorite(auction)}
+      onToggleFavorite={() => removeFavorite(auction.code)}
     />
   );
 
