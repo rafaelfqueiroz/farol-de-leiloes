@@ -2,7 +2,7 @@
 // fixed table: only the cities, neighborhoods and property types of ACTIVE auctions are offered, and
 // cities depend on the state and neighborhoods on the cities. A lookup is cached per address for as
 // long as the page lives, so the desktop column and the phone dialog share one call.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { readApiError } from '@/lib/api-error';
 import { changeSearch, withoutFilter, type FilterKey, type SearchState } from '@/lib/search-query';
 
@@ -147,4 +147,26 @@ export async function withoutFilterWithNeighborhoods(
         )
       : undefined;
   return withoutFilter(search, key, value, list);
+}
+
+/**
+ * BR-005-09: a neighborhood check is awaited, and the person may change another filter meanwhile.
+ * The result is computed on the latest value (`latest`, a reader from `useLatest`) and, when that moved while the check ran, computed again on the new one: the lookups are
+ * cached, so both changes survive instead of the older state overwriting the newer.
+ */
+export async function onLatest<T>(latest: () => T, compute: (base: T) => Promise<T>): Promise<T> {
+  for (;;) {
+    const base = latest();
+    const next = await compute(base);
+    if (latest() === base) return next;
+  }
+}
+
+/** A reader of the newest `value` (updated after every render), for work that outlives a render. */
+export function useLatest<T>(value: T): () => T {
+  const ref = useRef(value);
+  useEffect(() => {
+    ref.current = value;
+  });
+  return useCallback(() => ref.current, []);
 }

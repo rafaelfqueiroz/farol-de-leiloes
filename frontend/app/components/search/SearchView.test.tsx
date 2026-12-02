@@ -374,6 +374,38 @@ describe('SearchView: cities and neighborhoods depend on their parent (BR-005-08
     expect(urls).toContain('/api/auctions/neighborhoods?state=RN&city=Natal');
   });
 
+  it('keeps a change made while a neighborhood check is pending (BR-005-09)', async () => {
+    const user = userEvent.setup();
+    await open('/search?state=RN&city=Natal&city=Parnamirim&neighborhood=Candel%C3%A1ria');
+    // the check for the cities left (Natal alone) is held until the test lets it go
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const lookup = vi.mocked(fetch);
+    const real = lookup.getMockImplementation() as typeof fetch;
+    lookup.mockImplementation(async (url, init) => {
+      if (String(url) === '/api/auctions/neighborhoods?state=RN&city=Natal') await held;
+      return real(url, init);
+    });
+    const column = within(panel());
+
+    await user.click(column.getByLabelText('Cidades'));
+    await user.click(await screen.findByRole('option', { name: 'Parnamirim' }));
+    await user.keyboard('{Escape}');
+    await user.click(column.getByRole('checkbox', { name: 'Venda Online' }));
+    await waitFor(() => expect(env.pushed.at(-1)).toContain('modality='));
+    release();
+
+    await waitFor(() => {
+      const last = env.pushed.at(-1) ?? '';
+      expect(last).toContain('modality=');
+      expect(last).not.toContain('Parnamirim');
+      expect(last).toContain('city=Natal');
+      expect(last).toContain('neighborhood=Candel%C3%A1ria');
+    });
+  });
+
   it('drops the neighborhoods it cannot check', async () => {
     const user = userEvent.setup();
     await open('/search?state=RN&city=Natal&city=Parnamirim&neighborhood=Ponta+Negra');

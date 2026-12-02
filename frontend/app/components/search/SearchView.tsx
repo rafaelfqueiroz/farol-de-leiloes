@@ -49,7 +49,12 @@ import SavedFiltersPicker from './SavedFiltersPicker';
 import SearchFilterFields from './SearchFilterFields';
 import SearchResultsSkeleton, { resultsGridSx } from './SearchResultsSkeleton';
 import { searchFromFilterData } from './saved-filter-search';
-import { createOptionsLookup, withoutFilterWithNeighborhoods } from './search-options';
+import {
+  createOptionsLookup,
+  onLatest,
+  useLatest,
+  withoutFilterWithNeighborhoods,
+} from './search-options';
 
 export interface SearchViewProps {
   /** When the last daily update finished (an ISO instant), or null before the first one. */
@@ -85,6 +90,9 @@ function SearchPage({ updatedAt }: SearchViewProps) {
 
   const lookup = useMemo(() => createOptionsLookup(), []);
   const search = useMemo(() => parseSearchParams(searchParams), [searchParams]);
+  // BR-005-09: what a change that waited for a neighborhood check is applied to: the search as it
+  // is when the check ends, not as it was when the person asked
+  const latestSearch = useLatest(search);
   const apiQuery = toApiQuery(search);
   const applied = countApplied(search);
 
@@ -132,7 +140,8 @@ function SearchPage({ updatedAt }: SearchViewProps) {
   };
   // `next` is complete (a change already made on `search` or on a draft): only the page is left
   // to decide, and the neighborhoods it carries are the ones already checked.
-  const apply = (next: SearchState) => navigate(changeSearch(search, next, next.neighborhood));
+  const apply = (next: SearchState) =>
+    navigate(changeSearch(latestSearch(), next, next.neighborhood));
 
   // --- the phone dialog: how many properties would the draft find ---
   const [draft, setDraft] = useState<SearchState | null>(null);
@@ -173,12 +182,15 @@ function SearchPage({ updatedAt }: SearchViewProps) {
 
   // --- the applied filters, as chips ---
   const chips: AppliedFilter[] = [];
+  const removeFilter = (filterKey: FilterKey, value?: string) =>
+    void onLatest(latestSearch, (base) =>
+      withoutFilterWithNeighborhoods(lookup, base, filterKey, value),
+    ).then(apply);
   const chip = (id: string, label: string, filterKey: FilterKey, value?: string) =>
     chips.push({
       id,
       label,
-      onRemove: () =>
-        void withoutFilterWithNeighborhoods(lookup, search, filterKey, value).then(apply),
+      onRemove: () => removeFilter(filterKey, value),
     });
   if (search.state !== null) chip('state', t('chips.state', { value: search.state }), 'state');
   for (const city of search.city)

@@ -24,6 +24,8 @@ import {
   changeWithNeighborhoods,
   citiesRequest,
   neighborhoodsRequest,
+  onLatest,
+  useLatest,
   propertyTypesRequest,
   useOptions,
   type OptionsLookup,
@@ -104,8 +106,10 @@ export default function SearchFilterFields({
   );
   const propertyTypes = useOptions(lookup, propertyTypesRequest(value.state, value.city));
 
+  const latest = useLatest(value);
   const change = (partial: Partial<SearchState>) => {
-    void changeWithNeighborhoods(lookup, value, partial).then(onChange);
+    // BR-005-09: the change is made again on the newest value if another one landed meanwhile
+    void onLatest(latest, (base) => changeWithNeighborhoods(lookup, base, partial)).then(onChange);
   };
   const optionsFailed = cities.failed || neighborhoods.failed || propertyTypes.failed;
   const typeOptions = withChosen(propertyTypes.options, value.propertyType);
