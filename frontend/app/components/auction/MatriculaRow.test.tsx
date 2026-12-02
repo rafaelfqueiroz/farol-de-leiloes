@@ -1,6 +1,7 @@
 import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { bumpAuthGeneration } from '@/lib/api-client';
 import { axe, renderWithProviders } from '@/test/render';
 import MatriculaRow from './MatriculaRow';
 
@@ -273,6 +274,59 @@ describe('MatriculaRow', { timeout: 30_000 }, () => {
       'O navegador bloqueou a nova aba. Permita janelas deste site e tente de novo.',
     );
     expect(env2.fetch).not.toHaveBeenCalled();
+  });
+
+  // SC-02, BR-001-18: an answer that lands after the session changed belongs to the older session
+  describe('when the session changes while the link is awaited', () => {
+    it('closes the tab and opens nothing, even for a 200 with a link', async () => {
+      let release: (response: Response) => void = () => {};
+      env2.fetch.mockReturnValue(new Promise<Response>((resolve) => (release = resolve)));
+      renderWithProviders(<MatriculaRow code="9000000000011" retrievedAt={null} />);
+
+      await userEvent.click(button());
+      bumpAuthGeneration();
+      await act(async () => {
+        release(answer(200, { url: SIGNED, expiresInSeconds: 60 }));
+      });
+
+      expect(env2.tab.location.replace).not.toHaveBeenCalled();
+      expect(env2.tab.close).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(button()).not.toHaveAttribute('aria-disabled');
+    });
+
+    it('closes the tab and shows no sign-in prompt for a late 401', async () => {
+      let release: (response: Response) => void = () => {};
+      env2.fetch.mockReturnValue(new Promise<Response>((resolve) => (release = resolve)));
+      renderWithProviders(<MatriculaRow code="9000000000011" retrievedAt={null} />);
+
+      await userEvent.click(button());
+      bumpAuthGeneration();
+      await act(async () => {
+        release(answer(401, { code: 'UNAUTHENTICATED', context: {} }));
+      });
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(env2.tab.close).toHaveBeenCalledOnce();
+      expect(button()).not.toHaveAttribute('aria-disabled');
+    });
+
+    it('closes the tab quietly when the request fails after the change', async () => {
+      let fail: (error: Error) => void = () => {};
+      env2.fetch.mockReturnValue(new Promise<Response>((_resolve, reject) => (fail = reject)));
+      renderWithProviders(<MatriculaRow code="9000000000011" retrievedAt={null} />);
+
+      await userEvent.click(button());
+      bumpAuthGeneration();
+      await act(async () => {
+        fail(new TypeError('Failed to fetch'));
+      });
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(env2.tab.close).toHaveBeenCalledOnce();
+      expect(button()).not.toHaveAttribute('aria-disabled');
+    });
   });
 
   it('does not touch a tab the person already closed', async () => {

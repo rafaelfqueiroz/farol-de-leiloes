@@ -9,7 +9,7 @@ import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { useAccountPrompt } from '@/app/components/account/AccountPrompt';
 import { useAuth } from '@/app/contexts/AuthContext';
-import { apiFetch } from '@/lib/api-client';
+import { apiFetch, currentAuthGeneration } from '@/lib/api-client';
 import { readApiError } from '@/lib/api-error';
 import { safeHttpUrl } from '@/lib/auction-view';
 import { reportClientError } from '@/lib/report-client-error';
@@ -95,18 +95,18 @@ export default function MatriculaRow({ code, retrievedAt }: MatriculaRowProps) {
       setBusy(false);
       return;
     }
+    // SC-02, BR-001-18: noted before the request; an answer that lands after the session changed
+    // belongs to an older session and is not acted on
+    const generation = currentAuthGeneration();
     let result: Failure | 'session' | null = null;
+    let link: string | null = null;
     try {
       const response = await apiFetch(`/api/auctions/${encodeURIComponent(code)}/matricula-link`, {
         cache: 'no-store',
       });
       if (response.ok) {
-        const link = await linkOf(response);
+        link = await linkOf(response);
         if (link === null) result = 'generic';
-        else if (!tab.closed) {
-          tab.opener = null;
-          tab.location.replace(link);
-        }
       } else {
         result = await failureOf(response);
       }
@@ -115,7 +115,15 @@ export default function MatriculaRow({ code, retrievedAt }: MatriculaRowProps) {
       reportClientError(error, { where: 'MatriculaRow.open' });
       result = 'generic';
     }
-    if (result !== null) {
+    if (currentAuthGeneration() !== generation) {
+      // the session changed while waiting: close the blank tab and say nothing (SC-02, BR-001-18)
+      tab.close();
+    } else if (result === null && link !== null) {
+      if (!tab.closed) {
+        tab.opener = null;
+        tab.location.replace(link);
+      }
+    } else if (result !== null) {
       tab.close();
       if (result === 'session') showAccountPrompt('matricula');
       else setFailure(result);
