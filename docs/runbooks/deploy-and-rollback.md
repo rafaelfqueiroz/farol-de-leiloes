@@ -102,7 +102,7 @@ candidates() {
   done
   docker image ls --format '{{.Repository}}:{{.Tag}}' \
     | grep -E '^ghcr\.io/rafaelfqueiroz/farol-de-leiloes-(frontend|backend):' \
-    | grep -v -e ":$keep_new\$" -e ":$keep_previous\$"
+    | grep -v -e ":$keep_new\$" -e ":$keep_previous\$" -e ':<none>$'
 }
 candidates                                 # 1. read this list: nothing else may be in it
 ```

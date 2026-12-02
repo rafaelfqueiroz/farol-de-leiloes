@@ -281,15 +281,19 @@ back_up_set() {
 # The final prune takes dangling layers only (no tag at all).
 prune_old_images() {
   local new="$1" previous="$2" image repo ref tag
-  local repos=() keep=("$new")
+  local images repos=() keep=("$new")
   if is_sha "$previous"; then
     keep+=("$previous")
   fi
+  images="$(dc config --images)" || {
+    warn "Image cleanup skipped: docker compose config failed"
+    return 0
+  }
   while IFS= read -r image; do
     if [[ "$image" == *":$new" ]]; then
       repos+=("${image%":$new"}")
     fi
-  done < <(dc config --images) || true
+  done <<<"$images"
   if ((${#repos[@]} == 0)); then
     warn "Image cleanup skipped: no image for $new in the compose file"
     return 0
