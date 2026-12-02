@@ -61,4 +61,39 @@ describe('saved filter mapper', () => {
     expect(fromStoredFilterData(undefined)).toEqual({});
     expect(fromStoredFilterData({ state: 'SP', $where: '1' } as never)).toEqual({ state: 'SP' });
   });
+
+  // SC-10: a document written before the DTO existed may hold anything; only a value of the
+  // expected type is read back, the rest is dropped (BR-007-10 never reapplies a bad value).
+  it('SC-10: drops every stored value that is not of the expected type', () => {
+    expect(
+      fromStoredFilterData({
+        state: { $gt: '' },
+        city: { $ne: null },
+        paymentMethods: ['NOPE'],
+        occupancy: 'ANY',
+        sort: 'x',
+      } as never),
+    ).toEqual({});
+  });
+
+  it('SC-10: drops the bad items of a list and the money that is not Decimal128', () => {
+    expect(
+      fromStoredFilterData({
+        state: 'sp',
+        city: ['Natal', { $ne: 1 }, 7],
+        paymentMethods: ['FGTS', 'NOPE'],
+        minPrice: 100,
+        maxPrice: '5',
+        minDiscount: { $gt: 0 },
+        occupancy: 'OCCUPIED',
+        sort: 'price_asc',
+      } as never),
+    ).toEqual({
+      state: 'sp',
+      city: ['Natal'],
+      paymentMethods: ['FGTS'],
+      occupancy: 'OCCUPIED',
+      sort: AuctionSort.PRICE_ASC,
+    });
+  });
 });
