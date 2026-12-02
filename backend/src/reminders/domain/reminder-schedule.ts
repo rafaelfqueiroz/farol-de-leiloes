@@ -124,13 +124,22 @@ export function planLeadChange(input: {
   return { ok: true, sendAt };
 }
 
-/** A legacy reminder tied to no round (rounds not collected): the time itself, in the future. */
+/**
+ * A legacy reminder tied to no round (rounds not collected): the time itself, in the future and no
+ * further than the longest lead time (BR-007-15), for a property that is still active (BR-007-13).
+ */
 export function planFixedTime(input: {
+  property: ReminderProperty;
   scheduledAt: Date;
   now: Date;
 }): { ok: true; sendAt: Date } | ReminderRefusal {
+  const refusal = inactivity(input.property, input.now);
+  if (refusal) return refusal;
   if (input.scheduledAt.getTime() <= input.now.getTime()) {
     return { ok: false, code: 'REMINDER_DATE_IN_PAST' };
+  }
+  if (input.scheduledAt.getTime() - input.now.getTime() > MAX_LEAD_MINUTES * MINUTE_MS) {
+    return { ok: false, code: 'VALIDATION_FAILED' };
   }
   return { ok: true, sendAt: input.scheduledAt };
 }

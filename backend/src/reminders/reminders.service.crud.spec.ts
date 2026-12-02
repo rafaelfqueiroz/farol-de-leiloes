@@ -173,7 +173,14 @@ describe('RemindersService.update', () => {
 
   it('AR-15: a fixed-time reminder is pinned on its null date and round (null-safe)', async () => {
     const fixed = aScheduled({ roundLabel: undefined, dateAt: undefined, leadMinutes: undefined });
-    const { service, repository } = anUpdatable(fixed);
+    const { service, repository } = anUpdatable(fixed, {
+      auctions: {
+        findForReminder: vi.fn().mockResolvedValue({
+          id: AUCTION_ID,
+          auction: { code: 'A1', available: true, rounds: [] },
+        }),
+      },
+    });
 
     await service.update(ctx, 'r1', { scheduledAt: '2026-01-16T12:00:00.000Z' });
 
@@ -344,22 +351,57 @@ describe('RemindersService.update', () => {
       ).rejects.toEqual(new DomainError('REMINDER_AFTER_AUCTION_START'));
     });
 
-    it('a fixed-time reminder just takes the time, which must be ahead', async () => {
-      const fixed = aScheduled({ roundLabel: null, dateAt: null, leadMinutes: null });
-      const { service, repository } = anUpdatable(fixed);
+    describe('a fixed-time reminder (no round)', () => {
+      const fixed = () => aScheduled({ roundLabel: null, dateAt: null, leadMinutes: null });
+      const patch = (scheduledAt: string, auctions: object = property(rounds)) => {
+        const built = anUpdatable(fixed(), { auctions });
+        return { ...built, run: () => built.service.update(ctx, 'r1', { scheduledAt }) };
+      };
 
-      await service.update(ctx, 'r1', { scheduledAt: '2026-01-16T12:00:00.000Z' });
-      const sendAt = new Date('2026-01-16T12:00:00.000Z');
-      expect(repository.updateById).toHaveBeenCalledWith(
-        ctx,
-        'r1',
-        { roundLabel: null, dateAt: null, leadMinutes: null, sendAt, scheduledAt: sendAt },
-        expect.objectContaining(STILL_SCHEDULED),
-      );
+      it('just takes the time, which must be ahead', async () => {
+        const { run, repository } = patch('2026-01-16T12:00:00.000Z');
 
-      await expect(
-        service.update(ctx, 'r1', { scheduledAt: '2026-01-15T12:00:00.000Z' }),
-      ).rejects.toEqual(new DomainError('REMINDER_DATE_IN_PAST'));
+        await run();
+
+        const sendAt = new Date('2026-01-16T12:00:00.000Z');
+        expect(repository.updateById).toHaveBeenCalledWith(
+          ctx,
+          'r1',
+          { roundLabel: null, dateAt: null, leadMinutes: null, sendAt, scheduledAt: sendAt },
+          expect.objectContaining(STILL_SCHEDULED),
+        );
+        await expect(patch('2026-01-15T12:00:00.000Z').run()).rejects.toEqual(
+          new DomainError('REMINDER_DATE_IN_PAST'),
+        );
+      });
+
+      it('BR-007-13: is refused for a property that is no longer active, writing nothing', async () => {
+        const auctions = {
+          findForReminder: vi.fn().mockResolvedValue({
+            id: AUCTION_ID,
+            auction: { code: 'A1', available: false, rounds },
+          }),
+        };
+        const { run, repository } = patch('2026-01-16T12:00:00.000Z', auctions);
+
+        await expect(run()).rejects.toEqual(new DomainError('AUCTION_NOT_ACTIVE'));
+        expect(repository.updateById).not.toHaveBeenCalled();
+        expect(auctions.findForReminder).toHaveBeenCalledWith('A1');
+      });
+
+      it('BR-007-13: is refused when the property is gone', async () => {
+        const { run } = patch('2026-01-16T12:00:00.000Z', {
+          findForReminder: vi.fn().mockResolvedValue(null),
+        });
+        await expect(run()).rejects.toEqual(new DomainError('AUCTION_NOT_FOUND'));
+      });
+
+      it('BR-007-15: is refused beyond the longest lead time (a year and a day) from now', async () => {
+        const { run, repository } = patch('2028-01-15T12:00:00.000Z');
+
+        await expect(run()).rejects.toEqual(new DomainError('VALIDATION_FAILED'));
+        expect(repository.updateById).not.toHaveBeenCalled();
+      });
     });
 
     it('the lead time wins when both are sent', async () => {

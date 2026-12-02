@@ -259,10 +259,34 @@ describe('planLeadChange', () => {
 
 describe('planFixedTime', () => {
   it('a fixed-time legacy reminder takes the time when it is ahead, and refuses one that is not', () => {
-    expect(planFixedTime({ scheduledAt: SECOND, now: NOW })).toEqual({ ok: true, sendAt: SECOND });
-    expect(planFixedTime({ scheduledAt: NOW, now: NOW })).toEqual({
+    expect(planFixedTime({ property: property(), scheduledAt: SECOND, now: NOW })).toEqual({
+      ok: true,
+      sendAt: SECOND,
+    });
+    expect(planFixedTime({ property: property(), scheduledAt: NOW, now: NOW })).toEqual({
       ok: false,
       code: 'REMINDER_DATE_IN_PAST',
     });
+  });
+
+  it('BR-007-13: refuses a property that is not active', () => {
+    expect(
+      planFixedTime({ property: property({ available: false }), scheduledAt: SECOND, now: NOW }),
+    ).toEqual({ ok: false, code: 'AUCTION_NOT_ACTIVE' });
+  });
+
+  it('BR-007-15: refuses a time more than the longest lead time (366 days) from now', () => {
+    const limit = new Date(NOW.getTime() + 366 * 24 * 60 * 60_000);
+    expect(planFixedTime({ property: property(), scheduledAt: limit, now: NOW })).toEqual({
+      ok: true,
+      sendAt: limit,
+    });
+    expect(
+      planFixedTime({
+        property: property(),
+        scheduledAt: new Date(limit.getTime() + 1),
+        now: NOW,
+      }),
+    ).toEqual({ ok: false, code: 'VALIDATION_FAILED' });
   });
 });

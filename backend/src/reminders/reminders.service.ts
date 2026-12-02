@@ -225,8 +225,20 @@ export class RemindersService {
     Pick<ReminderRecord, 'roundLabel' | 'dateAt' | 'leadMinutes' | 'sendAt' | 'scheduledAt'>
   > {
     const now = this.clock.now();
+    const found = await this.auctionsService.findForReminder(
+      reminder.auctionCode ?? reminder.auction.toString(),
+    );
+    if (!found) throw new DomainError('AUCTION_NOT_FOUND');
     if (reminder.roundLabel === null || reminder.roundLabel === undefined) {
-      const planned = this.accepted(planFixedTime({ scheduledAt, now }));
+      // BR-007-13, BR-007-15: a fixed-time one is bound like any other: an active property and a
+      // time within the longest lead time.
+      const planned = this.accepted(
+        planFixedTime({
+          property: { available: found.auction.available, rounds: found.auction.rounds },
+          scheduledAt,
+          now,
+        }),
+      );
       return {
         roundLabel: null,
         dateAt: null,
@@ -235,10 +247,6 @@ export class RemindersService {
         scheduledAt: planned.sendAt,
       };
     }
-    const found = await this.auctionsService.findForReminder(
-      reminder.auctionCode ?? reminder.auction.toString(),
-    );
-    if (!found) throw new DomainError('AUCTION_NOT_FOUND');
     const planned = this.accepted<ReminderPlan>(
       planLegacyReminder({
         property: { available: found.auction.available, rounds: found.auction.rounds },
