@@ -136,6 +136,47 @@ describe('saved filters (integration)', () => {
     });
   });
 
+  describe('the limit when filters hold no place in 1..max (AR-15)', () => {
+    const seed = (ctx: { accountId: string }, rows: { name: string; slot?: number }[]) =>
+      model.collection.insertMany(
+        rows.map((row) => ({
+          userId: new Types.ObjectId(ctx.accountId),
+          ...row,
+          filters: {},
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })),
+      );
+    const raceThree = (ctx: Parameters<SavedFiltersService['create']>[0]) =>
+      Promise.allSettled(['X', 'Y', 'Z'].map((name) => service.create(ctx, name, {})));
+    const limitRefusals = (answers: PromiseSettledResult<unknown>[]) =>
+      answers.filter(
+        (a) =>
+          a.status === 'rejected' &&
+          (a.reason as { code?: string }).code === 'SAVED_FILTER_LIMIT_REACHED',
+      );
+
+    it('a filter written by the previous release (no place) does not let racing creates pass the limit', async () => {
+      const ctx = await newAccount();
+      await seed(ctx, [{ name: 'Antigo' }]); // one of LIMIT = 2, and no place held
+
+      const answers = await raceThree(ctx);
+
+      expect(await rowsOf(ctx)).toSatisfy((rows: unknown[]) => rows.length <= LIMIT);
+      expect(limitRefusals(answers).length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('a filter holding a place above a lowered limit does not let racing creates pass it', async () => {
+      const ctx = await newAccount();
+      await seed(ctx, [{ name: 'Antigo', slot: LIMIT + 1 }]); // a place the limit no longer has
+
+      const answers = await raceThree(ctx);
+
+      expect(await rowsOf(ctx)).toSatisfy((rows: unknown[]) => rows.length <= LIMIT);
+      expect(limitRefusals(answers).length).toBeGreaterThanOrEqual(2);
+    });
+  });
+
   describe('the name (BR-007-09)', () => {
     it('stores it trimmed and refuses a case and spacing twin as SAVED_FILTER_NAME_TAKEN', async () => {
       const ctx = await newAccount();

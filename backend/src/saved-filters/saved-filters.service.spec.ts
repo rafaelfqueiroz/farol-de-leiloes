@@ -111,6 +111,19 @@ describe('SavedFiltersService.create names and places (BR-007-09, AR-15)', () =>
     expect(create).toHaveBeenCalledTimes(1);
   });
 
+  it('takes the new filter back when the count after the insert is over the limit (AR-15)', async () => {
+    const { service, repository } = build([[1]]);
+    repository.count.mockResolvedValueOnce(1).mockResolvedValueOnce(3);
+    const deleteById = vi.fn().mockResolvedValue(true);
+    Object.assign(repository, { deleteById });
+
+    await expect(service.create(ctx, 'B', {})).rejects.toMatchObject({
+      code: 'SAVED_FILTER_LIMIT_REACHED',
+      context: { limit: 2 },
+    });
+    expect(deleteById).toHaveBeenCalledWith(ctx, 'id');
+  });
+
   it('retries into the next free place when the lost one leaves room', async () => {
     const { service, create } = build([[], [1]], [duplicate({ userId: 1, slot: 1 })]);
 

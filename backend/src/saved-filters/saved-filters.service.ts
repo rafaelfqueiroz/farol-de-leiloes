@@ -82,6 +82,14 @@ export class SavedFiltersService {
           slot,
           filters: toStoredFilterData(filters),
         });
+        // AR-15: the places hold the limit only for filters that hold one in 1..max. A filter with
+        // none (written by the previous release) or above a limit lowered since holds no place, so
+        // count again after the insert: past the limit, take this one back. Two racers may both
+        // back off; that is the safe side.
+        if ((await this.savedFilters.count(ctx)) > maxPerUser) {
+          await this.savedFilters.deleteById(ctx, saved._id.toString());
+          throw limitReached();
+        }
         return this.toSavedFilter(saved);
       } catch (error) {
         if (!isDuplicateKey(error)) throw error;
