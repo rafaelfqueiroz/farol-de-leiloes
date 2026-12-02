@@ -147,6 +147,8 @@ export async function createRightsApp(
     available: true,
     phases: [phase],
     currentPhase: phase,
+    // SPEC-007 BR-007-13: a reminder is for a date of a round
+    rounds: [{ label: '1º Leilão', minimumPrice: null, date: new Date(AUCTION_START) }],
     updatedAt: new Date('2999-01-01T00:00:00.000Z'),
   });
   const authService = moduleRef.get(AuthService);

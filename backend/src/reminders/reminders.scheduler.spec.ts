@@ -18,62 +18,38 @@ describe('RemindersScheduler.processReminder', () => {
         _id: 'user-1',
         name: 'Test User',
         email: 'user@example.test',
-        phone: undefined,
       }),
     };
-    const smsService = { sendReminderSms: vi.fn() };
-    const whatsAppService = { sendReminderWhatsApp: vi.fn() };
+    const emailService = { sendReminderEmail: vi.fn() };
     const scheduler = new RemindersScheduler(
       remindersService as unknown as SchedulerDeps[0],
       usersService as unknown as SchedulerDeps[1],
-      {} as SchedulerDeps[2],
-      smsService as unknown as SchedulerDeps[3],
-      whatsAppService as unknown as SchedulerDeps[4],
-      {} as SchedulerDeps[5],
-      {} as SchedulerDeps[6],
+      emailService as unknown as SchedulerDeps[2],
+      {} as SchedulerDeps[3],
+      {} as SchedulerDeps[4],
     );
-    return { scheduler, remindersService, usersService, smsService, whatsAppService };
+    return { scheduler, remindersService, usersService, emailService };
   }
-
-  it.each([ReminderChannel.SMS, ReminderChannel.WHATSAPP])(
-    'skips a %s reminder whose user no longer has a phone, leaving it pending (DV-03)',
-    async (channel) => {
-      const { scheduler, remindersService, smsService, whatsAppService } = build();
-      const reminder = {
-        _id: 'reminder-1',
-        userId: 'user-1',
-        channel,
-        auction: null,
-      } as unknown as PopulatedReminder;
-      remindersService.findStillDue.mockResolvedValue(reminder);
-
-      await scheduler['processReminder'](reminder);
-
-      expect(smsService.sendReminderSms).not.toHaveBeenCalled();
-      expect(whatsAppService.sendReminderWhatsApp).not.toHaveBeenCalled();
-      expect(remindersService.logNotification).not.toHaveBeenCalled();
-      expect(remindersService.markAsSent).not.toHaveBeenCalled();
-    },
-  );
 
   afterEach(() => vi.restoreAllMocks());
 
-  // SC-15: provider and SMTP errors quote the recipient, so neither the log nor the stored
-  // notification record carries a message, only a stable code.
-  it('records and logs a provider failure by code, never by its message', async () => {
+  // SC-15: SMTP errors quote the recipient, so neither the log nor the stored notification record
+  // carries a message, only a stable code.
+  it('records and logs a delivery failure by code, never by its message', async () => {
     const logger = spyOnLogger();
-    const { scheduler, remindersService, usersService, smsService } = build();
+    const { scheduler, remindersService, usersService, emailService } = build();
     usersService.findByIdFull.mockResolvedValue({
       _id: 'user-1',
       name: 'Fulana Ficticia',
       email: 'fulana.ficticia@example.test',
-      phone: '+5500000000000',
     });
-    smsService.sendReminderSms.mockResolvedValue({ success: false, errorMessage: '21211' });
+    emailService.sendReminderEmail.mockRejectedValue(
+      new TypeError('rejected fulana.ficticia@example.test'),
+    );
     const reminder = {
       _id: 'reminder-1',
       userId: 'user-1',
-      channel: ReminderChannel.SMS,
+      channel: ReminderChannel.EMAIL,
       auction: null,
     } as unknown as PopulatedReminder;
 
@@ -81,9 +57,9 @@ describe('RemindersScheduler.processReminder', () => {
 
     await scheduler['processReminder'](reminder);
 
-    expect(remindersService.logNotification.mock.calls[0]?.slice(4)).toEqual([false, '21211']);
-    expect(logger.loggedText()).toContain('21211');
-    expectNoneLogged(logger.loggedText(), ['+5500000000000', 'fulana.ficticia@example.test']);
+    expect(remindersService.logNotification.mock.calls[0]?.slice(4)).toEqual([false, 'TypeError']);
+    expect(logger.loggedText()).toContain('TypeError');
+    expectNoneLogged(logger.loggedText(), ['fulana.ficticia@example.test']);
   });
 
   it('logs an unexpected error by its class, not its message', async () => {

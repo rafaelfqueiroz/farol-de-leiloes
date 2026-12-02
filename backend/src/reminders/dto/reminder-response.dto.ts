@@ -1,6 +1,12 @@
 // AR-36: a reminder leaves the API through these classes, each field copied explicitly.
 import { ApiProperty } from '@nestjs/swagger';
-import { ReminderChannel, ReminderStatus } from '../schemas/reminder.schema.js';
+import {
+  ReminderCancelReason,
+  ReminderChannel,
+  ReminderState,
+  ReminderStatus,
+} from '../schemas/reminder.schema.js';
+import { stateOfStored } from '../domain/reminder-state.js';
 import { PopulatedReminder, ReminderAuction } from '../interfaces/reminder.interface.js';
 
 /** The auction a reminder is about; empty values when the auction no longer exists. */
@@ -37,16 +43,60 @@ export class ReminderResponseDto {
   @ApiProperty({ type: String })
   _id: string;
 
-  @ApiProperty({ enum: ReminderChannel, enumName: 'ReminderChannel' })
+  @ApiProperty({ type: String, description: 'The property number' })
+  auctionCode: string;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'Which date of the property the reminder is for (a round label); null for a fixed-time reminder that predates rounds',
+  })
+  roundLabel: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  dateAt: Date | null;
+
+  @ApiProperty({ type: Number, nullable: true, description: 'Minutes before the date' })
+  leadMinutes: number | null;
+
+  @ApiProperty({ type: String, format: 'date-time', description: 'The date minus the lead time' })
+  sendAt: Date;
+
+  @ApiProperty({ enum: ReminderState, enumName: 'ReminderState' })
+  state: ReminderState;
+
+  @ApiProperty({ enum: ReminderCancelReason, enumName: 'ReminderCancelReason', nullable: true })
+  cancelReason: ReminderCancelReason | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  sentAt: Date | null;
+
+  @ApiProperty({
+    enum: ReminderChannel,
+    enumName: 'ReminderChannel',
+    deprecated: true,
+    description: 'LEGACY (AR-28): delivery is by e-mail; dropped by a later contract step',
+  })
   channel: ReminderChannel;
 
-  @ApiProperty({ type: String, format: 'date-time' })
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    deprecated: true,
+    description: 'LEGACY (AR-28): equal to `sendAt`',
+  })
   scheduledAt: Date;
 
   @ApiProperty({ type: String, nullable: true })
   description: string | null;
 
-  @ApiProperty({ enum: ReminderStatus, enumName: 'ReminderStatus' })
+  @ApiProperty({
+    enum: ReminderStatus,
+    enumName: 'ReminderStatus',
+    deprecated: true,
+    description: 'LEGACY (AR-28): derived from `state`',
+  })
   status: ReminderStatus;
 
   @ApiProperty({ type: String, format: 'date-time' })
@@ -57,11 +107,21 @@ export class ReminderResponseDto {
 
   constructor(reminder: PopulatedReminder) {
     this._id = reminder._id.toString();
+    const auction = reminder.auction;
+    this.auctionCode = reminder.auctionCode ?? auction?.code ?? '';
+    this.roundLabel = reminder.roundLabel ?? null;
+    this.dateAt = reminder.dateAt ?? null;
+    this.leadMinutes = reminder.leadMinutes ?? null;
+    // A row the previous release wrote has no sendAt/state: read them from its legacy fields.
+    this.sendAt = reminder.sendAt ?? reminder.scheduledAt;
+    this.state = stateOfStored(reminder);
+    this.cancelReason = reminder.cancelReason ?? null;
+    this.sentAt = reminder.sentAt ?? null;
     this.channel = reminder.channel;
     this.scheduledAt = reminder.scheduledAt;
     this.description = reminder.description ?? null;
     this.status = reminder.status;
     this.createdAt = reminder.createdAt;
-    this.auction = new ReminderAuctionDto(reminder.auction);
+    this.auction = new ReminderAuctionDto(auction);
   }
 }

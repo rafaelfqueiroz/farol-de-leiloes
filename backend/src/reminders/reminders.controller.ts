@@ -12,12 +12,14 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import {
+  ApiConflictResponse,
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
 import { RemindersService } from './reminders.service.js';
 import type { AccessContext } from '../access/access-context.js';
@@ -35,6 +37,11 @@ import { PaginationQueryDto } from '../common/pagination/pagination-query.dto.js
 import { mapPage, type Paginated } from '../common/pagination/paginated.js';
 
 const NOT_FOUND = { description: 'REMINDER_NOT_FOUND', type: ErrorResponseDto };
+const READ_ONLY = {
+  description:
+    'REMINDER_ALREADY_SENT: sent, failed and cancelled reminders are read-only (BR-007-20)',
+  type: ErrorResponseDto,
+};
 
 @ApiTags('reminders')
 @ApiErrorResponses()
@@ -46,7 +53,10 @@ export class RemindersController {
   constructor(private readonly remindersService: RemindersService) {}
 
   @Get()
-  @ApiOperation({ summary: 'The signed-in user reminders, soonest first (paginated, AR-35)' })
+  @ApiOperation({
+    summary: 'The signed-in user reminders, by send time (paginated, AR-35)',
+    description: 'BR-007-22. `channel`, `scheduledAt` and `status` are legacy fields (AR-28).',
+  })
   @ApiPaginatedResponse(ReminderResponseDto)
   async findAll(
     @Access() access: AccessContext,
@@ -69,8 +79,21 @@ export class RemindersController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Schedule a reminder for an auction' })
+  @ApiOperation({
+    summary: 'Schedule a reminder for a date of an active property',
+    description:
+      'BR-007-13..16: `{ auctionCode, roundLabel, leadMinutes }`. The legacy shape `{ auctionId, channel, scheduledAt }` is still accepted (AR-28): the time is mapped to the earliest round at or after it, `channel` is ignored.',
+  })
   @ApiCreatedResponse({ type: ReminderResponseDto })
+  @ApiConflictResponse({
+    description:
+      'REMINDER_DUPLICATE (an identical scheduled reminder), AUCTION_NOT_ACTIVE, AUCTION_ALREADY_STARTED',
+    type: ErrorResponseDto,
+  })
+  @ApiUnprocessableEntityResponse({
+    description: 'REMINDER_ROUND_NOT_FOUND, AUCTION_START_DATE_MISSING',
+    type: ErrorResponseDto,
+  })
   async create(
     @Access() access: AccessContext,
     @Body() dto: CreateReminderDto,
@@ -80,9 +103,14 @@ export class RemindersController {
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Change a pending reminder' })
+  @ApiOperation({
+    summary: 'Change the lead time of a scheduled reminder',
+    description:
+      'BR-007-20. The legacy `scheduledAt` is still accepted (AR-28); `channel` is ignored.',
+  })
   @ApiOkResponse({ type: ReminderResponseDto })
   @ApiNotFoundResponse(NOT_FOUND)
+  @ApiConflictResponse(READ_ONLY)
   async update(
     @Access() access: AccessContext,
     @Param('id') id: string,
@@ -94,9 +122,10 @@ export class RemindersController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Delete a reminder' })
+  @ApiOperation({ summary: 'Delete a scheduled reminder' })
   @ApiNoContentResponse({ description: 'Deleted' })
   @ApiNotFoundResponse(NOT_FOUND)
+  @ApiConflictResponse(READ_ONLY)
   async delete(@Access() access: AccessContext, @Param('id') id: string): Promise<void> {
     await this.remindersService.delete(access, id);
   }

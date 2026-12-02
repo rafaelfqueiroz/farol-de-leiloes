@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { Types } from 'mongoose';
 import { DomainError } from '../common/errors/domain-error.js';
 import { RemindersService } from './reminders.service.js';
-import { ReminderChannel, ReminderStatus } from './schemas/reminder.schema.js';
-import type { CreateReminderDto } from './dto/create-reminder.dto.js';
+import { ReminderChannel, ReminderState, ReminderStatus } from './schemas/reminder.schema.js';
+import { STILL_SCHEDULED } from './reminders.repository.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { anAccessContext } from '../../test/fakes/fake-access-sources.js';
 
@@ -13,9 +13,6 @@ const NOW = new Date('2026-01-15T12:00:00.000Z');
 const USER_ID = '64b000000000000000000002';
 const AUCTION_ID = new Types.ObjectId('64b000000000000000000001');
 const REMINDER_ID = new Types.ObjectId('64b000000000000000000003');
-const START_ISO = '2026-01-20T13:00:00.000Z';
-const AUCTION = { _id: AUCTION_ID, phases: [{ phaseDates: [START_ISO] }] };
-const VERIFIED_USER = { role: 'free', email: 'a@example.test', emailVerified: true };
 const ctx = await anAccessContext(USER_ID);
 
 /**
@@ -39,151 +36,14 @@ function aRepository(
   };
 }
 
-function aService(
-  repository: unknown,
-  parts: { auctions?: object; users?: object; logs?: unknown } = {},
-) {
+function aService(repository: unknown, parts: { auctions?: object; logs?: unknown } = {}) {
   return new RemindersService(
     repository as Deps[0],
     (parts.logs ?? {}) as Deps[1],
     (parts.auctions ?? {}) as Deps[2],
-    (parts.users ?? {}) as Deps[3],
     new FakeClock(NOW),
   );
 }
-
-function createDto(overrides: Partial<CreateReminderDto> = {}): CreateReminderDto {
-  return {
-    auctionId: 'A1',
-    channel: ReminderChannel.EMAIL,
-    scheduledAt: '2026-01-16T12:00:00.000Z',
-    ...overrides,
-  } as CreateReminderDto;
-}
-
-function aCreateService(auction: unknown, user: unknown) {
-  const repository = aRepository({ populated: { _id: REMINDER_ID } });
-  const auctions = {
-    findDocumentByCode: vi.fn().mockResolvedValue(auction),
-    findDocumentById: vi.fn().mockResolvedValue(null),
-  };
-  const users = { findByIdFull: vi.fn().mockResolvedValue(user) };
-  return { service: aService(repository, { auctions, users }), auctions, users, repository };
-}
-
-describe('RemindersService.create guards', () => {
-  it('finds the auction by id when the code does not match', async () => {
-    const repository = aRepository({ populated: { _id: REMINDER_ID } });
-    const auctions = {
-      findDocumentByCode: vi.fn().mockResolvedValue(null),
-      findDocumentById: vi.fn().mockResolvedValue(AUCTION),
-    };
-    const users = { findByIdFull: vi.fn().mockResolvedValue(VERIFIED_USER) };
-
-    await aService(repository, { auctions, users }).create(ctx, createDto());
-
-    expect(repository.create).toHaveBeenCalledWith(
-      ctx,
-      expect.objectContaining({ auction: AUCTION_ID }),
-    );
-    // SPEC-002: the user whose plan and contacts count is the context's account.
-    expect(users.findByIdFull).toHaveBeenCalledWith(USER_ID);
-  });
-
-  it('refuses an unknown user', async () => {
-    const { service } = aCreateService(AUCTION, null);
-    await expect(service.create(ctx, createDto())).rejects.toEqual(
-      new DomainError('USER_NOT_FOUND'),
-    );
-  });
-
-  it.each([ReminderChannel.SMS, ReminderChannel.WHATSAPP])(
-    'refuses %s on the free plan (BR: premium channels need a paid plan)',
-    async (channel) => {
-      const { service } = aCreateService(AUCTION, { ...VERIFIED_USER, phone: '+5500000000000' });
-      await expect(service.create(ctx, createDto({ channel }))).rejects.toEqual(
-        new DomainError('REMINDER_CHANNEL_NOT_IN_PLAN', { channel }),
-      );
-    },
-  );
-
-  it.each(['standard', 'premium'])('lets the %s role use SMS', async (role) => {
-    const { service } = aCreateService(AUCTION, { role, phone: '+5500000000000' });
-    await expect(
-      service.create(ctx, createDto({ channel: ReminderChannel.SMS })),
-    ).resolves.toBeDefined();
-  });
-
-  it('SPEC-002 BR-002-23: the legacy admin role is no plan, so it cannot use SMS', async () => {
-    const { service } = aCreateService(AUCTION, {
-      role: 'admin',
-      isAdmin: true,
-      phone: '+5500000000000',
-    });
-    await expect(service.create(ctx, createDto({ channel: ReminderChannel.SMS }))).rejects.toEqual(
-      new DomainError('REMINDER_CHANNEL_NOT_IN_PLAN', { channel: ReminderChannel.SMS }),
-    );
-  });
-
-  it.each([
-    ['no e-mail', { role: 'free', emailVerified: true }],
-    ['an unverified e-mail', { role: 'free', email: 'a@example.test', emailVerified: false }],
-  ])('requires a verified e-mail for the e-mail channel: %s', async (_name, user) => {
-    const { service } = aCreateService(AUCTION, user);
-    await expect(service.create(ctx, createDto())).rejects.toEqual(
-      new DomainError('EMAIL_VERIFICATION_REQUIRED'),
-    );
-  });
-
-  it.each([ReminderChannel.SMS, ReminderChannel.WHATSAPP])(
-    'requires a phone for %s',
-    async (channel) => {
-      const { service } = aCreateService(AUCTION, { role: 'premium' });
-      await expect(service.create(ctx, createDto({ channel }))).rejects.toEqual(
-        new DomainError('PHONE_REQUIRED', { channel }),
-      );
-    },
-  );
-
-  it.each([
-    ['has no phases', { _id: AUCTION_ID, phases: [] }],
-    ['has no phases field', { _id: AUCTION_ID }],
-    ['has a last phase without dates', { _id: AUCTION_ID, phases: [{ phaseDates: [] }] }],
-    ['has a last phase with no dates field', { _id: AUCTION_ID, phases: [{}] }],
-  ])('refuses an auction that %s', async (_name, auction) => {
-    const { service } = aCreateService(auction, VERIFIED_USER);
-    await expect(service.create(ctx, createDto())).rejects.toEqual(
-      new DomainError('AUCTION_START_DATE_MISSING'),
-    );
-  });
-
-  it('reads the start of the last phase, not the first', async () => {
-    const auction = {
-      _id: AUCTION_ID,
-      phases: [{ phaseDates: ['2026-01-01T13:00:00.000Z'] }, { phaseDates: [START_ISO] }],
-    };
-    const { service } = aCreateService(auction, VERIFIED_USER);
-    // 16/01 is after the first phase's start but before the last one's: accepted.
-    await expect(service.create(ctx, createDto())).resolves.toBeDefined();
-  });
-
-  it('refuses an auction that has already started', async () => {
-    const auction = { _id: AUCTION_ID, phases: [{ phaseDates: ['2026-01-15T12:00:00.000Z'] }] };
-    const { service } = aCreateService(auction, VERIFIED_USER);
-    await expect(service.create(ctx, createDto())).rejects.toEqual(
-      new DomainError('AUCTION_ALREADY_STARTED'),
-    );
-  });
-
-  it('fails with REMINDER_NOT_FOUND when the saved reminder vanishes before it is re-read', async () => {
-    const repository = aRepository({ populated: null });
-    const auctions = { findDocumentByCode: vi.fn().mockResolvedValue(AUCTION) };
-    const users = { findByIdFull: vi.fn().mockResolvedValue(VERIFIED_USER) };
-    await expect(
-      aService(repository, { auctions, users }).create(ctx, createDto()),
-    ).rejects.toEqual(new DomainError('REMINDER_NOT_FOUND'));
-  });
-});
 
 describe('RemindersService.findPageByUser', () => {
   it('lists the caller’s reminders soonest first, one page at a time (AR-35)', async () => {
@@ -215,26 +75,31 @@ describe('RemindersService.findOne', () => {
   });
 });
 
+// BR-007-20: while SCHEDULED the lead time changes; the send time is recomputed and stays ahead.
 describe('RemindersService.update', () => {
-  function anUpdatable(reminder: unknown, parts: { auctions?: object; users?: object } = {}) {
+  const DATE_AT = new Date('2026-01-20T13:00:00.000Z');
+
+  function anUpdatable(reminder: unknown, parts: { auctions?: object } = {}) {
     // `update` loads the reminder (plain), writes the changes, then re-reads it populated.
     const reread = { _id: REMINDER_ID, reread: true };
     const repository = aRepository({ stored: reminder, populated: reread });
     return { service: aService(repository, parts), repository, reread };
   }
 
-  function aPending(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  function aScheduled(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     return {
       _id: REMINDER_ID,
       status: ReminderStatus.PENDING,
+      state: ReminderState.SCHEDULED,
       channel: ReminderChannel.EMAIL,
       auction: { toString: () => AUCTION_ID.toHexString() },
+      auctionCode: 'A1',
+      roundLabel: '2º Leilão',
+      dateAt: DATE_AT,
+      leadMinutes: 1440,
       ...overrides,
     };
   }
-
-  // The one conditional write: still the account's and still pending.
-  const STILL_PENDING = { status: { $eq: ReminderStatus.PENDING } };
 
   it('answers REMINDER_NOT_FOUND for a reminder that is not the caller’s', async () => {
     const { service } = anUpdatable(null);
@@ -243,117 +108,185 @@ describe('RemindersService.update', () => {
     );
   });
 
-  it('refuses to change a reminder that was already sent', async () => {
-    const { service } = anUpdatable(aPending({ status: ReminderStatus.SENT }));
+  it.each([ReminderState.SENT, ReminderState.FAILED, ReminderState.CANCELLED])(
+    'BR-007-20: refuses to change a %s reminder, writing nothing',
+    async (state) => {
+      const { service, repository } = anUpdatable(aScheduled({ state }));
+      await expect(service.update(ctx, 'r1', { leadMinutes: 60 })).rejects.toEqual(
+        new DomainError('REMINDER_ALREADY_SENT'),
+      );
+      expect(repository.updateById).not.toHaveBeenCalled();
+    },
+  );
+
+  it('BR-007-20: refuses a reminder a delivery holds (SENDING)', async () => {
+    const { service } = anUpdatable(aScheduled({ state: ReminderState.SENDING }));
     await expect(service.update(ctx, 'r1', { description: 'x' })).rejects.toEqual(
       new DomainError('REMINDER_ALREADY_SENT'),
     );
   });
 
-  it('changes the description (including clearing it) and saves once', async () => {
-    const { service, repository, reread } = anUpdatable(aPending({ description: 'old' }));
+  it('reads a row the previous release wrote (no state) from its status', async () => {
+    const { service, repository } = anUpdatable(aScheduled({ state: undefined }));
+    await service.update(ctx, 'r1', { description: 'x' });
+    expect(repository.updateById).toHaveBeenCalledTimes(1);
 
-    await expect(service.update(ctx, 'r1', { description: '' })).resolves.toBe(reread);
+    const sent = anUpdatable(aScheduled({ state: undefined, status: ReminderStatus.SENT }));
+    await expect(sent.service.update(ctx, 'r1', { description: 'x' })).rejects.toEqual(
+      new DomainError('REMINDER_ALREADY_SENT'),
+    );
+  });
+
+  it('BR-007-14: a new lead time recomputes the send time, as one conditional write', async () => {
+    const { service, repository, reread } = anUpdatable(aScheduled());
+
+    await expect(service.update(ctx, 'r1', { leadMinutes: 60 })).resolves.toBe(reread);
+
+    // 20/01 13:00Z minus 1 hour; `scheduledAt` (legacy) moves with it.
+    const sendAt = new Date('2026-01-20T12:00:00.000Z');
+    expect(repository.updateById).toHaveBeenCalledWith(
+      ctx,
+      'r1',
+      { leadMinutes: 60, sendAt, scheduledAt: sendAt },
+      STILL_SCHEDULED,
+    );
+  });
+
+  it('refuses a lead time whose send time has passed, writing nothing', async () => {
+    const { service, repository } = anUpdatable(aScheduled());
+    await expect(service.update(ctx, 'r1', { leadMinutes: 8 * 1440 })).rejects.toEqual(
+      new DomainError('REMINDER_DATE_IN_PAST'),
+    );
+    expect(repository.updateById).not.toHaveBeenCalled();
+  });
+
+  it('refuses a lead time on a fixed-time reminder (no date to count back from)', async () => {
+    const { service } = anUpdatable(aScheduled({ roundLabel: null, dateAt: null }));
+    await expect(service.update(ctx, 'r1', { leadMinutes: 60 })).rejects.toEqual(
+      new DomainError('REMINDER_ROUND_NOT_FOUND'),
+    );
+  });
+
+  it('AR-37: a lead time that makes the reminder identical to another is REMINDER_DUPLICATE', async () => {
+    const { service, repository } = anUpdatable(aScheduled());
+    repository.updateById.mockRejectedValue(Object.assign(new Error('E11000'), { code: 11000 }));
+    await expect(service.update(ctx, 'r1', { leadMinutes: 60 })).rejects.toEqual(
+      new DomainError('REMINDER_DUPLICATE'),
+    );
+
+    repository.updateById.mockRejectedValue(new Error('connection lost'));
+    await expect(service.update(ctx, 'r1', { leadMinutes: 60 })).rejects.toThrow('connection lost');
+  });
+
+  it('changes the description (including clearing it) and saves once; `channel` is ignored', async () => {
+    const { service, repository, reread } = anUpdatable(aScheduled({ description: 'old' }));
+
+    await expect(
+      service.update(ctx, 'r1', { description: '', channel: ReminderChannel.SMS }),
+    ).resolves.toBe(reread);
 
     expect(repository.updateById).toHaveBeenCalledTimes(1);
     expect(repository.updateById).toHaveBeenCalledWith(
       ctx,
       'r1',
       { description: '' },
-      STILL_PENDING,
+      STILL_SCHEDULED,
     );
   });
 
-  it('leaves the description alone when the update does not mention it', async () => {
-    const { service, repository, reread } = anUpdatable(aPending({ description: 'keep' }));
-
+  it('leaves the reminder alone when the update changes nothing', async () => {
+    const { service, repository, reread } = anUpdatable(aScheduled());
     await expect(service.update(ctx, 'r1', {})).resolves.toBe(reread);
-
     expect(repository.updateById).not.toHaveBeenCalled();
   });
 
-  it('ignores a channel equal to the current one', async () => {
-    const users = { findByIdFull: vi.fn() };
-    const { service, repository } = anUpdatable(aPending(), { users });
+  describe('legacy `scheduledAt` (AR-28)', () => {
+    const property = (rounds: unknown[]) => ({
+      findForReminder: vi.fn().mockResolvedValue({
+        id: AUCTION_ID,
+        auction: { code: 'A1', available: true, rounds },
+      }),
+    });
+    const rounds = [{ label: '2º Leilão', date: DATE_AT }];
 
-    await service.update(ctx, 'r1', { channel: ReminderChannel.EMAIL });
+    it('maps the time to a round and a lead time as on create', async () => {
+      const auctions = property(rounds);
+      const { service, repository } = anUpdatable(aScheduled(), { auctions });
 
-    expect(users.findByIdFull).not.toHaveBeenCalled();
-    expect(repository.updateById).not.toHaveBeenCalled();
-  });
+      await service.update(ctx, 'r1', { scheduledAt: '2026-01-19T13:00:00.000Z' });
 
-  it('switches channel after checking plan and contact info', async () => {
-    const users = { findByIdFull: vi.fn().mockResolvedValue({ role: 'premium', phone: '+55' }) };
-    const { service, repository } = anUpdatable(aPending(), { users });
+      const sendAt = new Date('2026-01-19T13:00:00.000Z');
+      expect(repository.updateById).toHaveBeenCalledWith(
+        ctx,
+        'r1',
+        {
+          roundLabel: '2º Leilão',
+          dateAt: DATE_AT,
+          leadMinutes: 1440,
+          sendAt,
+          scheduledAt: sendAt,
+        },
+        STILL_SCHEDULED,
+      );
+      expect(auctions.findForReminder).toHaveBeenCalledWith('A1');
+    });
 
-    await service.update(ctx, 'r1', { channel: ReminderChannel.SMS });
+    it('finds a row without auctionCode by its auction id', async () => {
+      const auctions = property(rounds);
+      const { service } = anUpdatable(aScheduled({ auctionCode: undefined }), { auctions });
 
-    expect(users.findByIdFull).toHaveBeenCalledWith(USER_ID);
-    expect(repository.updateById).toHaveBeenCalledWith(
-      ctx,
-      'r1',
-      { channel: ReminderChannel.SMS },
-      STILL_PENDING,
-    );
-  });
+      await service.update(ctx, 'r1', { scheduledAt: '2026-01-19T13:00:00.000Z' });
 
-  it('refuses a channel switch for an unknown user', async () => {
-    const users = { findByIdFull: vi.fn().mockResolvedValue(null) };
-    const { service } = anUpdatable(aPending(), { users });
-    await expect(service.update(ctx, 'r1', { channel: ReminderChannel.SMS })).rejects.toEqual(
-      new DomainError('USER_NOT_FOUND'),
-    );
-  });
+      expect(auctions.findForReminder).toHaveBeenCalledWith(AUCTION_ID.toHexString());
+    });
 
-  it('refuses a channel switch the plan does not allow, leaving the reminder unsaved', async () => {
-    const users = { findByIdFull: vi.fn().mockResolvedValue({ role: 'free', phone: '+55' }) };
-    const { service, repository } = anUpdatable(aPending(), { users });
+    it('refuses to reschedule when the auction was removed', async () => {
+      const auctions = { findForReminder: vi.fn().mockResolvedValue(null) };
+      const { service } = anUpdatable(aScheduled(), { auctions });
 
-    await expect(service.update(ctx, 'r1', { channel: ReminderChannel.WHATSAPP })).rejects.toEqual(
-      new DomainError('REMINDER_CHANNEL_NOT_IN_PLAN', { channel: ReminderChannel.WHATSAPP }),
-    );
-    expect(repository.updateById).not.toHaveBeenCalled();
-  });
+      await expect(
+        service.update(ctx, 'r1', { scheduledAt: '2026-01-19T13:00:00.000Z' }),
+      ).rejects.toEqual(new DomainError('AUCTION_NOT_FOUND'));
+    });
 
-  it('reschedules to the new time, rounded to a quarter hour, before the auction start', async () => {
-    const auctions = { findDocumentById: vi.fn().mockResolvedValue(AUCTION) };
-    const { service, repository } = anUpdatable(aPending(), { auctions });
+    it('refuses a time after every round', async () => {
+      const { service } = anUpdatable(aScheduled(), { auctions: property(rounds) });
 
-    await service.update(ctx, 'r1', { scheduledAt: '2026-01-16T12:07:00.000Z' });
+      await expect(
+        service.update(ctx, 'r1', { scheduledAt: '2026-01-21T13:00:00.000Z' }),
+      ).rejects.toEqual(new DomainError('REMINDER_AFTER_AUCTION_START'));
+    });
 
-    // 12:07 rounds down to 12:00 (7 < 7.5 minutes).
-    expect(repository.updateById).toHaveBeenCalledWith(
-      ctx,
-      'r1',
-      { scheduledAt: new Date('2026-01-16T12:00:00.000Z') },
-      STILL_PENDING,
-    );
-  });
+    it('a fixed-time reminder just takes the time, which must be ahead', async () => {
+      const fixed = aScheduled({ roundLabel: null, dateAt: null, leadMinutes: null });
+      const { service, repository } = anUpdatable(fixed);
 
-  it('refuses to reschedule when the auction was removed', async () => {
-    const auctions = { findDocumentById: vi.fn().mockResolvedValue(null) };
-    const { service } = anUpdatable(aPending(), { auctions });
-    await expect(
-      service.update(ctx, 'r1', { scheduledAt: '2026-01-16T12:00:00.000Z' }),
-    ).rejects.toEqual(new DomainError('AUCTION_NOT_FOUND'));
-  });
+      await service.update(ctx, 'r1', { scheduledAt: '2026-01-16T12:00:00.000Z' });
+      const sendAt = new Date('2026-01-16T12:00:00.000Z');
+      expect(repository.updateById).toHaveBeenCalledWith(
+        ctx,
+        'r1',
+        { roundLabel: null, dateAt: null, leadMinutes: null, sendAt, scheduledAt: sendAt },
+        STILL_SCHEDULED,
+      );
 
-  it('refuses to reschedule against an auction with no start date', async () => {
-    const auctions = {
-      findDocumentById: vi.fn().mockResolvedValue({ _id: AUCTION_ID, phases: [] }),
-    };
-    const { service } = anUpdatable(aPending(), { auctions });
-    await expect(
-      service.update(ctx, 'r1', { scheduledAt: '2026-01-16T12:00:00.000Z' }),
-    ).rejects.toEqual(new DomainError('AUCTION_START_DATE_MISSING'));
-  });
+      await expect(
+        service.update(ctx, 'r1', { scheduledAt: '2026-01-15T12:00:00.000Z' }),
+      ).rejects.toEqual(new DomainError('REMINDER_DATE_IN_PAST'));
+    });
 
-  it('fails with REMINDER_NOT_FOUND when the saved reminder vanishes before the re-read', async () => {
-    const { service, repository } = anUpdatable(aPending());
-    repository.findPopulatedById.mockResolvedValue(null);
-    await expect(service.update(ctx, 'r1', {})).rejects.toEqual(
-      new DomainError('REMINDER_NOT_FOUND'),
-    );
+    it('the lead time wins when both are sent', async () => {
+      const { service, repository } = anUpdatable(aScheduled());
+
+      await service.update(ctx, 'r1', { leadMinutes: 0, scheduledAt: '2026-01-16T12:00:00.000Z' });
+
+      expect(repository.updateById).toHaveBeenCalledWith(
+        ctx,
+        'r1',
+        { leadMinutes: 0, sendAt: DATE_AT, scheduledAt: DATE_AT },
+        STILL_SCHEDULED,
+      );
+    });
   });
 });
 
@@ -363,15 +296,16 @@ describe('RemindersService.delete', () => {
     return { service: aService(repository), repository };
   }
 
-  it('deletes a pending reminder of the caller, only while it is still pending', async () => {
-    const { service, repository } = aDeletable({ status: ReminderStatus.PENDING });
+  it('deletes a scheduled reminder of the caller, only while it is still scheduled', async () => {
+    const { service, repository } = aDeletable({
+      status: ReminderStatus.PENDING,
+      state: ReminderState.SCHEDULED,
+    });
 
     await service.delete(ctx, 'r1');
 
     expect(repository.findById).toHaveBeenCalledWith(ctx, 'r1');
-    expect(repository.deleteById).toHaveBeenCalledWith(ctx, 'r1', {
-      status: { $eq: ReminderStatus.PENDING },
-    });
+    expect(repository.deleteById).toHaveBeenCalledWith(ctx, 'r1', STILL_SCHEDULED);
   });
 
   it('answers REMINDER_NOT_FOUND for a reminder that is not the caller’s', async () => {
@@ -380,8 +314,11 @@ describe('RemindersService.delete', () => {
     expect(repository.deleteById).not.toHaveBeenCalled();
   });
 
-  it('keeps a reminder that was already sent', async () => {
-    const { service, repository } = aDeletable({ status: ReminderStatus.SENT });
+  it('BR-007-20: keeps a reminder that was already sent', async () => {
+    const { service, repository } = aDeletable({
+      status: ReminderStatus.SENT,
+      state: ReminderState.SENT,
+    });
     await expect(service.delete(ctx, 'r1')).rejects.toEqual(
       new DomainError('REMINDER_ALREADY_SENT'),
     );
@@ -395,7 +332,8 @@ describe('RemindersService delivery bookkeeping', () => {
 
     await aService(repository).markAsSent('r1');
 
-    expect(repository.markSentAcrossAccounts).toHaveBeenCalledWith('r1');
+    // the sent time is the injected clock's now (AR-24)
+    expect(repository.markSentAcrossAccounts).toHaveBeenCalledWith('r1', NOW);
   });
 
   it('logs a notification for the reminder’s own account (BR-002-29)', async () => {
