@@ -151,8 +151,92 @@ describe('RemindersService.update', () => {
       ctx,
       'r1',
       { leadMinutes: 60, sendAt, scheduledAt: sendAt },
+      expect.objectContaining(STILL_SCHEDULED),
+    );
+  });
+
+  it('AR-15: a send time computed from the date it read is written only while the date and round are still those', async () => {
+    const { service, repository } = anUpdatable(aScheduled());
+
+    await service.update(ctx, 'r1', { leadMinutes: 60 });
+
+    expect(repository.updateById).toHaveBeenCalledWith(
+      ctx,
+      'r1',
+      expect.anything(),
+      expect.objectContaining({
+        dateAt: { $eq: DATE_AT },
+        roundLabel: { $eq: '2º Leilão' },
+      }),
+    );
+  });
+
+  it('AR-15: a fixed-time reminder is pinned on its null date and round (null-safe)', async () => {
+    const fixed = aScheduled({ roundLabel: undefined, dateAt: undefined, leadMinutes: undefined });
+    const { service, repository } = anUpdatable(fixed);
+
+    await service.update(ctx, 'r1', { scheduledAt: '2026-01-16T12:00:00.000Z' });
+
+    expect(repository.updateById).toHaveBeenCalledWith(
+      ctx,
+      'r1',
+      expect.anything(),
+      expect.objectContaining({ dateAt: { $eq: null }, roundLabel: { $eq: null } }),
+    );
+  });
+
+  it('AR-15: a description alone is not pinned on the date', async () => {
+    const { service, repository } = anUpdatable(aScheduled());
+    await service.update(ctx, 'r1', { description: 'x' });
+    expect(repository.updateById).toHaveBeenCalledWith(
+      ctx,
+      'r1',
+      expect.anything(),
       STILL_SCHEDULED,
     );
+  });
+
+  it('AR-15: when the date moved between the read and the write it reads again and retries once with the new date', async () => {
+    const moved = new Date('2026-01-22T13:00:00.000Z');
+    const { service, repository } = anUpdatable(aScheduled());
+    repository.findById
+      .mockResolvedValueOnce(aScheduled())
+      .mockResolvedValueOnce(aScheduled({ dateAt: moved }));
+    repository.updateById
+      .mockRejectedValueOnce(new DomainError('REMINDER_NOT_FOUND'))
+      .mockResolvedValueOnce({});
+
+    await service.update(ctx, 'r1', { leadMinutes: 60 });
+
+    const sendAt = new Date('2026-01-22T12:00:00.000Z');
+    expect(repository.updateById).toHaveBeenCalledTimes(2);
+    expect(repository.updateById).toHaveBeenLastCalledWith(
+      ctx,
+      'r1',
+      { leadMinutes: 60, sendAt, scheduledAt: sendAt },
+      expect.objectContaining({ dateAt: { $eq: moved } }),
+    );
+  });
+
+  it('AR-15: a second miss answers the not-found as before; a reminder that ended meanwhile, the read-only error', async () => {
+    const twice = anUpdatable(aScheduled());
+    twice.repository.updateById.mockRejectedValue(new DomainError('REMINDER_NOT_FOUND'));
+    await expect(twice.service.update(ctx, 'r1', { leadMinutes: 60 })).rejects.toEqual(
+      new DomainError('REMINDER_NOT_FOUND'),
+    );
+    expect(twice.repository.updateById).toHaveBeenCalledTimes(2);
+
+    const ended = anUpdatable(aScheduled());
+    ended.repository.findById
+      .mockResolvedValueOnce(aScheduled())
+      .mockResolvedValueOnce(
+        aScheduled({ state: ReminderState.SENT, status: ReminderStatus.SENT }),
+      );
+    ended.repository.updateById.mockRejectedValue(new DomainError('REMINDER_NOT_FOUND'));
+    await expect(ended.service.update(ctx, 'r1', { leadMinutes: 60 })).rejects.toEqual(
+      new DomainError('REMINDER_ALREADY_SENT'),
+    );
+    expect(ended.repository.updateById).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a lead time whose send time has passed, writing nothing', async () => {
@@ -229,7 +313,7 @@ describe('RemindersService.update', () => {
           sendAt,
           scheduledAt: sendAt,
         },
-        STILL_SCHEDULED,
+        expect.objectContaining(STILL_SCHEDULED),
       );
       expect(auctions.findForReminder).toHaveBeenCalledWith('A1');
     });
@@ -270,7 +354,7 @@ describe('RemindersService.update', () => {
         ctx,
         'r1',
         { roundLabel: null, dateAt: null, leadMinutes: null, sendAt, scheduledAt: sendAt },
-        STILL_SCHEDULED,
+        expect.objectContaining(STILL_SCHEDULED),
       );
 
       await expect(
@@ -287,7 +371,7 @@ describe('RemindersService.update', () => {
         ctx,
         'r1',
         { leadMinutes: 0, sendAt: DATE_AT, scheduledAt: DATE_AT },
-        STILL_SCHEDULED,
+        expect.objectContaining(STILL_SCHEDULED),
       );
     });
   });

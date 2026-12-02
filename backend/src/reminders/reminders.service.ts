@@ -134,13 +134,60 @@ export class RemindersService {
     reminderId: string,
     dto: UpdateReminderDto,
   ): Promise<PopulatedReminder> {
-    const reminder = await this.scheduledReminder(ctx, reminderId);
+    let reminder = await this.scheduledReminder(ctx, reminderId);
+    for (let attempt = 0; ; attempt++) {
+      const { changes, derivedFromDate } = await this.plannedChanges(reminder, dto);
+      if (Object.keys(changes).length === 0) break;
+      try {
+        // One conditional write: still the account's and still scheduled (a reminder the scheduler
+        // took in between is not changed). A send time computed from the date and round that were
+        // read is written only while they are still those (AR-15): a concurrent change of the round
+        // would otherwise leave sendAt != dateAt - leadMinutes.
+        await this.reminders.updateById(
+          ctx,
+          reminderId,
+          changes,
+          derivedFromDate
+            ? {
+                ...STILL_SCHEDULED,
+                dateAt: { $eq: reminder.dateAt ?? null },
+                roundLabel: { $eq: reminder.roundLabel ?? null },
+              }
+            : STILL_SCHEDULED,
+        );
+        break;
+      } catch (error) {
+        if (isDuplicateKey(error)) throw new DomainError('REMINDER_DUPLICATE'); // AR-37
+        // A miss on the pinned write: read again (a reminder that ended or went answers as it does
+        // on the first read) and plan from what is there, once. A second miss answers as today.
+        const missed = error instanceof DomainError && error.code === 'REMINDER_NOT_FOUND';
+        if (!missed || !derivedFromDate || attempt > 0) throw error;
+        reminder = await this.scheduledReminder(ctx, reminderId);
+      }
+    }
+    return this.findPopulatedById(ctx, reminderId);
+  }
+
+  /** The changes a request makes to `reminder` as read; `derivedFromDate` when they follow from its date or round. */
+  private async plannedChanges(
+    reminder: ReminderRecord,
+    dto: UpdateReminderDto,
+  ): Promise<{
+    changes: Partial<
+      Pick<
+        ReminderRecord,
+        'roundLabel' | 'dateAt' | 'leadMinutes' | 'sendAt' | 'scheduledAt' | 'description'
+      >
+    >;
+    derivedFromDate: boolean;
+  }> {
     const changes: Partial<
       Pick<
         ReminderRecord,
         'roundLabel' | 'dateAt' | 'leadMinutes' | 'sendAt' | 'scheduledAt' | 'description'
       >
     > = {};
+    let derivedFromDate = false;
 
     if (dto.leadMinutes !== undefined) {
       if (!reminder.dateAt) throw new DomainError('REMINDER_ROUND_NOT_FOUND'); // a fixed-time one
@@ -154,28 +201,19 @@ export class RemindersService {
       changes.leadMinutes = dto.leadMinutes;
       changes.sendAt = planned.sendAt;
       changes.scheduledAt = planned.sendAt;
+      derivedFromDate = true;
     } else if (dto.scheduledAt !== undefined) {
       Object.assign(
         changes,
         await this.legacyTimeChange(reminder, this.parseScheduledAt(dto.scheduledAt)),
       );
+      derivedFromDate = true;
     }
 
     if (dto.description !== undefined) {
       changes.description = dto.description;
     }
-
-    if (Object.keys(changes).length > 0) {
-      try {
-        // One conditional write: still the account's and still scheduled (a reminder the scheduler
-        // took in between is not changed).
-        await this.reminders.updateById(ctx, reminderId, changes, STILL_SCHEDULED);
-      } catch (error) {
-        if (isDuplicateKey(error)) throw new DomainError('REMINDER_DUPLICATE'); // AR-37
-        throw error;
-      }
-    }
-    return this.findPopulatedById(ctx, reminderId);
+    return { changes, derivedFromDate };
   }
 
   // LEGACY (AR-28): the time the deployed UI asks for. A reminder tied to a round is mapped as on
