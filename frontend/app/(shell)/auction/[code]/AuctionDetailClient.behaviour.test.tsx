@@ -71,11 +71,26 @@ describe('AuctionDetailClient favourite', () => {
     ).not.toBeInTheDocument();
   });
 
-  it.each(['free', 'unknown'])('offers no favourite button to a %s account', (role) => {
-    env.role = role;
+  it('offers the favourite button to a free account: any signed-in account may favourite (AR-51)', () => {
+    env.role = 'free';
     render(<AuctionDetailClient auction={anAuction()} />);
 
-    expect(screen.queryByRole('button', { name: /favoritos/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Adicionar aos favoritos' })).toBeVisible();
+  });
+
+  it('offers it to a visitor too, and the click is left to the favourites context, which opens the account prompt with no request (BR-005-02)', async () => {
+    env.role = 'unknown';
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const auction = anAuction();
+    const user = userEvent.setup();
+    render(<AuctionDetailClient auction={auction} />);
+
+    await user.click(screen.getByRole('button', { name: 'Adicionar aos favoritos' }));
+
+    // the prompt itself is tested in FavoritesContext.prompt.test.tsx and list-mutations.test.tsx
+    expect(env.toggleFavorite).toHaveBeenCalledWith(auction);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
