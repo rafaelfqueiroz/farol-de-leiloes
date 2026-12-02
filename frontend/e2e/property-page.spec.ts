@@ -1,13 +1,25 @@
 // SPEC-005 journey 2 (TESTING §6): the public property page, through the real screens of the stack
 // (web app, BFF, API and the seeded catalog: backend/scripts/reference-workload, FIXTURE_AUCTIONS).
 // States: active, second round current, details pending (nulls), collected with no lists, off sale,
-// never imported. A visitor gets the account prompt at the heart (BR-005-02). TS-23: every state on
+// never imported. A visitor gets the account prompt at the heart, at "Criar lembrete" and at "Abrir
+// matrícula" (BR-005-02, BR-005-28). TS-23: every state on
 // the desktop and the 360 px phone, axe in light and dark, no horizontal scroll.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { FIXTURE_AUCTIONS } from './support/accounts';
+import { ACCOUNTS, FIXTURE_AUCTIONS, type E2eAccount } from './support/accounts';
 
 const open = (code: string) => `/auction/${code}`;
+
+/** Signs a seeded account in through the BFF, as the app does (SC-02), without the form. */
+async function signIn(page: Page, account: E2eAccount) {
+  const baseURL = test.info().project.use.baseURL;
+  if (!baseURL) throw new Error('playwright.config.ts must set use.baseURL');
+  const response = await page.request.post('/api/auth/login', {
+    data: account,
+    headers: { Origin: new URL(baseURL).origin },
+  });
+  expect(response.status()).toBe(200);
+}
 
 /** TS-23, BR-003-12, BR-003-14: axe (WCAG 2.1 AA) and no horizontal page scroll, where we are. */
 async function check(page: Page) {
@@ -99,6 +111,44 @@ test.describe('an active property with every detail known', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
+  test('asks a visitor for an account at "Criar lembrete", and creates nothing (BR-005-02)', async ({
+    page,
+  }) => {
+    await page.goto(url);
+
+    await page.getByRole('button', { name: 'Criar lembrete' }).click();
+
+    const prompt = page.getByRole('dialog', { name: 'Entre ou crie sua conta' });
+    await expect(prompt).toContainText('Para criar lembretes você precisa de uma conta');
+    await expect(prompt.getByRole('link', { name: 'Entrar' })).toHaveAttribute(
+      'href',
+      `/login?next=%2Fauction%2F${FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING}`,
+    );
+    await page.getByRole('button', { name: 'Agora não' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('lists the matrícula under the edital, and a visitor who opens it is asked to sign in (BR-005-28)', async ({
+    page,
+  }) => {
+    const popups: string[] = [];
+    page.on('popup', (popup) => popups.push(popup.url()));
+    await page.goto(url);
+
+    const documents = section(page, 'Documentos');
+    await expect(documents).toContainText('Matrícula');
+    await expect(documents).toContainText('Para abrir a matrícula, entre na sua conta.');
+    await documents.getByRole('button', { name: /Abrir matrícula/ }).click();
+
+    const prompt = page.getByRole('dialog', { name: 'Entre ou crie sua conta' });
+    await expect(prompt).toContainText('A matrícula traz nomes de pessoas');
+    await expect(prompt.getByRole('link', { name: 'Criar conta' })).toHaveAttribute(
+      'href',
+      `/register?next=%2Fauction%2F${FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING}`,
+    );
+    expect(popups).toEqual([]);
+  });
+
   test('offers no simulation or legal-analysis action', async ({ page }) => {
     await page.goto(url);
 
@@ -114,6 +164,62 @@ test.describe('an active property with every detail known', () => {
         await check(page);
       });
     }
+  });
+});
+
+// BR-005-28 (D-65): the matrícula opens for any signed-in account with a confirmed e-mail. The
+// stack has no private bucket (R2_PRIVATE_BUCKET is unset: TS-22), so the API cannot issue a link
+// here: the confirmed account's click is run against a stubbed BFF answer, the unconfirmed one's
+// against the real API, which refuses it before it looks for a file.
+test.describe('opening the matrícula signed in', () => {
+  const url = open(FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING);
+  const LINK = 'https://private.e2e.test/matricula/arquivo.pdf?signature=e2e';
+
+  test('opens the link the API issued in a new tab that cannot reach the page, and keeps it nowhere (SC-18)', async ({
+    page,
+    context,
+  }) => {
+    await context.route('https://private.e2e.test/**', (route) =>
+      route.fulfill({ status: 200, contentType: 'text/plain', body: 'matrícula' }),
+    );
+    let asked = 0;
+    await page.route('**/api/auctions/*/matricula-link', (route) => {
+      asked += 1;
+      return route.fulfill({ json: { url: LINK, expiresInSeconds: 60 } });
+    });
+    await signIn(page, ACCOUNTS.investor);
+    await page.goto(url);
+
+    const documents = section(page, 'Documentos');
+    await expect(documents).not.toContainText('entre na sua conta');
+    const [popup] = await Promise.all([
+      page.waitForEvent('popup'),
+      documents.getByRole('button', { name: /Abrir matrícula/ }).click(),
+    ]);
+
+    await expect(popup).toHaveURL(LINK);
+    expect(await popup.evaluate(() => window.opener)).toBeNull();
+    expect(asked).toBe(1);
+    expect(await page.content()).not.toContain('private.e2e.test');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('tells an account with an unconfirmed e-mail to confirm it, as the API refuses (BR-001-04)', async ({
+    page,
+  }) => {
+    await signIn(page, ACCOUNTS.unverified);
+    await page.goto(url);
+
+    await section(page, 'Documentos')
+      .getByRole('button', { name: /Abrir matrícula/ })
+      .click();
+
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Confirme seu e-mail para abrir' }),
+    ).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    // the blank tab it opened for the click is closed again
+    await expect.poll(() => page.context().pages().length).toBe(1);
   });
 });
 
@@ -213,6 +319,9 @@ test.describe('a property no longer for sale', () => {
       expect(response?.status()).toBe(200);
 
       await expect(text(page, 'Este imóvel não está mais à venda')).toBeVisible();
+      // owner decision i: no reminder on a property off sale; the heart stays
+      await expect(page.getByRole('button', { name: 'Criar lembrete' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Adicionar aos favoritos' })).toBeVisible();
       await expect(page.getByRole('complementary', { name: 'Preço e leilão' })).toContainText(
         'Último lance mínimo',
       );
