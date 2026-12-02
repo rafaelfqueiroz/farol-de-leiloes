@@ -43,6 +43,26 @@ function HasCaixaText(): PropertyDecorator {
     });
 }
 
+/**
+ * SC-10 / BR-007-10: a text of a saved filter holds no comma. The search splits list values on
+ * commas (auction-query.dto.ts), so a saved `A,B` would be searched as two values and never
+ * reapply what was saved. Only the saved filter's body takes it: the query has already split.
+ */
+export function NoComma(): PropertyDecorator {
+  return (target: object, propertyKey: string | symbol) =>
+    registerDecorator({
+      name: 'noComma',
+      target: target.constructor,
+      propertyName: String(propertyKey),
+      validator: {
+        validate: (value: unknown) =>
+          Array.isArray(value) &&
+          value.every((item) => typeof item !== 'string' || !item.includes(',')),
+        defaultMessage: () => '$property must not hold a text with a comma',
+      },
+    });
+}
+
 /** BR-005-10: the minimum price may not pass the maximum; reported on `minPrice`. */
 export function NotAboveMaxPrice(): PropertyDecorator {
   return (target: object, propertyKey: string | symbol) =>

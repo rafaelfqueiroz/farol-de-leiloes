@@ -170,6 +170,17 @@ describe('SavedFiltersController over HTTP', () => {
       expect(savedFilters.create).not.toHaveBeenCalled();
     });
 
+    it('SC-10 / BR-007-10: refuses a list text with a comma, which the search would split', async () => {
+      savedFilters.create.mockClear();
+      const response = await request(app.getHttpServer())
+        .post('/api/saved-filters')
+        .send({ name: 'x', filters: { city: ['A,B'] } })
+        .expect(400);
+
+      expect(response.body.context.fields).toContain('filters.city');
+      expect(savedFilters.create).not.toHaveBeenCalled();
+    });
+
     it('AR-34: caps every list at 30 values and every text at 100 characters', async () => {
       savedFilters.create.mockClear();
       const response = await request(app.getHttpServer())

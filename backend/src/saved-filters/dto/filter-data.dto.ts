@@ -13,6 +13,7 @@ import {
   enumListRules,
   IsDiscountString,
   MAX_LIST_VALUES,
+  NoComma,
   NotAboveMaxPrice,
   textListRules,
 } from '../../auctions/dto/search-filter-rules.js';
@@ -31,6 +32,7 @@ export class FilterDataDto {
   @ApiPropertyOptional({ type: String, isArray: true, description: `Cities, as stored. ${LIST}` })
   @IsOptional()
   @apply(textListRules())
+  @NoComma()
   city?: string[];
 
   @ApiPropertyOptional({
@@ -40,6 +42,7 @@ export class FilterDataDto {
   })
   @IsOptional()
   @apply(textListRules())
+  @NoComma()
   neighborhood?: string[];
 
   @ApiPropertyOptional({
@@ -49,6 +52,7 @@ export class FilterDataDto {
   })
   @IsOptional()
   @apply(textListRules())
+  @NoComma()
   propertyType?: string[];
 
   @ApiPropertyOptional({ enum: PhaseModality, isArray: true, description: `Modalities. ${LIST}` })
