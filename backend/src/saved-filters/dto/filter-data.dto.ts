@@ -141,11 +141,11 @@ export class FilterDataResponseDto {
   @ApiPropertyOptional({ type: String, isArray: true, description: 'As saved' })
   modality?: string[];
 
-  @ApiPropertyOptional({ enum: PaymentMethod, isArray: true })
-  paymentMethods?: PaymentMethod[];
+  @ApiPropertyOptional({ type: String, isArray: true, description: 'As saved' })
+  paymentMethods?: string[];
 
-  @ApiPropertyOptional({ enum: OCCUPANCY_FILTERS })
-  occupancy?: (typeof OCCUPANCY_FILTERS)[number];
+  @ApiPropertyOptional({ type: String, description: 'As saved' })
+  occupancy?: string;
 
   @ApiPropertyOptional({ ...MONEY_API_PROPERTY, description: 'Lowest minimum price, BRL' })
   minPrice?: string;
@@ -156,8 +156,8 @@ export class FilterDataResponseDto {
   @ApiPropertyOptional({ type: String, example: '40.00', description: 'Lowest discount, percent' })
   minDiscount?: string;
 
-  @ApiPropertyOptional({ enum: AuctionSort })
-  sort?: AuctionSort;
+  @ApiPropertyOptional({ type: String, description: 'As saved' })
+  sort?: string;
 
   constructor(filters: FilterData) {
     this.state = filters.state;

@@ -16,13 +16,15 @@ export interface FilterData {
   // (the search page that fills and applies them is built on top of this type)
   propertyType?: string[];
   paymentMethods?: string[];
-  occupancy?: 'OCCUPIED' | 'UNOCCUPIED';
+  // A saved filter is read as saved (BR-007-10), so these may hold text outside the search's sets;
+  // the search revalidates when the filter is applied.
+  occupancy?: string;
   // BRL price bounds as money strings ("50000.00"); the API refuses JSON numbers (AR-17)
   minPrice?: string;
   maxPrice?: string;
   // a percentage 0 to 100 as a string ("40.00")
   minDiscount?: string;
-  sort?: 'date_asc' | 'price_asc' | 'price_desc' | 'discount_desc';
+  sort?: string;
 }
 
 export interface SavedFilter {

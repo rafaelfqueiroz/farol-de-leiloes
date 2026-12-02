@@ -313,6 +313,24 @@ describe('OpenAPI document (AR-33)', () => {
     expect(String(available?.description)).not.toMatch(/admin/i);
   });
 
+  // BR-007-10: a saved filter is read as saved, so the response says "text", the request keeps its sets.
+  it('documents a saved filter response as plain text for payment methods, occupancy and sort (BR-007-10)', () => {
+    const schemas = document.components?.schemas as Record<string, Schema>;
+    const props = (name: string) => schemas[name]?.properties as Record<string, Schema>;
+    const response = props('FilterDataResponseDto');
+    const request = props('FilterDataDto');
+
+    expect(response.sort?.enum).toBeUndefined();
+    expect(response.occupancy?.enum).toBeUndefined();
+    expect((response.paymentMethods?.items as Schema | undefined)?.enum).toBeUndefined();
+    expect(response.sort?.type).toBe('string');
+    expect(response.occupancy?.type).toBe('string');
+    expect((response.paymentMethods?.items as Schema).type).toBe('string');
+    expect(request.sort?.enum).toBeDefined();
+    expect(request.occupancy?.enum).toBeDefined();
+    expect((request.paymentMethods?.items as Schema).enum).toBeDefined();
+  });
+
   describe('serving (AR-33: non-production only)', () => {
     it('serves the UI at /api/docs and the JSON at /api/docs-json outside production', async () => {
       await request(app.getHttpServer())
