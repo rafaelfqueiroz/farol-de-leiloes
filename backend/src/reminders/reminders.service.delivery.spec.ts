@@ -20,7 +20,7 @@ function aRepository(page: unknown[] = []) {
     findDueAcrossAccounts: vi.fn().mockResolvedValue([]),
     findScheduledOfPropertyAcrossAccounts: vi.fn().mockResolvedValue(page),
     updateScheduledAcrossAccounts: vi.fn().mockResolvedValue(true),
-    codesWithScheduledReminders: vi.fn().mockResolvedValue(['A1']),
+    codesWithScheduledRemindersAcrossAccounts: vi.fn().mockResolvedValue(['A1']),
   };
 }
 
@@ -341,9 +341,9 @@ describe('RemindersService.syncPropertyDates (BR-007-18, BR-007-19)', () => {
   it('asks which of the codes have a scheduled reminder', async () => {
     const repository = aRepository();
 
-    expect(await aService(repository).service.codesWithScheduledReminders(['A1', 'B2'])).toEqual([
-      'A1',
-    ]);
-    expect(repository.codesWithScheduledReminders).toHaveBeenCalledWith(['A1', 'B2']);
+    expect(
+      await aService(repository).service.codesWithScheduledRemindersAcrossAccounts(['A1', 'B2']),
+    ).toEqual(['A1']);
+    expect(repository.codesWithScheduledRemindersAcrossAccounts).toHaveBeenCalledWith(['A1', 'B2']);
   });
 });

@@ -13,7 +13,7 @@ function build(entries: Array<{ propertyCode: string; type: string }>) {
   const bus = new DailyUpdateBus();
   const changes = { findByRun: vi.fn().mockResolvedValue(entries) };
   const reminders = {
-    codesWithScheduledReminders: vi.fn(async (codes: string[]) =>
+    codesWithScheduledRemindersAcrossAccounts: vi.fn(async (codes: string[]) =>
       codes.filter((code) => code !== 'NOREM'),
     ),
     syncPropertyDates: vi.fn().mockResolvedValue({ moved: 1, cancelled: 0, failed: 0 }),
@@ -42,7 +42,11 @@ describe('RemindersDateSync', () => {
     await bus.emit({ importRunId: 'run-1', brasiliaDate: '2099-03-09' });
 
     expect(changes.findByRun).toHaveBeenCalledWith('run-1');
-    expect(reminders.codesWithScheduledReminders).toHaveBeenCalledWith(['A1', 'B2', 'NOREM']);
+    expect(reminders.codesWithScheduledRemindersAcrossAccounts).toHaveBeenCalledWith([
+      'A1',
+      'B2',
+      'NOREM',
+    ]);
     expect(reminders.syncPropertyDates.mock.calls.map(([code]) => code)).toEqual(['A1', 'B2']);
 
     sync.onModuleDestroy();
@@ -57,9 +61,9 @@ describe('RemindersDateSync', () => {
 
     await sync.onDailyUpdate({ importRunId: 'run-1', brasiliaDate: '2099-03-09' });
 
-    expect(reminders.codesWithScheduledReminders.mock.calls.map(([codes]) => codes.length)).toEqual(
-      [500, 500, 201],
-    );
+    expect(
+      reminders.codesWithScheduledRemindersAcrossAccounts.mock.calls.map(([codes]) => codes.length),
+    ).toEqual([500, 500, 201]);
   });
 
   it('one property failing is logged by code and the others are still synced; counts only (SC-15)', async () => {

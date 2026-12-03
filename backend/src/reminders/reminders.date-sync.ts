@@ -55,7 +55,7 @@ export class RemindersDateSync implements OnModuleInit, OnModuleDestroy {
     let failed = 0;
     let errors = 0;
     for (let from = 0; from < codes.length; from += CODES_PER_QUERY) {
-      const withReminders = await this.reminders.codesWithScheduledReminders(
+      const withReminders = await this.reminders.codesWithScheduledRemindersAcrossAccounts(
         codes.slice(from, from + CODES_PER_QUERY),
       );
       for (const code of withReminders) {

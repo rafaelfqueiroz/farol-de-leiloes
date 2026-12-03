@@ -254,7 +254,7 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
    * AR-12 / BR-007-18: CROSS-ACCOUNT, for the date sync only: of these property numbers, those that
    * have a SCHEDULED reminder.
    */
-  async codesWithScheduledReminders(codes: readonly string[]): Promise<string[]> {
+  async codesWithScheduledRemindersAcrossAccounts(codes: readonly string[]): Promise<string[]> {
     return (await this.reminders
       .distinct('auctionCode', {
         auctionCode: serverOperators({ $in: [...codes] }),

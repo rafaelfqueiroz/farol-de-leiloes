@@ -510,8 +510,8 @@ export class RemindersService {
   }
 
   /** BR-007-18: the properties of these codes that have a SCHEDULED reminder (the sync skips the rest). */
-  codesWithScheduledReminders(codes: readonly string[]): Promise<string[]> {
-    return this.reminders.codesWithScheduledReminders(codes);
+  codesWithScheduledRemindersAcrossAccounts(codes: readonly string[]): Promise<string[]> {
+    return this.reminders.codesWithScheduledRemindersAcrossAccounts(codes);
   }
 
   /**
