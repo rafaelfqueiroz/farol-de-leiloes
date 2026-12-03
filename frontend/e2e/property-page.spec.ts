@@ -174,6 +174,9 @@ test.describe('an active property with every detail known', () => {
 test.describe('opening the matrícula signed in', () => {
   const url = open(FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING);
   const LINK = 'https://private.e2e.test/matricula/arquivo.pdf?signature=e2e';
+  // The button says it opens a new tab only once the session lookup has found the account; a click
+  // before that is ignored (the page is still reading who is signed in), so the tests wait for it.
+  const SIGNED_IN_BUTTON = { name: /Abrir matrícula.*abre em nova aba/ };
 
   test('opens the link the API issued in a new tab that cannot reach the page, and keeps it nowhere (SC-18)', async ({
     page,
@@ -194,7 +197,7 @@ test.describe('opening the matrícula signed in', () => {
     await expect(documents).not.toContainText('entre na sua conta');
     const [popup] = await Promise.all([
       page.waitForEvent('popup'),
-      documents.getByRole('button', { name: /Abrir matrícula/ }).click(),
+      documents.getByRole('button', SIGNED_IN_BUTTON).click(),
     ]);
 
     await expect(popup).toHaveURL(LINK);
@@ -210,9 +213,7 @@ test.describe('opening the matrícula signed in', () => {
     await signIn(page, ACCOUNTS.unverified);
     await page.goto(url);
 
-    await section(page, 'Documentos')
-      .getByRole('button', { name: /Abrir matrícula/ })
-      .click();
+    await section(page, 'Documentos').getByRole('button', SIGNED_IN_BUTTON).click();
 
     await expect(
       page.getByRole('alert').filter({ hasText: 'Confirme seu e-mail para abrir' }),
