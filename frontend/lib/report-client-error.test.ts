@@ -30,8 +30,9 @@ beforeEach(async () => {
   sdk = await import('@sentry/nextjs');
 });
 
+// Reset, not only clear: a test that makes `getClient` return a client must not leak it.
 afterEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
 });
 
 async function lastReport() {
@@ -118,18 +119,24 @@ describe('loading Sentry on demand', () => {
     expect(sdk.captureException).toHaveBeenCalledTimes(2);
   });
 
-  it("leaves out Sentry's own global handlers, which reportUncaughtErrors replaces", async () => {
+  // reportUncaughtErrors replaces Sentry's global handlers. Release-health sessions are left out
+  // too: started on the first error, they would count only the pages that failed (AR-47 #145).
+  it("leaves out Sentry's global handlers and its release-health sessions", async () => {
     reportClientError(new Error('x'), { where: 'a' });
     await vi.dynamicImportSettled();
 
     const { integrations } = vi.mocked(sdk.init).mock.calls[0]?.[0] as {
       integrations: (defaults: { name: string }[]) => { name: string }[];
     };
-    const kept = integrations([{ name: 'GlobalHandlers' }, { name: 'Dedupe' }]);
+    const kept = integrations([
+      { name: 'GlobalHandlers' },
+      { name: 'BrowserSession' },
+      { name: 'Dedupe' },
+    ]);
     expect(kept.map((integration) => integration.name)).toEqual(['Dedupe']);
   });
 
-  it('does not start Sentry again where it already runs (the server, instrumentation.ts)', async () => {
+  it('does not start Sentry again when a client already exists', async () => {
     vi.mocked(sdk.getClient).mockReturnValue({} as ReturnType<Sdk['getClient']>);
 
     reportClientError(new Error('x'), { where: 'a' });
@@ -139,6 +146,9 @@ describe('loading Sentry on demand', () => {
     expect(sdk.captureException).toHaveBeenCalledTimes(1);
   });
 
+  // A burst before the SDK arrives starts it once. (A second concurrent import() of a mocked module
+  // gets the real one in Vitest, so a second load would not show here: the `loading` guard in
+  // send() is what keeps it to one.)
   it('sends what was reported while it loaded, in order', async () => {
     reportClientError(new Error('one'), { where: 'a' });
     reportClientError(new Error('two'), { where: 'b' });
@@ -147,13 +157,16 @@ describe('loading Sentry on demand', () => {
 
     const messages = vi.mocked(sdk.captureException).mock.calls.map(([e]) => (e as Error).message);
     expect(messages).toEqual(['one', 'two']);
+    expect(sdk.init).toHaveBeenCalledTimes(1);
   });
 
   it('keeps at most 20 reports while it loads', async () => {
     for (let n = 0; n < 25; n += 1) reportClientError(new Error(`e${n}`), { where: 'loop' });
     await vi.dynamicImportSettled();
 
-    expect(sdk.captureException).toHaveBeenCalledTimes(20);
+    const messages = vi.mocked(sdk.captureException).mock.calls.map(([e]) => (e as Error).message);
+    expect(messages).toEqual(Array.from({ length: 20 }, (_, n) => `e${n}`));
+    expect(sdk.init).toHaveBeenCalledTimes(1);
   });
 
   it('loads nothing in the browser when Sentry is off (no DSN): reports are dropped', async () => {
@@ -166,8 +179,8 @@ describe('loading Sentry on demand', () => {
     expect(sdk.captureException).not.toHaveBeenCalled();
   });
 
-  // AR-47: reporting must not cost the app requests of its own. When the SDK chunk fails to load
-  // (offline, or a deploy removed it), an error loop must not fetch it again on every error.
+  // SPEC-003 #145: reporting must not cost the page requests of its own. When the SDK chunk fails
+  // to load (offline, or a deploy removed it), an error loop must not fetch it again on every error.
   it('does not fetch the SDK again after it failed to load: later reports are dropped', async () => {
     let importCount = 0;
     vi.resetModules();
@@ -221,9 +234,24 @@ describe('reportUncaughtErrors', () => {
 
   it('reports the message of an error event that carries no error object', async () => {
     target.dispatchEvent(
-      Object.assign(new Event('error'), { error: null, message: 'Script error.' }),
+      Object.assign(new Event('error'), { error: null, message: 'Out of memory' }),
     );
 
-    expect((await lastReport()).error).toBe('Script error.');
+    expect((await lastReport()).error).toBe('Out of memory');
+  });
+
+  // SPEC-003 #145: Sentry's default event filters drop these messages, so fetching the SDK for
+  // them would cost the page about 80 kB, maybe during its first load, for nothing.
+  it.each([
+    'Script error.',
+    'Script error',
+    'Javascript error: Script error. on line 0',
+    'ResizeObserver loop completed with undelivered notifications.',
+  ])('does not load Sentry for "%s", which Sentry drops', async (message) => {
+    target.dispatchEvent(Object.assign(new Event('error'), { error: null, message }));
+    await vi.dynamicImportSettled();
+
+    expect(sdk.init).not.toHaveBeenCalled();
+    expect(sdk.captureException).not.toHaveBeenCalled();
   });
 });

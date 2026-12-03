@@ -26,6 +26,17 @@ type Hint = Parameters<typeof Sentry.captureException>[1];
 /** Reports waiting for the SDK; beyond this many the rest are dropped (a burst says enough). */
 const MAX_PENDING = 20;
 
+const LEFT_OUT_INTEGRATIONS = new Set(['GlobalHandlers', 'BrowserSession']);
+
+// Error events Sentry drops by default (`@sentry/core` integrations/eventFilters.js, matched on the
+// message when there is no error object): fetching the SDK for them would cost the page about
+// 80 kB, maybe during its first load, for nothing.
+const DROPPED_BY_SENTRY = [
+  /^Script error\.?$/,
+  /^Javascript error: Script error\.? on line 0$/,
+  /^ResizeObserver loop completed with undelivered notifications.$/,
+];
+
 let sdk: Sdk | null = null;
 let loading = false;
 let failed = false;
@@ -35,9 +46,10 @@ function startInBrowser(sdkModule: Sdk): void {
   sdkModule.init({
     ...sentryOptions(),
     // reportUncaughtErrors already listens for uncaught errors from the first paint: Sentry's own
-    // handlers would report each one twice.
+    // handlers would report each one twice. Release-health sessions would start at the first error
+    // and so count only the pages that failed: they are left out too.
     integrations: (defaults) =>
-      defaults.filter((integration) => integration.name !== 'GlobalHandlers'),
+      defaults.filter((integration) => !LEFT_OUT_INTEGRATIONS.has(integration.name)),
   });
 }
 
@@ -48,8 +60,10 @@ async function load(): Promise<void> {
     sdk = sdkModule;
     for (const [error, hint] of pending.splice(0)) sdkModule.captureException(error, hint);
   } catch {
-    // AR-47: the chunk did not load (offline, or a deploy removed it). These reports are lost, and
-    // so are the page's later ones: an error loop must not fetch the chunk again on every error.
+    // SPEC-003 #145: the chunk did not load (offline, or a deploy removed it). These reports are
+    // lost, and so are the page's later ones: `loading` stays true, so the chunk is never fetched
+    // again (an error loop would fetch it on every error), and `failed` keeps later reports from
+    // waiting in a queue nothing will send.
     pending.length = 0;
     failed = true;
   }
@@ -114,6 +128,7 @@ export function reportClientError(error: unknown, context?: ClientErrorContext):
 export function reportUncaughtErrors(target: EventTarget): void {
   target.addEventListener('error', (event) => {
     const { error, message } = event as ErrorEvent;
+    if (!error && DROPPED_BY_SENTRY.some((pattern) => pattern.test(message))) return;
     send(error ?? message, { mechanism: { type: 'onerror', handled: false } });
   });
   target.addEventListener('unhandledrejection', (event) => {
