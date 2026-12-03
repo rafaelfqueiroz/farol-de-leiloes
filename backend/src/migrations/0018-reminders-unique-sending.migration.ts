@@ -6,23 +6,30 @@
 // during the seconds a reminder is being sent.
 //
 // In this order:
-//   1. `cancelReason: 'DUPLICATE'` is removed from the rows that carry it (the reason no longer
-//      exists; a cancelled reminder without a reason is already what an account's closure leaves).
-//   2. Rows the new filter would hold in conflict (same user, property, round and lead time, state
+//   1. Rows the new filter would hold in conflict (same user, property, round and lead time, state
 //      SCHEDULED or SENDING, legacy status PENDING) are resolved the way 0017 resolves a collision:
 //      one keeps its place (the SENDING one, else the oldest by createdAt, then _id), each other
 //      becomes a FIXED-TIME reminder (no roundLabel, dateAt or leadMinutes), still sent at its own
 //      time (sendAt and scheduledAt are kept). Nothing is cancelled or lost.
-//   3. The unique index is replaced: same keys and name, new partial filter, so it is dropped by
-//      name and created again. `status: 'PENDING'` stays in the filter (AR-28: a row the previous
-//      release marked SENT or CANCELLED frees its place); the state condition is correct alone, for
-//      when the contract step drops `status`.
+//   2. The unique index is replaced, build first, swap second (AR-15): same keys and name, new
+//      partial filter, so the old one cannot be changed in place. The new index is built under a
+//      temporary name beside it; if a conflict remains (a twin created or a row claimed by the
+//      previous release since step 1) the build fails and the OLD index is still there, untouched,
+//      and the deploy stops. Only then is the old index dropped, the new one built under its own
+//      name and the temporary dropped. `status: 'PENDING'` stays in the filter (AR-28: a row the
+//      previous release marked SENT or CANCELLED frees its place); the state condition is correct
+//      alone, for when the contract step drops `status`. A failed build is raised naming the index
+//      only: its own message carries the keys of the conflicting reminders (SC-15).
+//   3. `cancelReason: 'DUPLICATE'` is unset on the rows that carry it, LAST: until the new index
+//      stands the previous release can still write it (AR-28). The reason no longer exists; a
+//      cancelled reminder without one is already what an account's closure leaves.
 //
-// Idempotent (AR-29): step 1 selects only rows still carrying the reason; step 2 finds only
-// conflicts and writes each row only while it still is what was read; step 3 leaves an index that
-// already has the new filter alone. A re-run changes nothing. Between the drop and the create the
-// index is absent for a moment; a conflict created in that gap fails the create and the next run
-// resolves it. The collection is named here, not reached through the schema (migration.ts).
+// Idempotent (AR-29): step 1 finds only conflicts and writes each row only while it still is what
+// was read; step 2 leaves an index that already has the new filter alone and drops a temporary
+// left by a run that died; step 3 selects only rows still carrying the reason. A re-run changes
+// nothing. If the run stops after step 1 or inside step 2, the next run continues; the collection
+// has a unique index at every moment. The collection is named here, not reached through the schema
+// (migration.ts).
 import { isDeepStrictEqual } from 'node:util';
 import { Logger } from '@nestjs/common';
 import type { mongo } from 'mongoose';
