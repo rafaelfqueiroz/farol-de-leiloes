@@ -797,91 +797,95 @@ describe('SearchView: visitor and account', () => {
   });
 });
 
-// TS-31, #243: the count waits COUNT_DELAY_MS after a change, which was a real wait in every test
-// of the group (and, with the price typed key by key, one render per key); on a loaded CI runner
-// that was 5.4 s. The clock is the test's (settle() moves it by that delay), the price is pasted,
-// and what is asserted is unchanged. The timeout is not raised.
+// TS-31, #243: the count waits COUNT_DELAY_MS after a change. That was a real wait in every test of
+// the group, then a fake clock that still followed the real one (shouldAdvanceTime): how long a
+// step took on a loaded runner decided when a count was asked, and each draft change (a render of
+// the whole page, through user-event) cost up to a second there, so the longest test ran out of
+// time on CI. Now the page opens on the real clock and, from the dialog on, the clock moves only
+// when the test moves it: settle() by the delay, flush() to let a pending reply land. Changes are
+// bare clicks, and nothing waits by polling: user-event and findBy/waitFor end on a setTimeout(0)
+// that a clock which does not move never runs. The timeout is not raised.
 describe('SearchView: the phone dialog works on a draft', () => {
   const settle = () => act(() => vi.advanceTimersByTimeAsync(COUNT_DELAY_MS));
-  const phoneUser = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  // a pending reply lands (the fake clock's async tick runs every pending promise first)
+  const flush = () => act(() => vi.advanceTimersByTimeAsync(0));
+  const click = (element: Element) =>
+    act(async () => {
+      fireEvent.click(element);
+    });
 
-  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  /** The page on the real clock; the dialog, and the count it asks for, on a fake one. */
+  async function openDialog(url?: string) {
+    await open(url);
+    vi.useFakeTimers();
+    await click(screen.getByRole('button', { name: /^Filtros/ }));
+    return within(screen.getByRole('dialog', { name: 'Filtros' }));
+  }
+
   afterEach(() => vi.useRealTimers());
 
   it('counts what the draft would find, and applies it only on "Ver N imóveis"', async () => {
-    const user = phoneUser();
     searchReply = (params) =>
       params.get('pageSize') === '1'
         ? { status: 200, body: { items: [], total: 12, page: 1, pageSize: 1 } }
         : list(348);
-    await open();
-
-    await user.click(screen.getByRole('button', { name: 'Filtros' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Filtros' }));
-    await user.click(dialog.getByRole('checkbox', { name: 'FGTS' }));
+    const dialog = await openDialog();
+    await click(dialog.getByLabelText('FGTS'));
     await settle();
 
-    expect(dialog.getByRole('button', { name: 'Ver 12 imóveis' })).toBeVisible();
+    const apply = dialog.getByRole('button', { name: 'Ver 12 imóveis' });
+    expect(apply).toBeVisible();
     expect(env.pushed).toEqual([]);
     expect(
       searchCalls().some((u) => u.includes('pageSize=1') && u.includes('paymentMethods=FGTS')),
     ).toBe(true);
 
-    await user.click(dialog.getByRole('button', { name: 'Ver 12 imóveis' }));
+    await click(apply);
 
     expect(env.pushed).toEqual(['/search?paymentMethods=FGTS']);
   });
 
   it('writes no history entry when "Ver imóveis" applies what is already applied', async () => {
-    const user = phoneUser();
-    await open('/search?state=RN');
+    const dialog = await openDialog('/search?state=RN');
+    await click(dialog.getByRole('button', { name: /^Ver (\d+ )?imóve/ }));
+    await act(() => vi.runAllTimersAsync()); // the dialog's exit transition runs out
 
-    await user.click(screen.getByRole('button', { name: /^Filtros/ }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Filtros' }));
-    await user.click(await dialog.findByRole('button', { name: /^Ver (\d+ )?imóve/ }));
-
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Filtros' })).toBeNull());
+    expect(screen.queryByRole('dialog', { name: 'Filtros' })).toBeNull();
     expect(env.pushed).toEqual([]);
   });
 
   it('applies a typed price without leaving the field', async () => {
-    const user = phoneUser();
     searchReply = (params) =>
       params.get('pageSize') === '1'
         ? { status: 200, body: { items: [], total: 3, page: 1, pageSize: 1 } }
         : list(348);
-    await open();
-
-    await user.click(screen.getByRole('button', { name: 'Filtros' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Filtros' }));
-    await user.click(dialog.getByLabelText('Até'));
-    await user.paste('90000');
+    const dialog = await openDialog();
+    // the price arrives in one change, as a paste would: the dialog counts on every change
+    await act(async () => {
+      fireEvent.change(dialog.getByLabelText('Até'), { target: { value: '90000' } });
+    });
     await settle();
-    await user.click(await dialog.findByRole('button', { name: 'Ver 3 imóveis' }));
+    await click(dialog.getByRole('button', { name: 'Ver 3 imóveis' }));
 
-    await waitFor(() => expect(env.pushed).toEqual(['/search?maxPrice=90000.00']));
+    expect(env.pushed).toEqual(['/search?maxPrice=90000.00']);
   });
 
   it('says "Ver imóveis" without a number when the count cannot be had', async () => {
-    const user = phoneUser();
     searchReply = (params) =>
       params.get('pageSize') === '1'
         ? { status: 502, body: { code: 'BACKEND_UNAVAILABLE', context: {} } }
         : list(348);
-    await open();
-
-    await user.click(screen.getByRole('button', { name: 'Filtros' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Filtros' }));
-    await user.click(dialog.getByRole('checkbox', { name: 'FGTS' }));
+    const dialog = await openDialog();
+    await click(dialog.getByLabelText('FGTS'));
     await settle();
 
-    expect(await dialog.findByRole('button', { name: 'Ver imóveis' })).toBeVisible();
+    expect(dialog.getByRole('button', { name: 'Ver imóveis' })).toBeVisible();
+    expect(searchCalls().filter((u) => u.includes('paymentMethods=FGTS'))).toHaveLength(1);
   });
 
   // the draft is not the URL: only the count of the draft now shown may label the button, and a
   // reply that arrives after the draft moved on is dropped
   it('never labels the button with a late reply for an older draft', async () => {
-    const user = phoneUser();
     let answerFgts: (reply: Reply) => void = () => {};
     const fgtsReply = new Promise<Reply>((resolve) => {
       answerFgts = resolve;
@@ -891,62 +895,48 @@ describe('SearchView: the phone dialog works on a draft', () => {
       if (params.get('paymentMethods') === 'FGTS') return fgtsReply; // the reply that arrives late
       return { status: 200, body: { items: [], total: 348, page: 1, pageSize: 1 } };
     };
-    await open();
-
-    await user.click(screen.getByRole('button', { name: 'Filtros' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Filtros' }));
+    const dialog = await openDialog();
     await settle();
-    expect(await dialog.findByRole('button', { name: 'Ver 348 imóveis' })).toBeVisible();
-    await user.click(dialog.getByRole('checkbox', { name: 'FGTS' }));
+    // the dialog's one apply button: from here its name is read, not looked up again (a role
+    // query checks every element of the page for visibility, on every call); a late "Ver 12
+    // imóveis" would be this button's name
+    const apply = dialog.getByRole('button', { name: 'Ver 348 imóveis' });
+    expect(apply).toBeVisible();
+    const fgts = dialog.getByLabelText('FGTS');
+    await click(fgts);
     await settle();
     // the FGTS count is still pending: the 348 of the draft before it is not this draft's count
-    expect(dialog.getByRole('button', { name: 'Ver imóveis' })).toBeVisible();
-    const toggleFgts = () =>
-      act(async () => {
-        fireEvent.click(dialog.getByRole('checkbox', { name: 'FGTS' }));
-      });
-    // (bare clicks from here: user.click would let the real clock run the delay out)
-    await toggleFgts(); // back to the draft of the open: its count (348) is still the one held
-    await act(async () => {
-      answerFgts({ status: 200, body: { items: [], total: 12, page: 1, pageSize: 1 } });
-    });
+    expect(apply).toHaveAccessibleName('Ver imóveis');
+    await click(fgts); // back to the draft of the open: its count (348) is still the one held
+    answerFgts({ status: 200, body: { items: [], total: 12, page: 1, pageSize: 1 } });
+    await flush();
 
-    expect(dialog.getByRole('button', { name: 'Ver 348 imóveis' })).toBeVisible();
-    expect(dialog.queryByRole('button', { name: 'Ver 12 imóveis' })).toBeNull();
+    expect(apply).toHaveAccessibleName('Ver 348 imóveis');
 
     // FGTS on again: its count is pending and the late reply is not it, though the draft is the same
-    await toggleFgts();
+    await click(fgts);
+    await flush();
 
-    expect(dialog.getByRole('button', { name: 'Ver imóveis' })).toBeVisible();
-    expect(dialog.queryByRole('button', { name: 'Ver 12 imóveis' })).toBeNull();
+    expect(apply).toHaveAccessibleName('Ver imóveis');
 
     await settle(); // its own count arrives
 
-    expect(dialog.getByRole('button', { name: 'Ver 12 imóveis' })).toBeVisible();
+    expect(apply).toHaveAccessibleName('Ver 12 imóveis');
   });
 
   it('asks for one count when the draft changes several times within the delay', async () => {
-    const user = phoneUser();
     searchReply = (params) =>
       params.get('pageSize') === '1'
         ? { status: 200, body: { items: [], total: 12, page: 1, pageSize: 1 } }
         : list(348);
-    await open();
-
-    await user.click(screen.getByRole('button', { name: 'Filtros' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Filtros' }));
+    const dialog = await openDialog();
     await settle(); // the count of the draft as the dialog opened is done, so it is not in the way
     const countsBefore = searchCalls().filter((u) => u.includes('pageSize=1')).length;
-    const fgts = dialog.getByRole('checkbox', { name: 'FGTS' });
-    // from here the fake clock moves only by settle(): were it to follow the real one
-    // (shouldAdvanceTime), a slow runner could let COUNT_DELAY_MS pass between two changes
-    vi.useRealTimers();
-    vi.useFakeTimers({ shouldAdvanceTime: false });
-    for (let change = 0; change < 3; change += 1) {
-      await act(async () => {
-        fireEvent.click(fgts);
-      });
-    }
+    const fgts = dialog.getByLabelText('FGTS');
+    // three changes with no time between them: the clock does not move until settle()
+    await click(fgts);
+    await click(fgts);
+    await click(fgts);
     await settle();
 
     expect(dialog.getByRole('button', { name: 'Ver 12 imóveis' })).toBeVisible();
