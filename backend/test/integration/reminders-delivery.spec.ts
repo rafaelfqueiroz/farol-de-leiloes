@@ -10,6 +10,7 @@ import { AuctionsModule } from '../../src/auctions/auctions.module.js';
 import { DailyUpdateBus } from '../../src/auctions/import-runs/daily-update-bus.js';
 import { AuctionEntity } from '../../src/auctions/schemas/auction.schema.js';
 import { RemindersModule } from '../../src/reminders/reminders.module.js';
+import { RemindersRepository } from '../../src/reminders/reminders.repository.js';
 import { RemindersScheduler } from '../../src/reminders/reminders.scheduler.js';
 import { ReminderEntity } from '../../src/reminders/schemas/reminder.schema.js';
 import { UserEntity } from '../../src/users/schemas/user.schema.js';
@@ -474,6 +475,32 @@ describe('reminder delivery and date sync (integration)', () => {
       expect(row?.dateAt).toEqual(MAR_16);
       expect(row?.sendAt).toEqual(iso('2099-03-15T13:00:00.000Z'));
       expect(row?.scheduledAt).toEqual(iso('2099-03-15T13:00:00.000Z'));
+    });
+
+    it('a lead-time edit made after the sync read the reminder is kept: sendAt stays dateAt - leadMinutes', async () => {
+      const ada = await app.signUp('ada');
+      const code = await property([{ label: '2º Leilão', date: MAR_09 }]);
+      const id = await seed(ada, code, {
+        leadMinutes: 60,
+        sendAt: new Date(MAR_09.getTime() - 60 * MIN),
+      });
+      await auctions.updateOne({ code }, { $set: { 'rounds.0.date': MAR_16 } });
+      const repository = app.harness.moduleRef.get(RemindersRepository);
+      const original = repository.findScheduledOfPropertyAcrossAccounts.bind(repository);
+      vi.spyOn(repository, 'findScheduledOfPropertyAcrossAccounts').mockImplementationOnce(
+        async (...args) => {
+          const page = await original(...args);
+          await app.as(ada).patch(`/api/reminders/${id}`).send({ leadMinutes: 120 }).expect(200);
+          return page;
+        },
+      );
+
+      await emitDailyUpdate([{ code, type: 'NEW_DATE' }]);
+
+      const row = await stored(id);
+      expect(row?.leadMinutes).toBe(120);
+      expect(row?.sendAt).toEqual(new Date((row?.dateAt as Date).getTime() - 120 * MIN));
+      expect(row?.scheduledAt).toEqual(row?.sendAt);
     });
 
     it('the sync is idempotent: a second signal for the same changes writes nothing', async () => {

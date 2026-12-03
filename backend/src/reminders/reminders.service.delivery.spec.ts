@@ -214,7 +214,7 @@ describe('RemindersService.decide', () => {
 describe('RemindersService.syncPropertyDates (BR-007-18, BR-007-19)', () => {
   const page = (rows: unknown[]) => aRepository(rows);
 
-  it('moves a reminder whose round moved, on the date that was read', async () => {
+  it('moves a reminder whose round moved, as it was read (date, lead time, send time)', async () => {
     const repository = page([reminder()]);
     const { service } = aService(repository, {
       available: true,
@@ -223,11 +223,14 @@ describe('RemindersService.syncPropertyDates (BR-007-18, BR-007-19)', () => {
 
     expect(await service.syncPropertyDates('A1')).toEqual({ moved: 1, cancelled: 0, failed: 0 });
 
-    expect(repository.updateScheduledAcrossAccounts).toHaveBeenCalledWith(ID.toString(), MAR_09, {
-      dateAt: MAR_16,
-      sendAt: new Date('2099-03-15T13:00:00.000Z'),
-      scheduledAt: new Date('2099-03-15T13:00:00.000Z'),
-    });
+    expect(repository.updateScheduledAcrossAccounts).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: ID, dateAt: MAR_09, leadMinutes: 1440 }),
+      {
+        dateAt: MAR_16,
+        sendAt: new Date('2099-03-15T13:00:00.000Z'),
+        scheduledAt: new Date('2099-03-15T13:00:00.000Z'),
+      },
+    );
   });
 
   it('cancels with the reason when the property is gone, and fails a date long past', async () => {
@@ -237,7 +240,7 @@ describe('RemindersService.syncPropertyDates (BR-007-18, BR-007-19)', () => {
       cancelled: 1,
       failed: 0,
     });
-    expect(gone.updateScheduledAcrossAccounts.mock.calls[0]?.[2]).toEqual({
+    expect(gone.updateScheduledAcrossAccounts.mock.calls[0]?.[1]).toEqual({
       state: ReminderState.CANCELLED,
       status: ReminderStatus.CANCELLED,
       cancelReason: ReminderCancelReason.PROPERTY_UNAVAILABLE,
@@ -249,7 +252,7 @@ describe('RemindersService.syncPropertyDates (BR-007-18, BR-007-19)', () => {
       rounds: [{ label: '2º Leilão', date: new Date('2099-02-01T13:00:00.000Z') }],
     });
     expect(await service.syncPropertyDates('A1')).toEqual({ moved: 0, cancelled: 0, failed: 1 });
-    expect(past.updateScheduledAcrossAccounts.mock.calls[0]?.[2]).toEqual({
+    expect(past.updateScheduledAcrossAccounts.mock.calls[0]?.[1]).toEqual({
       state: ReminderState.FAILED,
       status: ReminderStatus.CANCELLED,
     });
@@ -277,7 +280,10 @@ describe('RemindersService.syncPropertyDates (BR-007-18, BR-007-19)', () => {
 
     await service.syncPropertyDates('A1');
 
-    expect(repository.updateScheduledAcrossAccounts.mock.calls[0]?.[1]).toBeNull();
+    expect(repository.updateScheduledAcrossAccounts.mock.calls[0]?.[0]).toMatchObject({
+      _id: ID,
+      dateAt: undefined,
+    });
   });
 
   it('reads a long list in pages of 200, after the last id of the page', async () => {

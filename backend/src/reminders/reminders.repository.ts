@@ -283,21 +283,23 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
 
   /**
    * AR-12 / BR-007-18: CROSS-ACCOUNT, for the date sync only: applies `changes` to a reminder that is
-   * still SCHEDULED and still for the date that was read (a delivery or an edit in between wins).
-   * Answers whether it was applied.
+   * still SCHEDULED and still as it was READ: the same date, lead time and send time (a delivery or
+   * an edit in between wins, so `sendAt` keeps equalling `dateAt - leadMinutes`, AR-28). Answers
+   * whether it was applied.
    */
   async updateScheduledAcrossAccounts(
-    reminderId: string,
-    expectedDateAt: Date | null,
+    read: Pick<ReminderRecord, '_id' | 'dateAt' | 'leadMinutes' | 'scheduledAt'>,
     changes: ReminderSettlement,
   ): Promise<boolean> {
     const result = await this.reminders
       .updateOne(
         {
-          _id: { $eq: reminderId },
+          _id: { $eq: read._id.toString() },
           state: ReminderState.SCHEDULED,
           status: ReminderStatus.PENDING,
-          dateAt: { $eq: expectedDateAt },
+          dateAt: { $eq: read.dateAt ?? null },
+          leadMinutes: { $eq: read.leadMinutes ?? null },
+          scheduledAt: { $eq: read.scheduledAt },
         },
         { $set: changes },
       )

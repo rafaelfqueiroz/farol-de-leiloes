@@ -456,7 +456,8 @@ export class RemindersService {
    * dates. A moved round re-times them with the same lead; a vanished round or property cancels them
    * with the reason; a date long past fails them. A reminder whose new send time is already past but
    * whose date is ahead is simply due: the next delivery run sends it. One conditional write per
-   * reminder, on the date that was read, so a delivery or an edit in between wins, and a second run
+   * reminder, on the date, lead time and send time that were read, so a delivery or an edit in between
+   * wins, and a second run
    * finds nothing to do (idempotent). Counts only, never what the reminders say (SC-15).
    */
   async syncPropertyDates(code: string): Promise<SyncCounts> {
@@ -489,11 +490,7 @@ export class RemindersService {
           kind = 'failed';
         }
         if (changes && kind) {
-          const applied = await this.reminders.updateScheduledAcrossAccounts(
-            reminder._id.toString(),
-            reminder.dateAt ?? null,
-            changes,
-          );
+          const applied = await this.reminders.updateScheduledAcrossAccounts(reminder, changes);
           if (applied) counts[kind] += 1;
         }
       }
