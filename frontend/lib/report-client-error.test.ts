@@ -165,6 +165,33 @@ describe('loading Sentry on demand', () => {
     expect(sdk.init).not.toHaveBeenCalled();
     expect(sdk.captureException).not.toHaveBeenCalled();
   });
+
+  // AR-47: reporting must not cost the app requests of its own. When the SDK chunk fails to load
+  // (offline, or a deploy removed it), an error loop must not fetch it again on every error.
+  it('does not fetch the SDK again after it failed to load: later reports are dropped', async () => {
+    let importCount = 0;
+    vi.resetModules();
+    vi.doMock('@sentry/nextjs', () => {
+      importCount += 1;
+      throw new Error('chunk failed to load');
+    });
+    try {
+      const fresh = await import('./report-client-error');
+
+      for (let n = 0; n < 5; n += 1) {
+        fresh.reportClientError(new Error(`e${n}`), { where: 'loop' });
+        await vi.dynamicImportSettled();
+      }
+
+      expect(importCount).toBe(1);
+    } finally {
+      vi.doMock('@sentry/nextjs', () => ({
+        captureException: vi.fn(),
+        getClient: vi.fn(() => undefined),
+        init: vi.fn(),
+      }));
+    }
+  });
 });
 
 describe('reportUncaughtErrors', () => {

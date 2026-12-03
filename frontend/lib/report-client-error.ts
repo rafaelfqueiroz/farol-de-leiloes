@@ -9,7 +9,8 @@
 // SPEC-003 BR-003-06/07 (#145): the Sentry SDK is about 80 kB gzipped, more than any page's own
 // code, so it is not in any page's first load. It is imported on the first report: in the browser
 // it is started then (with the shared options), on the server it already runs (instrumentation.ts).
-// Reports made while it loads wait in a short queue. A page with no error never fetches it.
+// In the browser, reports made while it loads wait in a short queue, and a failed load is not
+// retried. A page with no error never fetches it.
 // test/structural/critical-path-imports.test.ts keeps every static import of it out of the pages.
 import type * as Sentry from '@sentry/nextjs';
 import { sentryOptions } from '@/lib/sentry-options';
@@ -27,6 +28,7 @@ const MAX_PENDING = 20;
 
 let sdk: Sdk | null = null;
 let loading = false;
+let failed = false;
 const pending: [unknown, Hint][] = [];
 
 function startInBrowser(sdkModule: Sdk): void {
@@ -42,14 +44,31 @@ function startInBrowser(sdkModule: Sdk): void {
 async function load(): Promise<void> {
   try {
     const sdkModule = await import('@sentry/nextjs');
-    if (typeof window !== 'undefined' && !sdkModule.getClient()) startInBrowser(sdkModule);
+    if (!sdkModule.getClient()) startInBrowser(sdkModule);
     sdk = sdkModule;
     for (const [error, hint] of pending.splice(0)) sdkModule.captureException(error, hint);
   } catch {
-    // the chunk did not load (offline, a new deploy): these reports are lost, the next one retries
+    // AR-47: the chunk did not load (offline, or a deploy removed it). These reports are lost, and
+    // so are the page's later ones: an error loop must not fetch the chunk again on every error.
     pending.length = 0;
-    loading = false;
+    failed = true;
   }
+}
+
+// AR-47: on the server each request keeps its Sentry scope in async context. Every report waits
+// on the import from its own call, so it is captured in the request that made it, never in the
+// context of the request that started the import.
+let serverImport: Promise<Sdk> | null = null;
+
+function sendOnServer(error: unknown, hint: Hint): void {
+  serverImport ??= import('@sentry/nextjs');
+  serverImport.then(
+    (sdkModule) => {
+      sdk = sdkModule;
+      sdkModule.captureException(error, hint);
+    },
+    () => undefined,
+  );
 }
 
 function send(error: unknown, hint: Hint): void {
@@ -57,8 +76,12 @@ function send(error: unknown, hint: Hint): void {
     sdk.captureException(error, hint);
     return;
   }
+  if (typeof window === 'undefined') {
+    sendOnServer(error, hint);
+    return;
+  }
   // Without a DSN the SDK would drop the report: the browser does not fetch it for nothing.
-  if (typeof window !== 'undefined' && !sentryOptions().enabled) return;
+  if (failed || !sentryOptions().enabled) return;
   if (pending.length < MAX_PENDING) pending.push([error, hint]);
   if (!loading) {
     loading = true;
