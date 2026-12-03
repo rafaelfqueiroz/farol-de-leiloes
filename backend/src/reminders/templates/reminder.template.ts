@@ -10,9 +10,15 @@ export interface ReminderEmailPayload {
   auctionCode: string;
   auctionCity: string | null;
   auctionState: string | null;
-  auctionDetailsUrl: string | null;
+  /**
+   * The round the reminder is for (BR-007-13) and its property date, shown in Brasília time
+   * (BR-003-23); null for a fixed-time reminder, which has no date to show.
+   */
+  round: { label: string; dateAt: Date } | null;
+  /** The property's page on the site (BR-007-21). */
+  propertyUrl: string;
   description: string | null;
-  /** The instant the reminder was scheduled for; shown in Brasília time (BR-003-23). */
+  /** The instant the reminder was scheduled for; shown in Brasília time when there is no date. */
   scheduledAt: Date;
 }
 
@@ -21,11 +27,14 @@ export const getAuctionReminderEmailTemplate = (payload: ReminderEmailPayload): 
     [payload.auctionCity, payload.auctionState].filter(Boolean).join(', ') || 'Local não informado',
   );
 
-  const detailsButton = payload.auctionDetailsUrl
-    ? `<div style="text-align: center;">
-        <a href="${escapeHtml(payload.auctionDetailsUrl)}" class="button">Ver detalhes do leilão</a>
-      </div>`
-    : '';
+  const detailsButton = `<div style="text-align: center;">
+        <a href="${escapeHtml(payload.propertyUrl)}" class="button">Ver detalhes do leilão</a>
+      </div>`;
+
+  // BR-007-21: the round and its date, not the send time; a fixed-time reminder has only its time.
+  const dateLine = payload.round
+    ? `<strong>${escapeHtml(payload.round.label)}:</strong> ${formatBrasiliaDateTimeMarked(payload.round.dateAt)}`
+    : `<strong>Lembrete para:</strong> ${formatBrasiliaDateTimeMarked(payload.scheduledAt)}`;
 
   const descriptionSection = payload.description
     ? `<div class="note">
@@ -120,7 +129,7 @@ export const getAuctionReminderEmailTemplate = (payload: ReminderEmailPayload): 
         <h3>${escapeHtml(payload.auctionTitle || payload.auctionCode)}</h3>
         <p class="auction-detail"><strong>Código:</strong> ${escapeHtml(payload.auctionCode)}</p>
         <p class="auction-detail"><strong>Local:</strong> ${location}</p>
-        <p class="auction-detail"><strong>Lembrete para:</strong> ${formatBrasiliaDateTimeMarked(payload.scheduledAt)}</p>
+        <p class="auction-detail">${dateLine}</p>
       </div>
 
       ${descriptionSection}

@@ -6,6 +6,7 @@ import { RemindersService } from './reminders.service.js';
 import { RemindersRepository } from './reminders.repository.js';
 import { NotificationLogsRepository } from './notification-logs.repository.js';
 import { RemindersScheduler } from './reminders.scheduler.js';
+import { RemindersDateSync } from './reminders.date-sync.js';
 import { ReminderEntity, ReminderSchema } from './schemas/reminder.schema.js';
 import { NotificationLog, NotificationLogSchema } from './schemas/notification-log.schema.js';
 import { AuctionsModule } from '../auctions/auctions.module.js';
@@ -33,6 +34,7 @@ import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-re
   providers: [
     RemindersService,
     RemindersScheduler,
+    RemindersDateSync,
     RemindersRepository,
     NotificationLogsRepository,
     RemindersPersonalData,

@@ -85,9 +85,21 @@ export class ReminderEntity extends Document {
   @Prop({ type: Date, default: null })
   sentAt?: Date | null;
 
-  /** Delivery attempts (the delivery job, SPEC-008). */
+  /** Delivery attempts: counted when a delivery claims the reminder (BR-008-32). */
   @Prop({ type: Number, default: 0, min: 0 })
   attempts?: number;
+
+  /** The delivery's lease while `state` is SENDING: after it a dead sender's claim is taken over (#157). */
+  @Prop({ type: Date, default: null })
+  leaseUntil?: Date | null;
+
+  /** Who holds the claim: the settle of a delivery is conditional on it (#157). Never exposed. */
+  @Prop({ type: String, default: null })
+  claimToken?: string | null;
+
+  /** The due query skips the reminder until then (an unconfirmed owner is looked at hourly, BR-001-04). */
+  @Prop({ type: Date, default: null })
+  nextAttemptAt?: Date | null;
 
   /** LEGACY (AR-28): derived from `state`; the previous release reads and writes only this. */
   @Prop({

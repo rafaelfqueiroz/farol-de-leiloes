@@ -10,10 +10,11 @@ const payload = (overrides: Partial<ReminderEmailPayload> = {}): ReminderEmailPa
   auctionCode: 'A-1',
   auctionCity: 'Campinas',
   auctionState: 'SP',
-  auctionDetailsUrl: 'https://example.test/a1',
-  description: 'Dar o lance antes do meio-dia',
   // 23:30 on 31/01/2026 in Brasília is already 01/02/2026 in UTC and 02/02 in Tokyo.
-  scheduledAt: new Date('2026-02-01T02:30:00.000Z'),
+  round: { label: '2º Leilão', dateAt: new Date('2026-02-01T02:30:00.000Z') },
+  propertyUrl: 'https://example.test/auction/A-1',
+  description: 'Dar o lance antes do meio-dia',
+  scheduledAt: new Date('2026-01-31T13:00:00.000Z'), // 31/01/2026 10h00 Brasília
   ...overrides,
 });
 
@@ -21,9 +22,25 @@ describe('getAuctionReminderEmailTemplate', () => {
   it('shows the reminder in Brasília time with the marker, not the server day', () => {
     const html = getAuctionReminderEmailTemplate(payload());
 
-    expect(html).toContain('31/01/2026 23:30 (horário de Brasília)');
+    expect(html).toContain('<strong>2º Leilão:</strong> 31/01/2026 23:30 (horário de Brasília)');
     expect(html).not.toContain('01/02/2026');
     expect(html).not.toContain('02/02/2026');
+  });
+
+  it('BR-007-21: shows the property date, not the send time, and links to the property page', () => {
+    const html = getAuctionReminderEmailTemplate(payload());
+
+    expect(html).not.toContain('Lembrete para:');
+    expect(html).not.toContain('31/01/2026 10:00');
+    expect(html).toContain('href="https://example.test/auction/A-1"');
+  });
+
+  it('a fixed-time reminder (no round, no date) shows its own time in Brasília time', () => {
+    const html = getAuctionReminderEmailTemplate(payload({ round: null }));
+
+    expect(html).toContain(
+      '<strong>Lembrete para:</strong> 31/01/2026 10:00 (horário de Brasília)',
+    );
   });
 
   it('uses pt-BR with its accents', () => {
@@ -45,20 +62,18 @@ describe('getAuctionReminderEmailTemplate', () => {
     expect(html).not.toMatch(/Leilao|\bOla\b|\bvoce\b|Voce|anotacao|nao /);
   });
 
-  it('falls back to the code, the missing-location text and no optional sections', () => {
+  it('falls back to the code, the missing-location text and no note', () => {
     const html = getAuctionReminderEmailTemplate(
       payload({
         auctionTitle: null,
         auctionCity: null,
         auctionState: null,
-        auctionDetailsUrl: null,
         description: null,
       }),
     );
 
     expect(html).toContain('<h3>A-1</h3>');
     expect(html).toContain('Local não informado');
-    expect(html).not.toContain('Ver detalhes do leilão');
     expect(html).not.toContain('Sua anotação');
   });
 
@@ -67,7 +82,7 @@ describe('getAuctionReminderEmailTemplate', () => {
 
     expect(html).toContain('Campinas, SP');
     expect(html).toContain('Dar o lance antes do meio-dia');
-    expect(html).toContain('href="https://example.test/a1"');
+    expect(html).toContain('href="https://example.test/auction/A-1"');
   });
 
   it('#144: shows what the user typed (name, title, code, place, note) as literal text', () => {
@@ -102,6 +117,6 @@ describe('getAuctionReminderEmailTemplate', () => {
     );
 
     expect(html).toContain('<h3>&lt;b&gt;X&lt;/b&gt;</h3>');
-    expect(html).toContain('href="https://example.test/a1"');
+    expect(html).toContain('href="https://example.test/auction/A-1"');
   });
 });

@@ -33,7 +33,6 @@ function aRepository(
     findById: vi.fn().mockResolvedValue(opts.stored ?? null),
     updateById: vi.fn().mockResolvedValue({}),
     deleteById: vi.fn().mockResolvedValue(undefined),
-    markSentAcrossAccounts: vi.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -466,15 +465,6 @@ describe('RemindersService.delete', () => {
 });
 
 describe('RemindersService delivery bookkeeping', () => {
-  it('marks a reminder as sent through the named cross-account method (AR-12)', async () => {
-    const repository = aRepository();
-
-    await aService(repository).markAsSent('r1');
-
-    // the sent time is the injected clock's now (AR-24)
-    expect(repository.markSentAcrossAccounts).toHaveBeenCalledWith('r1', NOW);
-  });
-
   it('logs a notification for the reminder’s own account (BR-002-29)', async () => {
     const logs = { recordDeliveryByJob: vi.fn().mockResolvedValue(undefined) };
 
