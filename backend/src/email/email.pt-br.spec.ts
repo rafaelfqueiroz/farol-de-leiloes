@@ -313,3 +313,28 @@ describe.each(WIRE)(
     });
   },
 );
+
+// BR-007-21: the reminder's link is the property's page on the site, with the code URL-encoded.
+describe('the reminder email property link (BR-007-21)', () => {
+  it('links to the property page under the test FRONTEND_URL, the code URL-encoded', async () => {
+    const frontendUrl = testConfigService().get('FRONTEND_URL', { infer: true });
+    const raw = await compose((service) =>
+      service.sendReminderEmail(ADDRESS, {
+        userName: NAME,
+        auctionTitle: null,
+        auctionCode: 'A 1/2',
+        auctionCity: null,
+        auctionState: null,
+        roundLabel: null,
+        dateAt: null,
+        description: null,
+        scheduledAt: new Date('2026-12-15T13:00:00Z'),
+      }),
+    );
+    const html = textParts(raw)
+      .map((part) => part.body)
+      .join('\n');
+
+    expect(html).toContain(`href="${frontendUrl}/auction/A%201%2F2"`);
+  });
+});
