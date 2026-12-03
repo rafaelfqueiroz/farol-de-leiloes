@@ -205,5 +205,18 @@ describe('0018-reminders-unique-sending (integration)', () => {
       expect(await filterOf(NAME)).toEqual(UNIQUE_REMINDER_INDEX.partialFilterExpression);
       expect(await names()).not.toContain(`${NAME}_0018`);
     });
+
+    it('a run that died with only the temporary index standing is finished: the named index built, the temporary gone', async () => {
+      const reminders = db.collection('reminders');
+      await reminders.dropIndex(NAME);
+      await reminders.createIndexes([temporaryIndex()]);
+      expect(await names()).not.toContain(NAME);
+
+      await expect(replaceUniqueIndex(db)).resolves.toBe(true);
+
+      expect(await filterOf(NAME)).toEqual(UNIQUE_REMINDER_INDEX.partialFilterExpression);
+      expect(await names()).not.toContain(temporaryIndex().name);
+      await expect(replaceUniqueIndex(db)).resolves.toBe(false);
+    });
   });
 });

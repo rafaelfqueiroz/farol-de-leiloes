@@ -207,10 +207,32 @@ describe('replaceUniqueIndex', () => {
     expect(createIndexes).toHaveBeenCalledTimes(2);
   });
 
-  it('a temporary index left by a run that died is dropped first', async () => {
-    const { db, dropIndex } = fakeDb({ indexes: [old, { name: TEMPORARY }] });
+  it('a run that died after dropping the old index: only the temporary stands, and it is dropped LAST (AR-15)', async () => {
+    const { db, dropIndex, createIndexes } = fakeDb({ indexes: [{ name: TEMPORARY }] });
+
     await expect(replaceUniqueIndex(db)).resolves.toBe(true);
-    expect(dropIndex.mock.calls[0]?.[0]).toBe(TEMPORARY);
+
+    expect(
+      createIndexes.mock.calls.map((call) => (call[0] as Array<{ name: string }>)[0]?.name),
+    ).toEqual([UNIQUE_REMINDER_INDEX.name]);
+    expect(dropIndex.mock.calls).toEqual([[TEMPORARY]]);
+    expect(dropIndex.mock.invocationCallOrder[0]).toBeGreaterThan(
+      createIndexes.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it('the old index and a temporary left over: the temporary is kept as the guard, the old one dropped, then the index built and the temporary dropped', async () => {
+    const { db, dropIndex, createIndexes } = fakeDb({ indexes: [old, { name: TEMPORARY }] });
+
+    await expect(replaceUniqueIndex(db)).resolves.toBe(true);
+
+    expect(
+      createIndexes.mock.calls.map((call) => (call[0] as Array<{ name: string }>)[0]?.name),
+    ).toEqual([UNIQUE_REMINDER_INDEX.name]);
+    expect(dropIndex.mock.calls.map((call) => call[0])).toEqual([
+      UNIQUE_REMINDER_INDEX.name,
+      TEMPORARY,
+    ]);
   });
 
   it('leaves an index that already has the new filter alone (idempotent)', async () => {

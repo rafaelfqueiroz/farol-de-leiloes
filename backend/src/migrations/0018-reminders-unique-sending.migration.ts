@@ -15,21 +15,23 @@
 //      partial filter, so the old one cannot be changed in place. The new index is built under a
 //      temporary name beside it; if a conflict remains (a twin created or a row claimed by the
 //      previous release since step 1) the build fails and the OLD index is still there, untouched,
-//      and the deploy stops. Only then is the old index dropped, the new one built under its own
-//      name and the temporary dropped. `status: 'PENDING'` stays in the filter (AR-28: a row the
-//      previous release marked SENT or CANCELLED frees its place); the state condition is correct
-//      alone, for when the contract step drops `status`. A failed build is raised naming the index
-//      only: its own message carries the keys of the conflicting reminders (SC-15).
+//      and the deploy stops. Only once a temporary stands is the old index dropped, then the new
+//      one built under its own name, and the temporary dropped last. `status: 'PENDING'` stays in
+//      the filter (AR-28: a row the previous release marked SENT or CANCELLED frees its place); the
+//      state condition is correct alone, for when the contract step drops `status`. A failed build
+//      is raised naming the index only: its own message carries the keys of the conflicting
+//      reminders (SC-15).
 //   3. `cancelReason: 'DUPLICATE'` is unset on the rows that carry it, LAST: until the new index
 //      stands the previous release can still write it (AR-28). The reason no longer exists; a
 //      cancelled reminder without one is already what an account's closure leaves.
 //
 // Idempotent (AR-29): step 1 finds only conflicts and writes each row only while it still is what
-// was read; step 2 leaves an index that already has the new filter alone and drops a temporary
-// left by a run that died; step 3 selects only rows still carrying the reason. A re-run changes
-// nothing. If the run stops after step 1 or inside step 2, the next run continues; the collection
-// has a unique index at every moment. The collection is named here, not reached through the schema
-// (migration.ts).
+// was read; step 2 leaves an index that already has the new filter alone (dropping a
+// temporary left by a run that died); step 3 selects only rows still carrying the reason. A re-run changes
+// nothing. If the run stops after step 1 or inside step 2, the next run continues: a temporary
+// index left standing is reused as the guard (never dropped before the named index is built), so at
+// every moment one of the old, the temporary and the new unique index exists. The collection is named here, not
+// reached through the schema (migration.ts).
 import { isDeepStrictEqual } from 'node:util';
 import { Logger } from '@nestjs/common';
 import type { mongo } from 'mongoose';
@@ -178,9 +180,11 @@ export function temporaryIndex(): mongo.IndexDescription {
 /**
  * Replaces the unique index when its filter is not the new one; true when it did. Build first, swap
  * second (AR-15): the new index is built under a temporary name beside the old one, so a conflict
- * that remains makes the build fail with the old index untouched; only then is the old one dropped,
- * the new one built under its own name and the temporary dropped. A temporary left by a run that
- * died is dropped on the next run.
+ * that remains makes the build fail with the old index untouched; only once a temporary stands is
+ * the old one dropped, then the index is built under its own name and the temporary dropped LAST.
+ * A temporary left by a run that died is the guard of the next run: it is reused, never dropped
+ * before the named index stands, so at every moment at least one of the three unique indexes
+ * (old, temporary, new) exists.
  */
 export async function replaceUniqueIndex(db: mongo.Db): Promise<boolean> {
   const reminders = db.collection(REMINDERS);
@@ -188,8 +192,7 @@ export async function replaceUniqueIndex(db: mongo.Db): Promise<boolean> {
   const temporary = `${name}_0018`;
   const present = await reminders.indexes();
   const existing = present.find((index) => index.name === name);
-  const leftover = present.some((index) => index.name === temporary);
-  if (leftover) await reminders.dropIndex(temporary);
+  const temporaryStands = present.some((index) => index.name === temporary);
   if (
     existing &&
     isDeepStrictEqual(
@@ -197,9 +200,10 @@ export async function replaceUniqueIndex(db: mongo.Db): Promise<boolean> {
       UNIQUE_REMINDER_INDEX.partialFilterExpression,
     )
   ) {
+    if (temporaryStands) await reminders.dropIndex(temporary);
     return false;
   }
-  await buildIndex(reminders, temporaryIndex());
+  if (!temporaryStands) await buildIndex(reminders, temporaryIndex());
   if (existing) await reminders.dropIndex(name);
   await buildIndex(reminders, UNIQUE_REMINDER_INDEX);
   await reminders.dropIndex(temporary);
