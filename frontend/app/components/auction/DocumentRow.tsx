@@ -15,6 +15,8 @@ export interface DocumentRowProps {
   retrievedAt?: string | null;
   /** A line under the name: "Para abrir a matrícula, entre na sua conta." */
   hint?: ReactNode;
+  /** Says Caixa published none (BR-005-21): replaces the date, the hint and every action. */
+  missing?: ReactNode;
   /** A public link (the edital): opens in a new tab and says so to screen readers. */
   href?: string | null;
   /** The action when it is not a public link (the matrícula button); wins over `href`. */
@@ -26,7 +28,14 @@ export interface DocumentRowProps {
  * at the end of the line, wrapping under the text on a phone. The matrícula is not a link here:
  * its address is issued per request to a signed-in account (SC-25), so the page hands in a button.
  */
-export default function DocumentRow({ name, retrievedAt, hint, href, action }: DocumentRowProps) {
+export default function DocumentRow({
+  name,
+  retrievedAt,
+  hint,
+  missing,
+  href,
+  action,
+}: DocumentRowProps) {
   const t = useTranslations('auctionParts');
   const link = safeHttpUrl(href);
   return (
@@ -48,34 +57,41 @@ export default function DocumentRow({ name, retrievedAt, hint, href, action }: D
         <Typography variant="body2" component="strong" sx={{ fontWeight: 600 }}>
           {name}
         </Typography>
-        {retrievedAt ? (
+        {missing ? (
+          <Typography variant="body2" color="text.secondary">
+            {missing}
+          </Typography>
+        ) : null}
+        {!missing && retrievedAt ? (
           <Typography variant="caption" color="text.secondary">
             {t.rich('document.retrievedOn', { date: () => <DateText value={retrievedAt} /> })}
           </Typography>
         ) : null}
-        {hint ? (
+        {!missing && hint ? (
           <Typography variant="caption" color="text.secondary">
             {hint}
           </Typography>
         ) : null}
       </Box>
-      {action ??
-        (link ? (
-          <Button
-            variant="outlined"
-            component="a"
-            href={link}
-            target="_blank"
-            rel="noopener noreferrer"
-            endIcon={<OpenInNew aria-hidden />}
-            sx={{ flexShrink: 0 }}
-          >
-            {t('document.open', { name: name.toLowerCase() })}{' '}
-            <Box component="span" sx={visuallyHidden}>
-              {t('opensInNewTab')}
-            </Box>
-          </Button>
-        ) : null)}
+      {missing
+        ? null
+        : (action ??
+          (link ? (
+            <Button
+              variant="outlined"
+              component="a"
+              href={link}
+              target="_blank"
+              rel="noopener noreferrer"
+              endIcon={<OpenInNew aria-hidden />}
+              sx={{ flexShrink: 0 }}
+            >
+              {t('document.open', { name: name.toLowerCase() })}{' '}
+              <Box component="span" sx={visuallyHidden}>
+                {t('opensInNewTab')}
+              </Box>
+            </Button>
+          ) : null))}
     </Box>
   );
 }

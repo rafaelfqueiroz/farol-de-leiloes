@@ -119,6 +119,12 @@ export function safeHttpUrl(url: string | null | undefined): string | null {
   }
 }
 
+/** Same rules as {@link safeHttpUrl}, but `https:` only: a plain `http:` address is null (SC-17). */
+export function safeHttpsUrl(url: string | null | undefined): string | null {
+  const safe = safeHttpUrl(url);
+  return safe !== null && safe.startsWith('https:') ? safe : null;
+}
+
 /** Caixa's own site, the same origin the backend follows (`backend/src/common/caixa-site.ts`, SC-24). */
 export const CAIXA_ORIGIN = 'https://venda-imoveis.caixa.gov.br';
 

@@ -22,11 +22,13 @@ import {
 import { subHours } from 'date-fns';
 import NotificationsIcon from '@mui/icons-material/Notifications';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
+import NotificationsActiveOutlined from '@mui/icons-material/NotificationsActiveOutlined';
+import NotificationsOutlined from '@mui/icons-material/NotificationsOutlined';
 import DeleteIcon from '@mui/icons-material/Delete';
 import { useReminders, ReminderChannel } from '../contexts/RemindersContext';
 import { useAuth } from '../contexts/AuthContext';
 import { hasMinimumPlan } from './RequireRole';
-import { useRouter } from 'next/navigation';
+import { useAccountPrompt } from './account/AccountPrompt';
 import { useApiErrorMessage } from '@/lib/api-error';
 import { toUtcInstant, tryParseInstant } from '@/lib/dates';
 import { formatCount } from '@/lib/numbers';
@@ -36,12 +38,15 @@ import DateText from './patterns/DateText';
 const NOTE_MAX_LENGTH = 500;
 
 interface ReminderButtonProps {
+  /** `icon` (the bell, default) or `button`: the text button of the property page (DS-30). */
+  variant?: 'icon' | 'button';
   auctionCode: string;
   auctionTitle: string;
   auctionDate?: string;
 }
 
 export default function ReminderButton({
+  variant = 'icon',
   auctionCode,
   auctionTitle,
   auctionDate,
@@ -49,7 +54,8 @@ export default function ReminderButton({
   const { isAuthenticated, role } = useAuth();
   const { hasReminderForAuction, getReminderForAuction, createReminder, deleteReminder } =
     useReminders();
-  const router = useRouter();
+  // SPEC-005 BR-005-02, BR-005-03: a visitor is invited to sign in and comes back to this page
+  const { show: showAccountPrompt, prompt: accountPrompt } = useAccountPrompt();
   const apiErrorMessage = useApiErrorMessage();
   const t = useTranslations('reminderButton');
   // the form wording is shared with the reminders page: one wording per concept (DS-28)
@@ -76,7 +82,7 @@ export default function ReminderButton({
 
   const handleClick = () => {
     if (!isAuthenticated) {
-      router.push('/login');
+      showAccountPrompt('reminder');
       return;
     }
     setOpen(true);
@@ -147,19 +153,30 @@ export default function ReminderButton({
 
   return (
     <>
-      <IconButton
-        onClick={handleClick}
-        size="small"
-        sx={{
-          color: hasReminder ? 'warning.main' : 'action.active',
-          '&:hover': {
-            color: 'warning.main',
-          },
-        }}
-        title={hasReminder ? t('tooltip.manage') : t('tooltip.create')}
-      >
-        {hasReminder ? <NotificationsActiveIcon /> : <NotificationsIcon />}
-      </IconButton>
+      {variant === 'button' ? (
+        <Button
+          variant="outlined"
+          onClick={handleClick}
+          startIcon={hasReminder ? <NotificationsActiveOutlined /> : <NotificationsOutlined />}
+        >
+          {hasReminder ? t('tooltip.manage') : t('tooltip.create')}
+        </Button>
+      ) : (
+        <IconButton
+          onClick={handleClick}
+          size="small"
+          sx={{
+            color: hasReminder ? 'warning.main' : 'action.active',
+            '&:hover': {
+              color: 'warning.main',
+            },
+          }}
+          title={hasReminder ? t('tooltip.manage') : t('tooltip.create')}
+        >
+          {hasReminder ? <NotificationsActiveIcon /> : <NotificationsIcon />}
+        </IconButton>
+      )}
+      {accountPrompt}
 
       <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
         <DialogTitle>{hasReminder ? t('dialogTitle.manage') : t('dialogTitle.create')}</DialogTitle>

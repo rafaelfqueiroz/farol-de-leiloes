@@ -625,7 +625,18 @@
     "documents": {
       "title": "Documentos",
       "edital": "Edital",
-      "editalMissing": "A Caixa não publicou o edital deste imóvel"
+      "editalMissing": "A Caixa não publicou o edital deste imóvel",
+      "matricula": "Matrícula",
+      "matriculaMissing": "A Caixa não publicou a matrícula deste imóvel",
+      "matriculaGuestHint": "Para abrir a matrícula, entre na sua conta.",
+      "matriculaOpen": "Abrir matrícula",
+      "matriculaErrors": {
+        "emailRequired": "Confirme seu e-mail para abrir a matrícula. Use “Reenviar link” no aviso no topo da página.",
+        "rateLimited": "Você abriu muitas matrículas em pouco tempo. Aguarde alguns minutos e tente de novo.",
+        "notFound": "Não encontramos a matrícula deste imóvel. Atualize a página e tente de novo.",
+        "blocked": "O navegador bloqueou a nova aba. Permita janelas deste site e tente de novo.",
+        "generic": "Não foi possível abrir a matrícula. Tente de novo."
+      }
     },
     "error": {
       "title": "Não foi possível carregar o imóvel",
@@ -1456,6 +1467,7 @@
     "search": "Para favoritar imóveis, salvar filtros e receber alertas você precisa de uma conta. É grátis e você volta para esta busca com os mesmos filtros.",
     "property": "Para favoritar imóveis, salvar filtros e receber alertas você precisa de uma conta. É grátis e você volta para este imóvel.",
     "matricula": "A matrícula traz nomes de pessoas e só é aberta por quem tem uma conta. É grátis e você volta para este imóvel.",
+    "reminder": "Para criar lembretes você precisa de uma conta. É grátis e você volta para este imóvel.",
     "favorite": "Para favoritar imóveis você precisa de uma conta. É grátis e você volta para esta página.",
     "signIn": "Entrar",
     "register": "Criar conta",

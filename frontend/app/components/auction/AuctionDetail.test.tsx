@@ -1,13 +1,38 @@
 import { screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuctionRecord } from '@/lib/auction';
 import { auctionRecord } from '@/test/auction-record';
 import { axe, renderWithProviders } from '@/test/render';
 import AuctionDetail from './AuctionDetail';
 
+const env = vi.hoisted(() => ({ user: null as { _id: string } | null }));
 vi.mock('@/app/contexts/FavoritesContext', () => ({
   useFavorites: () => ({ isFavorite: () => false, toggleFavorite: vi.fn() }),
 }));
+vi.mock('@/app/contexts/AuthContext', () => ({
+  useAuth: () => ({
+    user: env.user,
+    loading: false,
+    role: 'free',
+    isAuthenticated: env.user !== null,
+  }),
+}));
+vi.mock('@/app/contexts/RemindersContext', () => ({
+  useReminders: () => ({
+    hasReminderForAuction: () => false,
+    getReminderForAuction: () => undefined,
+    createReminder: vi.fn(),
+    deleteReminder: vi.fn(),
+  }),
+}));
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/auction/1444400000001',
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+beforeEach(() => {
+  env.user = null;
+});
 
 const CAIXA =
   'https://venda-imoveis.caixa.gov.br/sistema/detalhe-imovel.asp?hdnimovel=1444400000001';
@@ -172,7 +197,7 @@ describe('AuctionDetail', { timeout: 30_000 }, () => {
     expect(within(section('Descrição')).getByText('Não informado')).toBeVisible();
   });
 
-  it('opens the edital from the copy we keep, with the date; no matrícula action yet (BR-005-21)', () => {
+  it('opens the edital from the copy we keep, with the date (BR-005-21)', () => {
     renderPage();
 
     const documents = section('Documentos');
@@ -182,7 +207,41 @@ describe('AuctionDetail', { timeout: 30_000 }, () => {
       'href',
       'https://files.example.test/edital.pdf',
     );
-    expect(within(documents).queryByText(/matrícula/i)).not.toBeInTheDocument();
+  });
+
+  it('lists the matrícula after the edital with a button, never a link, and tells a visitor to sign in (BR-005-28)', () => {
+    renderPage();
+
+    const documents = section('Documentos');
+    expect(within(documents).getByText('Matrícula')).toBeVisible();
+    expect(within(documents).getByRole('button', { name: /Abrir matrícula/ })).toBeVisible();
+    expect(within(documents).getAllByRole('link')).toHaveLength(1);
+    expect(documents).toHaveTextContent('Para abrir a matrícula, entre na sua conta.');
+  });
+
+  it('gives a signed-in account the matrícula button with no sign-in hint', () => {
+    env.user = { _id: 'u1' };
+    renderPage();
+
+    const documents = section('Documentos');
+    expect(within(documents).getByRole('button', { name: /Abrir matrícula/ })).toBeVisible();
+    expect(documents).not.toHaveTextContent('entre na sua conta');
+  });
+
+  it('says Caixa published no matrícula, with no button, while the edital stays (BR-005-21)', () => {
+    renderPage({
+      documents: {
+        edital: auctionRecord(COLLECTED).documents.edital,
+        matricula: { available: false, retrievedAt: null },
+      },
+    });
+
+    const documents = section('Documentos');
+    expect(
+      within(documents).getByText('A Caixa não publicou a matrícula deste imóvel'),
+    ).toBeVisible();
+    expect(within(documents).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(documents).getByRole('link', { name: /Abrir edital/ })).toBeVisible();
   });
 
   it('says the edital is not published when details were collected and there is none', () => {
@@ -195,7 +254,28 @@ describe('AuctionDetail', { timeout: 30_000 }, () => {
 
     const documents = section('Documentos');
     expect(within(documents).getByText('A Caixa não publicou o edital deste imóvel')).toBeVisible();
+    expect(
+      within(documents).getByText('A Caixa não publicou a matrícula deste imóvel'),
+    ).toBeVisible();
     expect(within(documents).queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('offers the matrícula for a property off sale too: it is a document, not an action on a sale', () => {
+    renderPage({ active: false, available: false, currentRound: null });
+
+    expect(
+      within(section('Documentos')).getByRole('button', { name: /Abrir matrícula/ }),
+    ).toBeVisible();
+  });
+
+  it('offers "Criar lembrete" for a property for sale and not for one off sale (owner decision i)', () => {
+    const { unmount } = renderPage();
+    expect(screen.getByRole('button', { name: 'Criar lembrete' })).toBeVisible();
+    unmount();
+
+    renderPage({ active: false, available: false, currentRound: null });
+    expect(screen.queryByRole('button', { name: 'Criar lembrete' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Adicionar aos favoritos' })).toBeVisible();
   });
 
   it('shows a property with details pending as "Ainda não disponível" everywhere, with an info notice (BR-005-22)', async () => {
