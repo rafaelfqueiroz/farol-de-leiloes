@@ -159,34 +159,32 @@ describe('RemindersService.settleClaim (AR-28: a state is always written with it
     expect(deferred.delta).toBe(-1);
   });
 
-  it('AR-15: a release that meets the unique index (E11000) is raised as it is, and nothing else is written', async () => {
-    const repository = aRepository();
-    const duplicate = Object.assign(new Error('E11000'), { code: 11000 });
-    repository.settleClaimAcrossAccounts.mockRejectedValueOnce(duplicate);
-
-    await expect(
-      aService(repository).service.settleClaim(reminder() as never, {
-        kind: 'RELEASE',
-        afterSend: false,
-      }),
-    ).rejects.toBe(duplicate);
-
-    expect(repository.settleClaimAcrossAccounts).toHaveBeenCalledOnce();
-  });
-
-  it('any other write error, or a duplicate on another outcome, is raised as it is', async () => {
-    const duplicate = Object.assign(new Error('E11000'), { code: 11000 });
-    for (const [error, outcome] of [
-      [new Error('network'), { kind: 'RELEASE', afterSend: false }],
-      [duplicate, { kind: 'SENT' }],
-    ] as const) {
+  const duplicateKey = Object.assign(new Error('E11000'), { code: 11000 });
+  it.each([
+    [
+      'a release that meets the unique index (E11000), AR-15',
+      duplicateKey,
+      { kind: 'RELEASE', afterSend: false },
+    ],
+    [
+      'any other write error on a release',
+      new Error('network'),
+      { kind: 'RELEASE', afterSend: false },
+    ],
+    ['a duplicate key on another outcome', duplicateKey, { kind: 'SENT' }],
+  ] as const)(
+    '%s is raised as it is, and nothing else is written',
+    async (_name, error, outcome) => {
       const repository = aRepository();
       repository.settleClaimAcrossAccounts.mockRejectedValueOnce(error);
+
       await expect(
         aService(repository).service.settleClaim(reminder() as never, outcome as ClaimOutcome),
       ).rejects.toBe(error);
-    }
-  });
+
+      expect(repository.settleClaimAcrossAccounts).toHaveBeenCalledOnce();
+    },
+  );
 
   it('a claim token that was never stored settles nothing (an empty token matches no claim)', async () => {
     const repository = aRepository();
