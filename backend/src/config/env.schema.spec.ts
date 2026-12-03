@@ -31,6 +31,19 @@ describe('validateEnv', () => {
     },
   );
 
+  it('SPEC-008 BR-008-32: REMINDERS_MAX_ATTEMPTS defaults to 3 and takes 1 to 10', () => {
+    expect(schedulerConfigFrom(validateEnv({ ...TEST_ENV })).reminders.maxAttempts).toBe(3);
+    expect(
+      schedulerConfigFrom(validateEnv({ ...TEST_ENV, REMINDERS_MAX_ATTEMPTS: '5' })).reminders
+        .maxAttempts,
+    ).toBe(5);
+    for (const value of ['0', '11', '-1', 'abc', '2.5']) {
+      expect(errorOf({ ...TEST_ENV, REMINDERS_MAX_ATTEMPTS: value })).toContain(
+        'REMINDERS_MAX_ATTEMPTS',
+      );
+    }
+  });
+
   it('SPEC-009 BR-009-03: SUPPORT_EMAIL has no default: missing, empty or malformed stops the boot', () => {
     for (const NODE_ENV of ['development', 'test', 'production']) {
       expect(errorOf({ ...TEST_ENV, NODE_ENV, SUPPORT_EMAIL: undefined })).toContain(
@@ -104,6 +117,7 @@ describe('validateEnv', () => {
       IMPORT_ON_START_UP: false,
       SCRAPER_ENABLED: true,
       REMINDERS_ENABLED: true,
+      REMINDERS_MAX_ATTEMPTS: 3,
       SUBSCRIPTIONS_RECONCILE_ENABLED: true,
       ACCOUNT_PURGE_ENABLED: true,
       DATA_EXPORT_ENABLED: true,
@@ -304,7 +318,7 @@ describe('namespaced configs built from the validated environment', () => {
       scraper: { enabled: false },
       cache: { neighborhoodsTtl: 5, neighborhoodsEnabled: false },
       search: { maxTimeMs: 5000 },
-      reminders: { enabled: true },
+      reminders: { enabled: true, maxAttempts: 3 },
       subscriptionsReconcile: { enabled: true },
       accountPurge: { enabled: true },
       dataExport: { enabled: true },

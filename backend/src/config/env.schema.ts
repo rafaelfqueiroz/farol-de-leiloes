@@ -185,6 +185,8 @@ export const envSchema = z
     // day, collection included.
     SCRAPER_ENABLED: flag.default(true),
     REMINDERS_ENABLED: flag.default(true),
+    // SPEC-008 BR-008-32: delivery attempts of one reminder (the first included) before it is FAILED.
+    REMINDERS_MAX_ATTEMPTS: positiveInt.max(10).default(3),
     // SPEC-012 (ADR-005): the daily job that re-reads subscriptions from the payment provider.
     SUBSCRIPTIONS_RECONCILE_ENABLED: flag.default(true),
     // SPEC-010 BR-010-15: the daily job that deletes the personal data of closed accounts (AR-04).

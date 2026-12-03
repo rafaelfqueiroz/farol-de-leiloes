@@ -84,7 +84,6 @@ services:
       SMTP_USER: e2e
       SMTP_PASS: e2e
       SUPPORT_EMAIL: suporte@farol.test
-      SMS_PROVIDER_API_KEY: e2e-fake
       WHATSAPP_API_KEY: e2e-fake
       LLM_PROVIDER: ollama
       # A closed loopback port: an AI search fails at once instead of reaching a model.

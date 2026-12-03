@@ -22,6 +22,8 @@ export interface SchedulerConfig {
 
 export interface SchedulerRemindersConfig {
   enabled: boolean;
+  /** REMINDERS_MAX_ATTEMPTS (BR-008-32). */
+  maxAttempts: number;
 }
 
 export interface SchedulerSubscriptionsReconcileConfig {
@@ -79,7 +81,7 @@ export function schedulerConfigFrom(env: Env): SchedulerConfig {
       neighborhoodsEnabled: env.NEIGHBORHOODS_CACHE_ENABLED,
     },
     search: { maxTimeMs: env.SEARCH_MAX_TIME_MS },
-    reminders: { enabled: env.REMINDERS_ENABLED },
+    reminders: { enabled: env.REMINDERS_ENABLED, maxAttempts: env.REMINDERS_MAX_ATTEMPTS },
     subscriptionsReconcile: { enabled: env.SUBSCRIPTIONS_RECONCILE_ENABLED },
     accountPurge: { enabled: env.ACCOUNT_PURGE_ENABLED },
     dataExport: { enabled: env.DATA_EXPORT_ENABLED },
