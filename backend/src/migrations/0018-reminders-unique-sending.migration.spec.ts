@@ -247,4 +247,16 @@ describe('remindersUniqueSending', () => {
     expect(aggregate).toHaveBeenCalledOnce();
     expect(createIndexes).toHaveBeenCalledTimes(2); // the temporary, then the index itself
   });
+
+  it('AR-28: the DUPLICATE reason is removed last, after the index, so the previous release cannot write it back', async () => {
+    const { db, updateMany, aggregate, createIndexes } = fakeDb({});
+
+    await remindersUniqueSending.up(db);
+
+    const last = createIndexes.mock.invocationCallOrder.at(-1) ?? 0;
+    expect(aggregate.mock.invocationCallOrder[0]).toBeLessThan(
+      createIndexes.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(updateMany.mock.invocationCallOrder[0]).toBeGreaterThan(last);
+  });
 });

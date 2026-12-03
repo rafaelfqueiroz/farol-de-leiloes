@@ -187,9 +187,10 @@ export const remindersUniqueSending: Migration = {
   description:
     'reminders: the unique index also holds SENDING, identical rows resolved to fixed-time, cancelReason DUPLICATE removed (SPEC-007 DL-007-10)',
   async up(db) {
-    const duplicateReasonsRemoved = await removeDuplicateReasons(db);
     const conflicts = await resolveConflicts(db);
     const indexReplaced = await replaceUniqueIndex(db);
+    // Last (AR-28): until the new index stands the previous release may still write the reason.
+    const duplicateReasonsRemoved = await removeDuplicateReasons(db);
     const counts: UniqueSendingCounts = { duplicateReasonsRemoved, ...conflicts, indexReplaced };
     // Counts only: no reminder, user or property reaches the log (SC-15).
     new Logger('Migrations').log(`0018-reminders-unique-sending ${JSON.stringify(counts)}`);
