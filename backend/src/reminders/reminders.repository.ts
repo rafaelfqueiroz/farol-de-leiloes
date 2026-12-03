@@ -12,7 +12,13 @@ import { isObjectIdString } from '../access/owner-filter.js';
 import { serverOperators } from '../common/mongo/query-safety.js';
 import { skipOf, type PageRequest } from '../common/pagination/paginated.js';
 import type { PopulatedReminder, ReminderAuction } from './interfaces/reminder.interface.js';
-import { ReminderChannel, ReminderEntity, ReminderStatus } from './schemas/reminder.schema.js';
+import {
+  ReminderCancelReason,
+  ReminderChannel,
+  ReminderEntity,
+  ReminderState,
+  ReminderStatus,
+} from './schemas/reminder.schema.js';
 
 /** A reminder of the export: its auction reduced to the code. */
 export type ExportedReminder = Omit<ReminderRecord, 'auction'> & {
@@ -29,6 +35,36 @@ export interface ReminderRecord {
   description?: string;
   status: ReminderStatus;
   createdAt: Date;
+  // SPEC-007 BR-007-17. Absent on a row the previous release wrote after the migration (AR-28).
+  auctionCode?: string;
+  roundLabel?: string | null;
+  dateAt?: Date | null;
+  leadMinutes?: number | null;
+  sendAt?: Date;
+  state?: ReminderState;
+  cancelReason?: ReminderCancelReason | null;
+  sentAt?: Date | null;
+  attempts?: number;
+}
+
+/**
+ * The condition of "still scheduled" on a write (BR-007-20): the legacy status is PENDING (which
+ * the previous release also reads) and no delivery holds it (SENDING). A row without `state` (the
+ * previous release's) is scheduled too. The one condition every change and delete of a request
+ * carries, so a reminder the scheduler took in between is not touched.
+ */
+export const STILL_SCHEDULED = {
+  status: { $eq: ReminderStatus.PENDING },
+  state: serverOperators({ $ne: ReminderState.SENDING }),
+};
+
+/** AR-28: the state and its legacy status, always written together. */
+function endedAs(
+  state: ReminderState.CANCELLED | ReminderState.SENT,
+  sentAt?: Date,
+): Pick<ReminderRecord, 'state' | 'status'> & { sentAt?: Date } {
+  const status = state === ReminderState.SENT ? ReminderStatus.SENT : ReminderStatus.CANCELLED;
+  return sentAt === undefined ? { state, status } : { state, status, sentAt };
 }
 
 @Injectable()
@@ -124,7 +160,7 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
   cancelPendingOfAccountByJob(accountId: string): Promise<number> {
     return this.updateAcrossAccountsForJob(
       { userId: { $eq: accountId }, status: { $eq: ReminderStatus.PENDING } },
-      { status: ReminderStatus.CANCELLED },
+      endedAs(ReminderState.CANCELLED),
     );
   }
 
@@ -141,7 +177,7 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
         status: { $eq: ReminderStatus.PENDING },
         scheduledAt: serverOperators({ $lte: now }),
       },
-      { status: ReminderStatus.CANCELLED },
+      endedAs(ReminderState.CANCELLED),
     );
   }
 
@@ -149,7 +185,7 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
   async markCancelledAcrossAccounts(reminderId: string): Promise<void> {
     await this.updateAcrossAccountsForJob(
       { _id: { $eq: reminderId }, status: { $eq: ReminderStatus.PENDING } },
-      { status: ReminderStatus.CANCELLED },
+      endedAs(ReminderState.CANCELLED),
     );
   }
 
@@ -173,10 +209,10 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
    * AR-12: CROSS-ACCOUNT, for the reminders scheduler only: one reminder, by its id, is sent. Only
    * while it is still pending, so one cancelled while it was being sent stays cancelled.
    */
-  async markSentAcrossAccounts(reminderId: string): Promise<void> {
+  async markSentAcrossAccounts(reminderId: string, sentAt: Date): Promise<void> {
     await this.updateAcrossAccountsForJob(
       { _id: { $eq: reminderId }, status: { $eq: ReminderStatus.PENDING } },
-      { status: ReminderStatus.SENT },
+      endedAs(ReminderState.SENT, sentAt),
     );
   }
 }

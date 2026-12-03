@@ -155,6 +155,19 @@ export class AuctionsService {
   }
 
   /**
+   * AR-09: what a reminder needs of a property: its id (the legacy reference) and the property as it
+   * is at the read's "now" (rounds, available, active). `codeOrId` is the property number, or, for
+   * the deployed UI's older requests, the document id. Null when there is none.
+   */
+  async findForReminder(
+    codeOrId: string,
+  ): Promise<{ id: Types.ObjectId; auction: Auction } | null> {
+    const doc =
+      (await this.findDocumentByCode(codeOrId)) ?? (await this.findDocumentById(codeOrId));
+    return doc ? { id: doc._id, auction: toAuction(doc, this.clock.now()) } : null; // AR-24
+  }
+
+  /**
    * Get all auction codes for sitemap generation
    * Returns codes of active auctions sorted by updatedAt
    */

@@ -174,6 +174,7 @@ describe('assertMigrationOrder', () => {
       '0014-account-status-events-indexes',
       '0015-auction-search-indexes',
       '0016-saved-filter-names',
+      '0017-reminders-model',
     ]);
   });
 });

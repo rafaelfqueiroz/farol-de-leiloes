@@ -1,83 +1,110 @@
 import { Injectable } from '@nestjs/common';
-import { Types } from 'mongoose';
-import { parseISO, roundToNearestMinutes } from 'date-fns';
-import { ReminderChannel, ReminderStatus } from './schemas/reminder.schema.js';
+import { parseISO } from 'date-fns';
+import { ReminderChannel, ReminderState } from './schemas/reminder.schema.js';
 import type { AccessContext } from '../access/access-context.js';
-import { RemindersRepository, type ReminderRecord } from './reminders.repository.js';
+import {
+  RemindersRepository,
+  STILL_SCHEDULED,
+  type ReminderRecord,
+} from './reminders.repository.js';
 import { NotificationLogsRepository } from './notification-logs.repository.js';
 import { AuctionsService } from '../auctions/auctions.service.js';
-import { UsersService } from '../users/users.service.js';
 import { CreateReminderDto } from './dto/create-reminder.dto.js';
 import { UpdateReminderDto } from './dto/update-reminder.dto.js';
-import { AuctionRecord } from '../auctions/interfaces/auction.interface.js';
 import { PopulatedReminder } from './interfaces/reminder.interface.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { Clock } from '../common/clock/clock.js';
 import { inBrasilia } from '../common/clock/brasilia-time.js';
+import { isDuplicateKey } from '../common/mongo/duplicate-key.js';
 import { type PageRequest, type Paginated, paginated } from '../common/pagination/paginated.js';
-
-// The auction fields a reminder is created against.
-type ReminderTarget = Pick<AuctionRecord, 'phases'> & { _id: Types.ObjectId };
+import {
+  planFixedTime,
+  planLeadChange,
+  planLegacyReminder,
+  planReminder,
+  type ReminderPlan,
+  type ReminderRefusal,
+} from './domain/reminder-schedule.js';
+import { legacyStatusOf, stateOfStored } from './domain/reminder-state.js';
 
 // SPEC-002 BR-002-02: a reminder belongs to its account alone. Request paths take the request's
 // AccessContext and reach reminders only through the account-scoped repository (AR-08, AR-12); the
 // scheduler's paths (getDueReminders, markAsSent, logNotification) are the named cross-account
 // ones, and deliver each reminder to its own account (BR-002-29).
+//
+// SPEC-007: a reminder is for a date of a property (a round) with a lead time (BR-007-13..16).
+// AR-28: `state` is the model; `status`, `scheduledAt` and `channel` are written in sync with it
+// for the previous release, and a request in the previous shape (auctionId, scheduledAt, channel)
+// is still accepted and mapped to the new one.
 @Injectable()
 export class RemindersService {
   constructor(
     private readonly reminders: RemindersRepository,
     private readonly notificationLogs: NotificationLogsRepository,
     private readonly auctionsService: AuctionsService,
-    private readonly usersService: UsersService,
     private readonly clock: Clock, // AR-24
   ) {}
 
+  /**
+   * BR-007-13..16: a reminder for a date of an active property. The legacy shape (`auctionId`) is
+   * mapped to the earliest round at or after `scheduledAt`. An identical SCHEDULED reminder is
+   * refused by the unique index (AR-15), so a race of two identical requests is one 201 and one 409.
+   */
   async create(ctx: AccessContext, dto: CreateReminderDto): Promise<PopulatedReminder> {
-    const auction = await this.auctionsService.findDocumentByCode(dto.auctionId);
-    if (!auction) {
-      const auctionById = await this.auctionsService.findDocumentById(dto.auctionId);
-      if (!auctionById) {
-        throw new DomainError('AUCTION_NOT_FOUND');
-      }
-      return this.createWithAuction(ctx, dto, auctionById);
+    const legacy = dto.auctionId !== undefined;
+    const found = await this.auctionsService.findForReminder(
+      (legacy ? dto.auctionId : dto.auctionCode) ?? '',
+    );
+    if (!found) {
+      throw new DomainError('AUCTION_NOT_FOUND');
     }
-    return this.createWithAuction(ctx, dto, auction);
+    const now = this.clock.now();
+    const property = { available: found.auction.available, rounds: found.auction.rounds };
+    const plan = legacy
+      ? planLegacyReminder({ property, scheduledAt: this.parseScheduledAt(dto.scheduledAt), now })
+      : planReminder({
+          property,
+          roundLabel: dto.roundLabel ?? '',
+          leadMinutes: dto.leadMinutes ?? Number.NaN,
+          now,
+        });
+    const accepted = this.accepted(plan);
+
+    try {
+      // BR-002-11: the account comes from the context, never from the request body.
+      const saved = await this.reminders.create(ctx, {
+        auction: found.id,
+        auctionCode: found.auction.code,
+        roundLabel: accepted.roundLabel,
+        dateAt: accepted.dateAt,
+        leadMinutes: accepted.leadMinutes,
+        sendAt: accepted.sendAt,
+        state: ReminderState.SCHEDULED,
+        cancelReason: null,
+        sentAt: null,
+        attempts: 0,
+        description: dto.description,
+        // LEGACY (AR-28), in sync with the above for the previous release.
+        channel: ReminderChannel.EMAIL,
+        scheduledAt: accepted.sendAt,
+        status: legacyStatusOf(ReminderState.SCHEDULED),
+      });
+      return await this.findPopulatedById(ctx, saved._id.toString());
+    } catch (error) {
+      if (isDuplicateKey(error)) throw new DomainError('REMINDER_DUPLICATE'); // AR-37
+      throw error;
+    }
   }
 
-  private async createWithAuction(
-    ctx: AccessContext,
-    dto: CreateReminderDto,
-    auction: ReminderTarget,
-  ): Promise<PopulatedReminder> {
-    const user = await this.usersService.findByIdFull(ctx.accountId);
-    if (!user) {
-      throw new DomainError('USER_NOT_FOUND');
-    }
+  private accepted<T extends { ok: true }>(plan: T | ReminderRefusal): T {
+    if (!plan.ok) throw new DomainError(plan.code);
+    return plan;
+  }
 
-    this.validateChannelPermission(user, dto.channel);
-    this.validateUserContactInfo(user, dto.channel);
-
-    const auctionStartDate = this.getAuctionStartDate(auction);
-    if (!auctionStartDate) {
-      throw new DomainError('AUCTION_START_DATE_MISSING');
-    }
-
-    if (auctionStartDate <= this.clock.now()) {
-      throw new DomainError('AUCTION_ALREADY_STARTED');
-    }
-
-    const scheduledAt = this.validateAndNormalizeScheduledAt(dto.scheduledAt, auctionStartDate);
-
-    // BR-002-11: the account comes from the context, never from the request body.
-    const saved = await this.reminders.create(ctx, {
-      auction: auction._id,
-      channel: dto.channel,
-      scheduledAt,
-      description: dto.description,
-      status: ReminderStatus.PENDING,
-    });
-    return this.findPopulatedById(ctx, saved._id.toString());
+  // An ISO string from the DTO: an offset, when given, says which instant it is; without one it is
+  // Brasília wall-clock time (AR-23), never the server's own zone. Not rounded (BR-007-14).
+  private parseScheduledAt(scheduledAt: string | undefined): Date {
+    return new Date(parseISO(scheduledAt ?? '', { in: inBrasilia }).getTime());
   }
 
   /** AR-35: one page of the account's reminders, soonest first (`_id` breaks scheduledAt ties). */
@@ -97,48 +124,145 @@ export class RemindersService {
     return this.findPopulatedById(ctx, reminderId);
   }
 
+  /**
+   * BR-007-20: while SCHEDULED, the lead time (and the description) change; the send time is
+   * recomputed and must stay in the future. The legacy shape's `scheduledAt` is mapped as on create
+   * (`channel` is ignored). Anything else is read-only: REMINDER_ALREADY_SENT.
+   */
   async update(
     ctx: AccessContext,
     reminderId: string,
     dto: UpdateReminderDto,
   ): Promise<PopulatedReminder> {
-    const reminder = await this.pendingReminder(ctx, reminderId);
-    const changes: Partial<Pick<ReminderRecord, 'channel' | 'scheduledAt' | 'description'>> = {};
-
-    if (dto.channel && dto.channel !== reminder.channel) {
-      const user = await this.usersService.findByIdFull(ctx.accountId);
-      if (!user) throw new DomainError('USER_NOT_FOUND');
-      this.validateChannelPermission(user, dto.channel);
-      this.validateUserContactInfo(user, dto.channel);
-      changes.channel = dto.channel;
+    let reminder = await this.scheduledReminder(ctx, reminderId);
+    for (let attempt = 0; ; attempt++) {
+      const { changes, derivedFromDate } = await this.plannedChanges(reminder, dto);
+      if (Object.keys(changes).length === 0) break;
+      try {
+        // One conditional write: still the account's and still scheduled (a reminder the scheduler
+        // took in between is not changed). A send time computed from the date and round that were
+        // read is written only while they are still those (AR-15): a concurrent change of the round
+        // would otherwise leave sendAt != dateAt - leadMinutes.
+        await this.reminders.updateById(
+          ctx,
+          reminderId,
+          changes,
+          derivedFromDate
+            ? {
+                ...STILL_SCHEDULED,
+                dateAt: { $eq: reminder.dateAt ?? null },
+                roundLabel: { $eq: reminder.roundLabel ?? null },
+              }
+            : STILL_SCHEDULED,
+        );
+        break;
+      } catch (error) {
+        if (isDuplicateKey(error)) throw new DomainError('REMINDER_DUPLICATE'); // AR-37
+        // A miss on the pinned write: read again (a reminder that ended or went answers as it does
+        // on the first read) and plan from what is there, once. A second miss answers as today.
+        const missed = error instanceof DomainError && error.code === 'REMINDER_NOT_FOUND';
+        if (!missed || !derivedFromDate || attempt > 0) throw error;
+        reminder = await this.scheduledReminder(ctx, reminderId);
+      }
     }
+    return this.findPopulatedById(ctx, reminderId);
+  }
 
-    if (dto.scheduledAt) {
-      const auction = await this.auctionsService.findDocumentById(reminder.auction.toString());
-      if (!auction) {
-        throw new DomainError('AUCTION_NOT_FOUND');
-      }
+  /** The changes a request makes to `reminder` as read; `derivedFromDate` when they follow from its date or round. */
+  private async plannedChanges(
+    reminder: ReminderRecord,
+    dto: UpdateReminderDto,
+  ): Promise<{
+    changes: Partial<
+      Pick<
+        ReminderRecord,
+        'roundLabel' | 'dateAt' | 'leadMinutes' | 'sendAt' | 'scheduledAt' | 'description'
+      >
+    >;
+    derivedFromDate: boolean;
+  }> {
+    const changes: Partial<
+      Pick<
+        ReminderRecord,
+        'roundLabel' | 'dateAt' | 'leadMinutes' | 'sendAt' | 'scheduledAt' | 'description'
+      >
+    > = {};
+    let derivedFromDate = false;
 
-      const auctionStartDate = this.getAuctionStartDate(auction);
-      if (!auctionStartDate) {
-        throw new DomainError('AUCTION_START_DATE_MISSING');
-      }
-
-      changes.scheduledAt = this.validateAndNormalizeScheduledAt(dto.scheduledAt, auctionStartDate);
+    if (dto.leadMinutes !== undefined) {
+      // Covers a fixed-time reminder, and a row the previous release wrote after 0017 (no dateAt
+      // until the contract reconcile): neither can take a lead time, so it answers 422 (AR-28).
+      if (!reminder.dateAt) throw new DomainError('REMINDER_ROUND_NOT_FOUND');
+      const planned = this.accepted(
+        planLeadChange({
+          dateAt: reminder.dateAt,
+          leadMinutes: dto.leadMinutes,
+          now: this.clock.now(),
+        }),
+      );
+      changes.leadMinutes = dto.leadMinutes;
+      changes.sendAt = planned.sendAt;
+      changes.scheduledAt = planned.sendAt;
+      derivedFromDate = true;
+    } else if (dto.scheduledAt !== undefined) {
+      Object.assign(
+        changes,
+        await this.legacyTimeChange(reminder, this.parseScheduledAt(dto.scheduledAt)),
+      );
+      derivedFromDate = true;
     }
 
     if (dto.description !== undefined) {
       changes.description = dto.description;
     }
+    return { changes, derivedFromDate };
+  }
 
-    if (Object.keys(changes).length > 0) {
-      // One conditional write: still the account's and still pending (a reminder the scheduler
-      // sent in between is not changed).
-      await this.reminders.updateById(ctx, reminderId, changes, {
-        status: { $eq: ReminderStatus.PENDING },
-      });
+  // LEGACY (AR-28): the time the deployed UI asks for. A reminder tied to a round is mapped as on
+  // create (the round may change); a fixed-time one just takes the time.
+  private async legacyTimeChange(
+    reminder: ReminderRecord,
+    scheduledAt: Date,
+  ): Promise<
+    Pick<ReminderRecord, 'roundLabel' | 'dateAt' | 'leadMinutes' | 'sendAt' | 'scheduledAt'>
+  > {
+    const now = this.clock.now();
+    const found = await this.auctionsService.findForReminder(
+      reminder.auctionCode ?? reminder.auction.toString(),
+    );
+    if (!found) throw new DomainError('AUCTION_NOT_FOUND');
+    if (reminder.roundLabel === null || reminder.roundLabel === undefined) {
+      // BR-007-13, BR-007-15: a fixed-time one is bound like any other: an active property and a
+      // time within the longest lead time.
+      const planned = this.accepted(
+        planFixedTime({
+          property: { available: found.auction.available, rounds: found.auction.rounds },
+          scheduledAt,
+          now,
+        }),
+      );
+      return {
+        roundLabel: null,
+        dateAt: null,
+        leadMinutes: null,
+        sendAt: planned.sendAt,
+        scheduledAt: planned.sendAt,
+      };
     }
-    return this.findPopulatedById(ctx, reminderId);
+    const planned = this.accepted<ReminderPlan>(
+      planLegacyReminder({
+        property: { available: found.auction.available, rounds: found.auction.rounds },
+        scheduledAt,
+        now,
+      }),
+    );
+    return {
+      roundLabel: planned.roundLabel,
+      dateAt: planned.dateAt,
+      leadMinutes: planned.leadMinutes,
+      sendAt: planned.sendAt,
+      scheduledAt: planned.sendAt,
+    };
   }
 
   // Re-reads a reminder of the account with its auction. Gone in between → 404 (DV-03).
@@ -150,18 +274,19 @@ export class RemindersService {
     return reminder;
   }
 
+  /** BR-007-20: only a SCHEDULED reminder is deleted; a conditional write like the update's. */
   async delete(ctx: AccessContext, reminderId: string): Promise<void> {
-    await this.pendingReminder(ctx, reminderId);
-    await this.reminders.deleteById(ctx, reminderId, { status: { $eq: ReminderStatus.PENDING } });
+    await this.scheduledReminder(ctx, reminderId);
+    await this.reminders.deleteById(ctx, reminderId, STILL_SCHEDULED);
   }
 
-  /** The account's reminder, still pending: REMINDER_NOT_FOUND, else REMINDER_ALREADY_SENT. */
-  private async pendingReminder(ctx: AccessContext, reminderId: string): Promise<ReminderRecord> {
+  /** The account's reminder, still scheduled: REMINDER_NOT_FOUND, else REMINDER_ALREADY_SENT. */
+  private async scheduledReminder(ctx: AccessContext, reminderId: string): Promise<ReminderRecord> {
     const reminder = await this.reminders.findById(ctx, reminderId);
     if (!reminder) {
       throw new DomainError('REMINDER_NOT_FOUND');
     }
-    if (reminder.status !== ReminderStatus.PENDING) {
+    if (stateOfStored(reminder) !== ReminderState.SCHEDULED) {
       throw new DomainError('REMINDER_ALREADY_SENT');
     }
     return reminder;
@@ -203,7 +328,7 @@ export class RemindersService {
 
   /** Scheduler (AR-12): the reminder it just delivered is sent. */
   async markAsSent(reminderId: string): Promise<void> {
-    await this.reminders.markSentAcrossAccounts(reminderId);
+    await this.reminders.markSentAcrossAccounts(reminderId, this.clock.now());
   }
 
   /** Scheduler (AR-12, BR-002-29): the attempt is logged for the reminder's own account. */
@@ -222,75 +347,5 @@ export class RemindersService {
       success,
       errorMessage,
     });
-  }
-
-  private validateChannelPermission(user: { role: string }, channel: ReminderChannel): void {
-    const premiumChannels = [ReminderChannel.SMS, ReminderChannel.WHATSAPP];
-
-    if (premiumChannels.includes(channel)) {
-      // SPEC-002 BR-002-23: admin capability grants no paid feature; a legacy `role: 'admin'` is
-      // no plan at all. SPEC-012 moves this check to the plan entitlements (EntitlementGuard).
-      const allowedRoles = ['standard', 'premium'];
-      if (!allowedRoles.includes(user.role)) {
-        throw new DomainError('REMINDER_CHANNEL_NOT_IN_PLAN', { channel });
-      }
-    }
-  }
-
-  private validateUserContactInfo(
-    user: { email?: string; emailVerified?: boolean; phone?: string },
-    channel: ReminderChannel,
-  ): void {
-    switch (channel) {
-      case ReminderChannel.EMAIL:
-        if (!user.email || !user.emailVerified) {
-          throw new DomainError('EMAIL_VERIFICATION_REQUIRED');
-        }
-        break;
-      case ReminderChannel.SMS:
-      case ReminderChannel.WHATSAPP:
-        if (!user.phone) {
-          throw new DomainError('PHONE_REQUIRED', { channel });
-        }
-        break;
-    }
-  }
-
-  private getAuctionStartDate(auction: Pick<AuctionRecord, 'phases'>): Date | null {
-    const phases = auction.phases ?? [];
-    if (phases.length === 0) return null;
-
-    const lastPhase = phases[phases.length - 1];
-    const [firstDate] = lastPhase?.phaseDates ?? [];
-    if (firstDate === undefined) return null;
-
-    return new Date(firstDate);
-  }
-
-  private validateAndNormalizeScheduledAt(scheduledAtStr: string, auctionStartDate: Date): Date {
-    // An ISO string from the DTO: an offset, when given, says which instant it is; without one
-    // it is Brasília wall-clock time (AR-23), never the server's own zone.
-    const parsed = parseISO(scheduledAtStr, { in: inBrasilia });
-
-    // AR-23 / #82: round to the nearest 15 minutes in Brasília time, seconds and milliseconds
-    // dropped, BEFORE validating — the stored instant is what must be in the future and before the
-    // auction start. date-fns v4 truncates by default, so the rounding method is explicit.
-    const scheduledAt = new Date(
-      roundToNearestMinutes(parsed, {
-        nearestTo: 15,
-        roundingMethod: 'round',
-        in: inBrasilia,
-      }).getTime(),
-    );
-
-    if (scheduledAt <= this.clock.now()) {
-      throw new DomainError('REMINDER_DATE_IN_PAST');
-    }
-
-    if (scheduledAt >= auctionStartDate) {
-      throw new DomainError('REMINDER_AFTER_AUCTION_START');
-    }
-
-    return scheduledAt;
   }
 }

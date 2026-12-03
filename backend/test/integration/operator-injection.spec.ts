@@ -330,7 +330,10 @@ describe('SC-10: Mongo operator injection (integration)', () => {
       await auctionModel.collection.insertOne(
         auction('reminder-lookup', {
           _id: auctionId,
-          available: false,
+          // a round the reminder is for (SPEC-007 BR-007-13); the legacy shape maps a time to it
+          rounds: [
+            { label: '1º Leilão', minimumPrice: null, date: new Date('2026-01-20T13:00:00.000Z') },
+          ],
           phases: [{ modality: PhaseModality.SFI_AUCTION, phaseDates: [FAR_FUTURE] }],
         }),
       );
@@ -345,6 +348,7 @@ describe('SC-10: Mongo operator injection (integration)', () => {
       const byId = await reminders.create(ctxReminder, {
         ...dto,
         auctionId: auctionId.toString(),
+        scheduledAt: '2026-01-18T12:00:00.000Z', // not identical to the first (BR-007-16)
       });
       expect(byCode.auction).toMatchObject({ _id: auctionId, code: 'reminder-lookup' });
       expect(byId.auction).toMatchObject({ _id: auctionId, code: 'reminder-lookup' });
