@@ -194,7 +194,7 @@ describe('0018-reminders-unique-sending (integration)', () => {
         { ...same, state: 'SCHEDULED' },
       ]);
 
-      await expect(replaceUniqueIndex(db)).rejects.toThrow();
+      await expect(replaceUniqueIndex(db)).rejects.toThrow(/^E11000 building /); // no key values (SC-15)
 
       expect(await filterOf(NAME)).toEqual(old);
       expect(await names()).not.toContain(`${NAME}_0018`);

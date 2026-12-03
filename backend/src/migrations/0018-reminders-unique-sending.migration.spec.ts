@@ -259,4 +259,27 @@ describe('remindersUniqueSending', () => {
     );
     expect(updateMany.mock.invocationCallOrder[0]).toBeGreaterThan(last);
   });
+
+  it('SC-15: a failed build is raised naming the index only, never the key values of the conflict', async () => {
+    const failure = new Error(
+      "E11000 duplicate key error collection: db.reminders index: x dup key: { userId: ObjectId('000000000000000000000001') }",
+    );
+    const { db } = fakeDb({ buildFails: failure });
+
+    const raised = await remindersUniqueSending.up(db).then(
+      () => null,
+      (error: Error) => error,
+    );
+
+    expect(raised?.message).toContain('E11000 building');
+    expect(raised?.message).toContain(UNIQUE_REMINDER_INDEX.name);
+    expect(raised?.message).not.toContain('dup key');
+    expect(raised?.message).not.toContain('000000000000000000000001');
+  });
+
+  it('a build error that is not a duplicate key is raised as it is', async () => {
+    const failure = new Error('network');
+    const { db } = fakeDb({ buildFails: failure });
+    await expect(remindersUniqueSending.up(db)).rejects.toBe(failure);
+  });
 });

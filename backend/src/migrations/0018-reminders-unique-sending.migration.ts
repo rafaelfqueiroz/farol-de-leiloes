@@ -137,6 +137,23 @@ export async function resolveConflicts(
 }
 
 /**
+ * Builds one index. A duplicate-key failure of the build carries the key values of a reminder (a
+ * user and a property) in its message, so it is raised naming only the index (SC-15).
+ */
+async function buildIndex(
+  reminders: mongo.Collection,
+  index: mongo.IndexDescription,
+): Promise<void> {
+  try {
+    await reminders.createIndexes([index]);
+  } catch (error) {
+    const { code, message } = error as { code?: unknown; message?: unknown };
+    if (code !== 11000 && !/E11000|dup key/.test(String(message))) throw error;
+    throw new Error(`E11000 building ${index.name}`);
+  }
+}
+
+/**
  * The index as built beside the old one. MongoDB refuses a second index with the same keys AND the
  * same options under another name (it normalises equivalent spellings such as `$eq`), so the
  * temporary one asks for `roundLabel` above the empty string instead of "a string": the same rows
@@ -175,9 +192,9 @@ export async function replaceUniqueIndex(db: mongo.Db): Promise<boolean> {
   ) {
     return false;
   }
-  await reminders.createIndexes([temporaryIndex()]);
+  await buildIndex(reminders, temporaryIndex());
   if (existing) await reminders.dropIndex(name);
-  await reminders.createIndexes([UNIQUE_REMINDER_INDEX]);
+  await buildIndex(reminders, UNIQUE_REMINDER_INDEX);
   await reminders.dropIndex(temporary);
   return true;
 }
