@@ -355,7 +355,6 @@ describe('RemindersProvider mutations', () => {
 
   const newReminder = {
     auctionId: 'a-X',
-    channel: 'EMAIL' as const,
     scheduledAt: '2026-11-14T13:00:00Z',
   };
 

@@ -20,6 +20,7 @@ import CaixaText from './CaixaText';
 import DetailSection from './DetailSection';
 import DocumentRow from './DocumentRow';
 import { useAuctionLabels } from './labels';
+import MatriculaRow from './MatriculaRow';
 import NotYetAvailable from './NotYetAvailable';
 import PhotoGallery from './PhotoGallery';
 import StatusRow from './StatusRow';
@@ -42,7 +43,7 @@ export interface AuctionDetailProps {
  * server's current round (#197); Caixa is linked only through `caixaListingUrl`, inside
  * `AuctionPricePanel`; nothing else here turns a stored address into a link (SC-17, SC-24). A
  * property off sale stays reachable, marked as such, with its last data (BR-005-23). The
- * matrícula row and its button come with the matrícula action (BR-005-28), not here.
+ * matrícula is a button that issues its own link on the click (`MatriculaRow`, BR-005-28).
  */
 export default function AuctionDetail({ auction }: AuctionDetailProps) {
   const t = useTranslations('auctionDetail');
@@ -211,17 +212,25 @@ function DescriptionSection({ auction, pending }: { auction: AuctionRecord; pend
 
 function DocumentsSection({ auction, pending }: { auction: AuctionRecord; pending: boolean }) {
   const t = useTranslations('auctionDetail.documents');
-  const { edital } = auction.documents;
+  const { edital, matricula } = auction.documents;
   let body: ReactNode;
   if (pending) body = <NotYetAvailable />;
-  else if (edital.available) {
-    body = <DocumentRow name={t('edital')} retrievedAt={edital.retrievedAt} href={edital.url} />;
-  } else {
-    // BR-005-21: a document that is not available says so
+  else {
+    // BR-005-21: a document that is not available says so; the edital is a public link, the
+    // matrícula a button that asks for its own link on the click (BR-005-28, SC-18)
     body = (
-      <Typography variant="body2" color="text.secondary" sx={{ m: 0 }}>
-        {t('editalMissing')}
-      </Typography>
+      <>
+        {edital.available ? (
+          <DocumentRow name={t('edital')} retrievedAt={edital.retrievedAt} href={edital.url} />
+        ) : (
+          <DocumentRow name={t('edital')} missing={t('editalMissing')} />
+        )}
+        {matricula.available ? (
+          <MatriculaRow code={auction.code} retrievedAt={matricula.retrievedAt} />
+        ) : (
+          <DocumentRow name={t('matricula')} missing={t('matriculaMissing')} />
+        )}
+      </>
     );
   }
   return <DetailSection title={t('title')}>{body}</DetailSection>;

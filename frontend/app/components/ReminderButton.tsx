@@ -10,10 +10,6 @@ import {
   DialogActions,
   Button,
   TextField,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
   Box,
   Typography,
   Alert,
@@ -22,11 +18,12 @@ import {
 import { subHours } from 'date-fns';
 import NotificationsIcon from '@mui/icons-material/Notifications';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
+import NotificationsActiveOutlined from '@mui/icons-material/NotificationsActiveOutlined';
+import NotificationsOutlined from '@mui/icons-material/NotificationsOutlined';
 import DeleteIcon from '@mui/icons-material/Delete';
-import { useReminders, ReminderChannel } from '../contexts/RemindersContext';
+import { useReminders } from '../contexts/RemindersContext';
 import { useAuth } from '../contexts/AuthContext';
-import { hasMinimumPlan } from './RequireRole';
-import { useRouter } from 'next/navigation';
+import { useAccountPrompt } from './account/AccountPrompt';
 import { useApiErrorMessage } from '@/lib/api-error';
 import { toUtcInstant, tryParseInstant } from '@/lib/dates';
 import { formatCount } from '@/lib/numbers';
@@ -36,20 +33,24 @@ import DateText from './patterns/DateText';
 const NOTE_MAX_LENGTH = 500;
 
 interface ReminderButtonProps {
+  /** `icon` (the bell, default) or `button`: the text button of the property page (DS-30). */
+  variant?: 'icon' | 'button';
   auctionCode: string;
   auctionTitle: string;
   auctionDate?: string;
 }
 
 export default function ReminderButton({
+  variant = 'icon',
   auctionCode,
   auctionTitle,
   auctionDate,
 }: ReminderButtonProps) {
-  const { isAuthenticated, role } = useAuth();
+  const { isAuthenticated } = useAuth();
   const { hasReminderForAuction, getReminderForAuction, createReminder, deleteReminder } =
     useReminders();
-  const router = useRouter();
+  // SPEC-005 BR-005-02, BR-005-03: a visitor is invited to sign in and comes back to this page
+  const { show: showAccountPrompt, prompt: accountPrompt } = useAccountPrompt();
   const apiErrorMessage = useApiErrorMessage();
   const t = useTranslations('reminderButton');
   // the form wording is shared with the reminders page: one wording per concept (DS-28)
@@ -59,24 +60,15 @@ export default function ReminderButton({
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [channel, setChannel] = useState<ReminderChannel>('EMAIL');
   const [scheduledAt, setScheduledAt] = useState<string | null>(null);
   const [description, setDescription] = useState('');
 
   const hasReminder = hasReminderForAuction(auctionCode);
   const existingReminder = getReminderForAuction(auctionCode);
 
-  // SPEC-002 BR-002-23: SMS and WhatsApp come with a paid plan; the admin capability is no plan.
-  const isPremium = hasMinimumPlan(role, 'standard');
-
-  const channelOptionLabel = (option: ReminderChannel) =>
-    isPremium
-      ? tr(`channel.${option}`)
-      : tr('channelRestricted', { channel: tr(`channel.${option}`) });
-
   const handleClick = () => {
     if (!isAuthenticated) {
-      router.push('/login');
+      showAccountPrompt('reminder');
       return;
     }
     setOpen(true);
@@ -86,7 +78,6 @@ export default function ReminderButton({
       // AR-22/AR-23: reopening starts a fresh draft from the current auction instant.
       const start = auctionDate ? tryParseInstant(auctionDate) : null;
       setScheduledAt(start ? toUtcInstant(subHours(start, 1)) : null);
-      setChannel('EMAIL');
       setDescription('');
     }
   };
@@ -106,9 +97,9 @@ export default function ReminderButton({
     setError(null);
 
     try {
+      // DL-007-05: no channel is sent, the API ignores it and delivers by e-mail
       const result = await createReminder({
         auctionId: auctionCode,
-        channel,
         scheduledAt,
         description: description || undefined,
       });
@@ -147,19 +138,30 @@ export default function ReminderButton({
 
   return (
     <>
-      <IconButton
-        onClick={handleClick}
-        size="small"
-        sx={{
-          color: hasReminder ? 'warning.main' : 'action.active',
-          '&:hover': {
-            color: 'warning.main',
-          },
-        }}
-        title={hasReminder ? t('tooltip.manage') : t('tooltip.create')}
-      >
-        {hasReminder ? <NotificationsActiveIcon /> : <NotificationsIcon />}
-      </IconButton>
+      {variant === 'button' ? (
+        <Button
+          variant="outlined"
+          onClick={handleClick}
+          startIcon={hasReminder ? <NotificationsActiveOutlined /> : <NotificationsOutlined />}
+        >
+          {hasReminder ? t('tooltip.manage') : t('tooltip.create')}
+        </Button>
+      ) : (
+        <IconButton
+          onClick={handleClick}
+          size="small"
+          sx={{
+            color: hasReminder ? 'warning.main' : 'action.active',
+            '&:hover': {
+              color: 'warning.main',
+            },
+          }}
+          title={hasReminder ? t('tooltip.manage') : t('tooltip.create')}
+        >
+          {hasReminder ? <NotificationsActiveIcon /> : <NotificationsIcon />}
+        </IconButton>
+      )}
+      {accountPrompt}
 
       <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
         <DialogTitle>{hasReminder ? t('dialogTitle.manage') : t('dialogTitle.create')}</DialogTitle>
@@ -180,7 +182,6 @@ export default function ReminderButton({
                 <Alert severity="info" sx={{ mb: 2 }}>
                   {t.rich('scheduled', {
                     date: () => <DateText value={existingReminder.scheduledAt} withTime />,
-                    channel: tr(`channel.${existingReminder.channel}`),
                   })}
                 </Alert>
                 {existingReminder.description && (
@@ -191,23 +192,9 @@ export default function ReminderButton({
               </Box>
             ) : (
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <FormControl fullWidth>
-                  <InputLabel id="channel-label">{tr('form.channel')}</InputLabel>
-                  <Select
-                    labelId="channel-label"
-                    value={channel}
-                    label={tr('form.channel')}
-                    onChange={(e) => setChannel(e.target.value as ReminderChannel)}
-                  >
-                    <MenuItem value="EMAIL">{tr('channel.EMAIL')}</MenuItem>
-                    <MenuItem value="SMS" disabled={!isPremium}>
-                      {channelOptionLabel('SMS')}
-                    </MenuItem>
-                    <MenuItem value="WHATSAPP" disabled={!isPremium}>
-                      {channelOptionLabel('WHATSAPP')}
-                    </MenuItem>
-                  </Select>
-                </FormControl>
+                <Typography variant="body2" color="text.secondary">
+                  {t('byEmail')}
+                </Typography>
 
                 <DateField
                   type="datetime"

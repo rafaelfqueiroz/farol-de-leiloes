@@ -64,8 +64,11 @@ export interface SearchViewProps {
 
 type Loaded = { key: string; data: Paginated<AuctionRecord> } | { key: string; error: string };
 
-/** How long the phone dialog waits after a change before it asks how many properties it finds. */
-const COUNT_DELAY_MS = 300;
+/**
+ * How long the phone dialog waits after a change before it asks how many properties it finds. The
+ * tests import it to move their fake clock by exactly this much.
+ */
+export const COUNT_DELAY_MS = 300;
 
 function pathOf(search: SearchState): string {
   const query = toPageQuery(search);
