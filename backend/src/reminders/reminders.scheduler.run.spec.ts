@@ -273,8 +273,7 @@ describe('RemindersScheduler delivery', () => {
       auctionCode: 'A1',
       auctionCity: 'Campinas',
       auctionState: 'SP',
-      roundLabel: '2º Leilão',
-      dateAt: new Date('2026-01-27T13:00:00.000Z'),
+      round: { label: '2º Leilão', dateAt: new Date('2026-01-27T13:00:00.000Z') },
       description: 'Bid before noon',
       scheduledAt: new Date('2026-01-26T13:00:00.000Z'),
     });
@@ -321,8 +320,7 @@ describe('RemindersScheduler delivery', () => {
       auctionCode: '',
       auctionCity: null,
       auctionState: null,
-      roundLabel: null,
-      dateAt: null,
+      round: null,
       description: null,
       scheduledAt: new Date('2026-01-26T13:00:00.000Z'),
     });
@@ -439,7 +437,7 @@ describe('RemindersScheduler delivery', () => {
 
     expect(emailService.sendReminderEmail).toHaveBeenCalledWith(
       USER.email,
-      expect.objectContaining({ dateAt: move.dateAt }),
+      expect.objectContaining({ round: { label: '2º Leilão', dateAt: move.dateAt } }),
     );
     expect(settled(remindersService)).toEqual([{ kind: 'SENT', move }]);
   });

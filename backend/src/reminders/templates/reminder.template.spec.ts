@@ -10,9 +10,8 @@ const payload = (overrides: Partial<ReminderEmailPayload> = {}): ReminderEmailPa
   auctionCode: 'A-1',
   auctionCity: 'Campinas',
   auctionState: 'SP',
-  roundLabel: '2º Leilão',
   // 23:30 on 31/01/2026 in Brasília is already 01/02/2026 in UTC and 02/02 in Tokyo.
-  dateAt: new Date('2026-02-01T02:30:00.000Z'),
+  round: { label: '2º Leilão', dateAt: new Date('2026-02-01T02:30:00.000Z') },
   propertyUrl: 'https://example.test/auction/A-1',
   description: 'Dar o lance antes do meio-dia',
   scheduledAt: new Date('2026-01-31T13:00:00.000Z'), // 31/01/2026 10h00 Brasília
@@ -37,7 +36,7 @@ describe('getAuctionReminderEmailTemplate', () => {
   });
 
   it('a fixed-time reminder (no round, no date) shows its own time in Brasília time', () => {
-    const html = getAuctionReminderEmailTemplate(payload({ roundLabel: null, dateAt: null }));
+    const html = getAuctionReminderEmailTemplate(payload({ round: null }));
 
     expect(html).toContain(
       '<strong>Lembrete para:</strong> 31/01/2026 10:00 (horário de Brasília)',

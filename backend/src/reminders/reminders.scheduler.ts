@@ -253,14 +253,17 @@ export class RemindersScheduler implements OnModuleInit {
   ): Promise<{ success: boolean; errorMessage?: string }> {
     const auction = reminder.auction;
     try {
+      // BR-007-13, BR-003-23: the round's label and its date travel together, shown in Brasília time.
+      const dateAt = movedDateAt ?? reminder.dateAt ?? null;
+      const round =
+        reminder.roundLabel != null && dateAt ? { label: reminder.roundLabel, dateAt } : null;
       const payload: ReminderEmailInput = {
         userName: user.name,
         auctionTitle: auction?.title ?? null,
         auctionCode: auction?.code ?? '',
         auctionCity: auction?.address?.city ?? null,
         auctionState: auction?.address?.state ?? null,
-        roundLabel: reminder.roundLabel ?? null,
-        dateAt: movedDateAt ?? reminder.dateAt ?? null, // BR-003-23: shown in Brasília time
+        round,
         description: reminder.description ?? null,
         scheduledAt: reminder.scheduledAt,
       };

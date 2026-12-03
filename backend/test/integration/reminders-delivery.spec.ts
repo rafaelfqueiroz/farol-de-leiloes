@@ -473,8 +473,8 @@ describe('reminder delivery and date sync (integration)', () => {
       await run();
 
       expect(mailsTo(rui)).toHaveLength(1);
-      expect(mailsTo(rui)[0]?.payload).toMatchObject({ roundLabel: '2º Leilão' });
-      expect(mailsTo(rui)[0]?.payload.dateAt).toEqual(
+      expect(mailsTo(rui)[0]?.payload).toMatchObject({ round: { label: '2º Leilão' } });
+      expect(mailsTo(rui)[0]?.payload.round?.dateAt).toEqual(
         new Date(AUTH_TEST_START.getTime() + 600 * MIN),
       );
       expect(await stored(id)).toMatchObject({ state: 'SENT' });
@@ -591,7 +591,7 @@ describe('reminder delivery and date sync (integration)', () => {
       await run();
 
       expect(mailsTo(wal)).toHaveLength(1);
-      expect(mailsTo(wal)[0]?.payload.dateAt).toEqual(iso('2099-03-14T13:00:00.000Z'));
+      expect(mailsTo(wal)[0]?.payload.round?.dateAt).toEqual(iso('2099-03-14T13:00:00.000Z'));
       expect(await stored(id)).toMatchObject({ state: 'SENT' });
     });
 

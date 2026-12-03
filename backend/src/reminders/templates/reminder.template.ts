@@ -10,10 +10,11 @@ export interface ReminderEmailPayload {
   auctionCode: string;
   auctionCity: string | null;
   auctionState: string | null;
-  /** The round the reminder is for (BR-007-13); null for a fixed-time reminder. */
-  roundLabel: string | null;
-  /** The property's date the reminder counts back from, shown in Brasília time (BR-003-23); null with `roundLabel`. */
-  dateAt: Date | null;
+  /**
+   * The round the reminder is for (BR-007-13) and its property date, shown in Brasília time
+   * (BR-003-23); null for a fixed-time reminder, which has no date to show.
+   */
+  round: { label: string; dateAt: Date } | null;
   /** The property's page on the site (BR-007-21). */
   propertyUrl: string;
   description: string | null;
@@ -31,8 +32,8 @@ export const getAuctionReminderEmailTemplate = (payload: ReminderEmailPayload): 
       </div>`;
 
   // BR-007-21: the round and its date, not the send time; a fixed-time reminder has only its time.
-  const dateLine = payload.dateAt
-    ? `<strong>${escapeHtml(payload.roundLabel ?? 'Data')}:</strong> ${formatBrasiliaDateTimeMarked(payload.dateAt)}`
+  const dateLine = payload.round
+    ? `<strong>${escapeHtml(payload.round.label)}:</strong> ${formatBrasiliaDateTimeMarked(payload.round.dateAt)}`
     : `<strong>Lembrete para:</strong> ${formatBrasiliaDateTimeMarked(payload.scheduledAt)}`;
 
   const descriptionSection = payload.description
