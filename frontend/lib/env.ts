@@ -7,8 +7,11 @@ import { z } from 'zod/mini';
 
 // An empty string is "not set": `KEY=` in a .env file must fall back to the default, not fail.
 const emptyIsUnset = z.transform((value: unknown) => (value === '' ? undefined : value));
-const optionalUrl = z.pipe(emptyIsUnset, z.optional(z.url()));
-const urlWithDefault = (fallback: string) => z.pipe(emptyIsUnset, z._default(z.url(), fallback));
+// `zod/mini` loads no locale, so its default message is "Invalid input": the operator reading a
+// failed boot is told what the value should be.
+const url = () => z.url({ error: 'Invalid URL' });
+const optionalUrl = z.pipe(emptyIsUnset, z.optional(url()));
+const urlWithDefault = (fallback: string) => z.pipe(emptyIsUnset, z._default(url(), fallback));
 
 // `https://host/` and `https://host` must build the same request URLs.
 const withoutTrailingSlash = (url: string) => url.replace(/\/+$/, '');
