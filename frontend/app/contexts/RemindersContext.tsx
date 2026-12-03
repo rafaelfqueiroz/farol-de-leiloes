@@ -31,7 +31,6 @@ export interface Reminder {
 
 export interface CreateReminderData {
   auctionId: string;
-  channel: ReminderChannel;
   scheduledAt: string;
   description?: string;
 }

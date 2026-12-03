@@ -126,7 +126,6 @@ describe('AuctionDetailHeader', { timeout: 30_000 }, () => {
       expect(env.createReminder).toHaveBeenCalledWith(
         expect.objectContaining({
           auctionId: '1444400000001',
-          channel: 'EMAIL',
           scheduledAt: '2026-12-09T12:00:00.000Z',
         }),
       );
