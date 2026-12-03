@@ -3,8 +3,6 @@ import { Cron } from '@nestjs/schedule';
 import { RemindersService } from './reminders.service.js';
 import { UsersService } from '../users/users.service.js';
 import { EmailService } from '../email/email.service.js';
-import { SmsService } from '../notifications/sms.service.js';
-import { WhatsAppService } from '../notifications/whatsapp.service.js';
 import { JobExecutionService } from '../common/services/job-execution.service.js';
 import { RunMode } from '../common/job-execution.js';
 import { ReminderChannel } from './schemas/reminder.schema.js';
@@ -27,8 +25,6 @@ export class RemindersScheduler implements OnModuleInit {
     private readonly remindersService: RemindersService,
     private readonly usersService: UsersService,
     private readonly emailService: EmailService,
-    private readonly smsService: SmsService,
-    private readonly whatsAppService: WhatsAppService,
     private readonly jobExecutionService: JobExecutionService,
     @Inject(schedulerConfig.KEY) private readonly config: SchedulerConfig,
   ) {}
@@ -104,65 +100,31 @@ export class RemindersScheduler implements OnModuleInit {
         return;
       }
 
+      // BR-001-04, BR-008-09: an unconfirmed account receives no notifications other than account
+      // ones, and only confirmed addresses receive notifications: delivery is by e-mail to the
+      // account's own address, and only a confirmed one (an old SMS or WhatsApp row of an
+      // unconfirmed account is not mailed to an address nobody owns). The reminder is skipped and
+      // stays scheduled; only its id is logged (SC-15).
+      if (user.emailVerified !== true) {
+        this.logger.warn(`Reminder ${due._id} not sent: the account's e-mail is not confirmed`);
+        return;
+      }
+
       const reminder = await this.remindersService.findStillDue(due._id.toString());
       if (!reminder) {
         this.logger.log(`Reminder ${due._id} not sent: it is no longer pending and due`);
         return;
       }
 
-      const auction = reminder.auction;
-
-      let result: { success: boolean; errorMessage?: string };
-      let recipient: string;
-
-      switch (reminder.channel) {
-        case ReminderChannel.EMAIL:
-          recipient = user.email;
-          result = await this.sendEmailReminder(user, auction, reminder);
-          break;
-
-        case ReminderChannel.SMS:
-          // The phone is checked when the reminder is saved but can be removed later (DV-03).
-          if (!user.phone) {
-            this.logger.error(`Error processing reminder ${reminder._id}: user has no phone`);
-            return;
-          }
-          recipient = user.phone;
-          result = await this.smsService.sendReminderSms(user.phone, {
-            auctionTitle: auction?.title || auction?.code || '',
-            auctionCode: auction?.code || '',
-            auctionCity: auction?.address?.city ?? null,
-            auctionState: auction?.address?.state ?? null,
-            description: reminder.description ?? null,
-          });
-          break;
-
-        case ReminderChannel.WHATSAPP:
-          if (!user.phone) {
-            this.logger.error(`Error processing reminder ${reminder._id}: user has no phone`);
-            return;
-          }
-          recipient = user.phone;
-          result = await this.whatsAppService.sendReminderWhatsApp(user.phone, {
-            userName: user.name,
-            auctionTitle: auction?.title || auction?.code || '',
-            auctionCode: auction?.code || '',
-            auctionCity: auction?.address?.city ?? null,
-            auctionState: auction?.address?.state ?? null,
-            auctionDetailsUrl: auction?.detailsUrl ?? null,
-            description: reminder.description ?? null,
-          });
-          break;
-
-        default:
-          this.logger.error(`Unknown channel: ${reminder.channel}`);
-          return;
-      }
+      // SPEC-007 DL-007-05: delivery is by e-mail; the per-reminder channel is gone, so a legacy
+      // SMS or WhatsApp row is delivered by e-mail too (the delivery job of SPEC-008 replaces this).
+      const recipient = user.email;
+      const result = await this.sendEmailReminder(user, reminder.auction, reminder);
 
       await this.remindersService.logNotification(
         reminder._id.toString(),
         user._id.toString(),
-        reminder.channel,
+        ReminderChannel.EMAIL,
         recipient,
         result.success,
         result.errorMessage,
@@ -170,7 +132,7 @@ export class RemindersScheduler implements OnModuleInit {
 
       if (result.success) {
         await this.remindersService.markAsSent(reminder._id.toString());
-        this.logger.log(`Reminder ${reminder._id} sent successfully via ${reminder.channel}`);
+        this.logger.log(`Reminder ${reminder._id} sent successfully via ${ReminderChannel.EMAIL}`);
       } else {
         this.logger.error(`Reminder ${reminder._id} failed: ${result.errorMessage}`);
       }

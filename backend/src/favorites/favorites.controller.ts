@@ -11,6 +11,8 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import {
+  ApiExtraModels,
+  getSchemaPath,
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
@@ -20,6 +22,8 @@ import {
 } from '@nestjs/swagger';
 import { FavoritesService } from './favorites.service.js';
 import { AddFavoriteDto } from './dto/add-favorite.dto.js';
+import { ListFavoritesQueryDto } from './dto/list-favorites-query.dto.js';
+import { FavoriteListingResponseDto } from './dto/favorite-listing-response.dto.js';
 import { FavoriteCodesResponseDto } from './dto/favorite-codes-response.dto.js';
 import type { AccessContext } from '../access/access-context.js';
 import { Access } from '../access/decorators/access.decorator.js';
@@ -29,8 +33,10 @@ import { ConfirmedEmailGuard } from '../auth/guards/confirmed-email.guard.js';
 import { AuctionResponseDto } from '../auctions/dto/auction-response.dto.js';
 import { ApiErrorResponses } from '../common/errors/api-error-responses.decorator.js';
 import { ErrorResponseDto } from '../common/errors/error-response.dto.js';
-import { ApiPaginatedResponse } from '../common/pagination/api-paginated-response.decorator.js';
-import { PaginationQueryDto } from '../common/pagination/pagination-query.dto.js';
+import {
+  ApiPaginatedResponse,
+  PaginatedResponseDto,
+} from '../common/pagination/api-paginated-response.decorator.js';
 import { mapPage, type Paginated } from '../common/pagination/paginated.js';
 
 @ApiTags('favorites')
@@ -42,14 +48,52 @@ import { mapPage, type Paginated } from '../common/pagination/paginated.js';
 export class FavoritesController {
   constructor(private readonly favoritesService: FavoritesService) {}
 
+  // AR-28 expand: without the flag the answer is today's (active properties only, as auctions);
+  // with it, every favorite with its `active` flag. A later contract step flips the default.
   @Get()
-  @ApiOperation({ summary: 'The signed-in user favorited active auctions (paginated, AR-35)' })
+  @ApiOperation({
+    summary: 'The signed-in user favorites (paginated, AR-35)',
+    description:
+      'Default: the favorited properties that are active, as auctions. With ' +
+      'includeUnavailable=true: every favorite, most recently added first, as { code, active, ' +
+      'addedAt, auction } (BR-007-03); auction is null for a property that no longer exists.',
+  })
   @ApiPaginatedResponse(AuctionResponseDto)
+  @ApiExtraModels(FavoriteListingResponseDto)
+  @ApiOkResponse({
+    description:
+      'A page of AuctionResponseDto, or of FavoriteListingResponseDto with includeUnavailable=true',
+    schema: {
+      allOf: [
+        { $ref: getSchemaPath(PaginatedResponseDto) },
+        {
+          type: 'object',
+          required: ['items'],
+          properties: {
+            items: {
+              type: 'array',
+              items: {
+                oneOf: [
+                  { $ref: getSchemaPath(AuctionResponseDto) },
+                  { $ref: getSchemaPath(FavoriteListingResponseDto) },
+                ],
+              },
+            },
+          },
+        },
+      ],
+    },
+  })
   async findAll(
     @Access() access: AccessContext,
-    @Query() query: PaginationQueryDto,
-  ): Promise<Paginated<AuctionResponseDto>> {
-    const page = await this.favoritesService.findPage(access, query);
+    @Query() query: ListFavoritesQueryDto,
+  ): Promise<Paginated<AuctionResponseDto | FavoriteListingResponseDto>> {
+    const { includeUnavailable, ...pageRequest } = query;
+    if (includeUnavailable) {
+      const page = await this.favoritesService.findPageIncludingUnavailable(access, pageRequest);
+      return mapPage(page, (listing) => new FavoriteListingResponseDto(listing));
+    }
+    const page = await this.favoritesService.findPage(access, pageRequest);
     return mapPage(page, (auction) => new AuctionResponseDto(auction));
   }
 
@@ -63,7 +107,13 @@ export class FavoritesController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Favorite an auction (idempotent)' })
+  @ApiOperation({
+    summary: 'Favorite a property (idempotent, race-safe)',
+    description:
+      'The property may be unavailable or inactive (BR-007-04). Favoriting it again, or twice at ' +
+      'once, answers the same property with one favorite stored. An unknown code is ' +
+      'AUCTION_NOT_FOUND and nothing is written.',
+  })
   @ApiCreatedResponse({ type: AuctionResponseDto })
   @ApiNotFoundResponse({ description: 'AUCTION_NOT_FOUND', type: ErrorResponseDto })
   async create(

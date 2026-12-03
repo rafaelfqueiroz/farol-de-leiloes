@@ -77,9 +77,11 @@ export const ERROR_CODES = [
   'REMINDER_AFTER_AUCTION_START',
   'AUCTION_START_DATE_MISSING',
   'AUCTION_ALREADY_STARTED',
+  // SPEC-007 BR-007-13, BR-007-16: a reminder needs an active property and a dated round; an identical scheduled one is refused
+  'AUCTION_NOT_ACTIVE',
+  'REMINDER_ROUND_NOT_FOUND',
+  'REMINDER_DUPLICATE',
   'EMAIL_VERIFICATION_REQUIRED',
-  'PHONE_REQUIRED',
-  'REMINDER_CHANNEL_NOT_IN_PLAN',
   // Support and account administration (SPEC-009)
   'SUPPORT_REQUEST_CLOSED',
   'ACCOUNT_STATE_CONFLICT',

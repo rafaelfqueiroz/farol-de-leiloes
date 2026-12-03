@@ -6,6 +6,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 import { AccountScopedRepository } from '../access/account-scoped.repository.js';
 import type { AccessContext } from '../access/access-context.js';
+import { serverOperators } from '../common/mongo/query-safety.js';
 import { skipOf, type PageRequest } from '../common/pagination/paginated.js';
 import { SavedFilterEntity, type StoredFilterData } from './schemas/saved-filter.schema.js';
 
@@ -14,6 +15,10 @@ export interface SavedFilterRecord {
   _id: Types.ObjectId;
   userId: Types.ObjectId;
   name: string;
+  /** Absent on a filter written before migration 0016 (BR-007-09). */
+  nameKey?: string;
+  /** Absent on a filter written before migration 0016 (AR-15). */
+  slot?: number;
   filters: StoredFilterData;
   createdAt: Date;
 }
@@ -49,8 +54,27 @@ export class SavedFiltersRepository extends AccountScopedRepository<SavedFilterR
     return this.deleteAllOfAccountByJob(accountId);
   }
 
-  /** The account's filter with this name. SC-10: the name is the user's text, compared by value. */
-  findByName(ctx: AccessContext, name: string): Promise<SavedFilterRecord | null> {
-    return this.findOne(ctx, { name: { $eq: name } });
+  /** AR-15: the places the account's filters hold (a filter without one holds none). */
+  async findHeldSlots(ctx: AccessContext): Promise<number[]> {
+    const held = await this.find(
+      ctx,
+      { slot: serverOperators({ $exists: true }) },
+      { select: 'slot' },
+    );
+    return held.flatMap((filter) => (typeof filter.slot === 'number' ? [filter.slot] : []));
+  }
+
+  /**
+   * BR-007-11: renames one of the account's filters, in one conditional update. Another account's,
+   * a missing and a malformed id are the module's not-found alike (AR-14). The unique indexes
+   * refuse a name already taken (E11000), which the service turns into SAVED_FILTER_NAME_TAKEN.
+   */
+  rename(
+    ctx: AccessContext,
+    id: string,
+    name: string,
+    nameKey: string,
+  ): Promise<SavedFilterRecord> {
+    return this.updateById(ctx, id, { name, nameKey });
   }
 }

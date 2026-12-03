@@ -11,7 +11,6 @@ import { NotificationLog, NotificationLogSchema } from './schemas/notification-l
 import { AuctionsModule } from '../auctions/auctions.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { EmailModule } from '../email/email.module.js';
-import { NotificationsModule } from '../notifications/notifications.module.js';
 import { CommonModule } from '../common/common.module.js';
 import schedulerConfig from '../config/scheduler.config.js';
 import { NotificationLogsPersonalData, RemindersPersonalData } from './reminders.personal-data.js';
@@ -27,7 +26,6 @@ import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-re
     AuctionsModule,
     UsersModule,
     EmailModule,
-    NotificationsModule,
     CommonModule,
     PersonalDataRegistryModule, // SPEC-010: registered for export and purge
   ],

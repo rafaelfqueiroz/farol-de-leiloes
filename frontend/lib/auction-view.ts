@@ -3,7 +3,7 @@
 // never compares dates (BR-005-19 highlights the server's current round, BR-005-23 the server's
 // `active`; AR-24 keeps the clock out of the browser). `null` is "not known yet", `[]` is "Caixa
 // published none": they are shown differently and never merged (BR-004-15, BR-005-22).
-import type { AuctionRecord, AuctionRound } from '@/lib/auction';
+import type { AuctionRecord, AuctionRound, PhaseModality } from '@/lib/auction';
 import Decimal from 'decimal.js';
 import { formatPercentTruncated } from '@/lib/money';
 
@@ -48,6 +48,16 @@ export type RoundStatus = 'current' | 'past' | 'upcoming';
 export function roundStatus(round: Pick<AuctionRound, 'current' | 'past'>): RoundStatus {
   if (round.current) return 'current';
   return round.past ? 'past' : 'upcoming';
+}
+
+/**
+ * The modalidade: the current phase's, else the last one's; null when the API listed none. The
+ * only thing read from `phases`: prices and dates come from the round fields (#197).
+ */
+export function modalityOf(
+  auction: Pick<AuctionRecord, 'currentPhase' | 'phases'>,
+): PhaseModality | null {
+  return (auction.currentPhase ?? auction.phases.at(-1))?.modality ?? null;
 }
 
 /** Whether the property can still be bought (BR-005-23): the server's `active`. */

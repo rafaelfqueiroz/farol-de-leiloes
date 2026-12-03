@@ -3,22 +3,25 @@
 // tz-manaus (UTC−4) and tz-lisbon (UTC+0 in January) projects, where a page that formatted in
 // the device's zone would show 09:00 or 13:00.
 import { expect, test } from '@playwright/test';
-import { BRASILIA_TEN_AM_AUCTION } from './support/accounts';
+import { FIXTURE_AUCTIONS } from './support/accounts';
 
-const PROPERTY_PAGE = `/auction/${BRASILIA_TEN_AM_AUCTION}`;
+// A property with collected rounds: the date is the round's (the list's own date of a property
+// whose details are pending is not shown as a round, BR-005-22). The seed writes every round at
+// 10h00 Brasília (catalog.ts `brasiliaInstantAt`).
+const PROPERTY_PAGE = `/auction/${FIXTURE_AUCTIONS.SFI_FIRST_ROUND_RUNNING}`;
 
-test('the property page shows 26/01/2026 10:00 in Brasília time', async ({ page }) => {
+test('the property page shows its rounds at 10:00 in Brasília time', async ({ page }) => {
   await page.goto(PROPERTY_PAGE);
-  const main = page.locator('#app-content');
-  await expect(main).toContainText('26/01/2026 10:00');
-  await expect(main).not.toContainText('26/01/2026 09:00');
-  await expect(main).not.toContainText('26/01/2026 13:00');
+  const rounds = page.locator('section', { has: page.getByRole('heading', { name: 'Leilões' }) });
+  await expect(rounds).toContainText(/\d{2}\/\d{2}\/\d{4} 10:00/);
+  await expect(rounds).not.toContainText(/\d{2}\/\d{2}\/\d{4} (09|13):00/);
 });
 
-// BR-003-23: "where a time of day appears, it is marked as Brasília time" (DateText, #138).
+// BR-003-23: "where a time of day appears, it is marked as Brasília time" (DateText, #138): the
+// price card's round carries the marker; the rounds table says the zone once for its section.
 test('the time of day is marked "(horário de Brasília)"', async ({ page }) => {
   await page.goto(PROPERTY_PAGE);
-  await expect(page.locator('#app-content')).toContainText(
-    '26/01/2026 10:00 (horário de Brasília)',
+  await expect(page.getByRole('complementary', { name: 'Preço e leilão' })).toContainText(
+    /\d{2}\/\d{2}\/\d{4} 10:00 \(horário de Brasília\)/,
   );
 });

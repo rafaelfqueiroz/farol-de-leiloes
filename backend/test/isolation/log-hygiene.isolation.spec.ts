@@ -178,6 +178,8 @@ describe('BR-002-28 / SC-15: no client or personal data in logs or error answers
       available: true,
       phases: [phase],
       currentPhase: phase,
+      // SPEC-007 BR-007-13: a reminder is for a date of a round
+      rounds: [{ label: '1º Leilão', minimumPrice: null, date: new Date(AUCTION_START) }],
       updatedAt: new Date('2999-01-01T00:00:00.000Z'),
     });
     app.sources.plans = { [OFFICE_A]: WRITABLE };
@@ -318,6 +320,7 @@ describe('BR-002-28 / SC-15: no client or personal data in logs or error answers
       await call(
         as.post('/api/reminders').send({ ...reminder, scheduledAt: '2000-01-01T00:00:00Z' }),
       );
+      // (an identical scheduled reminder: refused as a duplicate, SPEC-007 BR-007-16)
       await call(as.post('/api/reminders').send({ ...reminder, channel: 'SMS' }));
 
       // An owned record, read and refused, then read by the admin under a support grant.

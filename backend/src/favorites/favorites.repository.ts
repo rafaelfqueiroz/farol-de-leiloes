@@ -6,7 +6,12 @@ import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 import { AccountScopedRepository } from '../access/account-scoped.repository.js';
 import type { AccessContext } from '../access/access-context.js';
+import { isDuplicateKey } from '../common/mongo/duplicate-key.js';
+import { skipOf, type PageRequest } from '../common/pagination/paginated.js';
 import { FavoriteEntity } from './schemas/favorite.schema.js';
+
+/** AR-37: how many times `addIfAbsent` inserts when the row that refused it keeps vanishing. */
+const ADD_ATTEMPTS = 3;
 
 /** A favorite as stored. */
 export interface FavoriteRecord {
@@ -21,6 +26,39 @@ export interface FavoriteRecord {
 export class FavoritesRepository extends AccountScopedRepository<FavoriteRecord> {
   constructor(@InjectModel(FavoriteEntity.name) model: Model<FavoriteEntity>) {
     super(model as unknown as Model<FavoriteRecord>);
+  }
+
+  /** AR-35: one page of the account's favorites, most recent first (`_id` breaks createdAt ties). */
+  findPage(ctx: AccessContext, page: PageRequest): Promise<FavoriteRecord[]> {
+    return this.find(
+      ctx,
+      {},
+      { sort: { createdAt: -1, _id: -1 }, skip: skipOf(page), limit: page.pageSize },
+    );
+  }
+
+  /**
+   * BR-007-04 / #158: favorites the auction once, however many requests race. The insert goes
+   * first; the unique `{ userId, auctionCode }` index refuses the loser, which then reads the
+   * winner's row (never an error, never a second row). Answers the account's favorite either way.
+   * When the winner's row was removed again between the refusal and the read, the insert is tried
+   * again (AR-37: a race never answers a 500), a bounded number of times.
+   */
+  async addIfAbsent(
+    ctx: AccessContext,
+    auctionCode: string,
+    auction: Types.ObjectId,
+  ): Promise<FavoriteRecord> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.create(ctx, { auctionCode, auction });
+      } catch (error) {
+        if (!isDuplicateKey(error)) throw error;
+        const winner = await this.findByCode(ctx, auctionCode);
+        if (winner) return winner;
+        if (attempt >= ADD_ATTEMPTS) throw error; // it keeps vanishing: the caller sees the fault
+      }
+    }
   }
 
   /** Every code the account favorited, most recent first (`_id` breaks createdAt ties). */

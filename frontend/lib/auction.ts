@@ -15,46 +15,6 @@ export interface ExpenseRule {
   description: string;
 }
 
-/** @deprecated Legacy shape; the pages move to `AuctionRecord` and this goes with them (SPEC-005 part 3). */
-export interface AuctionPhase {
-  modality: string;
-  /** Reais, e.g. "380000.00"; null when the phase has no minimum bid. */
-  minimumPrice: string | null;
-  /** An ISO instant. */
-  date?: string;
-  /** ISO instants. */
-  phaseDates?: string[];
-  paymentMethods?: string[];
-  expenseRules?: ExpenseRule[];
-}
-
-/** @deprecated Use `AuctionRecord` (SPEC-005). Removed once no page reads it. */
-export interface Auction {
-  code: string;
-  title: string;
-  address: AuctionAddress;
-  /** Reais, e.g. "500000.00"; null when Caixa did not publish one. */
-  appraisalPrice: string | null;
-  phases: AuctionPhase[];
-  currentPhase?: AuctionPhase;
-  detailsUrl?: string;
-  imageUrl?: string;
-  updatedAt?: string;
-}
-
-/**
- * `GET /auctions/:code`: the list shape plus the documents and status.
- * @deprecated Use `AuctionRecord` (SPEC-005).
- */
-export interface AuctionDetail extends Auction {
-  matriculaUrl?: string;
-  editalUrl?: string;
-  description?: string;
-  fulfilled?: boolean;
-  available?: boolean;
-  createdAt?: string;
-}
-
 // ---------------------------------------------------------------------------------------------
 // SPEC-005 v2: the shape `GET /auctions` and `GET /auctions/:code` answer with
 // (backend/src/auctions/dto/auction-response.dto.ts). Money and the discount are strings (AR-17).
@@ -69,14 +29,13 @@ export type PaymentMethod = 'OWN_RESOURCES' | 'FGTS' | 'FINANCING';
 
 export type PhaseModality = 'SFI_AUCTION' | 'OPEN_BIDDING' | 'DIRECT_ONLINE_SALES' | 'ONLINE_SALES';
 
+/**
+ * What a phase still tells: its modality. Its price, dates, payment methods and expense rules are
+ * the list's own figures, which the round and detail fields (`rounds`, `currentMinimumPrice`,
+ * `paymentMethods`, `expenseRules`) replace; nothing reads them from here (#197).
+ */
 export interface AuctionPhaseRecord {
   modality: PhaseModality;
-  /** Reais, e.g. "380000.00"; null when the phase has no minimum bid. */
-  minimumPrice: string | null;
-  /** ISO instants. */
-  phaseDates?: string[];
-  paymentMethods?: PaymentMethod[];
-  expenseRules?: ExpenseRule[];
 }
 
 export interface AuctionRound {
@@ -117,8 +76,6 @@ export interface AuctionRecord {
   detailsUrl: string | null;
   imageUrl: string | null;
   photoUrls: string[];
-  /** A matrícula link that is not a private copy (legacy). */
-  matriculaUrl: string | null;
   hasMatricula: boolean;
   editalUrl: string | null;
   description: string | null;

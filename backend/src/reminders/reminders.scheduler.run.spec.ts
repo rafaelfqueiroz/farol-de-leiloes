@@ -13,6 +13,7 @@ const USER = {
   name: 'Fulana Ficticia',
   email: 'fulana.ficticia@example.test',
   phone: '+5500000000000',
+  emailVerified: true,
 };
 
 function aReminder(overrides: Record<string, unknown> = {}): PopulatedReminder {
@@ -47,17 +48,13 @@ function build(reminders = { enabled: true }) {
   };
   const usersService = { findByIdFull: vi.fn().mockResolvedValue(USER) };
   const emailService = { sendReminderEmail: vi.fn().mockResolvedValue(undefined) };
-  const smsService = { sendReminderSms: vi.fn().mockResolvedValue({ success: true }) };
-  const whatsAppService = { sendReminderWhatsApp: vi.fn().mockResolvedValue({ success: true }) };
   const jobExecutionService = { recordExecution: vi.fn().mockResolvedValue(undefined) };
   const scheduler = new RemindersScheduler(
     remindersService as unknown as Deps[0],
     usersService as unknown as Deps[1],
     emailService as unknown as Deps[2],
-    smsService as unknown as Deps[3],
-    whatsAppService as unknown as Deps[4],
-    jobExecutionService as unknown as Deps[5],
-    { reminders } as unknown as Deps[6],
+    jobExecutionService as unknown as Deps[3],
+    { reminders } as unknown as Deps[4],
   );
   /** One reminder handed to the scheduler directly, unchanged when it is read again at its turn. */
   const deliver = (reminder: PopulatedReminder) => {
@@ -70,8 +67,6 @@ function build(reminders = { enabled: true }) {
     remindersService,
     usersService,
     emailService,
-    smsService,
-    whatsAppService,
     jobExecutionService,
   };
 }
@@ -143,14 +138,7 @@ describe('RemindersScheduler.processReminders', () => {
   it.each(['closed', 'deactivated'])(
     'BR-010-14: nothing is sent to a %s account, whatever the channel',
     async (status) => {
-      const {
-        scheduler,
-        remindersService,
-        usersService,
-        emailService,
-        smsService,
-        whatsAppService,
-      } = build();
+      const { scheduler, remindersService, usersService, emailService } = build();
       usersService.findByIdFull.mockResolvedValue({ ...USER, status });
       remindersService.getDueReminders.mockResolvedValue([
         aReminder({ _id: 'r1', channel: ReminderChannel.EMAIL }),
@@ -161,8 +149,6 @@ describe('RemindersScheduler.processReminders', () => {
       await scheduler.processReminders();
 
       expect(emailService.sendReminderEmail).not.toHaveBeenCalled();
-      expect(smsService.sendReminderSms).not.toHaveBeenCalled();
-      expect(whatsAppService.sendReminderWhatsApp).not.toHaveBeenCalled();
       expect(remindersService.logNotification).not.toHaveBeenCalled();
       expect(remindersService.markAsSent).not.toHaveBeenCalled();
     },
@@ -194,16 +180,18 @@ describe('RemindersScheduler.processReminders', () => {
   });
 
   it('sends the reminder as it is read at its turn, not the copy of the batch', async () => {
-    const { scheduler, remindersService, emailService, smsService } = build();
+    const { scheduler, remindersService, emailService } = build();
     remindersService.getDueReminders.mockResolvedValue([aReminder({ _id: 'r1' })]);
     remindersService.findStillDue.mockResolvedValue(
-      aReminder({ _id: 'r1', channel: ReminderChannel.SMS }), // the owner changed the channel
+      aReminder({ _id: 'r1', description: 'edited since the batch was read' }),
     );
 
     await scheduler.processReminders();
 
-    expect(emailService.sendReminderEmail).not.toHaveBeenCalled();
-    expect(smsService.sendReminderSms).toHaveBeenCalledTimes(1);
+    expect(emailService.sendReminderEmail).toHaveBeenCalledWith(
+      USER.email,
+      expect.objectContaining({ description: 'edited since the batch was read' }),
+    );
   });
 
   it('BR-009-15: an ACTIVE account’s reminder is not cancelled', async () => {
@@ -249,7 +237,7 @@ describe('RemindersScheduler.processReminders', () => {
   });
 });
 
-describe('RemindersScheduler per-channel delivery', () => {
+describe('RemindersScheduler delivery', () => {
   it('sends an e-mail reminder with the auction details and marks it sent', async () => {
     const { remindersService, emailService, deliver } = build();
 
@@ -305,77 +293,27 @@ describe('RemindersScheduler per-channel delivery', () => {
     expect(logger.loggedText()).toContain('reminder-1 failed');
   });
 
-  it('sends an SMS with the auction title, or its code when it has no title', async () => {
-    const { smsService, remindersService, deliver } = build();
+  // SPEC-007 DL-007-05: the per-reminder channel is gone; a legacy SMS or WhatsApp row is
+  // delivered by e-mail, and logged as an e-mail.
+  it.each([ReminderChannel.SMS, ReminderChannel.WHATSAPP])(
+    'delivers a legacy %s reminder by e-mail',
+    async (channel) => {
+      const { remindersService, emailService, deliver } = build();
 
-    await deliver(aReminder({ channel: ReminderChannel.SMS }));
-    await deliver(
-      aReminder({
-        channel: ReminderChannel.SMS,
-        description: undefined,
-        auction: { code: 'B2', address: {} },
-      }),
-    );
+      await deliver(aReminder({ channel }));
 
-    expect(smsService.sendReminderSms.mock.calls).toEqual([
-      [
-        '+5500000000000',
-        {
-          auctionTitle: 'Apartamento',
-          auctionCode: 'A1',
-          auctionCity: 'Campinas',
-          auctionState: 'SP',
-          description: 'Bid before noon',
-        },
-      ],
-      [
-        '+5500000000000',
-        {
-          auctionTitle: 'B2',
-          auctionCode: 'B2',
-          auctionCity: null,
-          auctionState: null,
-          description: null,
-        },
-      ],
-    ]);
-    expect(remindersService.markAsSent).toHaveBeenCalledTimes(2);
-  });
-
-  it('sends a WhatsApp message with the user name and the details link', async () => {
-    const { whatsAppService, remindersService, deliver } = build();
-
-    await deliver(aReminder({ channel: ReminderChannel.WHATSAPP }));
-
-    expect(whatsAppService.sendReminderWhatsApp).toHaveBeenCalledWith('+5500000000000', {
-      userName: 'Fulana Ficticia',
-      auctionTitle: 'Apartamento',
-      auctionCode: 'A1',
-      auctionCity: 'Campinas',
-      auctionState: 'SP',
-      auctionDetailsUrl: 'https://example.test/a1',
-      description: 'Bid before noon',
-    });
-    expect(remindersService.markAsSent).toHaveBeenCalledWith('reminder-1');
-  });
-
-  it('uses nulls for a WhatsApp reminder whose auction is gone', async () => {
-    const { whatsAppService, deliver } = build();
-
-    await deliver(
-      aReminder({ channel: ReminderChannel.WHATSAPP, auction: null, description: undefined }),
-    );
-
-    expect(whatsAppService.sendReminderWhatsApp).toHaveBeenCalledWith('+5500000000000', {
-      userName: 'Fulana Ficticia',
-      auctionTitle: '',
-      auctionCode: '',
-      auctionCity: null,
-      auctionState: null,
-      auctionDetailsUrl: null,
-      description: null,
-    });
-  });
+      expect(emailService.sendReminderEmail).toHaveBeenCalledTimes(1);
+      expect(remindersService.logNotification).toHaveBeenCalledWith(
+        'reminder-1',
+        'user-1',
+        ReminderChannel.EMAIL,
+        'fulana.ficticia@example.test',
+        true,
+        undefined,
+      );
+      expect(remindersService.markAsSent).toHaveBeenCalledWith('reminder-1');
+    },
+  );
 
   it('skips a reminder whose user no longer exists, leaving it pending', async () => {
     const logger = spyOnLogger();
@@ -389,16 +327,21 @@ describe('RemindersScheduler per-channel delivery', () => {
     expect(remindersService.markAsSent).not.toHaveBeenCalled();
   });
 
-  it('refuses a channel it does not know without sending or marking anything', async () => {
-    const logger = spyOnLogger();
-    const { remindersService, emailService, smsService, whatsAppService, deliver } = build();
+  it.each([false, undefined])(
+    'BR-001-04, BR-008-09: nothing is sent to an e-mail the owner never confirmed (emailVerified %s); it stays scheduled and only its id is logged',
+    async (emailVerified) => {
+      const logger = spyOnLogger();
+      const { usersService, remindersService, emailService, deliver } = build();
+      usersService.findByIdFull.mockResolvedValue({ ...USER, emailVerified });
 
-    await deliver(aReminder({ channel: 'PIGEON' }));
+      await deliver(aReminder());
 
-    expect(logger.loggedText()).toContain('Unknown channel: PIGEON');
-    expect(emailService.sendReminderEmail).not.toHaveBeenCalled();
-    expect(smsService.sendReminderSms).not.toHaveBeenCalled();
-    expect(whatsAppService.sendReminderWhatsApp).not.toHaveBeenCalled();
-    expect(remindersService.logNotification).not.toHaveBeenCalled();
-  });
+      expect(emailService.sendReminderEmail).not.toHaveBeenCalled();
+      expect(remindersService.logNotification).not.toHaveBeenCalled();
+      expect(remindersService.markAsSent).not.toHaveBeenCalled();
+      expect(remindersService.markAsCancelled).not.toHaveBeenCalled();
+      expect(logger.loggedText()).toContain('reminder-1');
+      expect(logger.loggedText()).not.toContain(USER.email); // SC-15
+    },
+  );
 });

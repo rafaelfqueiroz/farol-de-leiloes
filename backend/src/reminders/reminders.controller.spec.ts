@@ -5,7 +5,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { RemindersController } from './reminders.controller.js';
 import { RemindersService } from './reminders.service.js';
-import { ReminderChannel, ReminderStatus } from './schemas/reminder.schema.js';
+import { ReminderChannel, ReminderState, ReminderStatus } from './schemas/reminder.schema.js';
 import { createHttpApp } from '../../test/support/http-app.js';
 import { itAnswersPages } from '../../test/support/pagination-contract.js';
 
@@ -20,6 +20,15 @@ const REMINDER = {
   scheduledAt: new Date('2026-02-01T09:00:00.000Z'),
   description: undefined,
   status: ReminderStatus.PENDING,
+  auctionCode: '1444400000001',
+  roundLabel: '2º Leilão',
+  dateAt: new Date('2026-02-02T09:00:00.000Z'),
+  leadMinutes: 1440,
+  sendAt: new Date('2026-02-01T09:00:00.000Z'),
+  state: ReminderState.SCHEDULED,
+  cancelReason: null,
+  sentAt: null,
+  attempts: 0, // internal: never in the response
   createdAt: new Date('2026-01-15T12:00:00.000Z'),
   auction: {
     _id: AUCTION_ID,
@@ -55,6 +64,14 @@ describe('RemindersController over HTTP', () => {
       item: REMINDER,
       expectedItem: {
         _id: REMINDER_ID.toString(),
+        auctionCode: '1444400000001',
+        roundLabel: '2º Leilão',
+        dateAt: '2026-02-02T09:00:00.000Z',
+        leadMinutes: 1440,
+        sendAt: '2026-02-01T09:00:00.000Z',
+        state: 'SCHEDULED',
+        cancelReason: null,
+        sentAt: null,
         channel: 'EMAIL',
         scheduledAt: '2026-02-01T09:00:00.000Z',
         description: null,
