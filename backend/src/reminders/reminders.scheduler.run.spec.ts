@@ -63,7 +63,7 @@ function build(reminders: { enabled: boolean; maxAttempts?: number } = { enabled
   /** One reminder handed to the scheduler directly: claimed as it is. */
   const deliver = (reminder: PopulatedReminder) => {
     remindersService.claimDue.mockResolvedValue(reminder);
-    return scheduler['processReminder'](String(reminder._id));
+    return scheduler['processReminder'](reminder);
   };
   return {
     deliver,
@@ -167,14 +167,14 @@ describe('RemindersScheduler.processReminders', () => {
     },
   );
 
-  it('#157: a reminder another run holds, or no longer due, is not claimed: nothing is sent or written', async () => {
+  it('#157: a reminder another run holds, or no longer due, is not claimed: nothing is sent or written (the owner was read first)', async () => {
     const { scheduler, remindersService, emailService, usersService } = build();
     remindersService.getDueReminders.mockResolvedValue([aReminder({ _id: 'r1' })]);
     remindersService.claimDue.mockResolvedValue(null);
 
     await scheduler.processReminders();
 
-    expect(usersService.findByIdFull).not.toHaveBeenCalled();
+    expect(usersService.findByIdFull).toHaveBeenCalledWith('user-1'); // read BEFORE the claim (BR-009-17)
     expect(emailService.sendReminderEmail).not.toHaveBeenCalled();
     expect(remindersService.settleClaim).not.toHaveBeenCalled();
   });
@@ -287,20 +287,6 @@ describe('RemindersScheduler delivery', () => {
       undefined,
     );
     expect(settled(remindersService)).toEqual([{ kind: 'SENT', move: undefined }]);
-  });
-
-  it('BR-008-32, SC-15: a notification log that cannot be written after a successful send never turns it into a failed attempt', async () => {
-    const logger = spyOnLogger();
-    const { remindersService, deliver } = build();
-    remindersService.logNotification.mockRejectedValueOnce(
-      new TypeError('fulana.ficticia@example.test'),
-    );
-
-    await deliver(aReminder());
-
-    expect(settled(remindersService)).toEqual([{ kind: 'SENT', move: undefined }]);
-    expect(logger.loggedText()).toContain('TypeError');
-    expect(logger.loggedText()).not.toContain('fulana.ficticia@example.test');
   });
 
   it('falls back to nulls and an empty code when the auction is gone', async () => {

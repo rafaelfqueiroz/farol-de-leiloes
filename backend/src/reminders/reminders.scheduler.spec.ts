@@ -59,25 +59,41 @@ describe('RemindersScheduler.processReminder', () => {
 
     remindersService.claimDue.mockResolvedValue(reminder);
 
-    await scheduler['processReminder']('reminder-1');
+    await scheduler['processReminder'](reminder);
 
     expect(remindersService.logNotification.mock.calls[0]?.slice(4)).toEqual([false, 'TypeError']);
     expect(logger.loggedText()).toContain('TypeError');
     expectNoneLogged(logger.loggedText(), ['fulana.ficticia@example.test']);
   });
 
-  it('logs an unexpected error by its class, not its message', async () => {
+  const due = { _id: 'reminder-1', userId: 'user-1', attempts: 1 } as unknown as PopulatedReminder;
+
+  it('logs an owner that cannot be read by its class, not its message, and claims nothing', async () => {
     const logger = spyOnLogger();
     const { scheduler, usersService, remindersService } = build();
     usersService.findByIdFull.mockRejectedValue(new TypeError('fulana.ficticia@example.test'));
-    remindersService.claimDue.mockResolvedValue({
-      _id: 'reminder-1',
-      userId: 'user-1',
-      attempts: 1,
-    } as unknown as PopulatedReminder);
 
-    await scheduler['processReminder']('reminder-1');
+    await scheduler['processReminder'](due);
 
+    expect(remindersService.claimDue).not.toHaveBeenCalled();
+    expect(logger.loggedText()).toContain('TypeError');
+    expectNoneLogged(logger.loggedText(), ['fulana.ficticia@example.test']);
+  });
+
+  it('logs an unexpected error after the claim by its class and counts it as a failed attempt', async () => {
+    const logger = spyOnLogger();
+    const { scheduler, remindersService } = build();
+    remindersService.claimDue.mockResolvedValue(due);
+    remindersService.decide.mockImplementation(() => {
+      throw new TypeError('fulana.ficticia@example.test');
+    });
+
+    await scheduler['processReminder'](due);
+
+    expect(remindersService.settleClaim).toHaveBeenCalledWith(due, {
+      kind: 'RELEASE',
+      afterSend: true,
+    });
     expect(logger.loggedText()).toContain('TypeError');
     expectNoneLogged(logger.loggedText(), ['fulana.ficticia@example.test']);
   });

@@ -61,7 +61,7 @@ export class RemindersScheduler implements OnModuleInit {
       this.logger.log(`Processing ${dueReminders.length} due reminders`);
 
       for (const reminder of dueReminders) {
-        await this.processReminder(reminder._id.toString());
+        await this.processReminder(reminder);
       }
 
       await this.jobExecutionService.recordExecution(this.jobName, RunMode.AUTO);
@@ -71,13 +71,26 @@ export class RemindersScheduler implements OnModuleInit {
   }
 
   /**
-   * One reminder of the due batch (#157). The batch is only a list of candidates: each is CLAIMED
-   * first, in one conditional write (SENDING, a lease, a token), and only what was claimed is sent,
-   * so two overlapping runs send once and a reminder deleted, edited or cancelled since the batch was
-   * read is simply not claimed. A claim that is not settled (the process died) expires with its lease
-   * and the reminder is retried. Everything after the claim reads current data (TS-18).
+   * One reminder of the due batch (#157). The batch is only a list of candidates. The OWNER is read
+   * first, from the batch row's `userId` (it never changes), and only then is the reminder CLAIMED in
+   * one conditional write (SENDING, a lease, a token): so an account found active here has already
+   * had its due reminders cancelled by a reactivation (BR-009-17), and the claim's `status PENDING`
+   * condition refuses a reminder that was cancelled before. Only what was claimed is sent, so two
+   * overlapping runs send once and a reminder deleted, edited or cancelled since the batch was read is
+   * simply not claimed. A claim that is not settled (the process died) expires with its lease and the
+   * reminder is retried. Everything after the claim reads current data (TS-18).
    */
-  private async processReminder(reminderId: string): Promise<void> {
+  private async processReminder(due: Pick<PopulatedReminder, '_id' | 'userId'>): Promise<void> {
+    const reminderId = due._id.toString();
+    let user: Awaited<ReturnType<UsersService['findByIdFull']>>;
+    try {
+      user = await this.usersService.findByIdFull(due.userId.toString());
+    } catch (error) {
+      this.logger.error(
+        `Error reading the owner of reminder ${reminderId}: ${jobErrorCode(error)}`,
+      );
+      return; // nothing claimed yet: the reminder stays due for the next run
+    }
     let claimed: PopulatedReminder | null;
     try {
       claimed = await this.remindersService.claimDue(reminderId);
@@ -92,7 +105,7 @@ export class RemindersScheduler implements OnModuleInit {
       return;
     }
     try {
-      await this.deliver(claimed);
+      await this.deliver(claimed, user);
     } catch (error) {
       this.logger.error(`Error processing reminder ${reminderId}: ${jobErrorCode(error)}`);
       // Unknown failure after the claim: count it as a failed attempt (BR-008-32), so a reminder
@@ -101,9 +114,11 @@ export class RemindersScheduler implements OnModuleInit {
     }
   }
 
-  private async deliver(claimed: PopulatedReminder): Promise<void> {
+  private async deliver(
+    claimed: PopulatedReminder,
+    user: Awaited<ReturnType<UsersService['findByIdFull']>>,
+  ): Promise<void> {
     const id = claimed._id.toString();
-    const user = await this.usersService.findByIdFull(claimed.userId.toString());
     if (!user) {
       // The account is gone for good (never comes back): the reminder can never be sent.
       await this.settle(claimed, { kind: 'CANCELLED', reason: null });

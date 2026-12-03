@@ -12,6 +12,7 @@ import { AuctionEntity } from '../../src/auctions/schemas/auction.schema.js';
 import { RemindersModule } from '../../src/reminders/reminders.module.js';
 import { RemindersRepository } from '../../src/reminders/reminders.repository.js';
 import { RemindersScheduler } from '../../src/reminders/reminders.scheduler.js';
+import { RemindersService } from '../../src/reminders/reminders.service.js';
 import { ReminderEntity } from '../../src/reminders/schemas/reminder.schema.js';
 import { UserEntity } from '../../src/users/schemas/user.schema.js';
 import { PropertyChangeEntity } from '../../src/auctions/changes/property-change.schema.js';
@@ -288,6 +289,27 @@ describe('reminder delivery and date sync (integration)', () => {
       await run();
 
       expect(mailsTo(hana)).toEqual([]);
+      expect(await stored(id)).toMatchObject({ state: 'CANCELLED', status: 'CANCELLED' });
+    });
+
+    it('BR-009-17: a reactivation that lands right after the claim cancels the due reminder; nothing is sent late', async () => {
+      const kai = await app.signUp('kai');
+      const code = await property([{ label: '2º Leilão', date: MAR_09 }]);
+      const id = await seed(kai, code, { sendAt: new Date(AUTH_TEST_START.getTime() - MIN) });
+      await users.updateOne({ _id: kai.id }, { $set: { status: 'deactivated' } });
+      const repository = app.harness.moduleRef.get(RemindersRepository);
+      const original = repository.claimDueAcrossAccounts.bind(repository);
+      vi.spyOn(repository, 'claimDueAcrossAccounts').mockImplementationOnce(async (...args) => {
+        const claimed = await original(...args);
+        // The reactivation, in its own order: due reminders cancelled, then the account active.
+        await app.harness.moduleRef.get(RemindersService).cancelDueOfAccount(kai.id);
+        await users.updateOne({ _id: kai.id }, { $set: { status: 'active' } });
+        return claimed;
+      });
+
+      await run();
+
+      expect(mailsTo(kai)).toEqual([]);
       expect(await stored(id)).toMatchObject({ state: 'CANCELLED', status: 'CANCELLED' });
     });
 
