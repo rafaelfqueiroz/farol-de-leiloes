@@ -1,9 +1,16 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auctionRecord } from '@/test/auction-record';
 import { axe, renderWithProviders } from '@/test/render';
 import AuctionDetailHeader from './AuctionDetailHeader';
+
+// #145: the reminder dialog's date field is its own chunk (next/dynamic), fetched when the dialog
+// opens. Loading it once here is the state of a browser that has it: the dialog's tests read the
+// field, not the first fetch.
+beforeAll(async () => {
+  await import('@/app/components/DateField');
+});
 
 const env = vi.hoisted(() => ({
   toggleFavorite: vi.fn(),
@@ -120,7 +127,9 @@ describe('AuctionDetailHeader', { timeout: 30_000 }, () => {
       ).toBeVisible();
       // 13:00 UTC is 10:00 in Brasília; the form starts at 09:00 (AR-23)
       expect(
-        screen.getByRole('group', { name: /Data e hora do lembrete/ }).querySelector('input'),
+        (await screen.findByRole('group', { name: /Data e hora do lembrete/ })).querySelector(
+          'input',
+        ),
       ).toHaveValue('09/12/2026 09:00');
       await userEvent.click(screen.getByRole('button', { name: 'Criar Lembrete' }));
       expect(env.createReminder).toHaveBeenCalledWith(

@@ -1,12 +1,14 @@
 // AR-42: this is the only file in the frontend that reads `process.env`; everything else imports
 // `publicEnv` or `serverEnv()`. AR-44: every key below is listed, with a comment, in
 // `frontend/.env.example` (test/structural/env-example.test.ts keeps the two in step).
-import { z } from 'zod';
+// SPEC-003 #145: `zod/mini`, the tree-shakable form of the same checks: this module runs in every
+// page's first load (test/structural/critical-path-imports.test.ts).
+import { z } from 'zod/mini';
 
 // An empty string is "not set": `KEY=` in a .env file must fall back to the default, not fail.
-const optionalUrl = z.preprocess((value) => (value === '' ? undefined : value), z.url().optional());
-const urlWithDefault = (fallback: string) =>
-  z.preprocess((value) => (value === '' ? undefined : value), z.url().default(fallback));
+const emptyIsUnset = z.transform((value: unknown) => (value === '' ? undefined : value));
+const optionalUrl = z.pipe(emptyIsUnset, z.optional(z.url()));
+const urlWithDefault = (fallback: string) => z.pipe(emptyIsUnset, z._default(z.url(), fallback));
 
 // `https://host/` and `https://host` must build the same request URLs.
 const withoutTrailingSlash = (url: string) => url.replace(/\/+$/, '');
@@ -14,10 +16,13 @@ const withoutTrailingSlash = (url: string) => url.replace(/\/+$/, '');
 // Browser-visible values. Non-secret by definition (anything `NEXT_PUBLIC_*` ships in the bundle),
 // so a default is safe and lets `next build` run in CI with no environment at all.
 export const publicEnvSchema = z.object({
-  NEXT_PUBLIC_AUCTIONS_API_URL:
-    urlWithDefault('http://localhost:3000').transform(withoutTrailingSlash),
-  NEXT_PUBLIC_SITE_URL: urlWithDefault('https://faroldosleiloes.com.br').transform(
-    withoutTrailingSlash,
+  NEXT_PUBLIC_AUCTIONS_API_URL: z.pipe(
+    urlWithDefault('http://localhost:3000'),
+    z.transform(withoutTrailingSlash),
+  ),
+  NEXT_PUBLIC_SITE_URL: z.pipe(
+    urlWithDefault('https://faroldosleiloes.com.br'),
+    z.transform(withoutTrailingSlash),
   ),
   // AR-47: a Sentry DSN is public by design (SC-16). Unset, Sentry is inert.
   NEXT_PUBLIC_SENTRY_DSN: optionalUrl,
@@ -28,7 +33,10 @@ export const serverEnvSchema = z.object({
   // Where the Next.js server reaches the backend (BFF routes, SSR, sitemap). Falls back to the
   // public URL so a deploy that only set NEXT_PUBLIC_AUCTIONS_API_URL keeps working; set it
   // separately when the server reaches the backend by a private address.
-  BACKEND_API_URL: optionalUrl.transform((url) => url && withoutTrailingSlash(url)),
+  BACKEND_API_URL: z.pipe(
+    optionalUrl,
+    z.transform((url) => url && withoutTrailingSlash(url)),
+  ),
 });
 
 export type PublicEnv = {

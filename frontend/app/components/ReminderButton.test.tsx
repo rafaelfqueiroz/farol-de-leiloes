@@ -1,8 +1,15 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe, renderWithProviders as render } from '@/test/render';
 import ReminderButton from '@/app/components/ReminderButton';
+
+// #145: the reminder dialog's date field is its own chunk (next/dynamic), fetched when the dialog
+// opens. Loading it once here is the state of a browser that has it: the dialog's tests read the
+// field, not the first fetch.
+beforeAll(async () => {
+  await import('@/app/components/DateField');
+});
 
 // Feature contexts and navigation have no injectable ports; keep the real picker/theme (TS-19).
 const env = vi.hoisted(() => ({
@@ -53,7 +60,9 @@ describe('ReminderButton dates (AR-23, DS-26)', () => {
     );
     await openReminder();
     expect(
-      screen.getByRole('group', { name: /Data e hora do lembrete/ }).querySelector('input'),
+      (await screen.findByRole('group', { name: /Data e hora do lembrete/ })).querySelector(
+        'input',
+      ),
     ).toHaveValue(display);
     await userEvent.click(screen.getByRole('button', { name: 'Criar Lembrete' }));
     expect(env.createReminder).toHaveBeenCalledWith(
