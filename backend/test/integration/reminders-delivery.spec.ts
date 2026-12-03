@@ -313,6 +313,37 @@ describe('reminder delivery and date sync (integration)', () => {
       expect(await stored(id)).toMatchObject({ state: 'CANCELLED', status: 'CANCELLED' });
     });
 
+    it('a stuck claim whose date moved onto an identical scheduled reminder is CANCELLED (DUPLICATE), not left SENDING', async () => {
+      const lea = await app.signUp('lea');
+      const code = await property([{ label: '2º Leilão', date: MAR_09 }]);
+      const stuck = await seed(lea, code, {
+        sendAt: new Date(AUTH_TEST_START.getTime() - MIN),
+        extra: {
+          state: 'SENDING',
+          claimToken: 'dead-sender',
+          leaseUntil: new Date(AUTH_TEST_START.getTime() - MIN),
+          attempts: 1,
+        },
+      });
+      await auctions.updateOne({ code }, { $set: { 'rounds.0.date': MAR_16 } });
+      await app
+        .as(lea)
+        .post('/api/reminders')
+        .send({ auctionCode: code, roundLabel: '2º Leilão', leadMinutes: DAY })
+        .expect(201); // outside the unique index while the first is SENDING
+
+      await run();
+
+      expect(mailsTo(lea)).toEqual([]);
+      expect(await stored(stuck)).toMatchObject({
+        state: 'CANCELLED',
+        status: 'CANCELLED',
+        cancelReason: 'DUPLICATE',
+        claimToken: null,
+        leaseUntil: null,
+      });
+    });
+
     it('an unconfirmed owner is not mailed: deferred an hour, and failed once the date has passed', async () => {
       const ivo = await app.signUp('ivo');
       await users.updateOne({ _id: ivo.id }, { $set: { emailVerified: false } });

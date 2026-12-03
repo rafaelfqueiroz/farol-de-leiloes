@@ -36,11 +36,7 @@ import {
   type ReminderPlan,
   type ReminderRefusal,
 } from './domain/reminder-schedule.js';
-import {
-  legacyStatusOf,
-  type ReminderCancelReason,
-  stateOfStored,
-} from './domain/reminder-state.js';
+import { legacyStatusOf, ReminderCancelReason, stateOfStored } from './domain/reminder-state.js';
 
 /** How a delivery ends its claim (#157, BR-008-32); `move`: the date it found moved (BR-007-18). */
 export type ClaimOutcome =
@@ -407,7 +403,7 @@ export class RemindersService {
    * still holding it (a claim that expired and was taken over writes nothing). Answers whether it
    * was applied. The state is always written with its legacy status (AR-28).
    */
-  settleClaim(
+  async settleClaim(
     reminder: Pick<ReminderRecord, '_id' | 'claimToken'>,
     outcome: ClaimOutcome,
   ): Promise<boolean> {
@@ -443,12 +439,25 @@ export class RemindersService {
         attemptCounts = outcome.afterSend;
         break;
     }
-    return this.reminders.settleClaimAcrossAccounts(
-      reminder._id.toString(),
-      reminder.claimToken ?? '',
-      changes,
-      attemptCounts ? 0 : -1,
-    );
+    const token = reminder.claimToken ?? '';
+    try {
+      return await this.reminders.settleClaimAcrossAccounts(
+        reminder._id.toString(),
+        token,
+        changes,
+        attemptCounts ? 0 : -1,
+      );
+    } catch (error) {
+      if (outcome.kind !== 'RELEASE' || !isDuplicateKey(error)) throw error;
+      // AR-15: a SENDING row is outside the unique index, so an identical reminder may have been
+      // created meanwhile; back to SCHEDULED would collide with it. This one is redundant: cancel it.
+      return this.reminders.settleClaimAcrossAccounts(
+        reminder._id.toString(),
+        token,
+        { ...ended(ReminderState.CANCELLED), cancelReason: ReminderCancelReason.DUPLICATE },
+        -1, // nothing was sent
+      );
+    }
   }
 
   /**
