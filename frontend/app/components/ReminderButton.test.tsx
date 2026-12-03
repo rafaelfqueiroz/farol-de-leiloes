@@ -211,6 +211,8 @@ describe('ReminderButton dates (AR-23, DS-26)', () => {
         { scheme },
       );
       await openReminder();
+      // the date field is a lazy chunk (#145): check the form once it is there
+      await screen.findByRole('group', { name: /Data e hora do lembrete/ });
       expect(await axe(baseElement)).toHaveNoViolations();
     },
   );
