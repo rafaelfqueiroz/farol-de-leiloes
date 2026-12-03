@@ -47,6 +47,9 @@ describe('0018-reminders-unique-sending (integration)', () => {
     db = connection.db;
     // 0017 first: its index holds SCHEDULED only, so SENDING rows may coexist with identical ones.
     await remindersModel.up(db);
+    // The old index cannot hold two identical SCHEDULED rows, which no database can contain; it is
+    // dropped so the oldest-wins tie-break (no SENDING row) can be seen against a real server too.
+    await db.collection('reminders').dropIndex('userId_1_auctionCode_1_roundLabel_1_leadMinutes_1');
     await db.collection('reminders').insertMany([
       // conflict 1: a SENDING row (the newest) and two identical SCHEDULED ones
       reminder('1', { createdAt: created(1) }),
