@@ -14,6 +14,13 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   outputFileTracingRoot: projectRoot,
   turbopack: { root: projectRoot },
+  experimental: {
+    // SPEC-003 BR-003-06/07 (#145): fewer, larger first-load chunks. On the reference profile
+    // (4G, 170 ms round trip) a page's ~26 default chunks queue on six HTTP/1.1 connections and
+    // the round trips cost more than the bytes; at most 4 per chunk group, merged up to 150 kB,
+    // gives 14 on search and less code in total. Measured with `npm run test:perf` (TESTING §10).
+    turbopackChunking: { maxChunkCountPerGroup: 4, minChunkSize: 150_000 },
+  },
   // SPEC-005 (#5): favourites left the search page for their own route; the old address is kept
   // working for bookmarks. Permanent (308), and only for the exact `view=favorites` query.
   async redirects() {
