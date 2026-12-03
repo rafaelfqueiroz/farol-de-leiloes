@@ -17,7 +17,7 @@ import {
 } from './templates/support.template.js';
 import {
   getAuctionReminderEmailTemplate,
-  ReminderEmailPayload,
+  type ReminderEmailPayload,
 } from '../reminders/templates/reminder.template.js';
 
 /**
@@ -73,6 +73,9 @@ export function supportConfirmationMessageId(requestId: string, emailFrom: strin
 
 // SC-15 / SC-16 / AR-46: no recipient address, name, message content or token link is logged,
 // including when SMTP is unavailable in development.
+/** What a reminder e-mail is made of; the service adds the link to the property's page. */
+export type ReminderEmailInput = Omit<ReminderEmailPayload, 'propertyUrl'>;
+
 @Injectable()
 export class EmailService {
   private transporter: nodemailer.Transporter | null = null;
@@ -203,10 +206,10 @@ export class EmailService {
     this.logger.log('Support notice email sent'); // SC-15: no recipient, no content
   }
 
-  async sendReminderEmail(email: string, payload: ReminderEmailPayload): Promise<void> {
+  async sendReminderEmail(email: string, input: ReminderEmailInput): Promise<void> {
     if (!this.transporter) {
       this.logger.log(
-        `Reminder email simulated (development mode, SMTP not configured): auction ${payload.auctionCode}`,
+        `Reminder email simulated (development mode, SMTP not configured): auction ${input.auctionCode}`,
       );
       return;
     }
@@ -216,8 +219,12 @@ export class EmailService {
     await this.transporter.sendMail({
       from: emailFrom,
       to: email,
-      subject: `Lembrete: leilão ${payload.auctionCode} - Farol dos Leilões`,
-      html: getAuctionReminderEmailTemplate(payload),
+      subject: `Lembrete: leilão ${input.auctionCode} - Farol dos Leilões`,
+      // BR-007-21: the link is the property's page on the site.
+      html: getAuctionReminderEmailTemplate({
+        ...input,
+        propertyUrl: `${this.configService.get('FRONTEND_URL', { infer: true })}/auction/${encodeURIComponent(input.auctionCode)}`,
+      }),
     });
 
     this.logger.log('Reminder email sent');

@@ -2,7 +2,6 @@
 // text, in the development simulation or on the real path. Fake values only (TS-27).
 import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SmsService } from './sms.service.js';
 import { WhatsAppService } from './whatsapp.service.js';
 import type { ConfigService } from '@nestjs/config';
 import { expectNoneLogged, spyOnLogger } from '../../test/support/logger-spy.js';
@@ -31,17 +30,13 @@ const configOf = (values: object) =>
 afterEach(() => vi.restoreAllMocks());
 
 describe.each([
-  ['SmsService', (config: object) => new SmsService(configOf(config)), 'SMS_PROVIDER_API_KEY'],
   [
     'WhatsAppService',
     (config: object) => new WhatsAppService(configOf(config)),
     'WHATSAPP_API_KEY',
   ],
 ] as const)('%s logging', (_name, build, keyName) => {
-  const send = (service: SmsService | WhatsAppService) =>
-    service instanceof SmsService
-      ? service.sendReminderSms(PHONE, payload)
-      : service.sendReminderWhatsApp(PHONE, payload);
+  const send = (service: WhatsAppService) => service.sendReminderWhatsApp(PHONE, payload);
 
   it('logs no personal data in development mode (no provider configured)', async () => {
     const logger = spyOnLogger();

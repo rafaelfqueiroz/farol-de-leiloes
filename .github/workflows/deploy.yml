@@ -111,7 +111,6 @@ jobs:
           SMTP_USER: ${{ vars.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
-          SMS_PROVIDER_API_KEY: ${{ secrets.SMS_PROVIDER_API_KEY }}
           WHATSAPP_API_KEY: ${{ secrets.WHATSAPP_API_KEY }}
           LLM_PROVIDER: ${{ vars.LLM_PROVIDER }}
           OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL }}
@@ -137,6 +136,7 @@ jobs:
           IMPORT_ON_START_UP: ${{ vars.IMPORT_ON_START_UP }}
           SCRAPER_ENABLED: ${{ vars.SCRAPER_ENABLED }}
           REMINDERS_ENABLED: ${{ vars.REMINDERS_ENABLED }}
+          REMINDERS_MAX_ATTEMPTS: ${{ vars.REMINDERS_MAX_ATTEMPTS }}
           SUBSCRIPTIONS_RECONCILE_ENABLED: ${{ vars.SUBSCRIPTIONS_RECONCILE_ENABLED }}
           ACCOUNT_PURGE_ENABLED: ${{ vars.ACCOUNT_PURGE_ENABLED }}
           DATA_EXPORT_ENABLED: ${{ vars.DATA_EXPORT_ENABLED }}

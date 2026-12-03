@@ -420,7 +420,7 @@ describe('reminders (integration)', () => {
         (await post(tom, newShape(10 * DAY, '1º Leilão')).expect(201)).body as ReminderBody
       )._id;
       const sent = app.harness.mailbox.reminderEmails.length;
-      app.harness.clock.advance(20 * DAY * 60_000); // past 22/01 13:00Z
+      app.harness.clock.advance(8 * DAY * 60_000); // past 22/01 13:00Z, before the round (01/02)
 
       await app.harness.moduleRef.get(RemindersScheduler).processReminders();
 

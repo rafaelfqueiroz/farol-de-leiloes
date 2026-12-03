@@ -11,7 +11,7 @@
 //   SMTP        E2eEmailSender: emails are recorded in memory, never sent.
 //   Google      Not overridden: GoogleStrategy only builds a redirect URL, and no E2E journey
 //               follows it yet; the SPEC-001 sign-in journey stubs it (TESTING §6).
-//   LLM, R2, SMS, WhatsApp
+//   LLM, R2, WhatsApp
 //               Pointed by the stack's environment at a closed loopback port or left idle
 //               (reminders off), so a call fails at once instead of reaching a provider.
 //

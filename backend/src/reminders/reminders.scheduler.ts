@@ -1,13 +1,14 @@
 import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
-import { RemindersService } from './reminders.service.js';
+import { RemindersService, type ClaimOutcome } from './reminders.service.js';
 import { UsersService } from '../users/users.service.js';
 import { EmailService } from '../email/email.service.js';
 import { JobExecutionService } from '../common/services/job-execution.service.js';
 import { RunMode } from '../common/job-execution.js';
 import { ReminderChannel } from './schemas/reminder.schema.js';
-import { PopulatedReminder, ReminderAuction } from './interfaces/reminder.interface.js';
-import { ReminderEmailPayload } from './templates/reminder.template.js';
+import { PopulatedReminder } from './interfaces/reminder.interface.js';
+import type { ReminderEmailInput } from '../email/email.service.js';
+import { afterFailedSend } from './domain/reminder-delivery.js';
 import schedulerConfig, { SchedulerConfig } from '../config/scheduler.config.js';
 import { logSafeError } from '../common/errors/log-safe-error.js';
 import { jobErrorCode } from '../common/services/job-error-code.js';
@@ -70,92 +71,201 @@ export class RemindersScheduler implements OnModuleInit {
   }
 
   /**
-   * One reminder of the due batch. The batch is read once and worked through one send at a time, so by
-   * a reminder's turn it may have been cancelled, deleted, edited or its account changed. Its owner
-   * and then the reminder itself are therefore read AGAIN right before sending, and what is sent is
-   * the reminder as it is then. The owner is read FIRST: a reactivation cancels the due reminders
-   * before it makes the account active, so an active owner means that cancel is already visible.
-   * Not covered (issue #157): there is no claim before the send, so two overlapping runs can both send,
-   * and a change made during the send itself is not seen.
+   * One reminder of the due batch (#157). The batch is only a list of candidates. The OWNER is read
+   * first, from the batch row's `userId` (it never changes), and only then is the reminder CLAIMED in
+   * one conditional write (SENDING, a lease, a token): so an account found active here has already
+   * had its due reminders cancelled by a reactivation (BR-009-17), and the claim's `status PENDING`
+   * condition refuses a reminder that was cancelled before. Only what was claimed is sent, so two
+   * overlapping runs send once and a reminder deleted, edited or cancelled since the batch was read is
+   * simply not claimed. A claim that is not settled (the process died) expires with its lease and the
+   * reminder is retried. Everything after the claim reads current data (TS-18).
    */
-  private async processReminder(due: PopulatedReminder): Promise<void> {
+  private async processReminder(due: Pick<PopulatedReminder, '_id' | 'userId'>): Promise<void> {
+    const reminderId = due._id.toString();
+    let user: Awaited<ReturnType<UsersService['findByIdFull']>>;
     try {
-      const user = await this.usersService.findByIdFull(due.userId.toString());
-      if (!user) {
-        // The account is gone for good (never comes back): the reminder can never be sent.
-        await this.remindersService.markAsCancelled(due._id.toString());
-        this.logger.warn(`User not found for reminder ${due._id}`);
-        return;
-      }
-      // SPEC-010 BR-010-14 / BR-001-16, SPEC-009 BR-009-15, BR-009-17: nothing is sent to an account
-      // that is not active, and a reminder found DUE for one is CANCELLED, whatever the status: a
-      // closed account never comes back, and a deactivated one's reminder whose time has passed must
-      // never be sent late after a reactivation (it is not "pending" any more, so reactivating
-      // cannot revive it) and must not stay in the due window, re-read every run, where it would
-      // crowd out other accounts' reminders. A reminder not yet due is untouched: it is read only
-      // once its time comes, so the account's future reminders survive a deactivation.
-      if ((user.status ?? 'active') !== 'active') {
-        await this.remindersService.markAsCancelled(due._id.toString());
-        this.logger.warn(`Reminder ${due._id} cancelled, not sent: the account is not active`);
-        return;
-      }
+      user = await this.usersService.findByIdFull(due.userId.toString());
+    } catch (error) {
+      this.logger.error(
+        `Error reading the owner of reminder ${reminderId}: ${jobErrorCode(error)}`,
+      );
+      return; // nothing claimed yet: the reminder stays due for the next run
+    }
+    let claimed: PopulatedReminder | null;
+    try {
+      claimed = await this.remindersService.claimDue(reminderId);
+    } catch (error) {
+      this.logger.error(`Error claiming reminder ${reminderId}: ${jobErrorCode(error)}`);
+      return;
+    }
+    if (!claimed) {
+      this.logger.log(
+        `Reminder ${reminderId} not sent: it is no longer due or another run holds it`,
+      );
+      return;
+    }
+    try {
+      await this.deliver(claimed, user);
+    } catch (error) {
+      this.logger.error(`Error processing reminder ${reminderId}: ${jobErrorCode(error)}`);
+      // Unknown failure after the claim: count it as a failed attempt (BR-008-32), so a reminder
+      // that always breaks the delivery ends FAILED instead of being claimed for ever.
+      await this.settle(claimed, this.afterFailure(claimed, true));
+    }
+  }
 
-      // BR-001-04, BR-008-09: an unconfirmed account receives no notifications other than account
-      // ones, and only confirmed addresses receive notifications: delivery is by e-mail to the
-      // account's own address, and only a confirmed one (an old SMS or WhatsApp row of an
-      // unconfirmed account is not mailed to an address nobody owns). The reminder is skipped and
-      // stays scheduled; only its id is logged (SC-15).
-      if (user.emailVerified !== true) {
-        this.logger.warn(`Reminder ${due._id} not sent: the account's e-mail is not confirmed`);
-        return;
+  private async deliver(
+    claimed: PopulatedReminder,
+    user: Awaited<ReturnType<UsersService['findByIdFull']>>,
+  ): Promise<void> {
+    const id = claimed._id.toString();
+    if (!user) {
+      // The account is gone for good (never comes back): the reminder can never be sent.
+      await this.settle(claimed, { kind: 'CANCELLED', reason: null });
+      this.logger.warn(`Reminder ${id} cancelled, not sent: the account is gone`);
+      return;
+    }
+    // SPEC-010 BR-010-14 / BR-001-16, SPEC-009 BR-009-15, BR-009-17: nothing is sent to an account
+    // that is not active, and a reminder found DUE for one is CANCELLED, whatever the status: a
+    // closed account never comes back, and a deactivated one's reminder whose time has passed must
+    // never be sent late after a reactivation and must not stay in the due window, re-read every run,
+    // where it would crowd out other accounts' reminders. A reminder not yet due is untouched.
+    if ((user.status ?? 'active') !== 'active') {
+      await this.settle(claimed, { kind: 'CANCELLED', reason: null });
+      this.logger.warn(`Reminder ${id} cancelled, not sent: the account is not active`);
+      return;
+    }
+
+    // BR-007-18, BR-007-19, AC "no e-mail for a property that left": the property as it is now.
+    const decision = this.remindersService.decide(claimed, claimed.auction);
+    if (decision.action === 'CANCEL') {
+      await this.settle(claimed, { kind: 'CANCELLED', reason: decision.reason });
+      this.logger.warn(`Reminder ${id} cancelled, not sent: ${decision.reason}`);
+      return;
+    }
+    if (decision.action === 'FAIL') {
+      await this.settle(claimed, { kind: 'FAILED', afterSend: false });
+      this.logger.warn(`Reminder ${id} failed, not sent: ${decision.code}`);
+      return;
+    }
+    const move =
+      decision.action === 'MOVE' ? { dateAt: decision.dateAt, sendAt: decision.sendAt } : undefined;
+    if (!decision.due) {
+      // The date moved and the new send time is still ahead: back to SCHEDULED for its new time.
+      await this.settle(claimed, { kind: 'RELEASE', afterSend: false, move });
+      this.logger.log(`Reminder ${id} rescheduled: its date moved`);
+      return;
+    }
+
+    // BR-001-04, BR-008-09: an unconfirmed account receives no notifications other than account
+    // ones, and only a confirmed address is mailed. The reminder is deferred (it leaves the due
+    // batch for an hour, so unconfirmed owners never crowd out the others) until it is useless.
+    if (user.emailVerified !== true) {
+      const outcome = this.remindersService.decideUnconfirmed(claimed, move?.dateAt);
+      if (outcome.action === 'FAIL') {
+        await this.settle(claimed, { kind: 'FAILED', afterSend: false });
+        this.logger.warn(`Reminder ${id} failed, not sent: ${outcome.code}`);
+      } else {
+        await this.settle(claimed, {
+          kind: 'RELEASE',
+          afterSend: false,
+          nextAttemptAt: outcome.nextAttemptAt,
+          move,
+        });
+        this.logger.warn(`Reminder ${id} not sent: the account's e-mail is not confirmed`);
       }
+      return;
+    }
 
-      const reminder = await this.remindersService.findStillDue(due._id.toString());
-      if (!reminder) {
-        this.logger.log(`Reminder ${due._id} not sent: it is no longer pending and due`);
-        return;
-      }
+    // BR-008-32: a claim found again after enough crashed attempts is not sent a fourth time.
+    if (claimed.attempts !== undefined && claimed.attempts > this.config.reminders.maxAttempts) {
+      await this.settle(claimed, { kind: 'FAILED', afterSend: true });
+      this.logger.error(`Reminder ${id} failed: MAX_ATTEMPTS`);
+      return;
+    }
 
-      // SPEC-007 DL-007-05: delivery is by e-mail; the per-reminder channel is gone, so a legacy
-      // SMS or WhatsApp row is delivered by e-mail too (the delivery job of SPEC-008 replaces this).
-      const recipient = user.email;
-      const result = await this.sendEmailReminder(user, reminder.auction, reminder);
+    // SPEC-007 DL-007-05: delivery is by e-mail; the per-reminder channel is gone, so a legacy
+    // SMS or WhatsApp row is delivered by e-mail too.
+    const result = await this.sendEmailReminder(user, claimed, move?.dateAt);
 
+    // The outcome is settled FIRST and the attempt logged after, on its own: a notification log that
+    // cannot be written (BR-008-32) must never turn a send that happened into a failed attempt, which
+    // would be released and mailed again.
+    if (result.success) {
+      const settled = await this.settle(claimed, { kind: 'SENT', move });
+      this.logger.log(
+        settled
+          ? `Reminder ${id} sent successfully via ${ReminderChannel.EMAIL}`
+          : `Reminder ${id} sent, but its claim was lost before it was marked`,
+      );
+    } else {
+      this.logger.error(`Reminder ${id} failed: ${result.errorMessage}`);
+      await this.settle(claimed, this.afterFailure(claimed, true));
+    }
+    await this.recordAttempt(id, user, result);
+  }
+
+  /** Logs the attempt in `notificationlogs`; a failure is logged by code only (SC-15) and never thrown. */
+  private async recordAttempt(
+    id: string,
+    user: { _id: unknown; email: string },
+    result: { success: boolean; errorMessage?: string },
+  ): Promise<void> {
+    try {
       await this.remindersService.logNotification(
-        reminder._id.toString(),
-        user._id.toString(),
+        id,
+        String(user._id),
         ReminderChannel.EMAIL,
-        recipient,
+        user.email,
         result.success,
         result.errorMessage,
       );
-
-      if (result.success) {
-        await this.remindersService.markAsSent(reminder._id.toString());
-        this.logger.log(`Reminder ${reminder._id} sent successfully via ${ReminderChannel.EMAIL}`);
-      } else {
-        this.logger.error(`Reminder ${reminder._id} failed: ${result.errorMessage}`);
-      }
     } catch (error) {
-      this.logger.error(`Error processing reminder ${due._id}: ${jobErrorCode(error)}`);
+      this.logger.error(`Reminder ${id} attempt not logged: ${jobErrorCode(error)}`);
+    }
+  }
+
+  /** BR-008-32: a failed attempt is retried on the next cycle until the cap, then the reminder fails. */
+  private afterFailure(claimed: PopulatedReminder, afterSend: boolean): ClaimOutcome {
+    return afterFailedSend(claimed.attempts ?? 1, this.config.reminders.maxAttempts) === 'FAIL'
+      ? { kind: 'FAILED', afterSend }
+      : { kind: 'RELEASE', afterSend };
+  }
+
+  /** Ends the claim; never throws (the lease expires if this cannot be written). */
+  private async settle(claimed: PopulatedReminder, outcome: ClaimOutcome): Promise<boolean> {
+    try {
+      const applied = await this.remindersService.settleClaim(claimed, outcome);
+      if (!applied) {
+        this.logger.warn(`Reminder ${claimed._id} left as it is: its claim ended or was replaced`);
+      }
+      return applied;
+    } catch (error) {
+      this.logger.error(`Reminder ${claimed._id} not settled: ${jobErrorCode(error)}`);
+      return false;
     }
   }
 
   private async sendEmailReminder(
     user: { name: string; email: string },
-    auction: ReminderAuction,
     reminder: PopulatedReminder,
+    movedDateAt: Date | undefined,
   ): Promise<{ success: boolean; errorMessage?: string }> {
+    const auction = reminder.auction;
     try {
-      const payload: ReminderEmailPayload = {
+      // BR-007-13, BR-003-23: the round's label and its date travel together, shown in Brasília time.
+      const dateAt = movedDateAt ?? reminder.dateAt ?? null;
+      const round =
+        reminder.roundLabel != null && dateAt ? { label: reminder.roundLabel, dateAt } : null;
+      const payload: ReminderEmailInput = {
         userName: user.name,
         auctionTitle: auction?.title ?? null,
         auctionCode: auction?.code ?? '',
         auctionCity: auction?.address?.city ?? null,
         auctionState: auction?.address?.state ?? null,
-        auctionDetailsUrl: auction?.detailsUrl ?? null,
+        round,
         description: reminder.description ?? null,
-        scheduledAt: reminder.scheduledAt, // BR-003-23: the email shows it in Brasília time
+        scheduledAt: reminder.scheduledAt,
       };
 
       await this.emailService.sendReminderEmail(user.email, payload);

@@ -10,8 +10,10 @@ describe('RemindersScheduler.processReminder', () => {
   function build() {
     const remindersService = {
       logNotification: vi.fn(),
-      markAsSent: vi.fn(),
-      findStillDue: vi.fn(),
+      claimDue: vi.fn(),
+      decide: vi.fn().mockReturnValue({ action: 'KEEP', due: true }),
+      decideUnconfirmed: vi.fn(),
+      settleClaim: vi.fn().mockResolvedValue(true),
     };
     const usersService = {
       findByIdFull: vi.fn().mockResolvedValue({
@@ -27,7 +29,7 @@ describe('RemindersScheduler.processReminder', () => {
       usersService as unknown as SchedulerDeps[1],
       emailService as unknown as SchedulerDeps[2],
       {} as SchedulerDeps[3],
-      {} as SchedulerDeps[4],
+      { reminders: { enabled: true, maxAttempts: 3 } } as SchedulerDeps[4],
     );
     return { scheduler, remindersService, usersService, emailService };
   }
@@ -55,7 +57,7 @@ describe('RemindersScheduler.processReminder', () => {
       auction: null,
     } as unknown as PopulatedReminder;
 
-    remindersService.findStillDue.mockResolvedValue(reminder);
+    remindersService.claimDue.mockResolvedValue(reminder);
 
     await scheduler['processReminder'](reminder);
 
@@ -64,16 +66,34 @@ describe('RemindersScheduler.processReminder', () => {
     expectNoneLogged(logger.loggedText(), ['fulana.ficticia@example.test']);
   });
 
-  it('logs an unexpected error by its class, not its message', async () => {
+  const due = { _id: 'reminder-1', userId: 'user-1', attempts: 1 } as unknown as PopulatedReminder;
+
+  it('logs an owner that cannot be read by its class, not its message, and claims nothing', async () => {
     const logger = spyOnLogger();
-    const { scheduler, usersService } = build();
+    const { scheduler, usersService, remindersService } = build();
     usersService.findByIdFull.mockRejectedValue(new TypeError('fulana.ficticia@example.test'));
 
-    await scheduler['processReminder']({
-      _id: 'reminder-1',
-      userId: 'user-1',
-    } as unknown as PopulatedReminder);
+    await scheduler['processReminder'](due);
 
+    expect(remindersService.claimDue).not.toHaveBeenCalled();
+    expect(logger.loggedText()).toContain('TypeError');
+    expectNoneLogged(logger.loggedText(), ['fulana.ficticia@example.test']);
+  });
+
+  it('logs an unexpected error after the claim by its class and counts it as a failed attempt', async () => {
+    const logger = spyOnLogger();
+    const { scheduler, remindersService } = build();
+    remindersService.claimDue.mockResolvedValue(due);
+    remindersService.decide.mockImplementation(() => {
+      throw new TypeError('fulana.ficticia@example.test');
+    });
+
+    await scheduler['processReminder'](due);
+
+    expect(remindersService.settleClaim).toHaveBeenCalledWith(due, {
+      kind: 'RELEASE',
+      afterSend: true,
+    });
     expect(logger.loggedText()).toContain('TypeError');
     expectNoneLogged(logger.loggedText(), ['fulana.ficticia@example.test']);
   });

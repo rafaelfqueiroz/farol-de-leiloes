@@ -1795,9 +1795,14 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
 
   /** A pending reminder of the account, due `fromNowMs` after the fake clock (negative: already due). */
   async function seedReminder(userId: string, fromNowMs: number): Promise<string> {
+    // The property is a real, available one: delivery re-reads it and cancels a reminder whose
+    // property is gone (SPEC-007 BR-007-19). No rounds: a fixed-time legacy reminder.
+    const property = await reminders.db
+      .collection('auctions')
+      .insertOne({ code: `ADM${new Types.ObjectId().toHexString()}`, available: true, rounds: [] });
     const row = await reminders.collection.insertOne({
       userId: new Types.ObjectId(userId),
-      auction: new Types.ObjectId(),
+      auction: property.insertedId,
       channel: ReminderChannel.EMAIL,
       scheduledAt: new Date(harness.clock.now().getTime() + fromNowMs),
       status: ReminderStatus.PENDING,

@@ -45,7 +45,7 @@ For an id the owner gives you (not a name): `db.users.findOne({ _id: ObjectId("<
 
 Deleted data is back with a snapshot: replay the purges ([backup-and-restore.md](backup-and-restore.md#restore-replay-the-purges)).
 
-- **Reminders:** closure (and the purge, again) turn the account's pending reminders into `CANCELLED`; the scheduler also cancels a closed or missing account's reminder it still meets. A reminder of a _deactivated_ account stays pending. A reminder with no phone for an SMS/WhatsApp channel is skipped each run and stays pending (SPEC-007 owns that semantics).
+- **Reminders:** closure (and the purge, again) turn the account's pending reminders into `CANCELLED`; the scheduler also cancels a closed or missing account's reminder it still meets. A reminder of a _deactivated_ account stays pending.
 - **Exports:** a failed export keeps its `fileKey` until the cleanup deletes the file (a crashed worker may have uploaded under it); the cleanup and the purge leave a row alone while its worker's lease is live (10 minutes).
 
 ## Known gaps
