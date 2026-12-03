@@ -142,7 +142,6 @@ describe('ReminderButton dates (AR-23, DS-26)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Criar Lembrete' }));
     expect(env.createReminder).toHaveBeenCalledWith({
       auctionId: '123',
-      channel: 'EMAIL',
       scheduledAt: '2027-01-01T00:30:00.000Z',
       description: undefined,
     });
@@ -177,11 +176,22 @@ describe('ReminderButton dates (AR-23, DS-26)', () => {
     );
   });
 
-  it('names the channel of an existing reminder with the catalogue wording', async () => {
+  // DL-007-05: delivery is by e-mail whatever channel a legacy row carries
+  it('says an existing reminder arrives by e-mail, even a legacy WhatsApp one', async () => {
     env.reminder = { _id: 'r1', scheduledAt: '2027-01-01T01:30:00Z', channel: 'WHATSAPP' };
     render(<ReminderButton auctionCode="123" auctionTitle="Imóvel de teste" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Gerenciar lembrete' }));
-    expect(screen.getByText(/Lembrete agendado para/)).toHaveTextContent(/via WhatsApp$/);
+    expect(screen.getByText(/Lembrete agendado para/)).toHaveTextContent(/por e-mail$/);
+    expect(screen.queryByText(/WhatsApp/)).not.toBeInTheDocument();
+  });
+
+  // DL-007-05, AR-51: no channel picker, no SMS/WhatsApp, no plan gate; the reminder comes by e-mail
+  it('offers no channel choice and says the reminder arrives by e-mail', async () => {
+    render(<ReminderButton auctionCode="123" auctionTitle="Imóvel de teste" />);
+    await openReminder();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByText(/SMS|WhatsApp|Canal de notificação|Standard\/Premium/)).toBeNull();
+    expect(screen.getByText('O lembrete chega por e-mail.')).toBeVisible();
   });
 
   it.each(['light', 'dark'] as const)(

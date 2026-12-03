@@ -10,10 +10,6 @@ import {
   DialogActions,
   Button,
   TextField,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
   Box,
   Typography,
   Alert,
@@ -25,9 +21,8 @@ import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
 import NotificationsActiveOutlined from '@mui/icons-material/NotificationsActiveOutlined';
 import NotificationsOutlined from '@mui/icons-material/NotificationsOutlined';
 import DeleteIcon from '@mui/icons-material/Delete';
-import { useReminders, ReminderChannel } from '../contexts/RemindersContext';
+import { useReminders } from '../contexts/RemindersContext';
 import { useAuth } from '../contexts/AuthContext';
-import { hasMinimumPlan } from './RequireRole';
 import { useAccountPrompt } from './account/AccountPrompt';
 import { useApiErrorMessage } from '@/lib/api-error';
 import { toUtcInstant, tryParseInstant } from '@/lib/dates';
@@ -51,7 +46,7 @@ export default function ReminderButton({
   auctionTitle,
   auctionDate,
 }: ReminderButtonProps) {
-  const { isAuthenticated, role } = useAuth();
+  const { isAuthenticated } = useAuth();
   const { hasReminderForAuction, getReminderForAuction, createReminder, deleteReminder } =
     useReminders();
   // SPEC-005 BR-005-02, BR-005-03: a visitor is invited to sign in and comes back to this page
@@ -65,20 +60,11 @@ export default function ReminderButton({
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [channel, setChannel] = useState<ReminderChannel>('EMAIL');
   const [scheduledAt, setScheduledAt] = useState<string | null>(null);
   const [description, setDescription] = useState('');
 
   const hasReminder = hasReminderForAuction(auctionCode);
   const existingReminder = getReminderForAuction(auctionCode);
-
-  // SPEC-002 BR-002-23: SMS and WhatsApp come with a paid plan; the admin capability is no plan.
-  const isPremium = hasMinimumPlan(role, 'standard');
-
-  const channelOptionLabel = (option: ReminderChannel) =>
-    isPremium
-      ? tr(`channel.${option}`)
-      : tr('channelRestricted', { channel: tr(`channel.${option}`) });
 
   const handleClick = () => {
     if (!isAuthenticated) {
@@ -92,7 +78,6 @@ export default function ReminderButton({
       // AR-22/AR-23: reopening starts a fresh draft from the current auction instant.
       const start = auctionDate ? tryParseInstant(auctionDate) : null;
       setScheduledAt(start ? toUtcInstant(subHours(start, 1)) : null);
-      setChannel('EMAIL');
       setDescription('');
     }
   };
@@ -112,9 +97,9 @@ export default function ReminderButton({
     setError(null);
 
     try {
+      // DL-007-05: no channel is sent, the API ignores it and delivers by e-mail
       const result = await createReminder({
         auctionId: auctionCode,
-        channel,
         scheduledAt,
         description: description || undefined,
       });
@@ -197,7 +182,6 @@ export default function ReminderButton({
                 <Alert severity="info" sx={{ mb: 2 }}>
                   {t.rich('scheduled', {
                     date: () => <DateText value={existingReminder.scheduledAt} withTime />,
-                    channel: tr(`channel.${existingReminder.channel}`),
                   })}
                 </Alert>
                 {existingReminder.description && (
@@ -208,23 +192,9 @@ export default function ReminderButton({
               </Box>
             ) : (
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <FormControl fullWidth>
-                  <InputLabel id="channel-label">{tr('form.channel')}</InputLabel>
-                  <Select
-                    labelId="channel-label"
-                    value={channel}
-                    label={tr('form.channel')}
-                    onChange={(e) => setChannel(e.target.value as ReminderChannel)}
-                  >
-                    <MenuItem value="EMAIL">{tr('channel.EMAIL')}</MenuItem>
-                    <MenuItem value="SMS" disabled={!isPremium}>
-                      {channelOptionLabel('SMS')}
-                    </MenuItem>
-                    <MenuItem value="WHATSAPP" disabled={!isPremium}>
-                      {channelOptionLabel('WHATSAPP')}
-                    </MenuItem>
-                  </Select>
-                </FormControl>
+                <Typography variant="body2" color="text.secondary">
+                  {t('byEmail')}
+                </Typography>
 
                 <DateField
                   type="datetime"

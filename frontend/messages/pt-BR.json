@@ -860,7 +860,8 @@
       "manage": "Gerenciar Lembrete",
       "create": "Criar Lembrete"
     },
-    "scheduled": "Lembrete agendado para <date></date> via {channel}",
+    "scheduled": "Lembrete agendado para <date></date> por e-mail",
+    "byEmail": "O lembrete chega por e-mail.",
     "note": "Nota: {text}",
     "remove": "Remover Lembrete",
     "create": "Criar Lembrete"
