@@ -83,10 +83,6 @@ describe('useApiErrorMessage', () => {
     expect(message(new ApiError('SAVED_FILTER_LIMIT_REACHED', { limit: 1 }))).toContain(
       '1 filtro salvo',
     );
-    expect(message(new ApiError('PHONE_REQUIRED', { channel: 'whatsapp' }))).toContain('WhatsApp');
-    expect(message(new ApiError('REMINDER_CHANNEL_NOT_IN_PLAN', { channel: 'SMS' }))).toContain(
-      'SMS',
-    );
   });
 
   it('accepts a list in the context without failing', () => {

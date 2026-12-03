@@ -16,14 +16,15 @@ const AUCTION_ID = new Types.ObjectId('64b7f00000000000000000aa');
 function build(parts: { found?: unknown; auctions?: Record<string, unknown> } = {}) {
   const favorites = {
     findByCode: vi.fn().mockResolvedValue(parts.found ?? null),
-    create: vi.fn().mockResolvedValue({}),
+    addIfAbsent: vi.fn().mockResolvedValue({}),
     removeByCode: vi.fn().mockResolvedValue(true),
     findCodes: vi.fn().mockResolvedValue(['A1']),
+    count: vi.fn().mockResolvedValue(0),
+    findPage: vi.fn().mockResolvedValue([]),
   };
   const auctions = {
-    findDocumentByCode: vi.fn().mockResolvedValue({ _id: AUCTION_ID }),
-    findDocumentById: vi.fn().mockResolvedValue(null),
-    findByCode: vi.fn().mockResolvedValue(null),
+    findDocumentByCode: vi.fn().mockResolvedValue({ _id: AUCTION_ID, code: 'A1' }),
+    findByCodes: vi.fn().mockResolvedValue([]),
     toAuction: vi.fn((record: unknown) => ({ mapped: record })),
     ...parts.auctions,
   };
@@ -35,33 +36,56 @@ function build(parts: { found?: unknown; auctions?: Record<string, unknown> } = 
 }
 
 describe('FavoritesService.create', () => {
-  it('reports an auction that is no longer available as not found instead of returning null (DV-03)', async () => {
-    const { service, favorites } = build();
-
-    await expect(service.create(ctx, 'A1')).rejects.toEqual(new DomainError('AUCTION_NOT_FOUND'));
-    // BR-002-11: the account comes from the context; the payload never names it.
-    expect(favorites.create).toHaveBeenCalledWith(ctx, { auctionCode: 'A1', auction: AUCTION_ID });
-  });
-
-  it('answers the favorited auction again, without a second favorite, when it already is one', async () => {
-    const stored = { _id: AUCTION_ID, code: 'A1' };
-    const { service, favorites, auctions } = build({
-      found: { auctionCode: 'A1', auction: AUCTION_ID },
-      auctions: { findDocumentById: vi.fn().mockResolvedValue(stored) },
+  it('BR-007-04: favorites the property whatever its availability and answers it', async () => {
+    const stored = { _id: AUCTION_ID, code: 'A1', available: false };
+    const { service, favorites } = build({
+      auctions: { findDocumentByCode: vi.fn().mockResolvedValue(stored) },
     });
 
     await expect(service.create(ctx, 'A1')).resolves.toEqual({ mapped: stored });
-    expect(auctions['findDocumentById']).toHaveBeenCalledWith(AUCTION_ID.toHexString());
-    expect(favorites.create).not.toHaveBeenCalled();
+    // BR-002-11: the account comes from the context; the payload never names it.
+    expect(favorites.addIfAbsent).toHaveBeenCalledWith(ctx, 'A1', AUCTION_ID);
   });
 
-  it('refuses an auction code nobody imported', async () => {
+  it('refuses an auction code nobody imported, before writing anything (#158)', async () => {
     const { service, favorites } = build({
       auctions: { findDocumentByCode: vi.fn().mockResolvedValue(null) },
     });
 
     await expect(service.create(ctx, 'nope')).rejects.toEqual(new DomainError('AUCTION_NOT_FOUND'));
-    expect(favorites.create).not.toHaveBeenCalled();
+    expect(favorites.addIfAbsent).not.toHaveBeenCalled();
+  });
+});
+
+describe('FavoritesService.findPageIncludingUnavailable (AR-28, BR-007-03)', () => {
+  const row = (auctionCode: string, minute: number) => ({
+    auctionCode,
+    createdAt: new Date(Date.UTC(2026, 0, 15, 12, minute)),
+  });
+
+  it('lists every favorite in the stored order, flagging activity and keeping a deleted property', async () => {
+    const live = { code: 'LIVE', active: true };
+    const withdrawn = { code: 'GONE', active: false };
+    const { service, favorites, auctions } = build({
+      auctions: { findByCodes: vi.fn().mockResolvedValue([withdrawn, live]) },
+    });
+    favorites.count.mockResolvedValue(3);
+    favorites.findPage.mockResolvedValue([row('LIVE', 3), row('DELETED', 2), row('GONE', 1)]);
+
+    const page = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 20 });
+
+    expect(page).toEqual({
+      total: 3,
+      page: 1,
+      pageSize: 20,
+      items: [
+        { code: 'LIVE', active: true, addedAt: row('LIVE', 3).createdAt, auction: live },
+        { code: 'DELETED', active: false, addedAt: row('DELETED', 2).createdAt, auction: null },
+        { code: 'GONE', active: false, addedAt: row('GONE', 1).createdAt, auction: withdrawn },
+      ],
+    });
+    expect(favorites.findPage).toHaveBeenCalledWith(ctx, { page: 1, pageSize: 20 });
+    expect(auctions['findByCodes']).toHaveBeenCalledWith(['LIVE', 'DELETED', 'GONE']);
   });
 });
 

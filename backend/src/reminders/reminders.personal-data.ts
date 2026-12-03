@@ -10,6 +10,7 @@ import type {
   PersonalDataProvider,
 } from '../privacy/registry/personal-data-provider.js';
 import { NotificationLogsRepository } from './notification-logs.repository.js';
+import { stateOfStored } from './domain/reminder-state.js';
 import { RemindersRepository } from './reminders.repository.js';
 import { NotificationLog } from './schemas/notification-log.schema.js';
 import { ReminderEntity } from './schemas/reminder.schema.js';
@@ -31,6 +32,13 @@ export class RemindersPersonalData implements PersonalDataProvider {
     return listSection(
       found.map((reminder) => ({
         auctionCode: reminder.auction?.code ?? null,
+        roundLabel: reminder.roundLabel ?? null,
+        dateAt: reminder.dateAt ?? null,
+        leadMinutes: reminder.leadMinutes ?? null,
+        sendAt: reminder.scheduledAt,
+        state: stateOfStored(reminder),
+        cancelReason: reminder.cancelReason ?? null,
+        sentAt: reminder.sentAt ?? null,
         channel: reminder.channel,
         scheduledAt: reminder.scheduledAt,
         description: reminder.description ?? null,

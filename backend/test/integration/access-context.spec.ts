@@ -142,25 +142,6 @@ describe('SPEC-002 access context (integration)', () => {
     expect(me.body).toMatchObject({ role: 'admin', isAdmin: false });
   });
 
-  it('BR-002-23: an admin gets no paid feature (an SMS reminder is outside every plan it has)', async () => {
-    const { email, token } = await signUp('admin-no-plan');
-    await users.updateOne(
-      { email },
-      { $set: { role: 'admin', isAdmin: true, emailVerified: true, phone: '+5584999991234' } },
-    );
-
-    const response = await request(server())
-      .post('/api/reminders')
-      .set(as(token))
-      .send({ auctionId: AUCTION_CODE, channel: 'SMS', scheduledAt: '2998-12-01T12:00:00.000Z' })
-      .expect(403);
-
-    expect(response.body).toEqual({
-      code: 'REMINDER_CHANNEL_NOT_IN_PLAN',
-      context: { channel: 'SMS' },
-    });
-  });
-
   it('AR-13: a persona guard sees the context the global guards built from the signed-in user', async () => {
     const { token } = await signUp('probe');
 

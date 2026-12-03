@@ -22,7 +22,7 @@ const FILTER: SavedFilter = {
 };
 
 describe('SavedFiltersController over HTTP', () => {
-  const savedFilters = { findPage: vi.fn(), create: vi.fn(), delete: vi.fn() };
+  const savedFilters = { findPage: vi.fn(), create: vi.fn(), rename: vi.fn(), delete: vi.fn() };
   let app: INestApplication;
 
   beforeAll(async () => {
@@ -67,6 +67,36 @@ describe('SavedFiltersController over HTTP', () => {
         city: ['Natal'],
         maxPrice: new Decimal('300000'),
       });
+    });
+
+    // #176: a filter saved with no criteria is a normal save.
+    it('#176: saves an empty filters object and answers it as {}', async () => {
+      savedFilters.create.mockResolvedValue({ ...FILTER, filters: {} });
+
+      const response = await request(app.getHttpServer())
+        .post('/api/saved-filters')
+        .send({ name: FILTER.name, filters: {} })
+        .expect(201);
+
+      expect(response.body.filters).toEqual({});
+      expect(savedFilters.create).toHaveBeenLastCalledWith(AS_TEST_USER, FILTER.name, {});
+    });
+
+    it('BR-007-09: trims the name and refuses one that is blank once trimmed', async () => {
+      savedFilters.create.mockResolvedValue(FILTER);
+
+      await request(app.getHttpServer())
+        .post('/api/saved-filters')
+        .send({ name: '  Natal  ', filters: {} })
+        .expect(201);
+      expect(savedFilters.create).toHaveBeenLastCalledWith(AS_TEST_USER, 'Natal', {});
+
+      savedFilters.create.mockClear();
+      await request(app.getHttpServer())
+        .post('/api/saved-filters')
+        .send({ name: '   ', filters: {} })
+        .expect(400, { code: 'VALIDATION_FAILED', context: { fields: ['name'] } });
+      expect(savedFilters.create).not.toHaveBeenCalled();
     });
 
     it('AR-17: refuses a price sent as a JSON number or a pt-BR string', async () => {
@@ -281,6 +311,43 @@ describe('SavedFiltersController over HTTP', () => {
         .post('/api/saved-filters')
         .send({ name: 'x' })
         .expect(400, { code: 'VALIDATION_FAILED', context: { fields: ['filters'] } });
+    });
+  });
+
+  describe('PATCH /api/saved-filters/:id (BR-007-11)', () => {
+    it('renames and answers the saved filter', async () => {
+      savedFilters.rename.mockResolvedValue({ ...FILTER, name: 'Novo nome' });
+
+      const response = await request(app.getHttpServer())
+        .patch(`/api/saved-filters/${FILTER._id}`)
+        .send({ name: ' Novo nome ' })
+        .expect(200);
+
+      expect(response.body).toMatchObject({ _id: FILTER._id, name: 'Novo nome' });
+      expect(savedFilters.rename).toHaveBeenCalledWith(AS_TEST_USER, FILTER._id, 'Novo nome');
+    });
+
+    it('AR-34: takes the name only, never the criteria or an owner', async () => {
+      savedFilters.rename.mockClear();
+
+      const response = await request(app.getHttpServer())
+        .patch(`/api/saved-filters/${FILTER._id}`)
+        .send({ name: 'x', filters: {}, userId: '64b7f0000000000000000002' })
+        .expect(400);
+
+      expect([...response.body.context.fields].sort()).toEqual(['filters', 'userId']);
+      expect(savedFilters.rename).not.toHaveBeenCalled();
+    });
+
+    it('refuses a missing or blank name', async () => {
+      await request(app.getHttpServer())
+        .patch(`/api/saved-filters/${FILTER._id}`)
+        .send({})
+        .expect(400);
+      await request(app.getHttpServer())
+        .patch(`/api/saved-filters/${FILTER._id}`)
+        .send({ name: '  ' })
+        .expect(400);
     });
   });
 });

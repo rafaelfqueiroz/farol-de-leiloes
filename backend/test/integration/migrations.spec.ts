@@ -277,7 +277,7 @@ describe('Migrations (integration)', () => {
     });
   });
 
-  describe('0001 to 0015 through the runner (#81)', () => {
+  describe('0001 to 0017 through the runner (#81)', () => {
     const ALL = [
       '0001-money-decimal128',
       '0002-saved-filter-price-bounds',
@@ -294,6 +294,8 @@ describe('Migrations (integration)', () => {
       '0013-support-requests-indexes',
       '0014-account-status-events-indexes',
       '0015-auction-search-indexes',
+      '0016-saved-filter-names',
+      '0017-reminders-model',
     ];
     let afterFirstRun: Awaited<ReturnType<typeof snapshot>>;
 
@@ -333,6 +335,14 @@ describe('Migrations (integration)', () => {
         minPrice: null,
         state: 'RN',
       });
+    });
+
+    it('0016 gives every saved filter its key and a place, with no document lost', async () => {
+      const saved = await db.collection('savedfilters').find({ userId: USER }).toArray();
+
+      expect(saved).toHaveLength(5);
+      expect(saved.map((doc) => doc['slot']).sort()).toEqual([1, 2, 3, 4, 5]);
+      expect(saved.every((doc) => doc['nameKey'] === String(doc['name']).toLowerCase())).toBe(true);
     });
 
     it('leaves already-renamed documents and documents without bounds alone', async () => {
