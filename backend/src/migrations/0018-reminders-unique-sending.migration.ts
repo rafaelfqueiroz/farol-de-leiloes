@@ -136,11 +136,36 @@ export async function resolveConflicts(
   return counts;
 }
 
-/** Replaces the unique index when its filter is not the new one; true when it did. */
+/**
+ * The index as built beside the old one. MongoDB refuses a second index with the same keys AND the
+ * same options under another name (it normalises equivalent spellings such as `$eq`), so the
+ * temporary one asks for `roundLabel` above the empty string instead of "a string": the same rows
+ * for every real round label (a label is never empty), and a different filter to the server.
+ */
+export function temporaryIndex(): mongo.IndexDescription {
+  const filter = UNIQUE_REMINDER_INDEX.partialFilterExpression as Record<string, unknown>;
+  return {
+    ...UNIQUE_REMINDER_INDEX,
+    name: `${UNIQUE_REMINDER_INDEX.name}_0018`,
+    partialFilterExpression: { ...filter, roundLabel: { $gt: '' } },
+  };
+}
+
+/**
+ * Replaces the unique index when its filter is not the new one; true when it did. Build first, swap
+ * second (AR-15): the new index is built under a temporary name beside the old one, so a conflict
+ * that remains makes the build fail with the old index untouched; only then is the old one dropped,
+ * the new one built under its own name and the temporary dropped. A temporary left by a run that
+ * died is dropped on the next run.
+ */
 export async function replaceUniqueIndex(db: mongo.Db): Promise<boolean> {
   const reminders = db.collection(REMINDERS);
   const name = UNIQUE_REMINDER_INDEX.name as string;
-  const existing = (await reminders.indexes()).find((index) => index.name === name);
+  const temporary = `${name}_0018`;
+  const present = await reminders.indexes();
+  const existing = present.find((index) => index.name === name);
+  const leftover = present.some((index) => index.name === temporary);
+  if (leftover) await reminders.dropIndex(temporary);
   if (
     existing &&
     isDeepStrictEqual(
@@ -150,8 +175,10 @@ export async function replaceUniqueIndex(db: mongo.Db): Promise<boolean> {
   ) {
     return false;
   }
+  await reminders.createIndexes([temporaryIndex()]);
   if (existing) await reminders.dropIndex(name);
   await reminders.createIndexes([UNIQUE_REMINDER_INDEX]);
+  await reminders.dropIndex(temporary);
   return true;
 }
 

@@ -6,7 +6,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createConnection, type Connection, type mongo, Types } from 'mongoose';
 import { remindersModel } from '../../src/migrations/0017-reminders-model.migration.js';
-import { remindersUniqueSending } from '../../src/migrations/0018-reminders-unique-sending.migration.js';
+import {
+  remindersUniqueSending,
+  replaceUniqueIndex,
+  temporaryIndex,
+  UNIQUE_REMINDER_INDEX,
+} from '../../src/migrations/0018-reminders-unique-sending.migration.js';
 import { useTestDatabase } from '../support/test-database.js';
 
 describe('0018-reminders-unique-sending (integration)', () => {
@@ -147,5 +152,58 @@ describe('0018-reminders-unique-sending (integration)', () => {
 
     expect(JSON.stringify(await reminders.find().sort({ _id: 1 }).toArray())).toBe(rows);
     expect(JSON.stringify(await reminders.indexes())).toBe(indexes);
+  });
+
+  describe('swapping the index (AR-15)', () => {
+    const NAME = 'userId_1_auctionCode_1_roundLabel_1_leadMinutes_1';
+    const names = async () =>
+      (await db.collection('reminders').indexes()).map((index) => index.name);
+    const filterOf = async (name: string) =>
+      (await db.collection('reminders').indexes()).find((index) => index.name === name)
+        ?.partialFilterExpression;
+
+    it('MongoDB accepts two unique indexes on the same keys with different filters and names, and refuses an equal filter under another name', async () => {
+      const reminders = db.collection('reminders');
+      await reminders.createIndexes([temporaryIndex()]);
+      expect(await names()).toEqual(expect.arrayContaining([NAME, temporaryIndex().name]));
+      await reminders.dropIndex(temporaryIndex().name as string);
+      await expect(
+        reminders.createIndexes([{ ...UNIQUE_REMINDER_INDEX, name: `${NAME}_probe` }]),
+      ).rejects.toMatchObject({ code: 85 }); // IndexOptionsConflict: same keys and options
+    });
+
+    it('a conflict that remains at build time fails the swap and leaves the OLD index in place', async () => {
+      const reminders = db.collection('reminders');
+      const old = {
+        state: 'SCHEDULED',
+        status: 'PENDING',
+        roundLabel: { $type: 'string' },
+      };
+      // back to the state before 0018: the narrow index, and a SENDING row beside a SCHEDULED twin
+      await reminders.dropIndex(NAME);
+      await reminders.createIndexes([{ ...UNIQUE_REMINDER_INDEX, partialFilterExpression: old }]);
+      const same = {
+        userId: new Types.ObjectId(),
+        auctionCode: 'A8',
+        roundLabel: '1º Leilão',
+        leadMinutes: 5,
+        status: 'PENDING',
+      };
+      await reminders.insertMany([
+        { ...same, state: 'SENDING' },
+        { ...same, state: 'SCHEDULED' },
+      ]);
+
+      await expect(replaceUniqueIndex(db)).rejects.toThrow();
+
+      expect(await filterOf(NAME)).toEqual(old);
+      expect(await names()).not.toContain(`${NAME}_0018`);
+
+      // the conflict resolved, the swap goes through
+      await reminders.deleteMany({ auctionCode: 'A8' });
+      await expect(replaceUniqueIndex(db)).resolves.toBe(true);
+      expect(await filterOf(NAME)).toEqual(UNIQUE_REMINDER_INDEX.partialFilterExpression);
+      expect(await names()).not.toContain(`${NAME}_0018`);
+    });
   });
 });

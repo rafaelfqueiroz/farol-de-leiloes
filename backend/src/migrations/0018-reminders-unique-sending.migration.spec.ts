@@ -10,6 +10,7 @@ import {
   removeDuplicateReasons,
   replaceUniqueIndex,
   resolveConflicts,
+  temporaryIndex,
   UNIQUE_REMINDER_INDEX,
 } from './0018-reminders-unique-sending.migration.js';
 
@@ -55,6 +56,7 @@ function fakeDb(options: {
   groups?: unknown[];
   modified?: number;
   indexes?: Array<Record<string, unknown>>;
+  buildFails?: unknown;
 }) {
   const updateMany = vi.fn().mockResolvedValue({ modifiedCount: 3 });
   const updateOne = vi.fn().mockResolvedValue({ modifiedCount: options.modified ?? 1 });
@@ -66,6 +68,7 @@ function fakeDb(options: {
   const indexes = vi.fn().mockResolvedValue(options.indexes ?? []);
   const dropIndex = vi.fn().mockResolvedValue(undefined);
   const createIndexes = vi.fn().mockResolvedValue(['made']);
+  if (options.buildFails) createIndexes.mockRejectedValueOnce(options.buildFails);
   const collection = vi
     .fn()
     .mockReturnValue({ updateMany, updateOne, aggregate, indexes, dropIndex, createIndexes });
@@ -158,18 +161,56 @@ describe('replaceUniqueIndex', () => {
     });
   });
 
-  it('drops the old index by name, then creates the new one', async () => {
+  const TEMPORARY = `${UNIQUE_REMINDER_INDEX.name}_0018`;
+
+  it('builds the new index under a temporary name first, then swaps: drop old, create, drop temporary (AR-15)', async () => {
     const { db, dropIndex, createIndexes } = fakeDb({ indexes: [{ name: '_id_' }, old] });
     await expect(replaceUniqueIndex(db)).resolves.toBe(true);
-    expect(dropIndex).toHaveBeenCalledWith(UNIQUE_REMINDER_INDEX.name);
-    expect(createIndexes).toHaveBeenCalledWith([UNIQUE_REMINDER_INDEX]);
+    expect(
+      createIndexes.mock.calls.map((call) => (call[0] as Array<{ name: string }>)[0]?.name),
+    ).toEqual([TEMPORARY, UNIQUE_REMINDER_INDEX.name]);
+    // the same rows, spelled differently: the server refuses equal keys and options under two names
+    expect(createIndexes.mock.calls[0]?.[0]).toEqual([temporaryIndex()]);
+    expect(temporaryIndex()).toMatchObject({
+      name: TEMPORARY,
+      unique: true,
+      partialFilterExpression: {
+        state: { $in: ['SCHEDULED', 'SENDING'] },
+        status: 'PENDING',
+        roundLabel: { $gt: '' },
+      },
+    });
+    expect(dropIndex.mock.calls.map((call) => call[0])).toEqual([
+      UNIQUE_REMINDER_INDEX.name,
+      TEMPORARY,
+    ]);
+    const order = [
+      ...createIndexes.mock.invocationCallOrder.slice(0, 1),
+      dropIndex.mock.invocationCallOrder[0],
+      ...createIndexes.mock.invocationCallOrder.slice(1),
+      dropIndex.mock.invocationCallOrder[1],
+    ];
+    expect(order).toEqual([...order].sort((x, y) => (x ?? 0) - (y ?? 0)));
   });
 
-  it('creates it when there is none, without dropping', async () => {
+  it('AR-15: a build that fails (a conflict remains) leaves the old index in place', async () => {
+    const failure = Object.assign(new Error('E11000'), { code: 11000 });
+    const { db, dropIndex } = fakeDb({ indexes: [old], buildFails: failure });
+    await expect(replaceUniqueIndex(db)).rejects.toThrow();
+    expect(dropIndex).not.toHaveBeenCalledWith(UNIQUE_REMINDER_INDEX.name);
+  });
+
+  it('creates it when there is none, without dropping the schema name', async () => {
     const { db, dropIndex, createIndexes } = fakeDb({ indexes: [] });
     await expect(replaceUniqueIndex(db)).resolves.toBe(true);
-    expect(dropIndex).not.toHaveBeenCalled();
-    expect(createIndexes).toHaveBeenCalledOnce();
+    expect(dropIndex).not.toHaveBeenCalledWith(UNIQUE_REMINDER_INDEX.name);
+    expect(createIndexes).toHaveBeenCalledTimes(2);
+  });
+
+  it('a temporary index left by a run that died is dropped first', async () => {
+    const { db, dropIndex } = fakeDb({ indexes: [old, { name: TEMPORARY }] });
+    await expect(replaceUniqueIndex(db)).resolves.toBe(true);
+    expect(dropIndex.mock.calls[0]?.[0]).toBe(TEMPORARY);
   });
 
   it('leaves an index that already has the new filter alone (idempotent)', async () => {
@@ -180,6 +221,17 @@ describe('replaceUniqueIndex', () => {
     const { db, dropIndex, createIndexes } = fakeDb({ indexes: [current] });
     await expect(replaceUniqueIndex(db)).resolves.toBe(false);
     expect(dropIndex).not.toHaveBeenCalled();
+    expect(createIndexes).not.toHaveBeenCalled();
+  });
+
+  it('an index that is done but a temporary one left over: only the temporary is dropped', async () => {
+    const current = {
+      name: UNIQUE_REMINDER_INDEX.name,
+      partialFilterExpression: UNIQUE_REMINDER_INDEX.partialFilterExpression,
+    };
+    const { db, dropIndex, createIndexes } = fakeDb({ indexes: [current, { name: TEMPORARY }] });
+    await expect(replaceUniqueIndex(db)).resolves.toBe(false);
+    expect(dropIndex.mock.calls).toEqual([[TEMPORARY]]);
     expect(createIndexes).not.toHaveBeenCalled();
   });
 });
@@ -193,6 +245,6 @@ describe('remindersUniqueSending', () => {
 
     expect(updateMany).toHaveBeenCalledOnce();
     expect(aggregate).toHaveBeenCalledOnce();
-    expect(createIndexes).toHaveBeenCalledOnce();
+    expect(createIndexes).toHaveBeenCalledTimes(2); // the temporary, then the index itself
   });
 });
