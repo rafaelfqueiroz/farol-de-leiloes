@@ -253,7 +253,8 @@ describe('remindersUniqueSending', () => {
 
     await remindersUniqueSending.up(db);
 
-    const last = createIndexes.mock.invocationCallOrder.at(-1) ?? 0;
+    const calls = createIndexes.mock.invocationCallOrder;
+    const last = calls[calls.length - 1] ?? 0;
     expect(aggregate.mock.invocationCallOrder[0]).toBeLessThan(
       createIndexes.mock.invocationCallOrder[0] ?? 0,
     );
