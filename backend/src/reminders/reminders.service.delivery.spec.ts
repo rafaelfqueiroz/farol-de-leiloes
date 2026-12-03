@@ -159,26 +159,19 @@ describe('RemindersService.settleClaim (AR-28: a state is always written with it
     expect(deferred.delta).toBe(-1);
   });
 
-  it('AR-15: a release that meets the unique index (E11000) settles the reminder CANCELLED as DUPLICATE, the attempt given back', async () => {
+  it('AR-15: a release that meets the unique index (E11000) is raised as it is, and nothing else is written', async () => {
     const repository = aRepository();
-    repository.settleClaimAcrossAccounts.mockRejectedValueOnce(
-      Object.assign(new Error('E11000'), { code: 11000 }),
-    );
+    const duplicate = Object.assign(new Error('E11000'), { code: 11000 });
+    repository.settleClaimAcrossAccounts.mockRejectedValueOnce(duplicate);
 
-    const applied = await aService(repository).service.settleClaim(reminder() as never, {
-      kind: 'RELEASE',
-      afterSend: false,
-    });
+    await expect(
+      aService(repository).service.settleClaim(reminder() as never, {
+        kind: 'RELEASE',
+        afterSend: false,
+      }),
+    ).rejects.toBe(duplicate);
 
-    expect(applied).toBe(true);
-    expect(repository.settleClaimAcrossAccounts.mock.calls[1]?.slice(2)).toEqual([
-      {
-        state: ReminderState.CANCELLED,
-        status: ReminderStatus.CANCELLED,
-        cancelReason: ReminderCancelReason.DUPLICATE,
-      },
-      -1,
-    ]);
+    expect(repository.settleClaimAcrossAccounts).toHaveBeenCalledOnce();
   });
 
   it('any other write error, or a duplicate on another outcome, is raised as it is', async () => {

@@ -1,0 +1,198 @@
+// SPEC-007 (#7) BR-007-16, DL-007-10, AR-15, AR-29: 0018-reminders-unique-sending. The plan is pure
+// and tested over tables (TS-04); the driver calls against a recording fake. Equality of the index
+// with the schema is reminders/schemas/reminders-indexes.spec.ts; the run against MongoDB is
+// test/integration/reminders-unique-sending-migration.spec.ts.
+import { describe, expect, it, vi } from 'vitest';
+import type { mongo } from 'mongoose';
+import {
+  planConflictGroup,
+  remindersUniqueSending,
+  removeDuplicateReasons,
+  replaceUniqueIndex,
+  resolveConflicts,
+  UNIQUE_REMINDER_INDEX,
+} from './0018-reminders-unique-sending.migration.js';
+
+const at = (iso: string) => new Date(iso);
+const member = (id: string, state: string, createdAt?: Date) => ({ _id: id, state, createdAt });
+
+describe('planConflictGroup', () => {
+  it('keeps the oldest SCHEDULED one and demotes the others', () => {
+    const losers = planConflictGroup([
+      member('b', 'SCHEDULED', at('2027-01-02T00:00:00Z')),
+      member('a', 'SCHEDULED', at('2027-01-01T00:00:00Z')),
+      member('c', 'SCHEDULED', at('2027-01-03T00:00:00Z')),
+    ]);
+    expect(losers.map((m) => m._id)).toEqual(['b', 'c']);
+  });
+
+  it('prefers the SENDING one even when it is the newest', () => {
+    const losers = planConflictGroup([
+      member('a', 'SCHEDULED', at('2027-01-01T00:00:00Z')),
+      member('b', 'SENDING', at('2027-01-02T00:00:00Z')),
+    ]);
+    expect(losers.map((m) => m._id)).toEqual(['a']);
+  });
+
+  it('breaks a tie of time by _id, and a missing time counts as the oldest', () => {
+    const same = at('2027-01-01T00:00:00Z');
+    expect(
+      planConflictGroup([member('b', 'SCHEDULED', same), member('a', 'SCHEDULED', same)]),
+    ).toEqual([member('b', 'SCHEDULED', same)]);
+    expect(
+      planConflictGroup([member('a', 'SCHEDULED', same), member('z', 'SCHEDULED')]).map(
+        (m) => m._id,
+      ),
+    ).toEqual(['a']);
+  });
+
+  it('a group of one demotes nothing', () => {
+    expect(planConflictGroup([member('a', 'SCHEDULED')])).toEqual([]);
+  });
+});
+
+function fakeDb(options: {
+  groups?: unknown[];
+  modified?: number;
+  indexes?: Array<Record<string, unknown>>;
+}) {
+  const updateMany = vi.fn().mockResolvedValue({ modifiedCount: 3 });
+  const updateOne = vi.fn().mockResolvedValue({ modifiedCount: options.modified ?? 1 });
+  const aggregate = vi.fn().mockReturnValue({
+    async *[Symbol.asyncIterator]() {
+      for (const group of options.groups ?? []) yield group;
+    },
+  });
+  const indexes = vi.fn().mockResolvedValue(options.indexes ?? []);
+  const dropIndex = vi.fn().mockResolvedValue(undefined);
+  const createIndexes = vi.fn().mockResolvedValue(['made']);
+  const collection = vi
+    .fn()
+    .mockReturnValue({ updateMany, updateOne, aggregate, indexes, dropIndex, createIndexes });
+  return {
+    db: { collection } as unknown as mongo.Db,
+    updateMany,
+    updateOne,
+    aggregate,
+    dropIndex,
+    createIndexes,
+  };
+}
+
+describe('removeDuplicateReasons', () => {
+  it('unsets the reason on the rows that carry it and counts them', async () => {
+    const { db, updateMany } = fakeDb({});
+    await expect(removeDuplicateReasons(db)).resolves.toBe(3);
+    expect(updateMany).toHaveBeenCalledWith(
+      { cancelReason: 'DUPLICATE' },
+      { $unset: { cancelReason: '' } },
+    );
+  });
+});
+
+describe('resolveConflicts', () => {
+  const group = {
+    _id: { userId: 'u1', auctionCode: 'A1', roundLabel: '2º Leilão', leadMinutes: 1440 },
+    members: [
+      member('r1', 'SCHEDULED', at('2027-01-01T00:00:00Z')),
+      member('r2', 'SCHEDULED', at('2027-01-02T00:00:00Z')),
+    ],
+  };
+
+  it('looks only at what the new unique filter would hold, and finds groups of two or more', async () => {
+    const { db, aggregate } = fakeDb({});
+    await expect(resolveConflicts(db)).resolves.toEqual({ conflictGroups: 0, madeFixedTime: 0 });
+    const pipeline = aggregate.mock.calls[0]?.[0] as Array<Record<string, unknown>>;
+    expect(pipeline[0]).toEqual({
+      $match: {
+        state: { $in: ['SCHEDULED', 'SENDING'] },
+        status: 'PENDING',
+        roundLabel: { $type: 'string' },
+      },
+    });
+    expect(pipeline[2]).toEqual({ $match: { 'members.1': { $exists: true } } });
+  });
+
+  it('makes each loser fixed-time, keeping its send time, written only while it is what was read', async () => {
+    const { db, updateOne } = fakeDb({ groups: [group] });
+
+    await expect(resolveConflicts(db)).resolves.toEqual({ conflictGroups: 1, madeFixedTime: 1 });
+
+    expect(updateOne).toHaveBeenCalledOnce();
+    expect(updateOne).toHaveBeenCalledWith(
+      {
+        _id: 'r2',
+        state: 'SCHEDULED',
+        status: 'PENDING',
+        userId: 'u1',
+        auctionCode: 'A1',
+        roundLabel: '2º Leilão',
+        leadMinutes: 1440,
+      },
+      { $set: { roundLabel: null, dateAt: null, leadMinutes: null } },
+    );
+  });
+
+  it('does not count a write that changed nothing', async () => {
+    const { db } = fakeDb({ groups: [group], modified: 0 });
+    await expect(resolveConflicts(db)).resolves.toEqual({ conflictGroups: 1, madeFixedTime: 0 });
+  });
+});
+
+describe('replaceUniqueIndex', () => {
+  const old = {
+    name: UNIQUE_REMINDER_INDEX.name,
+    partialFilterExpression: {
+      state: 'SCHEDULED',
+      status: 'PENDING',
+      roundLabel: { $type: 'string' },
+    },
+  };
+
+  it('has the filter on SCHEDULED and SENDING, with the legacy status and a string round', () => {
+    expect(UNIQUE_REMINDER_INDEX.unique).toBe(true);
+    expect(UNIQUE_REMINDER_INDEX.partialFilterExpression).toEqual({
+      state: { $in: ['SCHEDULED', 'SENDING'] },
+      status: 'PENDING',
+      roundLabel: { $type: 'string' },
+    });
+  });
+
+  it('drops the old index by name, then creates the new one', async () => {
+    const { db, dropIndex, createIndexes } = fakeDb({ indexes: [{ name: '_id_' }, old] });
+    await expect(replaceUniqueIndex(db)).resolves.toBe(true);
+    expect(dropIndex).toHaveBeenCalledWith(UNIQUE_REMINDER_INDEX.name);
+    expect(createIndexes).toHaveBeenCalledWith([UNIQUE_REMINDER_INDEX]);
+  });
+
+  it('creates it when there is none, without dropping', async () => {
+    const { db, dropIndex, createIndexes } = fakeDb({ indexes: [] });
+    await expect(replaceUniqueIndex(db)).resolves.toBe(true);
+    expect(dropIndex).not.toHaveBeenCalled();
+    expect(createIndexes).toHaveBeenCalledOnce();
+  });
+
+  it('leaves an index that already has the new filter alone (idempotent)', async () => {
+    const current = {
+      name: UNIQUE_REMINDER_INDEX.name,
+      partialFilterExpression: UNIQUE_REMINDER_INDEX.partialFilterExpression,
+    };
+    const { db, dropIndex, createIndexes } = fakeDb({ indexes: [current] });
+    await expect(replaceUniqueIndex(db)).resolves.toBe(false);
+    expect(dropIndex).not.toHaveBeenCalled();
+    expect(createIndexes).not.toHaveBeenCalled();
+  });
+});
+
+describe('remindersUniqueSending', () => {
+  it('has the id its file name gives and runs the three steps', async () => {
+    const { db, updateMany, aggregate, createIndexes } = fakeDb({});
+
+    expect(remindersUniqueSending.id).toBe('0018-reminders-unique-sending');
+    await remindersUniqueSending.up(db);
+
+    expect(updateMany).toHaveBeenCalledOnce();
+    expect(aggregate).toHaveBeenCalledOnce();
+    expect(createIndexes).toHaveBeenCalledOnce();
+  });
+});

@@ -14,8 +14,6 @@ export enum ReminderState {
 export enum ReminderCancelReason {
   PROPERTY_UNAVAILABLE = 'PROPERTY_UNAVAILABLE',
   DATE_REMOVED = 'DATE_REMOVED',
-  /** An identical SCHEDULED reminder (same round and lead) already exists: this one is redundant. */
-  DUPLICATE = 'DUPLICATE',
 }
 
 /**

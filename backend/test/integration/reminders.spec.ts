@@ -5,7 +5,7 @@
 // reminder by e-mail and writing the state and the legacy status together.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getModelToken } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
+import { Types, type Model } from 'mongoose';
 import request from 'supertest';
 import { AuctionsModule } from '../../src/auctions/auctions.module.js';
 import { AuctionEntity } from '../../src/auctions/schemas/auction.schema.js';
@@ -354,7 +354,7 @@ describe('reminders (integration)', () => {
 
       expect(created.body).toEqual({ code: 'REMINDER_DUPLICATE', context: {} });
       expect(edited.body).toEqual({ code: 'REMINDER_DUPLICATE', context: {} });
-      expect(await reminders.countDocuments({ userId: sending.userId })).toBe(2);
+      expect(await reminders.countDocuments({ userId: new Types.ObjectId(uma.id) })).toBe(2);
       expect(await read(uma, other._id)).toMatchObject({ leadMinutes: 60 });
     });
 
