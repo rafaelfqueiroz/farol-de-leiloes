@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { parseISO } from 'date-fns';
 import { ReminderChannel, ReminderState } from './schemas/reminder.schema.js';
 import type { AccessContext } from '../access/access-context.js';
@@ -6,18 +7,28 @@ import {
   RemindersRepository,
   STILL_SCHEDULED,
   type ReminderRecord,
+  type ReminderSettlement,
 } from './reminders.repository.js';
 import { NotificationLogsRepository } from './notification-logs.repository.js';
 import { AuctionsService } from '../auctions/auctions.service.js';
 import { CreateReminderDto } from './dto/create-reminder.dto.js';
 import { UpdateReminderDto } from './dto/update-reminder.dto.js';
-import { PopulatedReminder } from './interfaces/reminder.interface.js';
+import { PopulatedReminder, type ReminderAuction } from './interfaces/reminder.interface.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { Clock } from '../common/clock/clock.js';
 import { inBrasilia } from '../common/clock/brasilia-time.js';
 import { isDuplicateKey } from '../common/mongo/duplicate-key.js';
 import { type PageRequest, type Paginated, paginated } from '../common/pagination/paginated.js';
 import {
+  CLAIM_LEASE_MINUTES,
+  decideReminder,
+  decideUnconfirmed,
+  type PropertyFacts,
+  type ReminderDecision,
+  type ReminderFacts,
+} from './domain/reminder-delivery.js';
+import {
+  MINUTE_MS,
   planFixedTime,
   planLeadChange,
   planLegacyReminder,
@@ -25,7 +36,67 @@ import {
   type ReminderPlan,
   type ReminderRefusal,
 } from './domain/reminder-schedule.js';
-import { legacyStatusOf, stateOfStored } from './domain/reminder-state.js';
+import {
+  legacyStatusOf,
+  type ReminderCancelReason,
+  stateOfStored,
+} from './domain/reminder-state.js';
+
+/** How a delivery ends its claim (#157, BR-008-32); `move`: the date it found moved (BR-007-18). */
+export type ClaimOutcome =
+  | { kind: 'SENT'; move?: { dateAt: Date; sendAt: Date } }
+  | { kind: 'CANCELLED'; reason: ReminderCancelReason | null }
+  /** `afterSend`: the attempt was a real send that failed (it counts toward the cap). */
+  | { kind: 'FAILED'; afterSend: boolean }
+  | {
+      kind: 'RELEASE';
+      afterSend: boolean;
+      nextAttemptAt?: Date;
+      move?: { dateAt: Date; sendAt: Date };
+    };
+
+export interface SyncCounts {
+  moved: number;
+  cancelled: number;
+  failed: number;
+}
+
+/** AR-28: a state with the legacy status the previous release reads, always written together. */
+function ended(state: ReminderState): {
+  state: ReminderState;
+  status: ReturnType<typeof legacyStatusOf>;
+} {
+  return { state, status: legacyStatusOf(state) };
+}
+
+/** What the delivery decisions read of a reminder: a record, or one populated with its auction. */
+type ReminderTimes = Pick<
+  ReminderRecord,
+  'roundLabel' | 'dateAt' | 'leadMinutes' | 'sendAt' | 'scheduledAt'
+>;
+
+function factsOf(reminder: ReminderTimes): ReminderFacts {
+  return {
+    roundLabel: reminder.roundLabel,
+    dateAt: reminder.dateAt,
+    leadMinutes: reminder.leadMinutes,
+    // AR-28: the legacy time wins (the previous release moves only `scheduledAt`, and a row it wrote has no sendAt).
+    sendAt: reminder.scheduledAt,
+  };
+}
+
+function propertyFactsOf(
+  auction: {
+    available?: boolean;
+    rounds?: readonly { label: string; date: Date | null }[] | null;
+  } | null,
+): PropertyFacts {
+  if (auction === null) return null;
+  return {
+    available: auction.available ?? true, // the stored record may predate the flag
+    rounds: (auction.rounds ?? []).map((round) => ({ label: round.label, date: round.date })),
+  };
+}
 
 // SPEC-002 BR-002-02: a reminder belongs to its account alone. Request paths take the request's
 // AccessContext and reach reminders only through the account-scoped repository (AR-08, AR-12); the
@@ -292,17 +363,149 @@ export class RemindersService {
     return reminder;
   }
 
-  /** Scheduler (AR-12, BR-002-29): every account's pending reminders due now. */
+  /** Scheduler (AR-12, BR-002-29): every account's reminders due now and not held by a live claim. */
   async getDueReminders(limit: number = 100): Promise<PopulatedReminder[]> {
     return this.reminders.findDueAcrossAccounts(this.clock.now(), limit);
   }
 
   /**
-   * Scheduler (AR-12, BR-009-17): the reminder as it is now, if it is still pending and due; null when
-   * it is not. Read right before sending: the due batch may be minutes old by a reminder's turn.
+   * Scheduler (AR-12, #157): claims one due reminder before anything is sent (SENDING, a lease of
+   * `CLAIM_LEASE_MINUTES`, one attempt more). Null when it is not due any more or another sender
+   * holds it: of two overlapping runs, exactly one gets it. The reminder is returned as it is NOW,
+   * with its auction, so the checks that follow read current data (TS-18).
    */
-  findStillDue(reminderId: string): Promise<PopulatedReminder | null> {
-    return this.reminders.findStillDueAcrossAccounts(reminderId, this.clock.now());
+  claimDue(reminderId: string): Promise<PopulatedReminder | null> {
+    const now = this.clock.now();
+    return this.reminders.claimDueAcrossAccounts(reminderId, now, {
+      token: randomUUID(),
+      leaseUntil: new Date(now.getTime() + CLAIM_LEASE_MINUTES * MINUTE_MS),
+    });
+  }
+
+  /** BR-007-18, BR-007-19: what becomes of a reminder, read against its property as it is now. */
+  decide(reminder: ReminderTimes, auction: ReminderAuction | null): ReminderDecision {
+    return decideReminder({
+      reminder: factsOf(reminder),
+      property: propertyFactsOf(auction),
+      now: this.clock.now(),
+    });
+  }
+
+  /** BR-001-04: the owner's address is unconfirmed: defer the reminder, or fail it past its date. */
+  decideUnconfirmed(
+    reminder: ReminderTimes,
+    movedDateAt?: Date,
+  ): ReturnType<typeof decideUnconfirmed> {
+    return decideUnconfirmed({
+      reminder: { ...factsOf(reminder), ...(movedDateAt ? { dateAt: movedDateAt } : {}) },
+      now: this.clock.now(),
+    });
+  }
+
+  /**
+   * Scheduler (AR-12, #157): ends the claim the reminder was read with, in ONE write conditional on
+   * still holding it (a claim that expired and was taken over writes nothing). Answers whether it
+   * was applied. The state is always written with its legacy status (AR-28).
+   */
+  settleClaim(
+    reminder: Pick<ReminderRecord, '_id' | 'claimToken'>,
+    outcome: ClaimOutcome,
+  ): Promise<boolean> {
+    const now = this.clock.now();
+    const move =
+      'move' in outcome && outcome.move
+        ? {
+            dateAt: outcome.move.dateAt,
+            sendAt: outcome.move.sendAt,
+            scheduledAt: outcome.move.sendAt, // LEGACY (AR-28): equal to sendAt
+          }
+        : {};
+    let changes: ReminderSettlement;
+    let attemptCounts = true;
+    switch (outcome.kind) {
+      case 'SENT':
+        changes = { ...ended(ReminderState.SENT), sentAt: now, ...move };
+        break;
+      case 'CANCELLED':
+        changes = { ...ended(ReminderState.CANCELLED), cancelReason: outcome.reason };
+        attemptCounts = false; // nothing was sent
+        break;
+      case 'FAILED':
+        changes = ended(ReminderState.FAILED);
+        attemptCounts = outcome.afterSend;
+        break;
+      case 'RELEASE':
+        changes = {
+          ...ended(ReminderState.SCHEDULED),
+          ...move,
+          ...(outcome.nextAttemptAt ? { nextAttemptAt: outcome.nextAttemptAt } : {}),
+        };
+        attemptCounts = outcome.afterSend;
+        break;
+    }
+    return this.reminders.settleClaimAcrossAccounts(
+      reminder._id.toString(),
+      reminder.claimToken ?? '',
+      changes,
+      attemptCounts ? 0 : -1,
+    );
+  }
+
+  /**
+   * BR-007-18, BR-007-19 (the daily date sync): the SCHEDULED reminders of one property follow its
+   * dates. A moved round re-times them with the same lead; a vanished round or property cancels them
+   * with the reason; a date long past fails them. A reminder whose new send time is already past but
+   * whose date is ahead is simply due: the next delivery run sends it. One conditional write per
+   * reminder, on the date that was read, so a delivery or an edit in between wins, and a second run
+   * finds nothing to do (idempotent). Counts only, never what the reminders say (SC-15).
+   */
+  async syncPropertyDates(code: string): Promise<SyncCounts> {
+    const found = await this.auctionsService.findForReminder(code);
+    const property = propertyFactsOf(found?.auction ?? null);
+    const counts: SyncCounts = { moved: 0, cancelled: 0, failed: 0 };
+    let after: string | null = null;
+    for (;;) {
+      const page = await this.reminders.findScheduledOfPropertyAcrossAccounts(code, after, 200);
+      for (const reminder of page) {
+        const decision = decideReminder({
+          reminder: factsOf(reminder),
+          property,
+          now: this.clock.now(),
+        });
+        let changes: ReminderSettlement | null = null;
+        let kind: keyof SyncCounts | null = null;
+        if (decision.action === 'MOVE') {
+          changes = {
+            dateAt: decision.dateAt,
+            sendAt: decision.sendAt,
+            scheduledAt: decision.sendAt,
+          };
+          kind = 'moved';
+        } else if (decision.action === 'CANCEL') {
+          changes = { ...ended(ReminderState.CANCELLED), cancelReason: decision.reason };
+          kind = 'cancelled';
+        } else if (decision.action === 'FAIL') {
+          changes = ended(ReminderState.FAILED);
+          kind = 'failed';
+        }
+        if (changes && kind) {
+          const applied = await this.reminders.updateScheduledAcrossAccounts(
+            reminder._id.toString(),
+            reminder.dateAt ?? null,
+            changes,
+          );
+          if (applied) counts[kind] += 1;
+        }
+      }
+      const last = page[page.length - 1];
+      if (page.length < 200 || !last) return counts;
+      after = last._id.toString();
+    }
+  }
+
+  /** BR-007-18: the properties of these codes that have a SCHEDULED reminder (the sync skips the rest). */
+  codesWithScheduledReminders(codes: readonly string[]): Promise<string[]> {
+    return this.reminders.codesWithScheduledReminders(codes);
   }
 
   /**
@@ -319,16 +522,6 @@ export class RemindersService {
    */
   cancelDueOfAccount(userId: string): Promise<number> {
     return this.reminders.cancelDueOfAccountByJob(userId, this.clock.now());
-  }
-
-  /** Scheduler (AR-12): the reminder's account is not active; it will never be sent. */
-  async markAsCancelled(reminderId: string): Promise<void> {
-    await this.reminders.markCancelledAcrossAccounts(reminderId);
-  }
-
-  /** Scheduler (AR-12): the reminder it just delivered is sent. */
-  async markAsSent(reminderId: string): Promise<void> {
-    await this.reminders.markSentAcrossAccounts(reminderId, this.clock.now());
   }
 
   /** Scheduler (AR-12, BR-002-29): the attempt is logged for the reminder's own account. */

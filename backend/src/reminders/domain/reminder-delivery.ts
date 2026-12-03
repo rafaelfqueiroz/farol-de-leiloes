@@ -85,10 +85,12 @@ export function decideReminder(input: {
   if (current.getTime() + DATE_GRACE_MINUTES * MINUTE_MS <= now.getTime()) {
     return { action: 'FAIL', code: 'DATE_PASSED' };
   }
+  if (reminder.dateAt?.getTime() === current.getTime()) {
+    // The date is the stored one: the stored send time stands (the previous release may have moved it, AR-28).
+    return { action: 'KEEP', due: reminder.sendAt.getTime() <= now.getTime() };
+  }
   const sendAt = sendAtOf(current, reminder.leadMinutes as number);
-  const due = sendAt.getTime() <= now.getTime();
-  if (reminder.dateAt?.getTime() === current.getTime()) return { action: 'KEEP', due };
-  return { action: 'MOVE', dateAt: current, sendAt, due };
+  return { action: 'MOVE', dateAt: current, sendAt, due: sendAt.getTime() <= now.getTime() };
 }
 
 /**

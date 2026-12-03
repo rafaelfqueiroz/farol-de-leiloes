@@ -45,7 +45,26 @@ export interface ReminderRecord {
   cancelReason?: ReminderCancelReason | null;
   sentAt?: Date | null;
   attempts?: number;
+  // #157: the delivery's claim; absent on a row no delivery has touched.
+  leaseUntil?: Date | null;
+  claimToken?: string | null;
+  nextAttemptAt?: Date | null;
 }
+
+/** What a settled claim, or a date sync, writes (the state always with its legacy status, AR-28). */
+export type ReminderSettlement = Partial<
+  Pick<
+    ReminderRecord,
+    | 'state'
+    | 'status'
+    | 'sentAt'
+    | 'cancelReason'
+    | 'dateAt'
+    | 'sendAt'
+    | 'scheduledAt'
+    | 'nextAttemptAt'
+  >
+>;
 
 /**
  * The condition of "still scheduled" on a write (BR-007-20): the legacy status is PENDING (which
@@ -136,13 +155,15 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
   }
 
   /**
-   * AR-12 / BR-002-29: CROSS-ACCOUNT, for the reminders scheduler only: pending reminders of every
-   * account due at `now`, each delivered to its own account.
+   * AR-12 / BR-002-29: CROSS-ACCOUNT, for the reminders scheduler only: the reminders due at `now`,
+   * each delivered to its own account. Due is the legacy `status: PENDING` and `scheduledAt <= now`
+   * (AR-28: until the contract reconcile the due query stays on the fields the previous release
+   * writes), not deferred (`nextAttemptAt`), and not held by a live claim.
    */
   findDueAcrossAccounts(now: Date, limit: number): Promise<PopulatedReminder[]> {
     return (
       this.reminders
-        .find({ status: ReminderStatus.PENDING, scheduledAt: serverOperators({ $lte: now }) })
+        .find(this.dueFilter(now))
         // Oldest due first (the index on scheduledAt serves it): a backlog is worked off in order and
         // no reminder waits behind newer ones.
         .sort({ scheduledAt: 1, _id: 1 })
@@ -150,6 +171,138 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
         .limit(limit)
         .exec()
     );
+  }
+
+  private dueFilter(now: Date) {
+    return {
+      status: ReminderStatus.PENDING,
+      scheduledAt: serverOperators({ $lte: now }),
+      $and: [
+        // Absent, null or past: a deferred reminder (unconfirmed owner) waits for its time.
+        { nextAttemptAt: serverOperators({ $not: { $gt: now } }) },
+        // Free, or held by a claim whose lease ran out (a sender that died, #157).
+        {
+          $or: [
+            { state: serverOperators({ $ne: ReminderState.SENDING }) },
+            { leaseUntil: serverOperators({ $lte: now }) },
+          ],
+        },
+      ],
+    };
+  }
+
+  /**
+   * AR-12 / #157: CROSS-ACCOUNT, for the reminders scheduler only. Claims one due reminder in ONE
+   * conditional write (still due and not held by a live claim): SENDING, a lease, this token and
+   * one more attempt. Answers the reminder as claimed, with its auction as it is NOW, or null when
+   * it is not due any more or another sender holds it. Of two runs at once, one gets it.
+   */
+  claimDueAcrossAccounts(
+    reminderId: string,
+    now: Date,
+    claim: { token: string; leaseUntil: Date },
+  ): Promise<PopulatedReminder | null> {
+    return this.reminders
+      .findOneAndUpdate(
+        { ...this.dueFilter(now), _id: { $eq: reminderId } },
+        {
+          $set: {
+            state: ReminderState.SENDING,
+            leaseUntil: claim.leaseUntil,
+            claimToken: claim.token,
+            nextAttemptAt: null,
+          },
+          $inc: { attempts: 1 },
+        },
+        { returnDocument: 'after' },
+      )
+      .populate<{ auction: ReminderAuction }>('auction')
+      .exec();
+  }
+
+  /**
+   * AR-12 / #157: CROSS-ACCOUNT, for the reminders scheduler only. Ends a claim: applies `changes`
+   * and frees the claim, only while this token still holds it (a claim that expired and was taken
+   * over writes nothing). `attemptsDelta` -1 gives back the attempt a claim counted when nothing was
+   * sent. Answers whether it was applied.
+   */
+  async settleClaimAcrossAccounts(
+    reminderId: string,
+    token: string,
+    changes: ReminderSettlement,
+    attemptsDelta: 0 | -1 = 0,
+  ): Promise<boolean> {
+    const result = await this.reminders
+      .updateOne(
+        {
+          _id: { $eq: reminderId },
+          state: ReminderState.SENDING,
+          // AR-28: the previous release cancels by the legacy status alone; its word stands.
+          status: ReminderStatus.PENDING,
+          claimToken: { $eq: token },
+        },
+        {
+          $set: { ...changes, claimToken: null, leaseUntil: null },
+          ...(attemptsDelta === 0 ? {} : { $inc: { attempts: attemptsDelta } }),
+        },
+      )
+      .exec();
+    return result.modifiedCount === 1;
+  }
+
+  /**
+   * AR-12 / BR-007-18: CROSS-ACCOUNT, for the date sync only: of these property numbers, those that
+   * have a SCHEDULED reminder.
+   */
+  async codesWithScheduledReminders(codes: readonly string[]): Promise<string[]> {
+    return (await this.reminders
+      .distinct('auctionCode', {
+        auctionCode: serverOperators({ $in: [...codes] }),
+        state: ReminderState.SCHEDULED,
+        status: ReminderStatus.PENDING,
+      })
+      .exec()) as string[];
+  }
+
+  /** AR-12 / BR-007-18: CROSS-ACCOUNT, for the date sync only: a page of one property's SCHEDULED reminders. */
+  findScheduledOfPropertyAcrossAccounts(
+    code: string,
+    afterId: string | null,
+    limit: number,
+  ): Promise<ReminderRecord[]> {
+    return this.findAcrossAccountsForJob(
+      {
+        auctionCode: { $eq: code },
+        state: { $eq: ReminderState.SCHEDULED },
+        status: { $eq: ReminderStatus.PENDING },
+        ...(afterId === null ? {} : { _id: serverOperators({ $gt: afterId }) }),
+      },
+      { sort: { _id: 1 }, limit },
+    );
+  }
+
+  /**
+   * AR-12 / BR-007-18: CROSS-ACCOUNT, for the date sync only: applies `changes` to a reminder that is
+   * still SCHEDULED and still for the date that was read (a delivery or an edit in between wins).
+   * Answers whether it was applied.
+   */
+  async updateScheduledAcrossAccounts(
+    reminderId: string,
+    expectedDateAt: Date | null,
+    changes: ReminderSettlement,
+  ): Promise<boolean> {
+    const result = await this.reminders
+      .updateOne(
+        {
+          _id: { $eq: reminderId },
+          state: ReminderState.SCHEDULED,
+          status: ReminderStatus.PENDING,
+          dateAt: { $eq: expectedDateAt },
+        },
+        { $set: changes },
+      )
+      .exec();
+    return result.modifiedCount === 1;
   }
 
   /**
@@ -178,41 +331,6 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
         scheduledAt: serverOperators({ $lte: now }),
       },
       endedAs(ReminderState.CANCELLED),
-    );
-  }
-
-  /** AR-12 / SPEC-010: the scheduler found the reminder's account not active: it will never be sent. */
-  async markCancelledAcrossAccounts(reminderId: string): Promise<void> {
-    await this.updateAcrossAccountsForJob(
-      { _id: { $eq: reminderId }, status: { $eq: ReminderStatus.PENDING } },
-      endedAs(ReminderState.CANCELLED),
-    );
-  }
-
-  /**
-   * AR-12 / BR-009-17: CROSS-ACCOUNT, for the reminders scheduler only: the reminder as it is NOW, with
-   * its auction, if it is still pending and due; null when it was cancelled, sent, deleted or moved to
-   * a later time since the due batch was read. The scheduler reads it again right before sending.
-   */
-  findStillDueAcrossAccounts(reminderId: string, now: Date): Promise<PopulatedReminder | null> {
-    return this.reminders
-      .findOne({
-        _id: { $eq: reminderId },
-        status: ReminderStatus.PENDING,
-        scheduledAt: serverOperators({ $lte: now }),
-      })
-      .populate<{ auction: ReminderAuction }>('auction')
-      .exec();
-  }
-
-  /**
-   * AR-12: CROSS-ACCOUNT, for the reminders scheduler only: one reminder, by its id, is sent. Only
-   * while it is still pending, so one cancelled while it was being sent stays cancelled.
-   */
-  async markSentAcrossAccounts(reminderId: string, sentAt: Date): Promise<void> {
-    await this.updateAcrossAccountsForJob(
-      { _id: { $eq: reminderId }, status: { $eq: ReminderStatus.PENDING } },
-      endedAs(ReminderState.SENT, sentAt),
     );
   }
 }

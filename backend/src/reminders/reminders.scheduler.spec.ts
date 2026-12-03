@@ -10,8 +10,10 @@ describe('RemindersScheduler.processReminder', () => {
   function build() {
     const remindersService = {
       logNotification: vi.fn(),
-      markAsSent: vi.fn(),
-      findStillDue: vi.fn(),
+      claimDue: vi.fn(),
+      decide: vi.fn().mockReturnValue({ action: 'KEEP', due: true }),
+      decideUnconfirmed: vi.fn(),
+      settleClaim: vi.fn().mockResolvedValue(true),
     };
     const usersService = {
       findByIdFull: vi.fn().mockResolvedValue({
@@ -27,7 +29,7 @@ describe('RemindersScheduler.processReminder', () => {
       usersService as unknown as SchedulerDeps[1],
       emailService as unknown as SchedulerDeps[2],
       {} as SchedulerDeps[3],
-      {} as SchedulerDeps[4],
+      { reminders: { enabled: true, maxAttempts: 3 } } as SchedulerDeps[4],
     );
     return { scheduler, remindersService, usersService, emailService };
   }
@@ -55,9 +57,9 @@ describe('RemindersScheduler.processReminder', () => {
       auction: null,
     } as unknown as PopulatedReminder;
 
-    remindersService.findStillDue.mockResolvedValue(reminder);
+    remindersService.claimDue.mockResolvedValue(reminder);
 
-    await scheduler['processReminder'](reminder);
+    await scheduler['processReminder']('reminder-1');
 
     expect(remindersService.logNotification.mock.calls[0]?.slice(4)).toEqual([false, 'TypeError']);
     expect(logger.loggedText()).toContain('TypeError');
@@ -66,13 +68,15 @@ describe('RemindersScheduler.processReminder', () => {
 
   it('logs an unexpected error by its class, not its message', async () => {
     const logger = spyOnLogger();
-    const { scheduler, usersService } = build();
+    const { scheduler, usersService, remindersService } = build();
     usersService.findByIdFull.mockRejectedValue(new TypeError('fulana.ficticia@example.test'));
-
-    await scheduler['processReminder']({
+    remindersService.claimDue.mockResolvedValue({
       _id: 'reminder-1',
       userId: 'user-1',
+      attempts: 1,
     } as unknown as PopulatedReminder);
+
+    await scheduler['processReminder']('reminder-1');
 
     expect(logger.loggedText()).toContain('TypeError');
     expectNoneLogged(logger.loggedText(), ['fulana.ficticia@example.test']);
