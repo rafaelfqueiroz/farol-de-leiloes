@@ -89,6 +89,7 @@ export class FakeEmailSender implements EmailPort {
   }
 
   async sendReminderEmail(...[email, payload]: Args<'sendReminderEmail'>): Promise<void> {
+    if (this.failFor.has(email)) throw new Error('mail server unreachable');
     this.reminderEmails.push({ email, payload });
   }
 
