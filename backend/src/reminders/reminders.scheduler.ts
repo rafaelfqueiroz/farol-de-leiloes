@@ -188,15 +188,9 @@ export class RemindersScheduler implements OnModuleInit {
     // SMS or WhatsApp row is delivered by e-mail too.
     const result = await this.sendEmailReminder(user, claimed, move?.dateAt);
 
-    await this.remindersService.logNotification(
-      id,
-      user._id.toString(),
-      ReminderChannel.EMAIL,
-      user.email,
-      result.success,
-      result.errorMessage,
-    );
-
+    // The outcome is settled FIRST and the attempt logged after, on its own: a notification log that
+    // cannot be written (BR-008-32) must never turn a send that happened into a failed attempt, which
+    // would be released and mailed again.
     if (result.success) {
       const settled = await this.settle(claimed, { kind: 'SENT', move });
       this.logger.log(
@@ -207,6 +201,27 @@ export class RemindersScheduler implements OnModuleInit {
     } else {
       this.logger.error(`Reminder ${id} failed: ${result.errorMessage}`);
       await this.settle(claimed, this.afterFailure(claimed, true));
+    }
+    await this.recordAttempt(id, user, result);
+  }
+
+  /** Logs the attempt in `notificationlogs`; a failure is logged by code only (SC-15) and never thrown. */
+  private async recordAttempt(
+    id: string,
+    user: { _id: unknown; email: string },
+    result: { success: boolean; errorMessage?: string },
+  ): Promise<void> {
+    try {
+      await this.remindersService.logNotification(
+        id,
+        String(user._id),
+        ReminderChannel.EMAIL,
+        user.email,
+        result.success,
+        result.errorMessage,
+      );
+    } catch (error) {
+      this.logger.error(`Reminder ${id} attempt not logged: ${jobErrorCode(error)}`);
     }
   }
 

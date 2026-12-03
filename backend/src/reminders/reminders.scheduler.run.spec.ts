@@ -289,6 +289,20 @@ describe('RemindersScheduler delivery', () => {
     expect(settled(remindersService)).toEqual([{ kind: 'SENT', move: undefined }]);
   });
 
+  it('BR-008-32, SC-15: a notification log that cannot be written after a successful send never turns it into a failed attempt', async () => {
+    const logger = spyOnLogger();
+    const { remindersService, deliver } = build();
+    remindersService.logNotification.mockRejectedValueOnce(
+      new TypeError('fulana.ficticia@example.test'),
+    );
+
+    await deliver(aReminder());
+
+    expect(settled(remindersService)).toEqual([{ kind: 'SENT', move: undefined }]);
+    expect(logger.loggedText()).toContain('TypeError');
+    expect(logger.loggedText()).not.toContain('fulana.ficticia@example.test');
+  });
+
   it('falls back to nulls and an empty code when the auction is gone', async () => {
     const { emailService, deliver } = build();
 
