@@ -9,10 +9,16 @@ const env = vi.hoisted(() => ({
   createReminder: vi.fn(),
   deleteReminder: vi.fn(),
   reminder: undefined as { _id: string; scheduledAt: string; channel: string } | undefined,
+  signedIn: true,
+  push: vi.fn(),
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: env.push }),
+  usePathname: () => '/auction/123',
+  useSearchParams: () => new URLSearchParams(),
+}));
 vi.mock('../contexts/AuthContext', () => ({
-  useAuth: () => ({ role: 'standard', isAuthenticated: true }),
+  useAuth: () => ({ role: 'standard', isAuthenticated: env.signedIn }),
 }));
 vi.mock('../contexts/RemindersContext', () => ({
   useReminders: () => ({
@@ -24,6 +30,8 @@ vi.mock('../contexts/RemindersContext', () => ({
 }));
 
 beforeEach(() => {
+  env.signedIn = true;
+  env.push.mockReset();
   env.reminder = undefined;
   env.createReminder.mockReset().mockResolvedValue({});
   env.deleteReminder.mockReset().mockResolvedValue(true);
@@ -134,7 +142,6 @@ describe('ReminderButton dates (AR-23, DS-26)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Criar Lembrete' }));
     expect(env.createReminder).toHaveBeenCalledWith({
       auctionId: '123',
-      channel: 'EMAIL',
       scheduledAt: '2027-01-01T00:30:00.000Z',
       description: undefined,
     });
@@ -169,11 +176,22 @@ describe('ReminderButton dates (AR-23, DS-26)', () => {
     );
   });
 
-  it('names the channel of an existing reminder with the catalogue wording', async () => {
+  // DL-007-05: delivery is by e-mail whatever channel a legacy row carries
+  it('says an existing reminder arrives by e-mail, even a legacy WhatsApp one', async () => {
     env.reminder = { _id: 'r1', scheduledAt: '2027-01-01T01:30:00Z', channel: 'WHATSAPP' };
     render(<ReminderButton auctionCode="123" auctionTitle="Imóvel de teste" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Gerenciar lembrete' }));
-    expect(screen.getByText(/Lembrete agendado para/)).toHaveTextContent(/via WhatsApp$/);
+    expect(screen.getByText(/Lembrete agendado para/)).toHaveTextContent(/por e-mail$/);
+    expect(screen.queryByText(/WhatsApp/)).not.toBeInTheDocument();
+  });
+
+  // DL-007-05, AR-51: no channel picker, no SMS/WhatsApp, no plan gate; the reminder comes by e-mail
+  it('offers no channel choice and says the reminder arrives by e-mail', async () => {
+    render(<ReminderButton auctionCode="123" auctionTitle="Imóvel de teste" />);
+    await openReminder();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByText(/SMS|WhatsApp|Canal de notificação|Standard\/Premium/)).toBeNull();
+    expect(screen.getByText('O lembrete chega por e-mail.')).toBeVisible();
   });
 
   it.each(['light', 'dark'] as const)(
@@ -187,4 +205,54 @@ describe('ReminderButton dates (AR-23, DS-26)', () => {
       expect(await axe(baseElement)).toHaveNoViolations();
     },
   );
+});
+
+// SPEC-005 BR-005-02, BR-005-03, BR-005-26: the property page's "Criar lembrete".
+describe('ReminderButton on the property page', { timeout: 30_000 }, () => {
+  it('is a labelled text button when asked to be, not only the bell', () => {
+    render(<ReminderButton variant="button" auctionCode="123" auctionTitle="Imóvel de teste" />);
+
+    expect(screen.getByRole('button', { name: 'Criar lembrete' })).toHaveTextContent(
+      'Criar lembrete',
+    );
+  });
+
+  it('reads "Gerenciar lembrete" once the property has one', () => {
+    env.reminder = { _id: 'r1', scheduledAt: '2027-01-01T01:30:00Z', channel: 'EMAIL' };
+    render(<ReminderButton variant="button" auctionCode="123" auctionTitle="Imóvel de teste" />);
+
+    expect(screen.getByRole('button', { name: 'Gerenciar lembrete' })).toHaveTextContent(
+      'Gerenciar lembrete',
+    );
+  });
+
+  it('opens a form with no date to start from when the property has none', async () => {
+    render(<ReminderButton variant="button" auctionCode="123" auctionTitle="Imóvel de teste" />);
+    await openReminder();
+
+    expect(screen.getByRole('dialog', { name: 'Criar Lembrete' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Criar Lembrete' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Selecione a data e hora do lembrete');
+    expect(env.createReminder).not.toHaveBeenCalled();
+  });
+
+  it('invites a visitor to sign in, with the account prompt, and saves nothing', async () => {
+    env.signedIn = false;
+    render(<ReminderButton variant="button" auctionCode="123" auctionTitle="Imóvel de teste" />);
+    await openReminder();
+
+    const prompt = await screen.findByRole('dialog', { name: 'Entre ou crie sua conta' });
+    expect(prompt).toHaveAccessibleDescription(/Para criar lembretes você precisa de uma conta/);
+    expect(screen.queryByRole('dialog', { name: 'Criar Lembrete' })).not.toBeInTheDocument();
+    expect(env.push).not.toHaveBeenCalled();
+    expect(env.createReminder).not.toHaveBeenCalled();
+  });
+
+  it.each(['light', 'dark'] as const)('passes axe as a text button (%s)', async (scheme) => {
+    const { container } = render(
+      <ReminderButton variant="button" auctionCode="123" auctionTitle="Imóvel de teste" />,
+      { scheme },
+    );
+    expect(await axe(container)).toHaveNoViolations();
+  });
 });

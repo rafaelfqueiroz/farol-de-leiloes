@@ -10,7 +10,8 @@ import NextLink from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useFavorites } from '@/app/contexts/FavoritesContext';
 import type { AuctionRecord } from '@/lib/auction';
-import { cardHeading, modalityOf } from '@/lib/auction-view';
+import { cardHeading, forSale, modalityOf } from '@/lib/auction-view';
+import ReminderButton from '../ReminderButton';
 import { useAuctionLabels } from './labels';
 import PageHeader from '../patterns/PageHeader';
 
@@ -24,7 +25,10 @@ export interface AuctionDetailHeaderProps {
  * line under it gives the code and the modalidade; the way back is a plain link to /search, with
  * no parameter read from the address (#130). The favourite is offered to a visitor too: the click
  * goes to the favourites context, which opens the account prompt and saves nothing (BR-005-02,
- * AR-51). "Simular viabilidade" and "Análise jurídica" are not here: they have no destination yet.
+ * AR-51). "Criar lembrete" is the reminder form of `ReminderButton` (the visitor's click opens the
+ * same prompt) and is offered only for a property for sale (owner decision i, BR-005-23); with no
+ * round date the form starts empty. "Simular viabilidade" and "Análise jurídica" are not here: they
+ * have no destination yet.
  */
 export default function AuctionDetailHeader({ auction }: AuctionDetailHeaderProps) {
   const t = useTranslations('auctionDetail');
@@ -63,19 +67,30 @@ export default function AuctionDetailHeader({ auction }: AuctionDetailHeaderProp
       }
       breadcrumbs={breadcrumbs}
       actions={
-        <IconButton
-          aria-label={favorite ? tCard('favorite.remove') : tCard('favorite.add')}
-          aria-pressed={favorite}
-          onClick={() => toggleFavorite(auction)}
-          sx={{
-            width: 44,
-            height: 44,
-            color: favorite ? 'error.main' : 'action.active',
-            '&:hover': { color: 'error.main', backgroundColor: 'action.hover' },
-          }}
-        >
-          {favorite ? <FavoriteIcon /> : <FavoriteBorderIcon />}
-        </IconButton>
+        <>
+          {/* owner decision i: a property off sale keeps the heart and loses the reminder */}
+          {forSale(auction) ? (
+            <ReminderButton
+              variant="button"
+              auctionCode={auction.code}
+              auctionTitle={heading}
+              auctionDate={auction.currentRound?.date ?? undefined}
+            />
+          ) : null}
+          <IconButton
+            aria-label={favorite ? tCard('favorite.remove') : tCard('favorite.add')}
+            aria-pressed={favorite}
+            onClick={() => toggleFavorite(auction)}
+            sx={{
+              width: 44,
+              height: 44,
+              color: favorite ? 'error.main' : 'action.active',
+              '&:hover': { color: 'error.main', backgroundColor: 'action.hover' },
+            }}
+          >
+            {favorite ? <FavoriteIcon /> : <FavoriteBorderIcon />}
+          </IconButton>
+        </>
       }
     />
   );

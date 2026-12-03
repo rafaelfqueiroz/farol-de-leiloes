@@ -13,6 +13,7 @@ import {
   propertyTitle,
   roundStatus,
   safeHttpUrl,
+  safeHttpsUrl,
   caixaListingUrl,
 } from './auction-view';
 
@@ -144,6 +145,24 @@ describe('safeHttpUrl', () => {
     [undefined, null],
   ])('%s -> %s', (input, expected) => {
     expect(safeHttpUrl(input)).toBe(expected);
+  });
+});
+
+describe('safeHttpsUrl', () => {
+  it.each([
+    ['https://example.com/doc.pdf?x=1', 'https://example.com/doc.pdf?x=1'],
+    ['https://example.com', 'https://example.com/'],
+    ['http://example.com/doc.pdf', null],
+    ['javascript:alert(1)', null],
+    ['https://example.com@evil.example/', null],
+    ['https://user:pw@example.com/doc.pdf', null],
+    ['data:text/html,<b>x</b>', null],
+    ['not a url', null],
+    ['', null],
+    [null, null],
+    [undefined, null],
+  ])('%s -> %s', (input, expected) => {
+    expect(safeHttpsUrl(input)).toBe(expected);
   });
 });
 

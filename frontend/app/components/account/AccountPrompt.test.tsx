@@ -46,6 +46,7 @@ describe('AccountPrompt', () => {
     ['property', /você volta para este imóvel/],
     ['matricula', /matrícula traz nomes de pessoas.*você volta para este imóvel/],
     ['favorite', /Para favoritar imóveis você precisa de uma conta/],
+    ['reminder', /Para criar lembretes você precisa de uma conta.*você volta para este imóvel/],
   ] as const)('words the %s context', async (context, text) => {
     render(<AccountPrompt open context={context} onClose={vi.fn()} />);
 

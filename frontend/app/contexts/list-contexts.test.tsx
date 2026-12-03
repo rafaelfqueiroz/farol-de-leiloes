@@ -149,7 +149,6 @@ describe('RemindersProvider', () => {
         onClick={() =>
           createReminder({
             auctionId: 'a',
-            channel: 'SMS',
             scheduledAt: '2026-11-14T13:00:00Z',
           }).catch(onError)
         }

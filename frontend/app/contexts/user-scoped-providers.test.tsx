@@ -229,7 +229,6 @@ describe('mutations across an account change', () => {
           onClick={() =>
             createReminder({
               auctionId: 'a',
-              channel: 'EMAIL',
               scheduledAt: '2026-11-14T13:00:00Z',
             })
           }

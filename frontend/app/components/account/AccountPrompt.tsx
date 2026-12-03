@@ -13,7 +13,7 @@ import { useTranslations } from 'next-intl';
 import { safeNextPath } from '@/lib/safe-redirect';
 
 /** What the visitor was about to do; the text says where they come back to (frames, SPEC-005). */
-export type AccountPromptContext = 'search' | 'property' | 'matricula' | 'favorite';
+export type AccountPromptContext = 'search' | 'property' | 'matricula' | 'favorite' | 'reminder';
 
 export interface AccountPromptProps {
   open: boolean;
