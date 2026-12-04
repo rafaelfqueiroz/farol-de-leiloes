@@ -53,7 +53,11 @@ describe('parsePublicEnv', () => {
   });
 
   it('rejects a value that is not a URL', () => {
-    expect(() => parsePublicEnv({ NEXT_PUBLIC_AUCTIONS_API_URL: 'not a url' })).toThrow();
+    // The operator reads this at boot: it names the key and says what is wrong with it.
+    expect(() => parsePublicEnv({ NEXT_PUBLIC_AUCTIONS_API_URL: 'not a url' })).toThrow(
+      /NEXT_PUBLIC_AUCTIONS_API_URL[\s\S]*Invalid URL|Invalid URL[\s\S]*NEXT_PUBLIC_AUCTIONS_API_URL/,
+    );
+    expect(() => parsePublicEnv({ NEXT_PUBLIC_SENTRY_DSN: 'nope' })).toThrow(/Invalid URL/);
   });
 });
 
@@ -75,7 +79,7 @@ describe('parseServerEnv', () => {
   });
 
   it('rejects a BACKEND_API_URL that is not a URL', () => {
-    expect(() => parseServerEnv({ BACKEND_API_URL: 'nope' })).toThrow();
+    expect(() => parseServerEnv({ BACKEND_API_URL: 'nope' })).toThrow(/Invalid URL/);
   });
 });
 

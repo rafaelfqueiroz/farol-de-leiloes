@@ -35,3 +35,15 @@ describe('SPEC-005 retired favourites address', () => {
     ]);
   });
 });
+
+// SPEC-003 BR-003-06/07 (#145): on the reference profile (4G, 170 ms round trip) each first-load
+// script is a request, and an HTTP/1.1 origin serves six at a time: about 26 small chunks per page
+// cost more round trips than their bytes. Fewer, larger chunks (14 on search) measured faster.
+describe('SPEC-003 first-load chunking', () => {
+  it('merges the client chunks of a page into a few larger ones', () => {
+    expect(config.experimental?.turbopackChunking).toEqual({
+      maxChunkCountPerGroup: 4,
+      minChunkSize: 150_000,
+    });
+  });
+});
