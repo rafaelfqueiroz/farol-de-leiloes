@@ -7,7 +7,7 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { ConfigService } from '@nestjs/config';
 import { getModelToken, MongooseModule } from '@nestjs/mongoose';
 import { Test, type TestingModule } from '@nestjs/testing';
-import { type Model, Types } from 'mongoose';
+import mongoose, { type Model, Types } from 'mongoose';
 import { AuctionsService } from '../../src/auctions/auctions.service.js';
 import {
   AuctionEntity,
@@ -461,6 +461,115 @@ describe('SC-10: Mongo operator injection (integration)', () => {
       await expect(
         users.update(new Types.ObjectId().toString(), { name: 'Ninguem' }),
       ).rejects.toMatchObject({ code: 'USER_NOT_FOUND' });
+    });
+  });
+
+  // SC-10, GHSA-25v4-hrwm-qj9f (#255): mongoose up to 9.12.1 refused only $where, $expr,
+  // $jsonSchema and $text at the top of a filter and passed every other `$` key through
+  // unchecked, so MongoDB's internal match expressions ($_internalSchemaXor,
+  // $_internalSchemaCond) smuggled $ne / $regex past sanitizeFilter. Our code never spreads a
+  // request into a filter (SC-10); these specs prove the connection settings still hold when a
+  // filter's KEYS come from a request, in the advisory's own shape (`findOne(req.body)`).
+  describe('internal top-level operators in a request-shaped filter (GHSA-25v4-hrwm-qj9f)', () => {
+    const VICTIM = { email: 'xor.victim@example.test', password: 'hash-de-teste' };
+    let userModel: Model<UserEntity>;
+
+    beforeAll(async () => {
+      userModel = moduleRef.get<Model<UserEntity>>(getModelToken(UserEntity.name));
+      await userModel.collection.insertOne({
+        ...VICTIM,
+        name: 'Xor Victim',
+        emailVerified: true,
+        role: 'free',
+        providers: ['local'],
+      });
+    });
+
+    // What a hostile body carries: the right email, and a sub-filter on the password that would
+    // match without knowing it ($ne) or leak it one character at a time ($regex).
+    const KNOWS_NO_PASSWORD = { password: { $ne: null } };
+    const STARTS_WITH_H = { password: { $regex: '^h' } };
+    const XOR_BODY = {
+      email: VICTIM.email,
+      $_internalSchemaXor: [KNOWS_NO_PASSWORD, { $alwaysFalse: 1 }],
+    };
+    const hostileBodies: [string, Record<string, unknown>][] = [
+      ['$_internalSchemaXor', XOR_BODY],
+      [
+        '$_internalSchemaXor as a $regex oracle',
+        { email: VICTIM.email, $_internalSchemaXor: [STARTS_WITH_H, { $alwaysFalse: 1 }] },
+      ],
+      [
+        '$_internalSchemaCond',
+        {
+          email: VICTIM.email,
+          $_internalSchemaCond: [KNOWS_NO_PASSWORD, { $alwaysTrue: 1 }, { $alwaysFalse: 1 }],
+        },
+      ],
+      [
+        '$_internalSchemaXor inside $and',
+        {
+          $and: [
+            { email: VICTIM.email },
+            { $_internalSchemaXor: [KNOWS_NO_PASSWORD, { $alwaysFalse: 1 }] },
+          ],
+        },
+      ],
+      [
+        '$_internalSchemaXor inside $or',
+        { $or: [{ $_internalSchemaXor: [KNOWS_NO_PASSWORD, { $alwaysFalse: 1 }] }] },
+      ],
+    ];
+
+    type Outcome = { matched: unknown } | { refused: unknown };
+    const attempt = (body: Record<string, unknown>, options: Record<string, unknown> = {}) =>
+      userModel
+        .findOne(body)
+        .setOptions(options)
+        .lean()
+        .exec()
+        .then(
+          (doc): Outcome => ({ matched: doc }),
+          (error: unknown): Outcome => ({ refused: error }),
+        );
+
+    it('the fixture is a real bypass: without Mongoose, MongoDB matches the hostile body', async () => {
+      // The driver applies neither guard (and the global sanitizeFilter outranks a per-query
+      // option), so this proves the server accepts the internal operators and the refusals below
+      // are not vacuous.
+      await expect(userModel.collection.findOne(XOR_BODY)).resolves.toMatchObject({
+        email: VICTIM.email,
+      });
+    });
+
+    it.each(hostileBodies)('production settings refuse %s', async (_, body) => {
+      const outcome = await attempt(body);
+
+      expect(outcome).not.toHaveProperty('matched');
+      expect(outcome).toHaveProperty('refused');
+    });
+
+    it.each(hostileBodies)('sanitizeFilter alone refuses %s', async (_, body) => {
+      // strictQuery: 'throw' also refuses an unknown top-level key; relax it for this one query so
+      // the spec pins the sanitizeFilter layer itself (the one the advisory broke), not only the
+      // strictQuery layer in front of it.
+      const outcome = await attempt(body, { strictQuery: false });
+
+      expect(outcome).not.toHaveProperty('matched');
+      expect(outcome).toHaveProperty('refused');
+      expect((outcome as { refused: unknown }).refused).not.toBeInstanceOf(
+        mongoose.Error.StrictModeError,
+      );
+    });
+
+    it('a plain operator value is still never read as an operator', async () => {
+      // sanitizeFilter wraps it in $eq, and the string path then refuses the object outright.
+      await expect(
+        userModel
+          .findOne({ email: VICTIM.email, ...KNOWS_NO_PASSWORD })
+          .lean()
+          .exec(),
+      ).rejects.toBeInstanceOf(mongoose.Error.CastError);
     });
   });
 });
