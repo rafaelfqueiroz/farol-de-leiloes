@@ -58,6 +58,50 @@ describe('SC-10: unknown filter paths fail closed', () => {
   });
 });
 
+// SC-10, GHSA-25v4-hrwm-qj9f: MongoDB's internal match expressions turn a request-shaped filter
+// (`findOne(req.body)`) into a $ne / $regex oracle. On mongoose 9.12.2 the cast passes unknown
+// top-level operators through without the strictQuery check, so sanitizeFilter is the only guard;
+// these specs pin it at cast time, with no database (the integration spec runs it end to end).
+describe('SC-10: internal top-level operators are refused by sanitizeFilter (GHSA-25v4-hrwm-qj9f)', () => {
+  const model = mongoose.model(
+    'InternalOperatorRegression',
+    new mongoose.Schema({ email: String, password: String }),
+  );
+  // `_castConditions` is the step every query runs before it reaches the driver: sanitizeFilter,
+  // then the schema cast. It is private in Mongoose's types, hence the narrow cast.
+  const castConditions = (filter: Record<string, unknown>) => () =>
+    (model.find(filter) as unknown as { _castConditions(): void })._castConditions();
+  const ORACLE = [{ password: { $regex: '^h' } }, { $alwaysFalse: 1 }];
+
+  beforeEach(() => applyMongooseDefaults());
+  afterEach(() => {
+    mongoose.set('sanitizeFilter', false);
+    mongoose.set('strictQuery', false);
+  });
+
+  it.each([
+    ['at the top level', { email: 'a@example.test', $_internalSchemaXor: ORACLE }],
+    ['inside $and', { $and: [{ email: 'a@example.test' }, { $_internalSchemaXor: ORACLE }] }],
+    ['inside $or', { $or: [{ $_internalSchemaXor: ORACLE }] }],
+    ['inside $nor', { email: 'a@example.test', $nor: [{ $_internalSchemaXor: ORACLE }] }],
+  ])('refuses $_internalSchemaXor %s', (_label, filter) => {
+    expect(castConditions(filter)).toThrow(
+      /\$_internalSchemaXor is not allowed with sanitizeFilter/,
+    );
+  });
+
+  it('strictQuery alone lets a top-level operator through but still refuses an unknown path', () => {
+    // Why sanitizeFilter is the only guard: with it off, strictQuery: 'throw' passes the operator
+    // untouched to the driver, while an unknown path is still a StrictModeError.
+    mongoose.set('sanitizeFilter', false);
+
+    expect(model.find({ $_internalSchemaXor: ORACLE }).cast(model)).toEqual({
+      $_internalSchemaXor: ORACLE,
+    });
+    expect(() => model.find({ nope: 1 }).cast(model)).toThrow(mongoose.Error.StrictModeError);
+  });
+});
+
 describe('serverOperators', () => {
   it('SC-10: marks the operators as server-built and returns the same object', () => {
     const operators = { $in: ['A1'] };

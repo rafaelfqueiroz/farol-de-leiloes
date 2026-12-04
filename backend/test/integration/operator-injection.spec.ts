@@ -467,9 +467,13 @@ describe('SC-10: Mongo operator injection (integration)', () => {
   // SC-10, GHSA-25v4-hrwm-qj9f (#255): mongoose up to 9.12.1 refused only $where, $expr,
   // $jsonSchema and $text at the top of a filter and passed every other `$` key through
   // unchecked, so MongoDB's internal match expressions ($_internalSchemaXor,
-  // $_internalSchemaCond) smuggled $ne / $regex past sanitizeFilter. Our code never spreads a
-  // request into a filter (SC-10); these specs prove the connection settings still hold when a
-  // filter's KEYS come from a request, in the advisory's own shape (`findOne(req.body)`).
+  // $_internalSchemaCond) smuggled $ne / $regex past sanitizeFilter. 9.12.2 makes sanitizeFilter
+  // refuse every top-level `$` key but $and / $or / $nor, and its cast passes unknown top-level
+  // operators through WITHOUT the strictQuery check, so sanitizeFilter is the ONLY guard against
+  // them (strictQuery: 'throw' still refuses an unknown path such as `{ nope: 1 }`). Our code
+  // never spreads a request into a filter (SC-10); these specs prove the connection settings
+  // still hold when a filter's KEYS come from a request, in the advisory's own shape
+  // (`findOne(req.body)`).
   describe('internal top-level operators in a request-shaped filter (GHSA-25v4-hrwm-qj9f)', () => {
     const VICTIM = { email: 'xor.victim@example.test', password: 'hash-de-teste' };
     let userModel: Model<UserEntity>;
@@ -492,6 +496,11 @@ describe('SC-10: Mongo operator injection (integration)', () => {
     const XOR_BODY = {
       email: VICTIM.email,
       $_internalSchemaXor: [KNOWS_NO_PASSWORD, { $alwaysFalse: 1 }],
+    };
+    // $nor of (P xor true) is P again, so the oracle hides one level down in a logical operator.
+    const NOR_BODY = {
+      email: VICTIM.email,
+      $nor: [{ $_internalSchemaXor: [STARTS_WITH_H, { $alwaysTrue: 1 }] }],
     };
     const hostileBodies: [string, Record<string, unknown>][] = [
       ['$_internalSchemaXor', XOR_BODY],
@@ -519,7 +528,11 @@ describe('SC-10: Mongo operator injection (integration)', () => {
         '$_internalSchemaXor inside $or',
         { $or: [{ $_internalSchemaXor: [KNOWS_NO_PASSWORD, { $alwaysFalse: 1 }] }] },
       ],
+      ['$_internalSchemaXor inside $nor', NOR_BODY],
     ];
+    // The refusal must come from sanitizeFilter itself, the guard the advisory broke, never from
+    // some other error that happens to stop the query.
+    const SANITIZE_FILTER_REFUSAL = /is not allowed with sanitizeFilter/;
 
     type Outcome = { matched: unknown } | { refused: unknown };
     const attempt = (body: Record<string, unknown>, options: Record<string, unknown> = {}) =>
@@ -540,26 +553,28 @@ describe('SC-10: Mongo operator injection (integration)', () => {
       await expect(userModel.collection.findOne(XOR_BODY)).resolves.toMatchObject({
         email: VICTIM.email,
       });
+      await expect(userModel.collection.findOne(NOR_BODY)).resolves.toMatchObject({
+        email: VICTIM.email,
+      });
     });
 
-    it.each(hostileBodies)('production settings refuse %s', async (_, body) => {
+    it.each(hostileBodies)('production settings refuse %s with sanitizeFilter', async (_, body) => {
       const outcome = await attempt(body);
 
       expect(outcome).not.toHaveProperty('matched');
-      expect(outcome).toHaveProperty('refused');
+      expect(outcome).toEqual({ refused: expect.any(mongoose.Error) });
+      expect((outcome as { refused: Error }).refused.message).toMatch(SANITIZE_FILTER_REFUSAL);
     });
 
     it.each(hostileBodies)('sanitizeFilter alone refuses %s', async (_, body) => {
-      // strictQuery: 'throw' also refuses an unknown top-level key; relax it for this one query so
-      // the spec pins the sanitizeFilter layer itself (the one the advisory broke), not only the
-      // strictQuery layer in front of it.
+      // On 9.12.2 strictQuery does not look at top-level operators at all; relax it for this one
+      // query anyway, so the spec keeps pinning the sanitizeFilter layer (the one the advisory
+      // broke) even if a later Mongoose puts a strictQuery check back in front of it.
       const outcome = await attempt(body, { strictQuery: false });
 
       expect(outcome).not.toHaveProperty('matched');
-      expect(outcome).toHaveProperty('refused');
-      expect((outcome as { refused: unknown }).refused).not.toBeInstanceOf(
-        mongoose.Error.StrictModeError,
-      );
+      expect(outcome).toEqual({ refused: expect.any(mongoose.Error) });
+      expect((outcome as { refused: Error }).refused.message).toMatch(SANITIZE_FILTER_REFUSAL);
     });
 
     it('a plain operator value is still never read as an operator', async () => {
