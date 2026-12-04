@@ -78,6 +78,12 @@ const NAME_ALLOWED = [
   'privacy/registry/retained-models.ts',
   'privacy/registry/personal-data-registry.ts',
 ];
+/**
+ * `dropIndex` is allowed in the migrations that must replace an index whose keys stay and whose
+ * options change (MongoDB has no in-place change of a partial filter). Reminders only (0018,
+ * DL-007-10); the two protected collections are not named there (NAME_ALLOWED stays as it is).
+ */
+const DROP_INDEX_ALLOWED = ['migrations/0018-reminders-unique-sending.migration.ts'];
 /** Aggregation stages that write a collection, refused everywhere in src/ (5). */
 const WRITING_STAGES = ['$merge', '$out'];
 /** Driver calls that destroy or move a collection or its indexes, refused everywhere (5). */
@@ -458,11 +464,18 @@ describe('BR-002-27 / AR-30: the admin access log is append-only, a grant only e
 
   it('nothing reaches the two collections below Mongoose (driver, $merge/$out, drop)', () => {
     const allowed = new Set(NAME_ALLOWED.map((path) => path.split('/').join(sep)));
-    const offenders = files.flatMap((file) =>
-      bypassesOf(file, read(file), file.startsWith(MODULE_DIR), allowed.has(file)).map(
-        (use) => `${file.split(sep).join('/')}:${use.line} ${use.what}`,
-      ),
-    );
+    const offenders = files
+      .flatMap((file) =>
+        bypassesOf(file, read(file), file.startsWith(MODULE_DIR), allowed.has(file)).map(
+          (use) => `${file.split(sep).join('/')}:${use.line} ${use.what}`,
+        ),
+      )
+      .filter(
+        (offender) =>
+          !DROP_INDEX_ALLOWED.some(
+            (path) => offender.startsWith(`${path}:`) && offender.endsWith(' dropIndex()'),
+          ),
+      );
     expect(offenders).toEqual([]);
     // The allowed files exist (the allowlist is not stale).
     for (const path of allowed) expect(files).toContain(path);

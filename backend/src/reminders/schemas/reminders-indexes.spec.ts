@@ -1,11 +1,12 @@
-// SPEC-007 (#7) AR-27 / AR-29: the indexes migration 0017 builds in production are exactly the ones
+// SPEC-007 (#7) AR-27 / AR-29: the indexes migrations 0017 and 0018 build in production are exactly the ones
 // the schema declares for the new reminder fields, so autoIndex (where it runs) and the migration
 // never disagree. The old indexes are the schema's own and stay (AR-28).
 import { describe, expect, it } from 'vitest';
 import { REMINDER_INDEXES } from '../../migrations/0017-reminders-model.migration.js';
+import { UNIQUE_REMINDER_INDEX } from '../../migrations/0018-reminders-unique-sending.migration.js';
 import { ReminderSchema } from './reminder.schema.js';
 
-describe('the reminder indexes mirror migration 0017 (no drift)', () => {
+describe('the reminder indexes mirror migrations 0017 and 0018 (no drift)', () => {
   const declared = ReminderSchema.indexes().map(([key, options]) => ({
     key,
     ...(options['unique'] ? { unique: true } : {}),
@@ -19,7 +20,14 @@ describe('the reminder indexes mirror migration 0017 (no drift)', () => {
       declared.filter(
         (index) => 'state' in index.key || 'auctionCode' in index.key || 'roundLabel' in index.key,
       ),
-    ).toEqual(REMINDER_INDEXES);
+    ).toEqual([
+      ...REMINDER_INDEXES.slice(0, 2),
+      {
+        key: UNIQUE_REMINDER_INDEX.key,
+        unique: true,
+        partialFilterExpression: UNIQUE_REMINDER_INDEX.partialFilterExpression,
+      },
+    ]);
   });
 
   it('AR-28: keeps the indexes the previous release queries by', () => {

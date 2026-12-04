@@ -87,7 +87,7 @@ export class RemindersController {
   @ApiCreatedResponse({ type: ReminderResponseDto })
   @ApiConflictResponse({
     description:
-      'REMINDER_DUPLICATE (an identical scheduled reminder), AUCTION_NOT_ACTIVE, AUCTION_ALREADY_STARTED',
+      'REMINDER_DUPLICATE (an identical reminder, scheduled or being sent), AUCTION_NOT_ACTIVE, AUCTION_ALREADY_STARTED',
     type: ErrorResponseDto,
   })
   @ApiUnprocessableEntityResponse({

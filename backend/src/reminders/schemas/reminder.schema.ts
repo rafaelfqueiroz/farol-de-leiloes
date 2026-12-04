@@ -129,18 +129,20 @@ markIsolation(ReminderSchema, {
 ReminderSchema.index({ userId: 1, auction: 1 });
 ReminderSchema.index({ scheduledAt: 1, status: 1 });
 
-// SPEC-007 AR-29: 0017-reminders-model builds the same three indexes; reminders-indexes.spec.ts
-// holds them equal.
+// SPEC-007 AR-29: 0017-reminders-model and 0018-reminders-unique-sending build the same three
+// indexes; reminders-indexes.spec.ts holds them equal.
 ReminderSchema.index({ state: 1, sendAt: 1 }); // the delivery job's due query (SPEC-008)
 ReminderSchema.index({ auctionCode: 1, state: 1 }); // the date sync of a property (BR-007-18, BR-007-19)
-// BR-007-16 / AR-15: one SCHEDULED reminder per user, property, date and lead time, whatever races.
+// BR-007-16 / AR-15: one SCHEDULED or SENDING reminder per user, property, date and lead time,
+// whatever races. SENDING is in it so an identical one cannot be made during a delivery and the
+// release back to SCHEDULED never collides (DL-007-10; migration 0018).
 // A fixed-time legacy reminder (no roundLabel) is outside it: it names no date to be identical on.
 ReminderSchema.index(
   { userId: 1, auctionCode: 1, roundLabel: 1, leadMinutes: 1 },
   {
     unique: true,
     partialFilterExpression: {
-      state: 'SCHEDULED',
+      state: { $in: [ReminderState.SCHEDULED, ReminderState.SENDING] },
       status: 'PENDING', // AR-28: a row the previous release marked SENT or CANCELLED frees its place
       roundLabel: { $type: 'string' },
     },
