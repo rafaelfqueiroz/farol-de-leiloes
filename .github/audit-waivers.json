@@ -20,16 +20,16 @@
   },
   {
     "id": "GHSA-g3hv-75wg-m249",
-    "issue": 255,
+    "issue": 258,
     "expires": "2027-03-01",
     "scope": "dev",
-    "reason": "Moderate (SC-19 blocks only high/critical, so this entry documents the exposure). minimatch denial of service via globparts amplification (7.0.0 - 11.0.7). Backend dev tooling only: @testcontainers/mongodb 12.2.2 -> testcontainers 12.2.2 -> archiver 7.0.1 -> archiver-utils 5.0.2 -> glob 10.5.0 -> minimatch 9.0.9, and archiver -> readdir-glob 1.1.3 -> minimatch 5.1.9; patched only in minimatch >= 11.0.8, and npm audit's only fix is @testcontainers/mongodb 10.10.4, a major downgrade (not taken). It runs in tests, matching paths testcontainers builds itself, never user input. Runtime path fixed in #255: npm audit --omit=dev is clean in backend (the @sentry/bundler-plugins -> glob 13 -> minimatch 10.2.6 chain is gone with @sentry 11.23.0 -> glob 14.0.7 -> minimatch 11.0.10) and frontend has no finding at all (checked 2026-12-04). Remove when testcontainers ships archiver on minimatch >= 11.0.8."
+    "reason": "Moderate (SC-19 blocks only high/critical, so this entry documents the exposure). minimatch denial of service via globparts amplification (affected >=7.0.0 <11.0.1, fixed in 11.0.1). Backend dev tooling only: npm audit flags one copy, node_modules/archiver-utils/node_modules/minimatch 9.0.9 (@testcontainers/mongodb 12.2.2 -> testcontainers 12.2.2 -> archiver 7.0.1 -> archiver-utils 5.0.2 -> glob 10.5.0 -> minimatch 9.0.9); npm audit's only fix is @testcontainers/mongodb 10.10.4, a major downgrade (not taken). It runs in tests, matching paths testcontainers builds itself, never user input. Runtime path fixed in #255: npm audit --omit=dev is clean in backend (the @sentry/bundler-plugins -> glob 13 -> minimatch 10.2.6 chain is gone with @sentry 11.23.0 -> glob 14.0.7 -> minimatch 11.0.10) and frontend has no finding at all (checked 2026-12-04). Remove when testcontainers ships archiver on minimatch >= 11.0.1."
   },
   {
     "id": "GHSA-c859-jr93-m5j4",
-    "issue": 255,
+    "issue": 259,
     "expires": "2027-03-01",
     "scope": "dev",
-    "reason": "Moderate (SC-19 blocks only high/critical, so this entry documents the exposure). minimatch.escape() output matches more or less than the literal input (7.0.0 - 11.0.7). Backend dev tooling only: @testcontainers/mongodb 12.2.2 -> testcontainers 12.2.2 -> archiver 7.0.1 -> archiver-utils 5.0.2 -> glob 10.5.0 -> minimatch 9.0.9, and archiver -> readdir-glob 1.1.3 -> minimatch 5.1.9; patched only in minimatch >= 11.0.8, and npm audit's only fix is @testcontainers/mongodb 10.10.4, a major downgrade (not taken). It runs in tests, matching paths testcontainers builds itself, never user input. Runtime path fixed in #255: npm audit --omit=dev is clean in backend (the @sentry/bundler-plugins -> glob 13 -> minimatch 10.2.6 chain is gone with @sentry 11.23.0 -> glob 14.0.7 -> minimatch 11.0.10) and frontend has no finding at all (checked 2026-12-04). Remove when testcontainers ships archiver on minimatch >= 11.0.8."
+    "reason": "Moderate (SC-19 blocks only high/critical, so this entry documents the exposure). minimatch.escape() output matches more or less than the literal input (affected >=7.4.0 <=11.0.7, fixed in 11.0.8). Backend dev tooling only: npm audit flags one copy, node_modules/archiver-utils/node_modules/minimatch 9.0.9 (@testcontainers/mongodb 12.2.2 -> testcontainers 12.2.2 -> archiver 7.0.1 -> archiver-utils 5.0.2 -> glob 10.5.0 -> minimatch 9.0.9); npm audit's only fix is @testcontainers/mongodb 10.10.4, a major downgrade (not taken). It runs in tests, matching paths testcontainers builds itself, never user input. Runtime path fixed in #255: npm audit --omit=dev is clean in backend (the @sentry/bundler-plugins -> glob 13 -> minimatch 10.2.6 chain is gone with @sentry 11.23.0 -> glob 14.0.7 -> minimatch 11.0.10) and frontend has no finding at all (checked 2026-12-04). Remove when testcontainers ships archiver on minimatch >= 11.0.8."
   }
 ]
