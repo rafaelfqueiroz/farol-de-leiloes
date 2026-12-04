@@ -251,9 +251,15 @@ describe('committed waiver file', () => {
     expect(parseWaivers(text).problems).toEqual([]);
   });
 
-  it('waives only GHSA-fc5q-39xc-vjpf, through issue 162', () => {
+  it('waives only GHSA-fc5q-39xc-vjpf (issue 162) and the two dev-only minimatch advisories (issues 258, 259)', () => {
     expect(parseWaivers(text).waivers).toMatchObject([
       { id: ID, issue: 162, expires: '2027-01-01' },
+      // Moderate, dev only (testcontainers -> archiver-utils); documented, not needed by the gate.
+      { id: 'GHSA-g3hv-75wg-m249', issue: 258, expires: '2027-03-01', scope: 'dev' },
+      { id: 'GHSA-c859-jr93-m5j4', issue: 259, expires: '2027-03-01', scope: 'dev' },
     ]);
+    for (const waiver of parseWaivers(text).waivers.slice(1)) {
+      expect(waiver).not.toHaveProperty('runtimeAllowed');
+    }
   });
 });

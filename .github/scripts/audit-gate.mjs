@@ -10,8 +10,11 @@
 //     any exposure in a package with no list (backend), fails;
 //   - lapses on its own: it is valid THROUGH its `expires` day (UTC, inclusive) and the gate
 //     fails from the next day on, even if the advisory is gone, so stale entries get removed.
-// Moderate and low advisories never fail (same as `--audit-level=high`). Anything unexpected
-// (npm audit errors, unparseable output, a malformed waiver file) fails: the gate never fails open.
+// Moderate and low advisories never fail (same as `--audit-level=high`). A moderate dev-only
+// exposure may still be recorded as a waiver (an issue, an expiry) for the record: the gate does
+// not block on it, but the expiry check runs on every waiver, so its lapse still fails the gate
+// to force the recheck. Anything unexpected (npm audit errors, unparseable output, a malformed
+// waiver file) fails: the gate never fails open.
 // Plain Node ESM with no dependency, so the CI job needs no install. Output is limited to advisory
 // ids, package names, titles, severities and the waiver's own text.
 //
