@@ -535,10 +535,9 @@ describe('SC-10: Mongo operator injection (integration)', () => {
     const SANITIZE_FILTER_REFUSAL = /is not allowed with sanitizeFilter/;
 
     type Outcome = { matched: unknown } | { refused: unknown };
-    const attempt = (body: Record<string, unknown>, options: Record<string, unknown> = {}) =>
+    const attempt = (body: Record<string, unknown>) =>
       userModel
         .findOne(body)
-        .setOptions(options)
         .lean()
         .exec()
         .then(
@@ -546,31 +545,17 @@ describe('SC-10: Mongo operator injection (integration)', () => {
           (error: unknown): Outcome => ({ refused: error }),
         );
 
-    it('the fixture is a real bypass: without Mongoose, MongoDB matches the hostile body', async () => {
-      // The driver applies neither guard (and the global sanitizeFilter outranks a per-query
-      // option), so this proves the server accepts the internal operators and the refusals below
-      // are not vacuous.
-      await expect(userModel.collection.findOne(XOR_BODY)).resolves.toMatchObject({
-        email: VICTIM.email,
-      });
-      await expect(userModel.collection.findOne(NOR_BODY)).resolves.toMatchObject({
-        email: VICTIM.email,
-      });
+    it.each(hostileBodies)('MongoDB itself matches %s', async (_, body) => {
+      // The fixture is a real bypass: the driver applies neither Mongoose guard, so every body
+      // matches the victim without the password, and each refusal below is not vacuous. `find`,
+      // not `findOne`: the $or body carries no email, so other users in the collection match too.
+      await expect(userModel.collection.find(body).toArray()).resolves.toContainEqual(
+        expect.objectContaining({ email: VICTIM.email }),
+      );
     });
 
     it.each(hostileBodies)('production settings refuse %s with sanitizeFilter', async (_, body) => {
       const outcome = await attempt(body);
-
-      expect(outcome).not.toHaveProperty('matched');
-      expect(outcome).toEqual({ refused: expect.any(mongoose.Error) });
-      expect((outcome as { refused: Error }).refused.message).toMatch(SANITIZE_FILTER_REFUSAL);
-    });
-
-    it.each(hostileBodies)('sanitizeFilter alone refuses %s', async (_, body) => {
-      // On 9.12.2 strictQuery does not look at top-level operators at all; relax it for this one
-      // query anyway, so the spec keeps pinning the sanitizeFilter layer (the one the advisory
-      // broke) even if a later Mongoose puts a strictQuery check back in front of it.
-      const outcome = await attempt(body, { strictQuery: false });
 
       expect(outcome).not.toHaveProperty('matched');
       expect(outcome).toEqual({ refused: expect.any(mongoose.Error) });

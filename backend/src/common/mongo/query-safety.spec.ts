@@ -91,10 +91,9 @@ describe('SC-10: internal top-level operators are refused by sanitizeFilter (GHS
   });
 
   it('strictQuery alone lets a top-level operator through but still refuses an unknown path', () => {
-    // Why sanitizeFilter is the only guard: with it off, strictQuery: 'throw' passes the operator
+    // Why sanitizeFilter is the only guard: `Query.cast` is the strictQuery step alone (no
+    // sanitizeFilter, which only `_castConditions` runs). strictQuery: 'throw' passes the operator
     // untouched to the driver, while an unknown path is still a StrictModeError.
-    mongoose.set('sanitizeFilter', false);
-
     expect(model.find({ $_internalSchemaXor: ORACLE }).cast(model)).toEqual({
       $_internalSchemaXor: ORACLE,
     });
