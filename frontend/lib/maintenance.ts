@@ -3,7 +3,8 @@
 //
 // Which window is in progress is decided where the snapshot is built, on the server, so a device
 // with a wrong clock or another zone cannot change what the banner says (BR-003-23).
-import { z } from 'zod';
+// SPEC-003 #145: `zod/mini` keeps the full zod build out of every page's first load.
+import { z } from 'zod/mini';
 import { instantToWallClock, wallClockToCalendar } from '@/lib/dates';
 
 const instant = z.iso.datetime({ offset: true });
@@ -15,7 +16,7 @@ const instant = z.iso.datetime({ offset: true });
 export const upcomingMaintenanceSchema = z.object({
   items: z.array(
     z.object({
-      id: z.string().min(1),
+      id: z.string().check(z.minLength(1)),
       startsAt: instant,
       endsAt: instant,
       announcedInTime: z.boolean(),
@@ -27,7 +28,7 @@ export const upcomingMaintenanceSchema = z.object({
 export const maintenanceSnapshotSchema = z.object({
   windows: z.array(
     z.object({
-      id: z.string().min(1),
+      id: z.string().check(z.minLength(1)),
       startsAt: instant,
       endsAt: instant,
       /** BR-003-03: announced at least 48 h ahead; only then is it called "programada". */

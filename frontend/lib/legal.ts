@@ -1,20 +1,21 @@
 // SPEC-010 BR-010-02, BR-010-04: the shape of the legal documents on the wire (GET /api/legal/current)
 // and the one place they are validated. Shared by the public pages (server), the sign-up forms and
 // the re-acceptance dialog (browser): the versions a person is shown are the versions sent back.
-import { z } from 'zod';
+// SPEC-003 #145: `zod/mini` keeps the full zod build out of every page's first load.
+import { z } from 'zod/mini';
 
 export const LEGAL_DOCUMENT_TYPES = ['terms', 'privacy'] as const;
 export type LegalDocumentType = (typeof LEGAL_DOCUMENT_TYPES)[number];
 
 export const legalDocumentSchema = z.object({
   type: z.enum(LEGAL_DOCUMENT_TYPES),
-  version: z.string().min(1),
+  version: z.string().check(z.minLength(1)),
   /** First instant the version is in force (an ISO instant). */
-  effectiveAt: z.string().min(1),
+  effectiveAt: z.string().check(z.minLength(1)),
   /** True while the text is a placeholder not yet reviewed by a lawyer (BR-010-26). */
   draft: z.boolean(),
   title: z.string(),
-  banner: z.string().nullable(),
+  banner: z.nullable(z.string()),
   /** Markdown. */
   content: z.string(),
 });

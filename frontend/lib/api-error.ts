@@ -4,7 +4,8 @@
 // AR-40: the context carries ids and counts only, so interpolating it is safe.
 import { useTranslations } from 'next-intl';
 import { useCallback } from 'react';
-import { z } from 'zod';
+// SPEC-003 #145: `zod/mini` keeps the full zod build out of every page's first load.
+import { z } from 'zod/mini';
 
 /** The codes only the frontend produces; the backend's live in `backend/src/common/errors/codes.ts`. */
 export const FRONTEND_ERROR_CODES = ['UNKNOWN', 'BACKEND_UNAVAILABLE'] as const;
@@ -13,10 +14,11 @@ export type ErrorContextValue = string | number | boolean | string[];
 export type ErrorContext = Record<string, ErrorContextValue>;
 
 const apiErrorBodySchema = z.object({
-  code: z.string().min(1),
-  context: z
-    .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]))
-    .default({}),
+  code: z.string().check(z.minLength(1)),
+  context: z._default(
+    z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.string())])),
+    {},
+  ),
 });
 
 /** A non-2xx answer from the API, with the code and context it carried and its HTTP status. */

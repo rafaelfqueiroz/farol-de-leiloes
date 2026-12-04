@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import {
@@ -14,6 +15,7 @@ import {
   Typography,
   Alert,
   CircularProgress,
+  Skeleton,
 } from '@mui/material';
 import { subHours } from 'date-fns';
 import NotificationsIcon from '@mui/icons-material/Notifications';
@@ -27,10 +29,15 @@ import { useAccountPrompt } from './account/AccountPrompt';
 import { useApiErrorMessage } from '@/lib/api-error';
 import { toUtcInstant, tryParseInstant } from '@/lib/dates';
 import { formatCount } from '@/lib/numbers';
-import DateField from './DateField';
 import DateText from './patterns/DateText';
 
 const NOTE_MAX_LENGTH = 500;
+
+const DateField = dynamic(() => import('./DateField'), {
+  ssr: false,
+  // DS-19: the field's place is held while its chunk loads, so the note below does not jump.
+  loading: () => <Skeleton data-testid="reminder-date-loading" variant="rounded" height={56} />,
+});
 
 interface ReminderButtonProps {
   /** `icon` (the bell, default) or `button`: the text button of the property page (DS-30). */
