@@ -17,5 +17,19 @@
       ]
     },
     "reason": "GitHub withdrew this advisory on 2026-11-18 and npm audit no longer reports picomatch; the entry is kept through 2027-01-01 (extension approved, removal is the alternative). picomatch ReDoS (<= 4.0.7; 4.0.7 is the latest release, no patched version). Dev and build tooling only, matching repository-authored globs, never user input. Backend has no runtime exposure. npm files the frontend build-time chain under prod (@sentry/nextjs -> @rollup/plugin-commonjs, next-intl -> @parcel/watcher, @sentry/cloudflare -> vite); evidence re-checked 2026-12-01 on Next 16.4.5: after next build, .next/standalone (all the image ships) has none of picomatch, @parcel/watcher, @rollup/*, vite, fdir, tinyglobby, @sentry/nextjs, next-intl in node_modules, only Next's own vendored next/dist/compiled/picomatch (version not recorded)"
+  },
+  {
+    "id": "GHSA-g3hv-75wg-m249",
+    "issue": 258,
+    "expires": "2027-03-01",
+    "scope": "dev",
+    "reason": "Moderate (SC-19 blocks only high/critical, so this entry documents the exposure). minimatch denial of service via globparts amplification (affected >=7.0.0 <11.0.1, fixed in 11.0.1). Backend dev tooling only: npm audit flags one copy, node_modules/archiver-utils/node_modules/minimatch 9.0.9 (@testcontainers/mongodb 12.2.2 -> testcontainers 12.2.2 -> archiver 7.0.1 -> archiver-utils 5.0.2 -> glob 10.5.0 -> minimatch 9.0.9); npm audit's only fix is @testcontainers/mongodb 10.10.4, a major downgrade (not taken). It runs in tests, matching paths testcontainers builds itself, never user input. Runtime path fixed in #255: npm audit --omit=dev is clean in backend (the @sentry/bundler-plugins -> glob 13 -> minimatch 10.2.6 chain is gone with @sentry 11.23.0 -> glob 14.0.7 -> minimatch 11.0.10) and frontend has no finding at all (checked 2026-12-04). Remove when testcontainers ships archiver on minimatch >= 11.0.1."
+  },
+  {
+    "id": "GHSA-c859-jr93-m5j4",
+    "issue": 259,
+    "expires": "2027-03-01",
+    "scope": "dev",
+    "reason": "Moderate (SC-19 blocks only high/critical, so this entry documents the exposure). minimatch.escape() output matches more or less than the literal input (affected >=7.4.0 <=11.0.7, fixed in 11.0.8). Backend dev tooling only: npm audit flags one copy, node_modules/archiver-utils/node_modules/minimatch 9.0.9 (@testcontainers/mongodb 12.2.2 -> testcontainers 12.2.2 -> archiver 7.0.1 -> archiver-utils 5.0.2 -> glob 10.5.0 -> minimatch 9.0.9); npm audit's only fix is @testcontainers/mongodb 10.10.4, a major downgrade (not taken). It runs in tests, matching paths testcontainers builds itself, never user input. Runtime path fixed in #255: npm audit --omit=dev is clean in backend (the @sentry/bundler-plugins -> glob 13 -> minimatch 10.2.6 chain is gone with @sentry 11.23.0 -> glob 14.0.7 -> minimatch 11.0.10) and frontend has no finding at all (checked 2026-12-04). Remove when testcontainers ships archiver on minimatch >= 11.0.8."
   }
 ]
