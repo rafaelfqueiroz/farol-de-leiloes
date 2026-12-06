@@ -1,7 +1,7 @@
 // AR-41: the environment is validated at boot. Missing secrets stop it, flags parse as written,
 // tunables default, and the error names variables without ever echoing a value (SC-16).
 import { describe, expect, it } from 'vitest';
-import { TEST_ENV, testEnv } from '../../test/support/test-env.js';
+import { TEST_ENV, VERTEX_TEST_ENV, testEnv } from '../../test/support/test-env.js';
 import { legalGateEnforced, validateEnv } from './env.js';
 import { ENV_KEYS } from './env.schema.js';
 import { r2ConfigFrom } from './r2.config.js';
@@ -243,6 +243,100 @@ describe('validateEnv', () => {
     });
   });
 
+  describe('Vertex AI Gemini, the only production provider (#101, SC-30)', () => {
+    const vertex = VERTEX_TEST_ENV;
+
+    it.each(['ollama', 'groq', 'gemini', 'openai', 'anthropic'])(
+      'refuses to boot in production with LLM_PROVIDER=%s, naming the variable and never a value',
+      (provider) => {
+        const message = errorOf({
+          ...TEST_ENV,
+          NODE_ENV: 'production',
+          LLM_PROVIDER: provider,
+          GROQ_API_KEY: 'test-llm-key',
+          GOOGLE_API_KEY: 'test-llm-key',
+          OPENAI_API_KEY: 'test-llm-key',
+          ANTHROPIC_API_KEY: 'test-llm-key',
+        });
+        expect(message).toContain('LLM_PROVIDER: must be vertex when NODE_ENV is production');
+        expect(message).not.toContain('test-llm-key');
+      },
+    );
+
+    it('refuses to boot in production when LLM_PROVIDER is not set (the default is a local model)', () => {
+      expect(errorOf({ ...TEST_ENV, NODE_ENV: 'production' })).toContain(
+        'LLM_PROVIDER: must be vertex when NODE_ENV is production',
+      );
+    });
+
+    it('boots in production with vertex', () => {
+      expect(testEnv({ ...vertex, NODE_ENV: 'production' }).LLM_PROVIDER).toBe('vertex');
+    });
+
+    it.each(['development', 'test'])('keeps every provider available in %s', (NODE_ENV) => {
+      expect(testEnv({ NODE_ENV, LLM_PROVIDER: 'ollama' }).LLM_PROVIDER).toBe('ollama');
+      expect(
+        testEnv({ NODE_ENV, LLM_PROVIDER: 'groq', GROQ_API_KEY: 'test-llm-key' }).LLM_PROVIDER,
+      ).toBe('groq');
+      expect(testEnv({ NODE_ENV, ...vertex }).LLM_PROVIDER).toBe('vertex');
+    });
+
+    it('requires the project and the service-account key when LLM_PROVIDER is vertex', () => {
+      const message = errorOf({ ...TEST_ENV, LLM_PROVIDER: 'vertex' });
+      expect(message).toContain('VERTEX_PROJECT_ID: required when LLM_PROVIDER is vertex');
+      expect(message).toContain('VERTEX_SERVICE_ACCOUNT_KEY: required when LLM_PROVIDER is vertex');
+    });
+
+    it('needs neither for another provider', () => {
+      const env = testEnv({ LLM_PROVIDER: 'ollama' });
+      expect(env.VERTEX_PROJECT_ID).toBeUndefined();
+      expect(env.VERTEX_SERVICE_ACCOUNT_KEY).toBeUndefined();
+    });
+
+    it('defaults the location to the US multi-region and takes another one as written', () => {
+      // No current Gemini model is offered in São Paulo (SECURITY.md, SC-30), so the default is not it.
+      expect(testEnv(vertex).VERTEX_LOCATION).toBe('us');
+      expect(testEnv({ ...vertex, VERTEX_LOCATION: 'eu' }).VERTEX_LOCATION).toBe('eu');
+    });
+
+    it('refuses the global location in production, where nothing says where data is processed', () => {
+      const production = { ...vertex, NODE_ENV: 'production', VERTEX_LOCATION: 'global' };
+      expect(errorOf({ ...TEST_ENV, ...production })).toContain(
+        'VERTEX_LOCATION: must name a location when NODE_ENV is production',
+      );
+      expect(testEnv({ ...vertex, VERTEX_LOCATION: 'global' }).VERTEX_LOCATION).toBe('global');
+    });
+
+    it('defaults the search model and takes another one as written', () => {
+      expect(testEnv(vertex).VERTEX_SEARCH_MODEL).toBe('gemini-3.5-flash-lite');
+      expect(testEnv({ ...vertex, VERTEX_SEARCH_MODEL: 'gemini-test' }).VERTEX_SEARCH_MODEL).toBe(
+        'gemini-test',
+      );
+    });
+
+    it.each([
+      ['not base64 JSON', 'not-base64-@@@'],
+      ['base64 of text that is not JSON', Buffer.from('plain text').toString('base64')],
+      ['base64 of JSON that is not an object', Buffer.from('[1]').toString('base64')],
+      [
+        'a key of the wrong type',
+        Buffer.from(
+          JSON.stringify({ type: 'authorized_user', client_email: 'a@b.test', private_key: 'x' }),
+        ).toString('base64'),
+      ],
+      [
+        'a key without a private key',
+        Buffer.from(JSON.stringify({ type: 'service_account', client_email: 'a@b.test' })).toString(
+          'base64',
+        ),
+      ],
+    ])('refuses %s as the service-account key, without echoing it (SC-16)', (_what, value) => {
+      const message = errorOf({ ...TEST_ENV, ...vertex, VERTEX_SERVICE_ACCOUNT_KEY: value });
+      expect(message).toContain('VERTEX_SERVICE_ACCOUNT_KEY:');
+      expect(message).not.toContain(value);
+    });
+  });
+
   describe('observability (ARCHITECTURE §11)', () => {
     it('requires LOG_HASH_SECRET in production only (AR-41, AR-46)', () => {
       expect(
@@ -278,7 +372,7 @@ describe('validateEnv', () => {
     });
 
     it('leaves SENTRY_DSN optional, in production too, and refuses a malformed one', () => {
-      expect(testEnv({ NODE_ENV: 'production' }).SENTRY_DSN).toBeUndefined();
+      expect(testEnv({ ...VERTEX_TEST_ENV, NODE_ENV: 'production' }).SENTRY_DSN).toBeUndefined();
       expect(testEnv({ SENTRY_DSN: 'https://key@o0.ingest.example.test/1' }).SENTRY_DSN).toBe(
         'https://key@o0.ingest.example.test/1',
       );
@@ -288,7 +382,9 @@ describe('validateEnv', () => {
 
   describe('the private bucket of client files (SC-18, BR-002-08)', () => {
     it('is optional, in production too (until SPEC-017)', () => {
-      expect(testEnv({ NODE_ENV: 'production' }).R2_PRIVATE_BUCKET).toBeUndefined();
+      expect(
+        testEnv({ ...VERTEX_TEST_ENV, NODE_ENV: 'production' }).R2_PRIVATE_BUCKET,
+      ).toBeUndefined();
       expect(testEnv({ R2_PRIVATE_BUCKET: 'test-private' }).R2_PRIVATE_BUCKET).toBe('test-private');
     });
 
@@ -361,11 +457,13 @@ describe('namespaced configs built from the validated environment', () => {
       'LEGAL_GATE_ENFORCED:',
     );
     // Unset: closed in production, open elsewhere. Set: it wins in both directions.
-    expect(legalGateEnforced(testEnv({ NODE_ENV: 'production' }))).toBe(true);
+    expect(legalGateEnforced(testEnv({ ...VERTEX_TEST_ENV, NODE_ENV: 'production' }))).toBe(true);
     expect(legalGateEnforced(testEnv({ NODE_ENV: 'development' }))).toBe(false);
     expect(legalGateEnforced(testEnv({ NODE_ENV: 'test' }))).toBe(false);
     expect(
-      legalGateEnforced(testEnv({ NODE_ENV: 'production', LEGAL_GATE_ENFORCED: 'false' })),
+      legalGateEnforced(
+        testEnv({ ...VERTEX_TEST_ENV, NODE_ENV: 'production', LEGAL_GATE_ENFORCED: 'false' }),
+      ),
     ).toBe(false);
     expect(
       legalGateEnforced(testEnv({ NODE_ENV: 'development', LEGAL_GATE_ENFORCED: 'true' })),

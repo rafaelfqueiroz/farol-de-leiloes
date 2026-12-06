@@ -21,6 +21,12 @@ const PINNED: Record<string, { effectiveAt: string; contentHash: string }> = {
     effectiveAt: '2026-11-19T03:00:00.000Z',
     contentHash: '7a51bfbd0cf9cf21ebd96aaadbaf34291101ac880163166c29960b8760072e14',
   },
+  // #101: a DRAFT not in force. Its date is a far-future placeholder and its text is under legal
+  // review: the owner re-pins both when the lawyer approves it, before it ever takes effect.
+  'privacy@0.2': {
+    effectiveAt: '2099-01-01T03:00:00.000Z',
+    contentHash: 'bd431ea17e4c412118af7bb65593724e8a1aadf18e854ade5bf81c23063ff223',
+  },
 };
 
 const keyOf = (document: { type: string; version: string }) =>
@@ -158,5 +164,48 @@ describe('BR-010-06: every field collected at sign-up and in the profile has a p
 
   it('has no row for a field that is not collected, and each field once', () => {
     expect([...tableFields].sort()).toEqual(['email', 'name', 'password', 'phone']);
+  });
+});
+
+describe('#101, SC-30: privacy 0.2 names the AI provider before it receives data (draft, not in force)', () => {
+  const v02 = LEGAL_REGISTRY.find((document) => keyOf(document) === 'privacy@0.2');
+  const text = v02?.content ?? '';
+
+  it('is published after 0.1, as a draft pending legal review', () => {
+    expect(v02).toBeDefined();
+    expect(v02?.draft).toBe(true);
+    expect(v02?.banner).toBe(DRAFT_BANNER);
+  });
+
+  it('is not in force: its date is a placeholder in the future, set when the lawyer approves', () => {
+    // A draft in force would be the version a sign-up records (BR-010-04) and would close the
+    // privacy-policy gate (legal-validation.md); the owner sets the real instant at approval.
+    expect(v02?.effectiveAt.getTime()).toBeGreaterThan(Date.UTC(2090, 0, 1));
+  });
+
+  it('names Google Cloud (Vertex AI) as the AI operator and no longer OpenAI', () => {
+    expect(text).toContain('Google Cloud');
+    expect(text).toContain('Vertex AI');
+    expect(text).not.toMatch(/openai/i);
+  });
+
+  it('discloses the international transfer of the search text and leaves the mechanism open', () => {
+    expect(text).toMatch(/busca por linguagem natural/i);
+    expect(text).toMatch(/Estados Unidos/);
+    expect(text).toMatch(/art\. 33/);
+    expect(text).toMatch(/mecanismo[^\n]*\[a definir com o advogado\]/);
+  });
+
+  it('sends no document to the AI before the decision of #264', () => {
+    expect(text).toMatch(/nenhum documento[^\n]*#264/i);
+  });
+
+  it('keeps the field-to-purpose table of 0.1 and every bullet a topic', () => {
+    const fields = (content: string) => [...content.matchAll(/^\| `(\w+)` \|/gm)].map((m) => m[1]);
+    const v01 = LEGAL_REGISTRY.find((document) => keyOf(document) === 'privacy@0.1');
+    expect(fields(text)).toEqual(fields(v01?.content ?? ''));
+    for (const bullet of text.split('\n').filter((line) => line.startsWith('- '))) {
+      expect(bullet.startsWith('- Tópico:')).toBe(true);
+    }
   });
 });

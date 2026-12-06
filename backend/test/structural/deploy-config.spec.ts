@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import type { ZodType } from 'zod';
-import { ENV_KEYS, LLM_PROVIDER_KEY, envSchema } from '../../src/config/env.schema.js';
+import { ENV_KEYS, LLM_PROVIDER_KEYS, envSchema } from '../../src/config/env.schema.js';
 import { exampleKeys } from './env-example-check.js';
 import {
   type RendererEntry,
@@ -27,8 +27,9 @@ const root = join(import.meta.dirname, '..', '..', '..');
 const read = (path: string): string => readFileSync(join(root, path), 'utf8');
 
 // What production requires beyond the schema's own required keys: the log hash key (the schema's
-// superRefine, AR-46) and the proxy hop count (Caddy is one hop; the default 0 breaks SC-04).
-const PRODUCTION_REQUIRED = ['LOG_HASH_SECRET', 'TRUST_PROXY_HOPS'];
+// superRefine, AR-46), the proxy hop count (Caddy is one hop; the default 0 breaks SC-04) and the
+// AI provider, which must be written down as vertex because the default is a local model (#101).
+const PRODUCTION_REQUIRED = ['LOG_HASH_SECRET', 'TRUST_PROXY_HOPS', 'LLM_PROVIDER'];
 
 /** The keys the schema rejects when absent: no default and not optional. */
 function schemaRequiredKeys(): string[] {
@@ -77,7 +78,7 @@ describe('ADR-004: production configuration from the deploy-production environme
 
   it('marks as required what production requires, and each LLM key for its provider', () => {
     const required = [...schemaRequiredKeys(), ...PRODUCTION_REQUIRED, ...caddyNames];
-    expect(findRequirementProblems(entries, required, LLM_PROVIDER_KEY)).toEqual([]);
+    expect(findRequirementProblems(entries, required, LLM_PROVIDER_KEYS)).toEqual([]);
   });
 });
 
@@ -177,15 +178,30 @@ describe('deploy config checks', () => {
     ];
     expect(
       findRequirementProblems(entries, ['B'], {
-        groq: 'GROQ_API_KEY',
-        openai: 'OPENAI_API_KEY',
+        groq: ['GROQ_API_KEY'],
+        openai: ['OPENAI_API_KEY'],
+        vertex: ['VERTEX_PROJECT_ID', 'VERTEX_SERVICE_ACCOUNT_KEY'],
       }),
     ).toEqual([
       'B: required in production, not marked so',
       'A: marked required, optional in production',
       'GROQ_API_KEY: must be marked llm:groq',
       'OPENAI_API_KEY: must be marked llm:openai',
+      'VERTEX_PROJECT_ID: must be marked llm:vertex',
+      'VERTEX_SERVICE_ACCOUNT_KEY: must be marked llm:vertex',
       "GROQ_API_KEY: marked llm:openai, which is not that provider's key",
     ]);
+  });
+
+  it('accepts a provider whose settings are several entries, each marked for it', () => {
+    const entries = [
+      entry('VERTEX_PROJECT_ID', 'variable', 'llm:vertex'),
+      entry('VERTEX_SERVICE_ACCOUNT_KEY', 'secret', 'llm:vertex'),
+    ];
+    expect(
+      findRequirementProblems(entries, [], {
+        vertex: ['VERTEX_PROJECT_ID', 'VERTEX_SERVICE_ACCOUNT_KEY'],
+      }),
+    ).toEqual([]);
   });
 });

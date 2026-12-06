@@ -28,7 +28,8 @@ set -euo pipefail
 
 # NAME, SOURCE (secret = environment secret, variable = environment variable), FILE (the env file
 # it goes to) and NEED: required, optional, or llm:<provider> (required when LLM_PROVIDER is that
-# provider). `required` is what src/config/env.schema.ts requires in production, plus
+# provider; vertex is the only one production accepts, so LLM_PROVIDER itself is required).
+# `required` is what src/config/env.schema.ts requires in production, plus
 # TRUST_PROXY_HOPS (Caddy is one hop; the schema's default of 0 would break SC-04 behind it) and
 # Caddy's two host names.
 readonly ENTRIES=(
@@ -54,7 +55,7 @@ readonly ENTRIES=(
   "SMTP_PASS                    secret    backend  required"
   "SUPPORT_EMAIL                variable  backend  required"
   "WHATSAPP_API_KEY             secret    backend  required"
-  "LLM_PROVIDER                 variable  backend  optional"
+  "LLM_PROVIDER                 variable  backend  required"
   "OLLAMA_MODEL                 variable  backend  optional"
   "OLLAMA_BASE_URL              variable  backend  optional"
   "GROQ_MODEL                   variable  backend  optional"
@@ -65,6 +66,10 @@ readonly ENTRIES=(
   "OPENAI_API_KEY               secret    backend  llm:openai"
   "ANTHROPIC_MODEL              variable  backend  optional"
   "ANTHROPIC_API_KEY            secret    backend  llm:anthropic"
+  "VERTEX_PROJECT_ID            variable  backend  llm:vertex"
+  "VERTEX_LOCATION              variable  backend  optional"
+  "VERTEX_SEARCH_MODEL          variable  backend  optional"
+  "VERTEX_SERVICE_ACCOUNT_KEY   secret    backend  llm:vertex"
   "CLOUDFLARE_ACCOUNT_ID        variable  backend  required"
   "R2_ACCESS_KEY_ID             secret    backend  required"
   "R2_SECRET_ACCESS_KEY         secret    backend  required"
@@ -136,7 +141,10 @@ readonly FRONTEND_CONSTANTS=(
 )
 
 readonly FILES=(caddy frontend backend)
-readonly LLM_PROVIDERS=" ollama groq gemini openai anthropic "
+# #101, SC-30: production sends data to one AI subprocessor, Gemini on Vertex AI. The other
+# providers exist for development and tests only; the backend refuses to boot with them in
+# production and this preflight says so before anything is deployed.
+readonly LLM_PROVIDERS=" vertex "
 
 error() { printf '::error::%s\n' "$*" >&2; }
 
@@ -158,7 +166,7 @@ check() {
   local problems=0 entry name source need value provider
   provider="$(value_of LLM_PROVIDER)"
   if [[ -n "$provider" && "$LLM_PROVIDERS" != *" $provider "* ]]; then
-    error "Variable LLM_PROVIDER must be one of:${LLM_PROVIDERS% } (AR-41)"
+    error "Variable LLM_PROVIDER must be one of:${LLM_PROVIDERS% } in production (#101, SC-30)"
     problems=1
   fi
   for entry in "${ENTRIES[@]}"; do

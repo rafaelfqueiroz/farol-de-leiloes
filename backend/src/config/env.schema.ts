@@ -69,16 +69,57 @@ const proxyUrl = z.string().superRefine((value, ctx) => {
   }
 });
 
-export const LLM_PROVIDERS = ['ollama', 'groq', 'gemini', 'openai', 'anthropic'] as const;
+// #101, SC-30: `vertex` (Gemini on Google Cloud Vertex AI, a service account, a regional endpoint) is
+// the only provider production runs. The others stay for development and tests: a developer's
+// machine may use a local Ollama or a free key, and no personal data ever reaches them there.
+export const LLM_PROVIDERS = ['ollama', 'groq', 'gemini', 'openai', 'anthropic', 'vertex'] as const;
 export type LlmProvider = (typeof LLM_PROVIDERS)[number];
 
-// The key each cloud provider needs; Ollama runs locally and needs none.
-export const LLM_PROVIDER_KEY = {
-  groq: 'GROQ_API_KEY',
-  gemini: 'GOOGLE_API_KEY',
-  openai: 'OPENAI_API_KEY',
-  anthropic: 'ANTHROPIC_API_KEY',
-} as const satisfies Record<Exclude<LlmProvider, 'ollama'>, string>;
+/** The one provider NODE_ENV=production accepts (#101, SC-30). */
+export const PRODUCTION_LLM_PROVIDER = 'vertex' satisfies LlmProvider;
+
+// The settings each cloud provider needs; Ollama runs locally and needs none.
+export const LLM_PROVIDER_KEYS = {
+  groq: ['GROQ_API_KEY'],
+  gemini: ['GOOGLE_API_KEY'],
+  openai: ['OPENAI_API_KEY'],
+  anthropic: ['ANTHROPIC_API_KEY'],
+  vertex: ['VERTEX_PROJECT_ID', 'VERTEX_SERVICE_ACCOUNT_KEY'],
+} as const satisfies Record<Exclude<LlmProvider, 'ollama'>, readonly string[]>;
+
+/** The fields a Google Cloud service-account key (JSON) must carry for the adapter to sign in. */
+export interface ServiceAccountKey {
+  type: 'service_account';
+  client_email: string;
+  private_key: string;
+  project_id?: string;
+}
+
+/**
+ * VERTEX_SERVICE_ACCOUNT_KEY is the base64 of the service account's JSON key: an env file value is
+ * one line with no backslash (ADR-004, deploy/render-env.sh), and the key's private_key holds
+ * `\n` escapes. Returns undefined for anything that is not such a key, so a caller never has to
+ * print the value (SC-16).
+ */
+export function parseServiceAccountKey(encoded: string): ServiceAccountKey | undefined {
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'));
+    if (typeof parsed !== 'object' || parsed === null) return undefined;
+    const key = parsed as Record<string, unknown>;
+    if (
+      key.type !== 'service_account' ||
+      typeof key.client_email !== 'string' ||
+      typeof key.private_key !== 'string' ||
+      key.client_email === '' ||
+      key.private_key === ''
+    ) {
+      return undefined;
+    }
+    return parsed as ServiceAccountKey;
+  } catch {
+    return undefined;
+  }
+}
 
 // pino's levels (nestjs-pino maps Nest's log/verbose onto info/trace); `silent` turns logging off.
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
@@ -155,6 +196,16 @@ export const envSchema = z
     OPENAI_API_KEY: required.optional(),
     ANTHROPIC_MODEL: required.default('claude-sonnet-4-20250514'),
     ANTHROPIC_API_KEY: required.optional(),
+    // #101, SC-30: Gemini on Vertex AI, the only provider production accepts. Project and key are
+    // required when LLM_PROVIDER is vertex (superRefine below); the key is the base64 of a service
+    // account's JSON key, never an API key.
+    VERTEX_PROJECT_ID: required.optional(),
+    // Where the model processes the request. `us` is the nearest place that serves the search model
+    // (no current Gemini model is offered in São Paulo; SECURITY.md, SC-30). Production refuses
+    // `global`, which promises no location at all (superRefine below).
+    VERTEX_LOCATION: required.default('us'),
+    VERTEX_SEARCH_MODEL: required.default('gemini-3.5-flash-lite'),
+    VERTEX_SERVICE_ACCOUNT_KEY: required.optional(),
 
     // File storage (Cloudflare R2)
     CLOUDFLARE_ACCOUNT_ID: required,
@@ -356,15 +407,44 @@ export const envSchema = z
           message: 'must not be R2_BUCKET, which is served publicly',
         });
       }
-      // The provider itself may be the invalid value, hence the lookup guard.
-      const provider = env.LLM_PROVIDER;
-      if (provider === 'ollama' || !(provider in LLM_PROVIDER_KEY)) return;
-      const key = LLM_PROVIDER_KEY[provider];
-      if (!env[key]) {
+      // #101, SC-30: production sends data to one AI subprocessor only, the one the privacy policy
+      // and SECURITY.md list. An unset LLM_PROVIDER is the local default, so it is refused too.
+      if (env.NODE_ENV === 'production' && env.LLM_PROVIDER !== PRODUCTION_LLM_PROVIDER) {
         ctx.addIssue({
           code: 'custom',
-          path: [key],
-          message: `required when LLM_PROVIDER is ${provider}`,
+          path: ['LLM_PROVIDER'],
+          message: `must be ${PRODUCTION_LLM_PROVIDER} when NODE_ENV is production (SC-30)`,
+        });
+      }
+      if (env.NODE_ENV === 'production' && env.VERTEX_LOCATION === 'global') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['VERTEX_LOCATION'],
+          message:
+            'must name a location when NODE_ENV is production: `global` processes anywhere (SC-30)',
+        });
+      }
+      // The provider itself may be the invalid value, hence the lookup guard.
+      const provider = env.LLM_PROVIDER;
+      if (provider === 'ollama' || !(provider in LLM_PROVIDER_KEYS)) return;
+      for (const key of LLM_PROVIDER_KEYS[provider]) {
+        if (!env[key]) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: `required when LLM_PROVIDER is ${provider}`,
+          });
+        }
+      }
+      if (
+        provider === 'vertex' &&
+        env.VERTEX_SERVICE_ACCOUNT_KEY &&
+        !parseServiceAccountKey(env.VERTEX_SERVICE_ACCOUNT_KEY)
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['VERTEX_SERVICE_ACCOUNT_KEY'],
+          message: 'must be the base64 of a Google Cloud service-account JSON key',
         });
       }
     },
