@@ -2,8 +2,10 @@ import { NextRequest } from 'next/server';
 import { pageQuery, proxyToBackend } from '@/lib/backend';
 
 /**
- * AR-35: the list is paginated. SPEC-007 BR-007-05, DL-007-09: `includeUnavailable` asks for the
- * whole list, the unavailable favourites too; SC-10: only `true` or `false` is forwarded.
+ * AR-35: the list is paginated. SPEC-007 BR-007-05, DL-007-09: the API answers the whole list, the
+ * unavailable favourites too. `includeUnavailable` asked for it during the AR-28 expand and is a
+ * deprecated no-op since the contract (still accepted, so a frontend of either release works);
+ * SC-10: only `true` or `false` is forwarded.
  */
 function favoritesQuery(request: NextRequest): string {
   const params = new URLSearchParams(pageQuery(request));

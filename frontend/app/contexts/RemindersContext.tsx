@@ -15,9 +15,9 @@ export type ReminderState = 'SCHEDULED' | 'SENDING' | 'SENT' | 'FAILED' | 'CANCE
 export type ReminderCancelReason = 'PROPERTY_UNAVAILABLE' | 'DATE_REMOVED';
 
 /**
- * The API's `ReminderResponseDto` (SPEC-007). The legacy `channel`, `scheduledAt` and `status` it
- * still sends (AR-28) are not read: delivery is by e-mail (DL-007-05) and `sendAt` and `state`
- * replace them.
+ * The API's `ReminderResponseDto` (SPEC-007). Since the AR-28 contract it carries no legacy
+ * `channel`, `scheduledAt` or `status`: delivery is by e-mail (DL-007-05) and `sendAt` and `state`
+ * replaced them.
  */
 export interface Reminder {
   _id: string;
