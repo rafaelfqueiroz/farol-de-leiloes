@@ -638,4 +638,47 @@ describe('FavoritesView removing and undoing', () => {
     expect(screen.queryByText('Casa em Bairro A1')).not.toBeInTheDocument();
     expect(screen.getByText(/44 leilões marcados como favoritos/)).toBeVisible();
   });
+
+  // AR-35: with 21 favourites, removing one leaves 20; the pager stays while the undo window is
+  // open, and the page is read again when it closes so the 21st shows up
+  it('keeps the pager while the undo window is open and refills the page when it closes', async () => {
+    const user = userEvent.setup();
+    answers = [page(many(0, 20), 21), page(many(1, 20), 20)];
+    render(<FavoritesView />);
+    await screen.findByRole('heading', { level: 3, name: 'Casa em Bairro A0' });
+
+    await user.click(
+      screen.getByRole('button', { name: 'Remover dos favoritos: Casa em Bairro A0' }),
+    );
+    await screen.findByRole('button', { name: 'Desfazer' });
+
+    expect(screen.getByRole('navigation')).toBeInTheDocument();
+    expect(urls).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: 'Fechar' }));
+
+    expect(
+      await screen.findByRole('heading', { level: 3, name: 'Casa em Bairro A20' }),
+    ).toBeVisible();
+    expect(urls).toHaveLength(2);
+    await waitFor(() => expect(screen.queryByRole('navigation')).not.toBeInTheDocument());
+  });
+
+  it('does not reload when the removal was undone', async () => {
+    const user = userEvent.setup();
+    answers = [page(many(0, 20), 21)];
+    render(<FavoritesView />);
+    await screen.findByRole('heading', { level: 3, name: 'Casa em Bairro A0' });
+
+    await user.click(
+      screen.getByRole('button', { name: 'Remover dos favoritos: Casa em Bairro A0' }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
+
+    expect(
+      await screen.findByRole('heading', { level: 3, name: 'Casa em Bairro A0' }),
+    ).toBeVisible();
+    expect(urls).toHaveLength(1);
+    expect(screen.getByRole('navigation')).toBeInTheDocument();
+  });
 });

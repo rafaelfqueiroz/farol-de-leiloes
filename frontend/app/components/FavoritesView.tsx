@@ -66,6 +66,11 @@ export default function FavoritesView() {
   // DS-21: each removal gets its own toast, so its 12 s start with it (a Snackbar keeps the timer
   // it had while it stays open); the key outlives the removal so a closing toast keeps its exit
   const [toastKey, setToastKey] = useState(0);
+  // AR-35: the list's size before the removals of this undo window: the pager keeps the pages it
+  // had while a removal can still be undone, and the page is read again when the window closes
+  const [heldTotal, setHeldTotal] = useState<number | null>(null);
+  // set while "Desfazer" runs: the toast closes with it, and that is not the end of a removal
+  const undoing = useRef(false);
   // The codes lists this page itself is about to cause in the context (a removal or its undo, in
   // order): the list already shows each change, and a reload would move an undone card to the top of
   // its group (the server gives it a new date), so the reload each change would cause is skipped.
@@ -191,11 +196,14 @@ export default function FavoritesView() {
   }
 
   const { items, total } = result;
+  const pagerTotal = Math.max(total, heldTotal ?? 0);
 
   // BR-007-03: removes at once; the card comes back only if the API refused
   const remove = async (item: FavoriteItem) => {
     const index = items.findIndex((candidate) => candidate.code === item.code);
     if (index < 0) return;
+    const heldBefore = heldTotal;
+    setHeldTotal(heldTotal ?? total);
     expectCodes((codes) => codes.filter((code) => code !== item.code));
     removedCodes.current.set(item.code, { answeredAt: null });
     setResult((previous) =>
@@ -211,6 +219,7 @@ export default function FavoritesView() {
     if (!removed) {
       ownChanges.current = [];
       removedCodes.current.delete(item.code);
+      setHeldTotal(heldBefore);
       putBack(item, index);
       return;
     }
@@ -218,6 +227,7 @@ export default function FavoritesView() {
     if (items.length === 1 && page > 1) {
       // the page is empty now: load the one before it
       ownChanges.current = [];
+      setHeldTotal(null);
       setRemoval(null);
       setAttempt((n) => n + 1);
       return;
@@ -240,16 +250,30 @@ export default function FavoritesView() {
   // BR-007-04: POST is idempotent; the card returns to where it was in this view
   const undo = async () => {
     const last = removal;
-    setRemoval(null);
     if (!last) return;
+    undoing.current = true;
+    setRemoval(null);
     expectCodes((codes) => (codes.includes(last.item.code) ? codes : [...codes, last.item.code]));
     const added = await addFavorite(last.item.code);
     if (!added) {
       ownChanges.current = [];
+      undoing.current = false;
+      endWindow(null);
       return;
     }
     removedCodes.current.delete(last.item.code);
     putBack(last.item, last.index);
+    undoing.current = false;
+    // undone, the list is what it was before this removal; only earlier removals still differ
+    endWindow(total + 1);
+  };
+
+  // The undo window of the removals is over (timeout, close button, an undo): the page is read again
+  // so the pager and the cards say what the server has now, unless the list is the size it was
+  const endWindow = (listTotal: number | null) => {
+    if (heldTotal === null) return;
+    setHeldTotal(null);
+    if (listTotal !== heldTotal) setAttempt((n) => n + 1);
   };
 
   const toast = (
@@ -262,7 +286,10 @@ export default function FavoritesView() {
           ? { label: t('undo'), onClick: () => void undo() }
           : undefined
       }
-      onClose={() => setRemoval(null)}
+      onClose={() => {
+        setRemoval(null);
+        if (!undoing.current) endWindow(total);
+      }}
     />
   );
 
@@ -333,13 +360,14 @@ export default function FavoritesView() {
         </Box>
       )}
 
-      {total > PAGE_SIZE && (
+      {pagerTotal > PAGE_SIZE && (
         <Box sx={{ display: 'flex', justifyContent: 'center' }}>
           <Pagination
-            count={pageCount(total, PAGE_SIZE)}
+            count={pageCount(pagerTotal, PAGE_SIZE)}
             page={page}
             onChange={(_, newPage) => {
               setRemoval(null);
+              setHeldTotal(null);
               setPage(newPage);
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
