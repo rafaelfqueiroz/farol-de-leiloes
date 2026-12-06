@@ -40,6 +40,13 @@
 // change; step 2 leaves an index that has the new filter alone; steps 3 and 4 select what is still
 // there. A re-run changes nothing. Counts and index names only in the log (SC-15). The collections
 // are named here, not reached through the schemas (migration.ts).
+//
+// Never re-run once the new release has started (AR-29): the runner records 0019 as applied, so a
+// normal deploy never does. A SENDING row left with its legacy fields and later settled by the new
+// release reads `state: SENT, status: PENDING`, which a re-run would reconcile back to SCHEDULED.
+//
+// It keeps its own duplicate-key check rather than common/mongo/duplicate-key.ts: a migration
+// stands alone and imports no application code (migration.ts).
 import { Logger } from '@nestjs/common';
 import type { mongo } from 'mongoose';
 import type { Migration } from './migration.js';

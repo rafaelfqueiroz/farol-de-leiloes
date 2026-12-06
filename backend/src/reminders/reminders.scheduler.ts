@@ -73,11 +73,11 @@ export class RemindersScheduler implements OnModuleInit {
   /**
    * One reminder of the due batch (#157). The batch is only a list of candidates. The OWNER is read
    * first, from the batch row's `userId` (it never changes), and only then is the reminder CLAIMED in
-   * one conditional write (SENDING, a lease, a token): so an account found active here has already
-   * had its due reminders cancelled by a reactivation (BR-009-17), and the claim's state condition
-   * (SCHEDULED, or SENDING past its lease) refuses a reminder that was cancelled before. Only what was claimed is sent, so two
-   * overlapping runs send once and a reminder deleted, edited or cancelled since the batch was read is
-   * simply not claimed. A claim that is not settled (the process died) expires with its lease and the
+   * one conditional write (SENDING, a lease, a token), on the due query's own condition: SCHEDULED,
+   * or SENDING under a lease that has passed, with `sendAt` at or before now and not deferred
+   * (`nextAttemptAt`). So an account found active here has already had its due reminders cancelled
+   * by a reactivation (BR-009-17), and a reminder cancelled, deleted, re-timed or claimed by another
+   * run since the batch was read is simply not claimed; two overlapping runs send once. A claim that is not settled (the process died) expires with its lease and the
    * reminder is retried. Everything after the claim reads current data (TS-18).
    */
   private async processReminder(due: Pick<PopulatedReminder, '_id' | 'userId'>): Promise<void> {
