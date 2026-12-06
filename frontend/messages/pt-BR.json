@@ -587,6 +587,7 @@
     "emptyAction": "Buscar imóveis",
     "title": "Leilões favoritos",
     "summary": "{count, plural, =1 {{formatted} leilão marcado como favorito.} other {{formatted} leilões marcados como favoritos, os disponíveis primeiro; em cada grupo, os mais recentes primeiro.}}",
+    "availableGroup": "Disponíveis",
     "unavailableGroup": "Não estão mais disponíveis",
     "missing": {
       "title": "Imóvel {code} não está mais na base da Caixa",

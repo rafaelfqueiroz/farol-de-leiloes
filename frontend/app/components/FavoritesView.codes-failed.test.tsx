@@ -47,7 +47,12 @@ beforeEach(() => {
         return {
           ok: true,
           status: 200,
-          json: async () => ({ items: [{ code: 'A1' }], total: 1, page: 1, pageSize: 20 }),
+          json: async () => ({
+            items: [{ code: 'A1', active: true, addedAt: null, auction: { code: 'A1' } }],
+            total: 1,
+            page: 1,
+            pageSize: 20,
+          }),
         };
       throw new Error(`unexpected request ${method} ${url}`);
     }),
