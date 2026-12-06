@@ -265,6 +265,8 @@ describe('LlmAdapter.chat with Gemini on Vertex AI (#101)', () => {
         enterprise: true,
         project: 'farol-test-project',
         location: 'us',
+        // A stalled Google must not hold a request and a socket open for ever.
+        httpOptions: { timeout: 15_000 },
         googleAuthOptions: {
           credentials: SERVICE_ACCOUNT,
           scopes: ['https://www.googleapis.com/auth/cloud-platform'],

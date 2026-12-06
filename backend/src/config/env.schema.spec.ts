@@ -299,6 +299,22 @@ describe('validateEnv', () => {
       expect(testEnv({ ...vertex, VERTEX_LOCATION: 'eu' }).VERTEX_LOCATION).toBe('eu');
     });
 
+    it.each(['GLOBAL', ' global', 'attacker.example/x?', 'us central1', 'a@b', 'us-central'])(
+      'refuses %j as a location: the value becomes part of the host the key is sent to (SC-14)',
+      (location) => {
+        expect(errorOf({ ...TEST_ENV, ...vertex, VERTEX_LOCATION: location })).toContain(
+          'VERTEX_LOCATION:',
+        );
+      },
+    );
+
+    it.each(['us', 'eu', 'global', 'us-central1', 'southamerica-east1', 'europe-west4'])(
+      'accepts %s as a location',
+      (location) => {
+        expect(testEnv({ ...vertex, VERTEX_LOCATION: location }).VERTEX_LOCATION).toBe(location);
+      },
+    );
+
     it('refuses the global location in production, where nothing says where data is processed', () => {
       const production = { ...vertex, NODE_ENV: 'production', VERTEX_LOCATION: 'global' };
       expect(errorOf({ ...TEST_ENV, ...production })).toContain(

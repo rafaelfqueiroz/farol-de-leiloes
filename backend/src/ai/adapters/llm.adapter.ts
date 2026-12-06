@@ -29,6 +29,9 @@ export type LlmConfig = HttpLlmConfig | VertexLlmConfig;
 
 // Room for the answer: a Gemini 3 model counts its thinking tokens in this cap too.
 const VERTEX_MAX_OUTPUT_TOKENS = 1024;
+// A stalled Google must not hold a request and a socket open for ever; past this the call fails
+// like any other Vertex error and the search answers with no filters.
+const VERTEX_TIMEOUT_MS = 15_000;
 
 interface OpenAiCompatibleResponse {
   choices: Array<{
@@ -205,6 +208,7 @@ export class LlmAdapter {
           enterprise: true,
           project: config.project,
           location: config.location,
+          httpOptions: { timeout: VERTEX_TIMEOUT_MS },
           googleAuthOptions: {
             credentials,
             scopes: ['https://www.googleapis.com/auth/cloud-platform'],

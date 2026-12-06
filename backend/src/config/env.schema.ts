@@ -203,7 +203,15 @@ export const envSchema = z
     // Where the model processes the request. `us` is the nearest place that serves the search model
     // (no current Gemini model is offered in São Paulo; SECURITY.md, SC-30). Production refuses
     // `global`, which promises no location at all (superRefine below).
-    VERTEX_LOCATION: required.default('us'),
+    // The value becomes part of the host the key and the search text are sent to, so only the shapes
+    // of a real location pass: `us`, `eu`, `global` or a region such as `us-central1` (SC-14).
+    VERTEX_LOCATION: z
+      .string()
+      .regex(
+        /^(us|eu|global|[a-z]+-[a-z]+[0-9]+)$/,
+        'must be us, eu, global or a region such as us-central1',
+      )
+      .default('us'),
     VERTEX_SEARCH_MODEL: required.default('gemini-3.5-flash-lite'),
     VERTEX_SERVICE_ACCOUNT_KEY: required.optional(),
 
