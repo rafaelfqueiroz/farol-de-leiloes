@@ -555,6 +555,11 @@
     },
     "roundOn": "{label} · <date></date>",
     "noDate": "Venda direta, sem data",
+    "withdrawn": "Não está mais disponível",
+    "lastMinimumBid": "Último lance mínimo",
+    "lastDate": "Última data: <date></date>",
+    "lastDateUnknown": "Última data não conhecida",
+    "removeFromFavorites": "Remover dos favoritos",
     "favoriteProperty": {
       "add": "Favoritar: {title}",
       "remove": "Remover dos favoritos: {title}"
@@ -576,12 +581,22 @@
     }
   },
   "favorites": {
-    "emptyTitle": "Nenhum leilão favorito",
-    "emptyHint": "Marque leilões como favoritos para acompanhá-los aqui",
+    "emptyTitle": "Você ainda não tem favoritos",
+    "emptyHint": "Toque no coração de um imóvel para guardá-lo aqui e acompanhar mudanças de data e de preço.",
     "emptySummary": "Nenhum leilão marcado como favorito",
     "emptyAction": "Buscar imóveis",
     "title": "Leilões favoritos",
-    "summary": "{count, plural, =1 {{formatted} leilão marcado como favorito} other {{formatted} leilões marcados como favoritos}}"
+    "summary": "{count, plural, =1 {{formatted} leilão marcado como favorito.} other {{formatted} leilões marcados como favoritos, os disponíveis primeiro; em cada grupo, os mais recentes primeiro.}}",
+    "unavailableGroup": "Não estão mais disponíveis",
+    "missing": {
+      "title": "Imóvel {code} não está mais na base da Caixa",
+      "hint": "Só guardamos o número do imóvel.",
+      "remove": "Remover",
+      "removeLabel": "Remover dos favoritos: imóvel {code}"
+    },
+    "removed": "Imóvel removido dos favoritos.",
+    "undo": "Desfazer",
+    "loading": "Carregando favoritos"
   },
   "auctionDetail": {
     "breadcrumbs": {
