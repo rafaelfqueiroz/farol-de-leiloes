@@ -40,14 +40,14 @@ interface FavoritesContextType {
 
 const FavoritesContext = createContext<FavoritesContextType | undefined>(undefined);
 
+const isAuctionNotFound = (error: unknown) =>
+  error instanceof ApiError && error.code === 'AUCTION_NOT_FOUND';
+
 /**
  * BR-005-03: where a session that ended mid-action sends the person: the sign-in, with the page
  * they were on (path and query) to come back to. Read when it happens, from the address, so the
  * provider needs no router hooks; the home page is the default and needs no `next`.
  */
-const isAuctionNotFound = (error: unknown) =>
-  error instanceof ApiError && error.code === 'AUCTION_NOT_FOUND';
-
 function loginForCurrentPage(): string {
   const here = `${window.location.pathname}${window.location.search}`;
   return withNext('/login', here === '/' ? null : here);
@@ -140,34 +140,7 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
       }
     } else {
       // Add to favorites
-      try {
-        const response = await apiFetch('/api/favorites', {
-          method: 'POST',
-          // AR-34: the API takes the code alone and refuses any other field with a 400
-          json: { code: auction.code },
-        });
-
-        if (!sameAccount()) return; // #42: started by an account that has since signed out
-
-        if (response.ok) {
-          await response.json();
-          if (!sameAccount()) return;
-          setFavoriteCodes((prev) =>
-            prev.includes(auction.code) ? prev : [...prev, auction.code],
-          );
-        } else if (response.status === 401) {
-          // Session ended (apiFetch told the app), redirect to login
-          router.push(loginForCurrentPage());
-        } else {
-          const error = await readApiError(response);
-          // BR-001-04: the action is not done and the banner already says why: no second alert
-          if (!isEmailVerificationRequired(error)) {
-            reportClientError(error, { where: 'FavoritesContext.toggleFavorite' });
-          }
-        }
-      } catch (error) {
-        reportClientError(error, { where: 'FavoritesContext.toggleFavorite' });
-      }
+      await addCode(auction.code, 'FavoritesContext.toggleFavorite');
     }
   };
 
@@ -189,7 +162,8 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
     return false;
   };
 
-  const addFavorite = async (code: string): Promise<boolean> => {
+  // one add for the heart and for "Desfazer"; `where` says which of them to name in a report
+  const addCode = async (code: string, where: string): Promise<boolean> => {
     const generation = accountGeneration.current;
     try {
       const response = await apiFetch('/api/favorites', {
@@ -209,14 +183,16 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
         const error = await readApiError(response);
         // BR-007-04: a property gone from the base cannot be favourited again, an expected refusal
         if (!isEmailVerificationRequired(error) && !isAuctionNotFound(error)) {
-          reportClientError(error, { where: 'FavoritesContext.addFavorite' });
+          reportClientError(error, { where });
         }
       }
     } catch (error) {
-      reportClientError(error, { where: 'FavoritesContext.addFavorite' });
+      reportClientError(error, { where });
     }
     return false;
   };
+
+  const addFavorite = (code: string) => addCode(code, 'FavoritesContext.addFavorite');
 
   return (
     <FavoritesContext.Provider

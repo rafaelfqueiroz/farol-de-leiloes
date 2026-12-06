@@ -16,7 +16,6 @@ const PAIR = {
   active: FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING,
   unavailable: FIXTURE_AUCTIONS.UNAVAILABLE_30_DAYS,
 } as const;
-const pair = () => PAIR;
 
 /** SC-02: the BFF refuses a state-changing request whose Origin is not the site's own. */
 function origin(): string {
@@ -96,13 +95,13 @@ test.describe('the favourites list', () => {
 
   test.beforeEach(async ({ page }) => {
     await signIn(page);
-    await favorite(page, pair().active);
-    await favorite(page, pair().unavailable);
+    await favorite(page, PAIR.active);
+    await favorite(page, PAIR.unavailable);
   });
 
   test.afterEach(async ({ page }) => {
-    await unfavorite(page, pair().active);
-    await unfavorite(page, pair().unavailable);
+    await unfavorite(page, PAIR.active);
+    await unfavorite(page, PAIR.unavailable);
   });
 
   for (const colorScheme of ['light', 'dark'] as const) {
@@ -113,8 +112,8 @@ test.describe('the favourites list', () => {
       await page.goto('/favorites');
 
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Leilões favoritos');
-      const active = card(page, pair().active);
-      const gone = card(page, pair().unavailable);
+      const active = card(page, PAIR.active);
+      const gone = card(page, PAIR.unavailable);
       const group = page.getByRole('heading', { level: 2, name: /Não estão mais disponíveis/ });
       await expect(active).toBeVisible();
       await expect(group).toBeVisible();
@@ -137,13 +136,13 @@ test.describe('the favourites list', () => {
     }) => {
       await page.emulateMedia({ colorScheme });
       await page.goto('/favorites');
-      const active = card(page, pair().active);
+      const active = card(page, PAIR.active);
       const group = page.getByRole('heading', { level: 2, name: /Não estão mais disponíveis/ });
       await expect(active).toBeVisible();
 
       const removal = page.waitForResponse(
         (response) =>
-          response.request().method() === 'DELETE' && response.url().endsWith(`/${pair().active}`),
+          response.request().method() === 'DELETE' && response.url().endsWith(`/${PAIR.active}`),
       );
       await active.getByRole('button', { name: /^Remover dos favoritos: / }).click();
       expect((await removal).ok()).toBe(true);
@@ -164,18 +163,18 @@ test.describe('the favourites list', () => {
       expect(await top(active)).toBeLessThan(await top(group));
       // the server has it again too
       await page.reload();
-      await expect(card(page, pair().active)).toBeVisible();
+      await expect(card(page, PAIR.active)).toBeVisible();
       await check(page);
     });
   }
 
   test('removes an unavailable favourite from its written button', async ({ page }) => {
     await page.goto('/favorites');
-    const gone = card(page, pair().unavailable);
+    const gone = card(page, PAIR.unavailable);
 
     await gone.getByRole('button', { name: 'Remover dos favoritos', exact: true }).click();
 
     await expect(gone).toHaveCount(0);
-    await expect(card(page, pair().active)).toBeVisible();
+    await expect(card(page, PAIR.active)).toBeVisible();
   });
 });
