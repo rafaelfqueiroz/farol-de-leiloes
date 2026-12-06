@@ -16,7 +16,14 @@ export class PaginatedResponseDto {
   pageSize!: number;
 }
 
-export function ApiPaginatedResponse(model: Type<unknown>) {
+/**
+ * `extraProperties` documents fields an endpoint adds beside the envelope (additive, AR-28), by
+ * their OpenAPI schema; they are required in the response.
+ */
+export function ApiPaginatedResponse(
+  model: Type<unknown>,
+  extraProperties: Record<string, Record<string, unknown>> = {},
+) {
   return applyDecorators(
     ApiExtraModels(PaginatedResponseDto, model),
     ApiOkResponse({
@@ -26,8 +33,11 @@ export function ApiPaginatedResponse(model: Type<unknown>) {
           { $ref: getSchemaPath(PaginatedResponseDto) },
           {
             type: 'object',
-            required: ['items'],
-            properties: { items: { type: 'array', items: { $ref: getSchemaPath(model) } } },
+            required: ['items', ...Object.keys(extraProperties)],
+            properties: {
+              items: { type: 'array', items: { $ref: getSchemaPath(model) } },
+              ...extraProperties,
+            },
           },
         ],
       },

@@ -5,13 +5,17 @@ import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
+import Box from '@mui/material/Box';
+import MuiLink from '@mui/material/Link';
 import TextField from '@mui/material/TextField';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import { useAccountPrompt } from '@/app/components/account/AccountPrompt';
 import BusyButton from '@/app/components/patterns/BusyButton';
+import InlineAlert from '@/app/components/patterns/InlineAlert';
 import { useSavedFilters } from '@/app/contexts/SavedFiltersContext';
-import { useApiErrorMessage } from '@/lib/api-error';
+import { ApiError, useApiErrorMessage } from '@/lib/api-error';
 import type { SearchState } from '@/lib/search-query';
 import { toFilterData } from './saved-filter-search';
 
@@ -20,7 +24,8 @@ export interface SaveFilterDialogProps {
   onClose: () => void;
   /** What is saved: every filter of this search and its sort. */
   search: SearchState;
-  onSaved: () => void;
+  /** The name it was saved under (trimmed): the page's confirmation says it. */
+  onSaved: (name: string) => void;
 }
 
 // The API keeps names short; the field says no more than it will take (MAX_NAME_LENGTH).
@@ -38,13 +43,18 @@ export default function SaveFilterDialog({
   onSaved,
 }: SaveFilterDialogProps) {
   const t = useTranslations('search.saved.dialog');
+  const tSaved = useTranslations('search.saved');
   const tCommon = useTranslations('common');
   const apiErrorMessage = useApiErrorMessage();
-  const { saveFilter, isAuthenticated } = useSavedFilters();
+  const { saveFilter, isAuthenticated, savedFilters, limit } = useSavedFilters();
+  // SPEC-007 frame s4: with the limit known and the count at it, the dialog opens already warning
+  const atLimit = limit !== null && savedFilters.length >= limit;
   const { show: showAccountPrompt, prompt: accountPrompt } = useAccountPrompt();
   const titleId = useId();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // SPEC-007 P3-B: at the limit the way out is to delete a filter, which is on the page that manages them
+  const [limitReached, setLimitReached] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // SC-02: the account may sign out (or its session end) while the dialog is open; nothing can be
@@ -53,10 +63,15 @@ export default function SaveFilterDialog({
     if (open && !isAuthenticated) onClose();
   }, [open, isAuthenticated, onClose]);
 
+  // DS-21: at the limit the name field is off, so the way out ("Gerenciar filtros") takes the focus
+  // the field would have had. A stable callback: it runs once, when the link mounts.
+  const focusOnMount = useCallback((element: HTMLAnchorElement | null) => element?.focus(), []);
+
   const close = () => {
     if (saving) return;
     setName('');
     setError(null);
+    setLimitReached(false);
     onClose();
   };
 
@@ -69,6 +84,7 @@ export default function SaveFilterDialog({
     }
     setSaving(true);
     setError(null);
+    setLimitReached(false);
     try {
       const saved = await saveFilter(trimmed, toFilterData(search));
       setName('');
@@ -77,10 +93,11 @@ export default function SaveFilterDialog({
         // no signed-in account (BR-005-02): nothing was sent or saved, so it is not reported as saved
         showAccountPrompt('search');
       } else {
-        onSaved();
+        onSaved(trimmed);
       }
     } catch (failure: unknown) {
       setError(apiErrorMessage(failure));
+      setLimitReached(failure instanceof ApiError && failure.code === 'SAVED_FILTER_LIMIT_REACHED');
     } finally {
       setSaving(false);
     }
@@ -94,11 +111,26 @@ export default function SaveFilterDialog({
             {t('title')}
           </DialogTitle>
           <DialogContent>
+            {atLimit ? (
+              <Box sx={{ mb: 2 }}>
+                <InlineAlert
+                  severity="warning"
+                  action={
+                    <MuiLink component={Link} href="/saved-filters" ref={focusOnMount}>
+                      {tSaved('manage')}
+                    </MuiLink>
+                  }
+                >
+                  {t('limitReached', { limit })}
+                </InlineAlert>
+              </Box>
+            ) : null}
             <TextField
               // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves to the name field when this modal dialog opens (DS-21)
               autoFocus
               margin="dense"
               fullWidth
+              disabled={atLimit}
               label={t('name')}
               value={name}
               onChange={(event) => setName(event.target.value)}
@@ -106,12 +138,27 @@ export default function SaveFilterDialog({
               helperText={error ?? t('help')}
               slotProps={{ htmlInput: { maxLength: MAX_NAME_LENGTH } }}
             />
+            {limitReached ? (
+              <MuiLink
+                component={Link}
+                href="/saved-filters"
+                sx={{ display: 'inline-block', mt: 1 }}
+              >
+                {tSaved('manage')}
+              </MuiLink>
+            ) : null}
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2 }}>
             <Button variant="text" onClick={close} disabled={saving}>
               {tCommon('cancel')}
             </Button>
-            <BusyButton type="submit" variant="contained" busy={saving} busyLabel={t('saving')}>
+            <BusyButton
+              type="submit"
+              variant="contained"
+              busy={saving}
+              busyLabel={t('saving')}
+              disabled={atLimit}
+            >
               {tCommon('save')}
             </BusyButton>
           </DialogActions>

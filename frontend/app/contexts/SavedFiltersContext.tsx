@@ -42,7 +42,18 @@ interface SavedFiltersContextType {
   /** The last load failed: `savedFilters` may be missing items (or stale), never a complete list. */
   loadFailed: boolean;
   isAuthenticated: boolean;
+  /**
+   * The most filters one account may keep, as the API last said it (the list's `limit`, or
+   * SAVED_FILTER_LIMIT_REACHED's, a setting of the server, AR-43), or null while it has not said:
+   * the client never assumes a number.
+   */
+  limit: number | null;
   saveFilter: (name: string, filters: FilterData) => Promise<SavedFilter | null>;
+  /**
+   * SPEC-007 BR-007-11: renames; only the name changes. Rejects with the API's `ApiError`
+   * (SAVED_FILTER_NAME_TAKEN, SAVED_FILTER_NOT_FOUND, AR-39), null when nobody is signed in.
+   */
+  renameFilter: (id: string, name: string) => Promise<SavedFilter | null>;
   deleteFilter: (id: string) => Promise<boolean>;
   refreshFilters: () => Promise<void>;
 }
@@ -53,6 +64,7 @@ export function SavedFiltersProvider({ children }: { children: ReactNode }) {
   const [savedFilters, setSavedFilters] = useState<SavedFilter[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [limit, setLimit] = useState<number | null>(null);
   // SC-02: "signed in" is the user AuthContext loaded; the session cookie is not readable here
   const { user } = useAuth();
   const isAuthenticated = !!user;
@@ -72,7 +84,10 @@ export function SavedFiltersProvider({ children }: { children: ReactNode }) {
       setLoadFailed(false);
       // AR-35: the endpoint is paginated and the filter picker needs every filter, so they are
       // read page by page
-      const items = await fetchAllPages<SavedFilter>('/api/saved-filters', isLatest);
+      const items = await fetchAllPages<SavedFilter>('/api/saved-filters', isLatest, (body) => {
+        // SPEC-007: the list says how many filters the account may keep (AR-43)
+        if (typeof body.limit === 'number') setLimit(body.limit);
+      });
       // fetchAllPages rejects instead of returning part of the list, so `items` is complete
       if (isLatest()) setSavedFilters(items);
     } catch (error) {
@@ -99,6 +114,7 @@ export function SavedFiltersProvider({ children }: { children: ReactNode }) {
     setSavedFilters([]);
     setLoadFailed(false);
     setLoading(false);
+    setLimit(null);
   }, []);
 
   // #42: load once a user is signed in, reload on a change of user, clear on sign-out
@@ -128,7 +144,39 @@ export function SavedFiltersProvider({ children }: { children: ReactNode }) {
         throw await readApiError(response);
       }
     } catch (error) {
+      if (
+        error instanceof ApiError &&
+        error.code === 'SAVED_FILTER_LIMIT_REACHED' &&
+        typeof error.context.limit === 'number' &&
+        generation === accountGeneration.current
+      ) {
+        setLimit(error.context.limit);
+      }
       reportClientError(error, { where: 'SavedFiltersContext.saveFilter' });
+      throw error;
+    }
+  };
+
+  const renameFilter = async (id: string, name: string): Promise<SavedFilter | null> => {
+    if (!user) {
+      return null;
+    }
+
+    const generation = accountGeneration.current;
+    try {
+      const response = await apiFetch(`/api/saved-filters/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        json: { name },
+      });
+      // AR-39: the caller turns the code (SAVED_FILTER_NAME_TAKEN, SAVED_FILTER_NOT_FOUND) into text
+      if (!response.ok) throw await readApiError(response);
+      const renamed: SavedFilter = await response.json();
+      // #42: started by an account that has since signed out: nothing of it reaches the next
+      if (generation !== accountGeneration.current) return null;
+      setSavedFilters((prev) => prev.map((f) => (f._id === id ? renamed : f)));
+      return renamed;
+    } catch (error) {
+      reportClientError(error, { where: 'SavedFiltersContext.renameFilter' });
       throw error;
     }
   };
@@ -140,18 +188,28 @@ export function SavedFiltersProvider({ children }: { children: ReactNode }) {
 
     const generation = accountGeneration.current;
     try {
-      const response = await apiFetch(`/api/saved-filters/${id}`, { method: 'DELETE' });
+      const response = await apiFetch(`/api/saved-filters/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
 
       if (response.ok || response.status === 204) {
         if (generation !== accountGeneration.current) return true; // #42: another account now
         setSavedFilters((prev) => prev.filter((f) => f._id !== id));
         return true;
-      } else {
-        reportClientError(new Error(`Deleting a filter failed with HTTP ${response.status}`), {
-          where: 'SavedFiltersContext.deleteFilter',
-        });
-        return false;
       }
+      // AR-39: a filter the API no longer has (deleted elsewhere) is what the person wanted gone
+      if (
+        response.status === 404 &&
+        (await readApiError(response)).code === 'SAVED_FILTER_NOT_FOUND'
+      ) {
+        if (generation !== accountGeneration.current) return true;
+        setSavedFilters((prev) => prev.filter((f) => f._id !== id));
+        return true;
+      }
+      reportClientError(new Error(`Deleting a filter failed with HTTP ${response.status}`), {
+        where: 'SavedFiltersContext.deleteFilter',
+      });
+      return false;
     } catch (error) {
       reportClientError(error, { where: 'SavedFiltersContext.deleteFilter' });
       return false;
@@ -169,7 +227,9 @@ export function SavedFiltersProvider({ children }: { children: ReactNode }) {
         loading,
         loadFailed,
         isAuthenticated,
+        limit,
         saveFilter,
+        renameFilter,
         deleteFilter,
         refreshFilters,
       }}

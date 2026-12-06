@@ -44,17 +44,35 @@ describe('app-shell navigation config', () => {
     [
       'free',
       ['search', 'account'],
-      ['search', 'favorites', 'profile', 'subscription', 'privacy', 'support'],
+      ['search', 'favorites', 'savedFilters', 'profile', 'subscription', 'privacy', 'support'],
     ],
     [
       'standard',
       ['search', 'tracking', 'account'],
-      ['search', 'favorites', 'reminders', 'profile', 'subscription', 'privacy', 'support'],
+      [
+        'search',
+        'favorites',
+        'savedFilters',
+        'reminders',
+        'profile',
+        'subscription',
+        'privacy',
+        'support',
+      ],
     ],
     [
       'premium',
       ['search', 'tracking', 'account'],
-      ['search', 'favorites', 'reminders', 'profile', 'subscription', 'privacy', 'support'],
+      [
+        'search',
+        'favorites',
+        'savedFilters',
+        'reminders',
+        'profile',
+        'subscription',
+        'privacy',
+        'support',
+      ],
     ],
   ])(
     'shows %s only its groups, in the fixed order, without the empty Escritório',
@@ -77,6 +95,7 @@ describe('app-shell navigation config', () => {
     expect(itemIds('admin', true)).toEqual([
       'search',
       'favorites',
+      'savedFilters',
       'profile',
       'subscription',
       'privacy',
@@ -133,6 +152,7 @@ describe('app-shell navigation config', () => {
   it.each([
     ['/search', '', 'search'],
     ['/favorites', '', 'favorites'],
+    ['/saved-filters', '', 'savedFilters'],
     // a retired address: /search?view=favorites is redirected, and the page is the search
     ['/search', 'view=favorites', 'search'],
     ['/search', 'view=other', 'search'],
@@ -173,6 +193,19 @@ describe('app-shell navigation config', () => {
     expect(item?.href).toBe('/favorites');
     expect(item?.count).toBe('favorites');
     expect(currentItemId(visibleGroups(as('free')), '/favorites', query())).toBe('favorites');
+  });
+
+  it('SPEC-007: Filtros salvos is for any signed-in plan, right after Favoritos, with no count', () => {
+    const items = visibleGroups(as('free')).flatMap((group) => group.items);
+    const item = items.find((i) => i.id === 'savedFilters');
+    expect(item?.href).toBe('/saved-filters');
+    expect(item?.count).toBeUndefined();
+    expect(items.map((i) => i.id).indexOf('savedFilters')).toBe(
+      items.map((i) => i.id).indexOf('favorites') + 1,
+    );
+    expect(currentItemId(visibleGroups(as('free')), '/saved-filters', query())).toBe(
+      'savedFilters',
+    );
   });
 
   it.each([

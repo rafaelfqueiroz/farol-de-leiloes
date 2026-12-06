@@ -732,6 +732,77 @@ describe('SavedFiltersProvider mutations', () => {
     expect(result.current.savedFilters).toEqual([]);
   });
 
+  it('renameFilter patches only the name and puts the answer in the same place', async () => {
+    const { result } = await mounted([filter('f1', 'Natal'), filter('f2', 'Recife')]);
+    const renamed = { ...filter('f1', 'Natal casas'), updatedAt: '2026-12-02T12:00:00Z' };
+    route = (url, method) =>
+      method === 'PATCH' && url === '/api/saved-filters/f1'
+        ? { status: 200, body: renamed }
+        : undefined;
+
+    const outcome = await act(() => result.current.renameFilter('f1', 'Natal casas'));
+
+    expect(outcome).toEqual(renamed);
+    expect(calls.at(-1)?.body).toBe(JSON.stringify({ name: 'Natal casas' }));
+    expect(result.current.savedFilters).toEqual([renamed, filter('f2', 'Recife')]);
+  });
+
+  it.each([
+    [409, 'SAVED_FILTER_NAME_TAKEN'],
+    [404, 'SAVED_FILTER_NOT_FOUND'],
+  ])(
+    'renameFilter rejects with the %s ApiError (%s), reports it and keeps the name',
+    async (status, code) => {
+      const { result } = await mounted([filter('f1', 'Natal')]);
+      route = () => ({ status, body: { code, context: {} } });
+
+      let error: unknown;
+      await act(async () => {
+        error = await result.current.renameFilter('f1', 'Outro').catch((caught: unknown) => caught);
+      });
+
+      expect(error).toMatchObject({ code, status });
+      expect(env.report).toHaveBeenCalledWith(error, { where: 'SavedFiltersContext.renameFilter' });
+      expect(result.current.savedFilters.map((f) => f.name)).toEqual(['Natal']);
+    },
+  );
+
+  it('renameFilter asks for nothing when nobody is signed in', async () => {
+    env.auth = signedOut;
+    const { result } = renderHook(() => useSavedFilters(), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(await result.current.renameFilter('f1', 'Natal')).toBeNull();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('takes the limit from the list the API answers (SPEC-007)', async () => {
+    route = (url) =>
+      url.startsWith('/api/saved-filters?')
+        ? { status: 200, body: { ...page([filter('f1', 'Natal')]), limit: 10 } }
+        : undefined;
+    const { result } = renderHook(() => useSavedFilters(), { wrapper });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.limit).toBe(10);
+  });
+
+  it('knows the limit from a refused save too, when the list did not say it', async () => {
+    const { result } = await mounted();
+    expect(result.current.limit).toBeNull();
+    route = () => ({
+      status: 409,
+      body: { code: 'SAVED_FILTER_LIMIT_REACHED', context: { limit: 10 } },
+    });
+
+    await act(async () => {
+      await result.current.saveFilter('Natal', {}).catch(() => undefined);
+    });
+
+    expect(result.current.limit).toBe(10);
+  });
+
   it('deleteFilter deletes by id and drops the filter', async () => {
     const { result } = await mounted([filter('f1', 'Natal'), filter('f2', 'Recife')]);
     route = (url, method) =>
@@ -743,9 +814,32 @@ describe('SavedFiltersProvider mutations', () => {
     expect(result.current.savedFilters.map((f) => f._id)).toEqual(['f2']);
   });
 
+  it('deleteFilter encodes the id into the path (SC-10)', async () => {
+    const { result } = await mounted([filter('a/b', 'Natal')]);
+    route = (url, method) =>
+      method === 'DELETE' && url === '/api/saved-filters/a%2Fb' ? { status: 204 } : undefined;
+
+    const outcome = await act(() => result.current.deleteFilter('a/b'));
+
+    expect(outcome).toBe(true);
+    expect(calls.at(-1)?.url).toBe('/api/saved-filters/a%2Fb');
+    expect(result.current.savedFilters).toEqual([]);
+  });
+
+  it('deleteFilter treats a filter the API no longer has as deleted, and drops it (AR-39)', async () => {
+    const { result } = await mounted([filter('f1', 'Natal'), filter('f2', 'Recife')]);
+    route = () => ({ status: 404, body: { code: 'SAVED_FILTER_NOT_FOUND', context: {} } });
+
+    const outcome = await act(() => result.current.deleteFilter('f1'));
+
+    expect(outcome).toBe(true);
+    expect(result.current.savedFilters.map((f) => f._id)).toEqual(['f2']);
+    expect(env.report).not.toHaveBeenCalled();
+  });
+
   it('deleteFilter keeps the filter, and reports, when the API refuses', async () => {
     const { result } = await mounted([filter('f1', 'Natal')]);
-    route = () => ({ status: 404, body: { code: 'SAVED_FILTER_NOT_FOUND', context: {} } });
+    route = () => ({ status: 500, body: { code: 'INTERNAL_ERROR', context: {} } });
 
     const outcome = await act(() => result.current.deleteFilter('f1'));
 

@@ -32,17 +32,28 @@ export class SavedFiltersService {
     private readonly config: ConfigType<typeof businessConfig>,
   ) {}
 
-  /** AR-35: one page of the account's saved filters, newest first (`_id` breaks createdAt ties). */
-  async findPage(ctx: AccessContext, page: PageRequest): Promise<Paginated<SavedFilter>> {
+  /**
+   * AR-35: one page of the account's saved filters, newest first (`_id` breaks createdAt ties), with
+   * the most filters one account may keep (SPEC-007 BR-007-11: the page says "4 de 10"). The limit is
+   * a setting (SAVED_FILTERS_MAX_PER_USER, AR-43) the client cannot know otherwise; the field is
+   * additive (AR-28).
+   */
+  async findPage(
+    ctx: AccessContext,
+    page: PageRequest,
+  ): Promise<Paginated<SavedFilter> & { limit: number }> {
     const [total, docs] = await Promise.all([
       this.savedFilters.count(ctx),
       this.savedFilters.findPage(ctx, page),
     ]);
-    return paginated(
-      docs.map((doc) => this.toSavedFilter(doc)),
-      total,
-      page,
-    );
+    return {
+      ...paginated(
+        docs.map((doc) => this.toSavedFilter(doc)),
+        total,
+        page,
+      ),
+      limit: this.config.savedFilters.maxPerUser,
+    };
   }
 
   /**
