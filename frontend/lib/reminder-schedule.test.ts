@@ -20,6 +20,9 @@ describe('leadMinutesOf', () => {
     ['0', 'days', 0],
     ['366', 'days', 527_040],
     [' 7 ', 'days', 10_080],
+    // leading zeros are not a value: they never make a small number "too long"
+    ['0000000001', 'days', 1440],
+    ['000', 'days', 0],
   ] as const)('%s %s is %i minutes', (amount, unit, minutes) => {
     expect(leadMinutesOf(amount, unit)).toBe(minutes);
   });

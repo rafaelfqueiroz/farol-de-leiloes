@@ -24,7 +24,8 @@ export const LEAD_SHORTCUTS = [
  * to the API's limit, else null. Signs, decimals and exponents are not a lead time.
  */
 export function leadMinutesOf(amount: string, unit: LeadUnit): number | null {
-  const text = amount.trim();
+  // leading zeros are no part of the value ("0000000001" is 1); what is left must fit a safe integer
+  const text = amount.trim().replace(/^0+(?=\d)/, '');
   if (!/^\d{1,9}$/.test(text)) return null;
   const minutes = Number(text) * MINUTES_PER_UNIT[unit];
   return minutes <= MAX_LEAD_MINUTES ? minutes : null;
