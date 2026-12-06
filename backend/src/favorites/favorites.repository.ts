@@ -7,7 +7,6 @@ import type { Model, Types } from 'mongoose';
 import { AccountScopedRepository } from '../access/account-scoped.repository.js';
 import type { AccessContext } from '../access/access-context.js';
 import { isDuplicateKey } from '../common/mongo/duplicate-key.js';
-import { skipOf, type PageRequest } from '../common/pagination/paginated.js';
 import { FavoriteEntity } from './schemas/favorite.schema.js';
 
 /** AR-37: how many times `addIfAbsent` inserts when the row that refused it keeps vanishing. */
@@ -26,15 +25,6 @@ export interface FavoriteRecord {
 export class FavoritesRepository extends AccountScopedRepository<FavoriteRecord> {
   constructor(@InjectModel(FavoriteEntity.name) model: Model<FavoriteEntity>) {
     super(model as unknown as Model<FavoriteRecord>);
-  }
-
-  /** AR-35: one page of the account's favorites, most recent first (`_id` breaks createdAt ties). */
-  findPage(ctx: AccessContext, page: PageRequest): Promise<FavoriteRecord[]> {
-    return this.find(
-      ctx,
-      {},
-      { sort: { createdAt: -1, _id: -1 }, skip: skipOf(page), limit: page.pageSize },
-    );
   }
 
   /**
@@ -72,6 +62,19 @@ export class FavoritesRepository extends AccountScopedRepository<FavoriteRecord>
       },
     );
     return favorites.map((favorite) => favorite.auctionCode);
+  }
+
+  /**
+   * BR-007-05: every favorite of the account as its code and when it was added, most recent first
+   * (`_id` breaks createdAt ties); light projection, so the service can order the whole list
+   * before loading a page of properties.
+   */
+  findAddedCodes(ctx: AccessContext): Promise<Pick<FavoriteRecord, 'auctionCode' | 'createdAt'>[]> {
+    return this.find(
+      ctx,
+      {},
+      { select: 'auctionCode createdAt', sort: { createdAt: -1, _id: -1 } },
+    );
   }
 
   /** SPEC-010 BR-010-08: every favorite of the account, newest first, for the export (paged, complete) and "my data" (`limit`). */

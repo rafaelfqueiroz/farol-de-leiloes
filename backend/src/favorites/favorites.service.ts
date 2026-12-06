@@ -61,31 +61,38 @@ export class FavoritesService {
   }
 
   /**
-   * BR-007-03, AR-28 (expand): one page of EVERY favorite of the account, most recently favorited
-   * first, whatever its availability. Each item says whether the property is active now (the one
-   * predicate, with the injected clock, in `Auction.active`) and carries the property; a property
-   * the cleanup job deleted (#120) keeps its row with its code, `active: false` and no property.
-   * The page is cut in the database, so the order and the total never depend on what still exists.
+   * BR-007-03, BR-007-05 (DL-007-09), AR-28 (expand): one page of EVERY favorite of the account,
+   * whatever its availability. The order covers the whole list, then the page is cut: first the
+   * favorites whose property is active now (the one predicate, with the injected clock, as
+   * `Auction.active`; asked of the database through `findActiveCodes`), then the others
+   * (withdrawn, inactive or deleted from the base, #120), each group most recently favorited first
+   * (`_id` breaks createdAt ties). A page never shows an unavailable favorite before an available
+   * one; `total` is every favorite. Only the page's properties are loaded whole; a deleted one
+   * keeps its row with its code, `active: false` and no property.
    */
   async findPageIncludingUnavailable(
     ctx: AccessContext,
     page: PageRequest,
   ): Promise<Paginated<FavoriteListing>> {
-    const [total, rows] = await Promise.all([
-      this.favorites.count(ctx),
-      this.favorites.findPage(ctx, page),
-    ]);
+    const rows = await this.favorites.findAddedCodes(ctx);
+    const active = await this.auctionsService.findActiveCodes(rows.map((row) => row.auctionCode));
+    const ordered = [
+      ...rows.filter((row) => active.has(row.auctionCode)),
+      ...rows.filter((row) => !active.has(row.auctionCode)),
+    ];
+    const { items: pageRows, total } = pageOfList(ordered, page);
     const found = new Map(
-      (await this.auctionsService.findByCodes(rows.map((row) => row.auctionCode))).map((a) => [
+      (await this.auctionsService.findByCodes(pageRows.map((row) => row.auctionCode))).map((a) => [
         a.code,
         a,
       ]),
     );
-    const items = rows.map((row): FavoriteListing => {
+    const items = pageRows.map((row): FavoriteListing => {
       const auction = found.get(row.auctionCode) ?? null;
       return {
         code: row.auctionCode,
-        active: auction?.active ?? false,
+        // the page's property is as the clock saw it a moment ago; the set decided the order
+        active: active.has(row.auctionCode) && auction !== null,
         addedAt: row.createdAt ?? null,
         auction,
       };

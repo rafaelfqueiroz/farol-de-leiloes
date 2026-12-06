@@ -19,12 +19,12 @@ function build(parts: { found?: unknown; auctions?: Record<string, unknown> } = 
     addIfAbsent: vi.fn().mockResolvedValue({}),
     removeByCode: vi.fn().mockResolvedValue(true),
     findCodes: vi.fn().mockResolvedValue(['A1']),
-    count: vi.fn().mockResolvedValue(0),
-    findPage: vi.fn().mockResolvedValue([]),
+    findAddedCodes: vi.fn().mockResolvedValue([]),
   };
   const auctions = {
     findDocumentByCode: vi.fn().mockResolvedValue({ _id: AUCTION_ID, code: 'A1' }),
     findByCodes: vi.fn().mockResolvedValue([]),
+    findActiveCodes: vi.fn().mockResolvedValue(new Set<string>()),
     toAuction: vi.fn((record: unknown) => ({ mapped: record })),
     ...parts.auctions,
   };
@@ -57,35 +57,123 @@ describe('FavoritesService.create', () => {
   });
 });
 
-describe('FavoritesService.findPageIncludingUnavailable (AR-28, BR-007-03)', () => {
-  const row = (auctionCode: string, minute: number) => ({
-    auctionCode,
-    createdAt: new Date(Date.UTC(2026, 0, 15, 12, minute)),
-  });
+describe('FavoritesService.findPageIncludingUnavailable (AR-28, BR-007-05, DL-007-09)', () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 0, 15, 12, minute));
+  // Added newest to oldest: F1 withdrawn, F2 active, F3 deleted from the base, F4 active, F5 inactive.
+  const stored = [
+    { auctionCode: 'F1', createdAt: at(5) },
+    { auctionCode: 'F2', createdAt: at(4) },
+    { auctionCode: 'F3', createdAt: at(3) },
+    { auctionCode: 'F4', createdAt: at(2) },
+    { auctionCode: 'F5', createdAt: at(1) },
+  ];
+  const property = (code: string, active: boolean) => ({ code, active });
+  const catalogue: Record<string, { code: string; active: boolean }> = {
+    F1: property('F1', false),
+    F2: property('F2', true),
+    F4: property('F4', true),
+    F5: property('F5', false),
+  };
 
-  it('lists every favorite in the stored order, flagging activity and keeping a deleted property', async () => {
-    const live = { code: 'LIVE', active: true };
-    const withdrawn = { code: 'GONE', active: false };
-    const { service, favorites, auctions } = build({
-      auctions: { findByCodes: vi.fn().mockResolvedValue([withdrawn, live]) },
+  function scenario(rows = stored) {
+    const built = build({
+      auctions: {
+        findActiveCodes: vi.fn().mockResolvedValue(new Set(['F2', 'F4'])),
+        findByCodes: vi.fn((codes: string[]) =>
+          Promise.resolve(codes.flatMap((code) => catalogue[code] ?? [])),
+        ),
+      },
     });
-    favorites.count.mockResolvedValue(3);
-    favorites.findPage.mockResolvedValue([row('LIVE', 3), row('DELETED', 2), row('GONE', 1)]);
+    built.favorites.findAddedCodes.mockResolvedValue(rows);
+    return built;
+  }
+  const summary = (page: { items: { code: string; active: boolean; auction: unknown }[] }) =>
+    page.items.map((item) => [item.code, item.active, item.auction === null]);
+
+  it('orders the whole list: active first, then the rest, each newest first; the total counts all', async () => {
+    const { service, favorites, auctions } = scenario();
 
     const page = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 20 });
 
-    expect(page).toEqual({
-      total: 3,
-      page: 1,
-      pageSize: 20,
-      items: [
-        { code: 'LIVE', active: true, addedAt: row('LIVE', 3).createdAt, auction: live },
-        { code: 'DELETED', active: false, addedAt: row('DELETED', 2).createdAt, auction: null },
-        { code: 'GONE', active: false, addedAt: row('GONE', 1).createdAt, auction: withdrawn },
-      ],
-    });
-    expect(favorites.findPage).toHaveBeenCalledWith(ctx, { page: 1, pageSize: 20 });
-    expect(auctions['findByCodes']).toHaveBeenCalledWith(['LIVE', 'DELETED', 'GONE']);
+    expect(page).toMatchObject({ total: 5, page: 1, pageSize: 20 });
+    expect(summary(page)).toEqual([
+      ['F2', true, false],
+      ['F4', true, false],
+      ['F1', false, false],
+      ['F3', false, true],
+      ['F5', false, false],
+    ]);
+    expect(favorites.findAddedCodes).toHaveBeenCalledWith(ctx);
+    expect(auctions.findActiveCodes).toHaveBeenCalledWith(['F1', 'F2', 'F3', 'F4', 'F5']);
+  });
+
+  it('keeps each favorite’s own createdAt as addedAt', async () => {
+    const { service } = scenario();
+
+    const page = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 20 });
+
+    expect(page.items.map((item) => item.addedAt)).toEqual([at(4), at(2), at(5), at(3), at(1)]);
+  });
+
+  it('pages after that order: [F2, F4], then [F1, F3], then [F5], total 5 each time', async () => {
+    const { service, auctions } = scenario();
+
+    const first = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 2 });
+    const second = await service.findPageIncludingUnavailable(ctx, { page: 2, pageSize: 2 });
+    const third = await service.findPageIncludingUnavailable(ctx, { page: 3, pageSize: 2 });
+
+    expect([first, second, third].map((p) => p.items.map((i) => i.code))).toEqual([
+      ['F2', 'F4'],
+      ['F1', 'F3'],
+      ['F5'],
+    ]);
+    expect([first.total, second.total, third.total]).toEqual([5, 5, 5]);
+    // only the page's properties are loaded whole
+    expect(auctions.findByCodes).toHaveBeenNthCalledWith(2, ['F1', 'F3']);
+  });
+
+  it('a page may straddle the two groups: size 3 gives [F2, F4, F1]', async () => {
+    const { service } = scenario();
+
+    const page = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 3 });
+
+    expect(summary(page)).toEqual([
+      ['F2', true, false],
+      ['F4', true, false],
+      ['F1', false, false],
+    ]);
+  });
+
+  it('answers an empty page with total 0 and asks the auctions nothing', async () => {
+    const { service, auctions } = scenario([]);
+
+    const page = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 20 });
+
+    expect(page).toEqual({ items: [], total: 0, page: 1, pageSize: 20 });
+    expect(auctions.findByCodes).toHaveBeenCalledWith([]);
+  });
+
+  it('a favorite active a moment ago whose property vanished before the load is shown as gone', async () => {
+    const { service, auctions } = scenario();
+    auctions.findByCodes = vi.fn().mockResolvedValue([]);
+
+    const page = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 1 });
+
+    expect(summary(page)).toEqual([['F2', false, true]]);
+  });
+
+  it('keeps the repository’s order inside each group (createdAt ties are broken there by _id)', async () => {
+    const tie = [
+      { auctionCode: 'F4', createdAt: at(2) },
+      { auctionCode: 'F2', createdAt: at(2) },
+      { auctionCode: 'F5', createdAt: at(2) },
+      { auctionCode: 'F1', createdAt: at(2) },
+    ];
+    const { service } = scenario(tie);
+
+    const page = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 20 });
+
+    expect(page.items.map((item) => item.code)).toEqual(['F4', 'F2', 'F5', 'F1']);
   });
 });
 

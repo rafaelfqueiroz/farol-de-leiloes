@@ -55,8 +55,10 @@ export class FavoritesController {
     summary: 'The signed-in user favorites (paginated, AR-35)',
     description:
       'Default: the favorited properties that are active, as auctions. With ' +
-      'includeUnavailable=true: every favorite, most recently added first, as { code, active, ' +
-      'addedAt, auction } (BR-007-03); auction is null for a property that no longer exists.',
+      'includeUnavailable=true: every favorite, as { code, active, addedAt, auction } (BR-007-03); ' +
+      'the active properties first, then the withdrawn, inactive or deleted ones, each group most ' +
+      'recently added first, ordered over the whole list before it is paged (BR-007-05); auction ' +
+      'is null for a property that no longer exists.',
   })
   @ApiPaginatedResponse(AuctionResponseDto)
   @ApiExtraModels(FavoriteListingResponseDto)
