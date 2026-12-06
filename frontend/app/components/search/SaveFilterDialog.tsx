@@ -5,13 +5,15 @@ import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
+import MuiLink from '@mui/material/Link';
 import TextField from '@mui/material/TextField';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useAccountPrompt } from '@/app/components/account/AccountPrompt';
 import BusyButton from '@/app/components/patterns/BusyButton';
 import { useSavedFilters } from '@/app/contexts/SavedFiltersContext';
-import { useApiErrorMessage } from '@/lib/api-error';
+import { ApiError, useApiErrorMessage } from '@/lib/api-error';
 import type { SearchState } from '@/lib/search-query';
 import { toFilterData } from './saved-filter-search';
 
@@ -20,7 +22,8 @@ export interface SaveFilterDialogProps {
   onClose: () => void;
   /** What is saved: every filter of this search and its sort. */
   search: SearchState;
-  onSaved: () => void;
+  /** The name it was saved under (trimmed): the page's confirmation says it. */
+  onSaved: (name: string) => void;
 }
 
 // The API keeps names short; the field says no more than it will take (MAX_NAME_LENGTH).
@@ -38,6 +41,7 @@ export default function SaveFilterDialog({
   onSaved,
 }: SaveFilterDialogProps) {
   const t = useTranslations('search.saved.dialog');
+  const tSaved = useTranslations('search.saved');
   const tCommon = useTranslations('common');
   const apiErrorMessage = useApiErrorMessage();
   const { saveFilter, isAuthenticated } = useSavedFilters();
@@ -45,6 +49,8 @@ export default function SaveFilterDialog({
   const titleId = useId();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // SPEC-007 P3-B: at the limit the way out is to delete a filter, which is on the page that manages them
+  const [limitReached, setLimitReached] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // SC-02: the account may sign out (or its session end) while the dialog is open; nothing can be
@@ -57,6 +63,7 @@ export default function SaveFilterDialog({
     if (saving) return;
     setName('');
     setError(null);
+    setLimitReached(false);
     onClose();
   };
 
@@ -69,6 +76,7 @@ export default function SaveFilterDialog({
     }
     setSaving(true);
     setError(null);
+    setLimitReached(false);
     try {
       const saved = await saveFilter(trimmed, toFilterData(search));
       setName('');
@@ -77,10 +85,11 @@ export default function SaveFilterDialog({
         // no signed-in account (BR-005-02): nothing was sent or saved, so it is not reported as saved
         showAccountPrompt('search');
       } else {
-        onSaved();
+        onSaved(trimmed);
       }
     } catch (failure: unknown) {
       setError(apiErrorMessage(failure));
+      setLimitReached(failure instanceof ApiError && failure.code === 'SAVED_FILTER_LIMIT_REACHED');
     } finally {
       setSaving(false);
     }
@@ -106,6 +115,15 @@ export default function SaveFilterDialog({
               helperText={error ?? t('help')}
               slotProps={{ htmlInput: { maxLength: MAX_NAME_LENGTH } }}
             />
+            {limitReached ? (
+              <MuiLink
+                component={Link}
+                href="/saved-filters"
+                sx={{ display: 'inline-block', mt: 1 }}
+              >
+                {tSaved('manage')}
+              </MuiLink>
+            ) : null}
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2 }}>
             <Button variant="text" onClick={close} disabled={saving}>

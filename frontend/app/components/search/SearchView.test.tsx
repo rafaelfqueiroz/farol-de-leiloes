@@ -682,7 +682,7 @@ describe('SearchView: visitor and account', () => {
       minDiscount: '30.00',
       sort: 'price_asc',
     });
-    expect(await screen.findByText('Filtro salvo.')).toBeVisible();
+    expect(await screen.findByText('Filtro “Casas em Natal” salvo.')).toBeVisible();
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Salvar filtro' })).not.toBeInTheDocument(),
     );
@@ -765,35 +765,27 @@ describe('SearchView: visitor and account', () => {
     await user.selectOptions(picker(), 'f1');
     await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP'));
     expect(picker()).toHaveValue('f1');
-    expect(within(panel()).getByRole('button', { name: 'Excluir filtro' })).toBeVisible();
 
     await user.click(within(panel()).getByRole('checkbox', { name: 'FGTS' }));
     await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP&paymentMethods=FGTS'));
     expect(picker()).toHaveValue('');
-    expect(
-      within(panel()).queryByRole('button', { name: 'Excluir filtro' }),
-    ).not.toBeInTheDocument();
 
     await user.selectOptions(picker(), 'f1');
     await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP'));
     expect(picker()).toHaveValue('f1');
   });
 
-  it('deletes a saved filter after a confirmation', async () => {
-    const user = userEvent.setup();
+  it('only applies saved filters: no delete here, and a link to manage them (SPEC-007 P3-B)', async () => {
     env.auth = { isAuthenticated: true };
     env.saved.isAuthenticated = true;
     env.saved.savedFilters = [saved({ state: 'SP' }, 'Casas em SP')];
-    env.saved.deleteFilter.mockResolvedValue(true);
     await open();
 
-    await user.selectOptions(within(panel()).getByLabelText('Filtros salvos'), 'f1');
-    await user.click(within(panel()).getByRole('button', { name: 'Excluir filtro' }));
-    const dialog = await screen.findByRole('alertdialog');
-    expect(dialog).toHaveTextContent('Excluir o filtro “Casas em SP”?');
-    await user.click(within(dialog).getByRole('button', { name: 'Excluir' }));
-
-    await waitFor(() => expect(env.saved.deleteFilter).toHaveBeenCalledWith('f1'));
+    expect(within(panel()).queryByRole('button', { name: /Excluir/ })).not.toBeInTheDocument();
+    expect(within(panel()).getByRole('link', { name: 'Gerenciar filtros' })).toHaveAttribute(
+      'href',
+      '/saved-filters',
+    );
   });
 });
 

@@ -447,7 +447,7 @@ function SearchPage({ updatedAt }: SearchViewProps) {
         open={saveOpen}
         onClose={() => setSaveOpen(false)}
         search={search}
-        onSaved={() => setToast(t('saved.savedToast'))}
+        onSaved={(name) => setToast(t('saved.savedToast', { name }))}
       />
       <Toast message={toast} onClose={() => setToast(null)} />
       {accountPrompt}
