@@ -102,6 +102,15 @@ describe('planReconcile: a row with a state', () => {
     });
   });
 
+  it('with no legacy time left on the row, the fallback keeps the stored send time', () => {
+    expect(
+      planReconcile(scheduled({ state: 'CANCELLED', scheduledAt: undefined }), null),
+    ).toMatchObject({
+      set: { state: 'SCHEDULED' },
+      fixedTime: { state: 'SCHEDULED', roundLabel: null, sendAt: SEND_AT },
+    });
+  });
+
   it('a status it does not know, or none, leaves the state alone', () => {
     expect(planReconcile(scheduled({ status: 'WEIRD' }), null)).toEqual({ kind: 'NONE' });
     expect(planReconcile(scheduled({ status: undefined }), null)).toEqual({ kind: 'NONE' });

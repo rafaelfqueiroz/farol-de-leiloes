@@ -46,6 +46,9 @@ describe('indexesOf', () => {
       codeName: 'NamespaceNotFound',
     });
     await expect(indexesOf(fakeCollection({ indexes: missing }).collection)).resolves.toEqual([]);
+    // the name alone says it too (a driver that gives no code)
+    const named = Object.assign(new Error('ns does not exist'), { codeName: 'NamespaceNotFound' });
+    await expect(indexesOf(fakeCollection({ indexes: named }).collection)).resolves.toEqual([]);
   });
 
   it('any other error is raised as it is', async () => {
