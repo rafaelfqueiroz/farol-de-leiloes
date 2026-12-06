@@ -124,6 +124,7 @@ describe('AuctionCard', () => {
   ])('says "Venda direta, sem data" for a direct online sale with %s', (_name, currentRound) => {
     renderCard({
       currentRound,
+      detailsCollectedAt: '2026-12-01T12:00:00.000Z',
       phases: [{ modality: 'DIRECT_ONLINE_SALES' }],
       currentPhase: { modality: 'DIRECT_ONLINE_SALES' },
     });
@@ -146,11 +147,11 @@ describe('AuctionCard', () => {
     ],
     ['details not yet collected', { detailsCollectedAt: null, currentPhase: null, phases: [] }],
     [
-      'every round past',
+      'a direct online sale whose details are not collected yet',
       {
-        rounds: [
-          { label: '1º Leilão', date: '2026-11-01T13:00:00.000Z', current: false, past: true },
-        ] as unknown as AuctionRecord['rounds'],
+        detailsCollectedAt: null,
+        currentPhase: { modality: 'DIRECT_ONLINE_SALES' as const },
+        phases: [{ modality: 'DIRECT_ONLINE_SALES' as const }],
       },
     ],
   ])('says "Data ainda não disponível" for %s', (_name, overrides) => {

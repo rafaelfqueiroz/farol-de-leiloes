@@ -21,6 +21,7 @@ import type { AuctionRecord, AuctionRound } from '@/lib/auction';
 import { useAuctionLabels } from './auction/labels';
 import {
   cardHeading,
+  detailsPending,
   formatDiscount,
   hasDiscount,
   modalityOf,
@@ -66,7 +67,7 @@ export default function AuctionCard({
   const t = useTranslations('auctionCard');
   const labels = useAuctionLabels();
   const { title, place } = cardHeading(auction);
-  // BR-005-10: no badge for a discount that shows as zero or below (above the appraisal)
+  // BR-005-16: no badge for a discount that shows as zero or below (above the appraisal); BR-005-10: truncated
   const discount = hasDiscount(auction) ? formatDiscount(auction) : null;
   const occupancy = occupancyState(auction);
   const modality = modalityOf(auction);
@@ -232,7 +233,7 @@ export default function AuctionCard({
                       label: auction.currentRound.label,
                       date: () => <DateText value={roundDate} withTime />,
                     })
-                  : modality === 'DIRECT_ONLINE_SALES'
+                  : modality === 'DIRECT_ONLINE_SALES' && !detailsPending(auction)
                     ? t('noDate')
                     : t('dateNotAvailable')}
             </span>
