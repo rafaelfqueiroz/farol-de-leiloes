@@ -63,28 +63,37 @@ export default function FavoritesView() {
   const [attempt, setAttempt] = useState(0);
   // BR-007-03: the last removal, which the toast offers to undo
   const [removal, setRemoval] = useState<Removal | null>(null);
-  // The codes this page itself is about to change in the context (a removal or its undo): the
-  // list already shows that change, and a reload would move an undone card to the top of its
-  // group (the server gives it a new date), so the reload that change would cause is skipped.
-  const ownChange = useRef<string | null>(null);
+  // The codes lists this page itself is about to cause in the context (a removal or its undo, in
+  // order): the list already shows each change, and a reload would move an undone card to the top of
+  // its group (the server gives it a new date), so the reload each change would cause is skipped.
+  const ownChanges = useRef<string[][]>([]);
+  // AR-35: only a load that started takes a number; a response is used only if it is still the latest
+  const loadSeq = useRef(0);
+  const expectCodes = (change: (codes: string[]) => string[]) => {
+    ownChanges.current.push(change(ownChanges.current.at(-1) ?? favoriteCodes));
+  };
 
   // The cards come from the paginated list; the codes the context holds say when it is stale (a
   // favourite added or removed anywhere else), so the page loads again when they change.
   useEffect(() => {
     if (authLoading || !isAuthenticated || favoritesLoading) return;
     const key = codesKey(favoriteCodes);
-    if (ownChange.current === key) {
-      ownChange.current = null;
+    const own = ownChanges.current.findIndex((codes) => codesKey(codes) === key);
+    if (own >= 0) {
+      // the page's own change arrived: nothing to load, and a load on its way stays
+      ownChanges.current.splice(0, own + 1);
       return;
     }
-    let current = true;
+    // a change from elsewhere: whatever this page expected no longer holds
+    ownChanges.current = [];
+    const seq = ++loadSeq.current;
     const load = async () => {
       try {
         // BR-007-05, DL-007-09: the whole list, active first, then the ones that are gone
         const body = await apiJson<Paginated<FavoriteItem>>(
           `/api/favorites?page=${page}&pageSize=${PAGE_SIZE}&includeUnavailable=true`,
         );
-        if (!current) return;
+        if (seq !== loadSeq.current) return;
         if (body.items.length === 0 && page > 1) {
           // the last favourite of the last page was removed: step back
           setPage(pageCount(body.total, PAGE_SIZE));
@@ -93,15 +102,12 @@ export default function FavoritesView() {
         setError(null);
         setResult(body);
       } catch (err: unknown) {
-        if (!current) return;
+        if (seq !== loadSeq.current) return;
         reportClientError(err, { where: 'FavoritesView.load' });
         setError(apiErrorMessage(err));
       }
     };
     void load();
-    return () => {
-      current = false;
-    };
   }, [
     authLoading,
     isAuthenticated,
@@ -164,7 +170,7 @@ export default function FavoritesView() {
   const remove = async (item: FavoriteItem) => {
     const index = items.findIndex((candidate) => candidate.code === item.code);
     if (index < 0) return;
-    ownChange.current = codesKey(favoriteCodes.filter((code) => code !== item.code));
+    expectCodes((codes) => codes.filter((code) => code !== item.code));
     setResult((previous) =>
       previous
         ? {
@@ -176,13 +182,13 @@ export default function FavoritesView() {
     );
     const removed = await removeFavorite(item.code);
     if (!removed) {
-      ownChange.current = null;
+      ownChanges.current = [];
       putBack(item, index);
       return;
     }
     if (items.length === 1 && page > 1) {
       // the page is empty now: load the one before it
-      ownChange.current = null;
+      ownChanges.current = [];
       setRemoval(null);
       setAttempt((n) => n + 1);
       return;
@@ -206,12 +212,10 @@ export default function FavoritesView() {
     const last = removal;
     setRemoval(null);
     if (!last) return;
-    ownChange.current = codesKey(
-      favoriteCodes.includes(last.item.code) ? favoriteCodes : [...favoriteCodes, last.item.code],
-    );
+    expectCodes((codes) => (codes.includes(last.item.code) ? codes : [...codes, last.item.code]));
     const added = await addFavorite(last.item.code);
     if (!added) {
-      ownChange.current = null;
+      ownChanges.current = [];
       return;
     }
     putBack(last.item, last.index);

@@ -34,7 +34,7 @@ vi.mock('../contexts/FavoritesContext', () => ({ useFavorites: () => env.favorit
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => env.auth }));
 vi.mock('@/lib/report-client-error', () => ({ reportClientError: vi.fn() }));
 
-type Answer = { status: number; body: unknown };
+type Answer = { status: number; body: unknown; gate?: Promise<void> };
 let answers: Answer[];
 let urls: string[];
 
@@ -81,6 +81,7 @@ beforeEach(() => {
       urls.push(url);
       const answer = answers.shift();
       if (!answer) throw new Error(`unexpected request ${url}`);
+      if (answer.gate) await answer.gate;
       return { ok: answer.status < 400, status: answer.status, json: async () => answer.body };
     }),
   );
@@ -508,5 +509,69 @@ describe('FavoritesView removing and undoing', () => {
     expect(
       await screen.findByRole('heading', { level: 3, name: 'Casa em Bairro A0' }),
     ).toBeVisible();
+  });
+
+  // AR-35: the page's own change to the codes must not cancel a load that is still on its way
+  it('shows the page it was loading when the page itself removes a card meanwhile', async () => {
+    const user = userEvent.setup();
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    env.favorites.favoriteCodes = ['A0', 'A1'];
+    answers = [page(many(0, 20), 45), { ...page(many(20, 20), 45, 2), gate }];
+    const { rerender } = render(<FavoritesView />);
+    await screen.findByRole('heading', { level: 3, name: 'Casa em Bairro A1' });
+
+    await user.click(screen.getByRole('button', { name: /page 2|página 2/i }));
+    await user.click(
+      screen.getByRole('button', { name: 'Remover dos favoritos: Casa em Bairro A1' }),
+    );
+    env.favorites = { ...env.favorites, favoriteCodes: ['A0'] };
+    await act(async () => {
+      rerender(<FavoritesView />);
+    });
+    await act(async () => {
+      open();
+    });
+
+    expect(
+      await screen.findByRole('heading', { level: 3, name: 'Casa em Bairro A20' }),
+    ).toBeVisible();
+    expect(urls).toHaveLength(2);
+  });
+
+  it('does not reload for two removals made before the first one is answered', async () => {
+    const user = userEvent.setup();
+    const resolvers: Array<(done: boolean) => void> = [];
+    env.favorites.removeFavorite = vi.fn(
+      () => new Promise<boolean>((resolve) => resolvers.push(resolve)),
+    );
+    env.favorites.favoriteCodes = ['A1', 'A2', 'A3'];
+    answers = [page([item('A1'), item('A2'), item('A3')])];
+    const { rerender } = render(<FavoritesView />);
+    await screen.findByRole('heading', { level: 3, name: 'Casa em Bairro A1' });
+
+    await user.click(
+      screen.getByRole('button', { name: 'Remover dos favoritos: Casa em Bairro A1' }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Remover dos favoritos: Casa em Bairro A2' }),
+    );
+    // the context answers one DELETE after the other
+    for (const codes of [['A2', 'A3'], ['A3']]) {
+      env.favorites = { ...env.favorites, favoriteCodes: codes };
+      await act(async () => {
+        resolvers.shift()?.(true);
+        rerender(<FavoritesView />);
+      });
+    }
+
+    expect(
+      await screen.findByRole('heading', { level: 3, name: 'Casa em Bairro A3' }),
+    ).toBeVisible();
+    expect(screen.queryByText('Casa em Bairro A1')).not.toBeInTheDocument();
+    expect(screen.queryByText('Casa em Bairro A2')).not.toBeInTheDocument();
+    expect(urls).toHaveLength(1);
   });
 });
