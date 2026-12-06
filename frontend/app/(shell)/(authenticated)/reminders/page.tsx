@@ -1,35 +1,17 @@
 'use client';
 
-import { Suspense } from 'react';
-import { useTranslations } from 'next-intl';
-import { Box, CircularProgress } from '@mui/material';
-import RequireRole from '@/app/components/RequireRole';
-import RemindersPage from '@/app/components/RemindersPage';
-import { shellContentMinHeight } from '@/app/components/patterns/shell-content';
+import PageShell from '@/app/components/patterns/PageShell';
+import RemindersView from '@/app/components/RemindersView';
 
-function RemindersPageLoading() {
+// SPEC-007 BR-007-17 (owner decision P1-B) and issue #251: the signed-in page of an account's
+// reminders. Any signed-in account may use it, with no plan tier (AR-51, like favourites); the
+// (authenticated) layout is the UX gate and the API enforces it. The reminders come from the
+// RemindersProvider the root layout mounts (the shell's count reads the same), and the view owns
+// the page's h1 (DS-15).
+export default function RemindersPage() {
   return (
-    <Box
-      sx={(theme) => ({
-        // #42: fills the AppShell content area, not the whole viewport
-        ...shellContentMinHeight(theme),
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-      })}
-    >
-      <CircularProgress />
-    </Box>
-  );
-}
-
-export default function Reminders() {
-  const t = useTranslations('reminders');
-  return (
-    <RequireRole minimumPlan="standard" featureName={t('featureName')}>
-      <Suspense fallback={<RemindersPageLoading />}>
-        <RemindersPage />
-      </Suspense>
-    </RequireRole>
+    <PageShell>
+      <RemindersView />
+    </PageShell>
   );
 }

@@ -54,7 +54,7 @@ import {
 } from '@/app/components/patterns/app-shell-navigation';
 import { useAuth } from '@/app/contexts/AuthContext';
 import { useFavorites } from '@/app/contexts/FavoritesContext';
-import { useReminders } from '@/app/contexts/RemindersContext';
+import { isUpcoming, useReminders } from '@/app/contexts/RemindersContext';
 import ColorSchemeControl from '@/app/theme/ColorSchemeControl';
 
 export const MAIN_CONTENT_ID = 'app-content';
@@ -88,9 +88,7 @@ function useCounts(): Counts {
   const { reminders, loading: remindersLoading } = useReminders();
   return {
     favorites: favoritesLoading ? undefined : favoriteCodes.length,
-    upcomingReminders: remindersLoading
-      ? undefined
-      : reminders.filter((reminder) => reminder.status === 'PENDING').length,
+    upcomingReminders: remindersLoading ? undefined : reminders.filter(isUpcoming).length,
   };
 }
 

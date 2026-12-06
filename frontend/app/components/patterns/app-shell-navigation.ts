@@ -127,7 +127,8 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         href: '/reminders',
         Icon: NotificationsOutlined,
         CurrentIcon: Notifications,
-        requires: { plan: 'standard' },
+        // SPEC-007 #251: reminders have no plan tier, like favourites (AR-51)
+        requires: { plan: 'free' },
         count: 'upcomingReminders',
         match: { paths: ['/reminders'] },
       },

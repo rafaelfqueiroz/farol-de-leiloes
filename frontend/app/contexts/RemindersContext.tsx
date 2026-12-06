@@ -9,15 +9,31 @@ import { ApiError, isEmailVerificationRequired, readApiError } from '@/lib/api-e
 import { fetchAllPages } from '@/lib/pagination';
 import { reportClientError } from '@/lib/report-client-error';
 
-export type ReminderChannel = 'EMAIL' | 'SMS' | 'WHATSAPP';
-export type ReminderStatus = 'PENDING' | 'SENT';
+/** BR-007-17: where a reminder is in its life. SENDING is the moment the e-mail is going out. */
+export type ReminderState = 'SCHEDULED' | 'SENDING' | 'SENT' | 'FAILED' | 'CANCELLED';
+/** BR-007-18: why a reminder was cancelled by the system; null for one the person deleted or never cancelled. */
+export type ReminderCancelReason = 'PROPERTY_UNAVAILABLE' | 'DATE_REMOVED';
 
+/**
+ * The API's `ReminderResponseDto` (SPEC-007). The legacy `channel`, `scheduledAt` and `status` it
+ * still sends (AR-28) are not read: delivery is by e-mail (DL-007-05) and `sendAt` and `state`
+ * replace them.
+ */
 export interface Reminder {
   _id: string;
-  channel: ReminderChannel;
-  scheduledAt: string;
+  auctionCode: string;
+  /** Which date of the property it is for ("2º Leilão"); null for a fixed-time reminder that predates rounds. */
+  roundLabel: string | null;
+  /** That date, an ISO instant; null with `roundLabel`. */
+  dateAt: string | null;
+  /** Minutes before `dateAt`; null with `roundLabel`. */
+  leadMinutes: number | null;
+  /** `dateAt` minus the lead time, an ISO instant. */
+  sendAt: string;
+  state: ReminderState;
+  cancelReason: ReminderCancelReason | null;
+  sentAt: string | null;
   description: string | null;
-  status: ReminderStatus;
   createdAt: string;
   auction: {
     _id: string;
@@ -29,16 +45,23 @@ export interface Reminder {
   };
 }
 
+/** BR-007-13 to BR-007-15: a date of the property (its round label) and how long before to send. */
 export interface CreateReminderData {
-  auctionId: string;
-  scheduledAt: string;
+  auctionCode: string;
+  roundLabel: string;
+  leadMinutes: number;
   description?: string;
 }
 
+/** BR-007-20: only the lead time (and the note) of a scheduled reminder change; its date does not. */
 export interface UpdateReminderData {
-  channel?: ReminderChannel;
-  scheduledAt?: string;
+  leadMinutes?: number;
   description?: string;
+}
+
+/** BR-007-17: still to be sent. The sidebar count and the "Agendados" tab read this. */
+export function isUpcoming(reminder: Pick<Reminder, 'state'>): boolean {
+  return reminder.state === 'SCHEDULED' || reminder.state === 'SENDING';
 }
 
 interface RemindersContextType {
@@ -46,15 +69,13 @@ interface RemindersContextType {
   loading: boolean;
   /** The last load failed: `reminders` may be missing items (or stale), never a complete list. */
   loadFailed: boolean;
-  hasReminderForAuction: (auctionCode: string) => boolean;
-  getReminderForAuction: (auctionCode: string) => Reminder | undefined;
   /**
    * The mutations reject with an `ApiError` when the API answers with an error (AR-38) and
    * resolve to null / false only when nothing was done (no token, an account change, a 401
    * that sent the user to /login).
    */
   createReminder: (data: CreateReminderData) => Promise<Reminder | null>;
-  updateReminder: (id: string, data: UpdateReminderData) => Promise<boolean>;
+  updateReminder: (id: string, data: UpdateReminderData) => Promise<Reminder | null>;
   deleteReminder: (id: string) => Promise<boolean>;
   refreshReminders: () => Promise<void>;
 }
@@ -117,14 +138,6 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
   // the AppShell's Lembretes count matches the page
   useReloadOnUserChange(loadReminders, clearReminders);
 
-  const hasReminderForAuction = (auctionCode: string): boolean => {
-    return reminders.some((r) => r.auction.code === auctionCode);
-  };
-
-  const getReminderForAuction = (auctionCode: string): Reminder | undefined => {
-    return reminders.find((r) => r.auction.code === auctionCode);
-  };
-
   const createReminder = async (data: CreateReminderData): Promise<Reminder | null> => {
     if (!user) {
       router.push('/login');
@@ -159,10 +172,10 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
     return null;
   };
 
-  const updateReminder = async (id: string, data: UpdateReminderData): Promise<boolean> => {
+  const updateReminder = async (id: string, data: UpdateReminderData): Promise<Reminder | null> => {
     if (!user) {
       router.push('/login');
-      return false;
+      return null;
     }
     const generation = accountGeneration.current;
     const sameAccount = () => generation === accountGeneration.current;
@@ -171,13 +184,13 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
       const response = await apiFetch(`/api/reminders/${id}`, { method: 'PATCH', json: data });
 
       // #42: started by an account that has since signed out — its response is not this one's
-      if (!sameAccount()) return false;
+      if (!sameAccount()) return null;
 
       if (response.ok) {
         const updatedReminder = await response.json();
-        if (!sameAccount()) return false;
+        if (!sameAccount()) return null;
         setReminders((prev) => prev.map((r) => (r._id === id ? updatedReminder : r)));
-        return true;
+        return updatedReminder;
       } else if (response.status === 401) {
         // the session ended (apiFetch told the app)
         router.push('/login');
@@ -189,7 +202,7 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
       throw error;
     }
 
-    return false;
+    return null;
   };
 
   const deleteReminder = async (id: string): Promise<boolean> => {
@@ -234,8 +247,6 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
         reminders,
         loading,
         loadFailed,
-        hasReminderForAuction,
-        getReminderForAuction,
         createReminder,
         updateReminder,
         deleteReminder,

@@ -21,7 +21,7 @@ const env = vi.hoisted(() => ({
     this.listeners.forEach((listener) => listener());
   },
   favorites: { favoriteCodes: [] as string[], loading: false },
-  reminders: { reminders: [] as { status: string }[], loading: false },
+  reminders: { reminders: [] as { state: string }[], loading: false },
 }));
 
 vi.mock('next/navigation', () => ({
@@ -59,7 +59,10 @@ vi.mock('@/app/contexts/AuthContext', async () => {
   return { useAuth: () => useSyncExternalStore(subscribe, () => env.auth) };
 });
 vi.mock('@/app/contexts/FavoritesContext', () => ({ useFavorites: () => env.favorites }));
-vi.mock('@/app/contexts/RemindersContext', () => ({ useReminders: () => env.reminders }));
+vi.mock('@/app/contexts/RemindersContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/app/contexts/RemindersContext')>()),
+  useReminders: () => env.reminders,
+}));
 
 type Role = 'free' | 'standard' | 'premium' | 'admin';
 
@@ -102,10 +105,14 @@ function setCounts({
 }) {
   env.favorites = { favoriteCodes: Array.from({ length: favorites }, (_, i) => `F${i}`), loading };
   env.reminders = {
-    // only PENDING ones are upcoming
+    // BR-007-17: scheduled and sending ones are upcoming; sent, failed and cancelled are not
     reminders: [
-      ...Array.from({ length: reminders }, () => ({ status: 'PENDING' })),
-      { status: 'SENT' },
+      ...Array.from({ length: reminders }, (_, i) => ({
+        state: i % 2 === 0 ? 'SCHEDULED' : 'SENDING',
+      })),
+      { state: 'SENT' },
+      { state: 'FAILED' },
+      { state: 'CANCELLED' },
     ],
     loading,
   };
@@ -345,11 +352,12 @@ describe('AppShell — navigation by role', () => {
   it.each([
     [
       'free',
-      ['Busca', 'Conta'],
+      ['Busca', 'Acompanhamento', 'Conta'],
       [
         'Buscar imóveis',
         'Favoritos',
         'Filtros salvos',
+        'Lembretes',
         'Perfil',
         'Assinatura',
         'Privacidade',
@@ -387,11 +395,12 @@ describe('AppShell — navigation by role', () => {
     // SPEC-002 BR-002-23: the legacy role 'admin' is no plan and no admin capability
     [
       'admin',
-      ['Busca', 'Conta'],
+      ['Busca', 'Acompanhamento', 'Conta'],
       [
         'Buscar imóveis',
         'Favoritos',
         'Filtros salvos',
+        'Lembretes',
         'Perfil',
         'Assinatura',
         'Privacidade',
@@ -416,7 +425,7 @@ describe('AppShell — navigation by role', () => {
     renderShell();
 
     const nav = mainNav();
-    expect(groupLabels(nav)).toEqual(['Busca', 'Escritório', 'Conta']);
+    expect(groupLabels(nav)).toEqual(['Busca', 'Acompanhamento', 'Escritório', 'Conta']);
     const current = within(nav).getByRole('link', { name: 'Plano do escritório' });
     expect(current).toHaveAttribute('aria-current', 'page');
     expect(current).toHaveAttribute('href', '/office/plan');
@@ -441,11 +450,12 @@ describe('AppShell — navigation by role', () => {
   it.each([
     [
       'free',
-      ['Busca', 'Conta', 'Administração'],
+      ['Busca', 'Acompanhamento', 'Conta', 'Administração'],
       [
         'Buscar imóveis',
         'Favoritos',
         'Filtros salvos',
+        'Lembretes',
         'Perfil',
         'Assinatura',
         'Privacidade',
@@ -487,21 +497,18 @@ describe('AppShell — navigation by role', () => {
     },
   );
 
-  it('shows the reminders shortcut in the top bar only from standard', () => {
-    setViewport(DESKTOP);
-    signIn('free');
-    const { unmount } = renderShell();
-    const banner = () => screen.getByRole('banner');
-    expect(within(banner()).queryByRole('link', { name: /^Lembretes/ })).not.toBeInTheDocument();
-    unmount();
+  it.each(['free', 'standard'] as const)(
+    'shows the reminders shortcut in the top bar to a %s account (#251: no plan tier)',
+    (role) => {
+      setViewport(DESKTOP);
+      signIn(role);
+      renderShell();
 
-    signIn('standard');
-    renderShell();
-    expect(within(banner()).getByRole('link', { name: /^Lembretes/ })).toHaveAttribute(
-      'href',
-      '/reminders',
-    );
-  });
+      expect(
+        within(screen.getByRole('banner')).getByRole('link', { name: /^Lembretes/ }),
+      ).toHaveAttribute('href', '/reminders');
+    },
+  );
 
   it.each([
     ['/search', '', 'Buscar imóveis'],
@@ -668,19 +675,20 @@ describe('AppShell — phone drawer', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('shows the free role Favoritos (no plan tier) but no reminders shortcut', async () => {
+  it('shows the free role Favoritos and Lembretes (no plan tier) and the reminders shortcut', async () => {
     setViewport(PHONE);
     signIn('free');
     const user = userEvent.setup();
     renderShell();
 
-    expect(screen.queryByRole('link', { name: /^Lembretes/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Lembretes/ })).toHaveAttribute('href', '/reminders');
     await user.click(screen.getByRole('button', { name: 'Abrir menu' }));
     const dialog = await screen.findByRole('dialog', { name: 'Menu' });
     expect(linkNames(within(dialog).getByRole('navigation'))).toEqual([
       'Buscar imóveis',
       'Favoritos',
       'Filtros salvos',
+      'Lembretes',
       'Perfil',
       'Assinatura',
       'Privacidade',

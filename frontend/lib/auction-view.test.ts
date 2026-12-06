@@ -11,6 +11,7 @@ import {
   occupancyState,
   paymentState,
   propertyTitle,
+  reminderDates,
   roundStatus,
   safeHttpUrl,
   safeHttpsUrl,
@@ -212,5 +213,35 @@ describe('modalityOf', () => {
     ).toBe('ONLINE_SALES');
     expect(modalityOf({ currentPhase: null, phases: [phase('SFI_AUCTION')] })).toBe('SFI_AUCTION');
     expect(modalityOf({ currentPhase: null, phases: [] })).toBeNull();
+  });
+});
+
+// SPEC-007 BR-007-13: a reminder is for a date of the property that has not passed
+describe('reminderDates', () => {
+  const round = (label: string, date: string | null, past = false) => ({
+    label,
+    minimumPrice: null,
+    date,
+    current: false,
+    past,
+  });
+
+  it('keeps the rounds with a date that has not passed, as a label and an instant', () => {
+    expect(
+      reminderDates({
+        rounds: [
+          round('1º Leilão', '2026-11-10T13:00:00.000Z', true),
+          round('2º Leilão', '2027-03-09T13:00:00.000Z'),
+        ],
+      }),
+    ).toEqual([{ label: '2º Leilão', date: '2027-03-09T13:00:00.000Z' }]);
+  });
+
+  it('has nothing for an open-ended round: there is no date to count back from', () => {
+    expect(reminderDates({ rounds: [round('Venda direta', null)] })).toEqual([]);
+  });
+
+  it('has nothing when the rounds are unknown', () => {
+    expect(reminderDates({ rounds: null })).toEqual([]);
   });
 });

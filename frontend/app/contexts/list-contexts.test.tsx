@@ -147,10 +147,9 @@ describe('RemindersProvider', () => {
       <button
         type="button"
         onClick={() =>
-          createReminder({
-            auctionId: 'a',
-            scheduledAt: '2026-11-14T13:00:00Z',
-          }).catch(onError)
+          createReminder({ auctionCode: 'a', roundLabel: '1º Leilão', leadMinutes: 1440 }).catch(
+            onError,
+          )
         }
       >
         Criar
