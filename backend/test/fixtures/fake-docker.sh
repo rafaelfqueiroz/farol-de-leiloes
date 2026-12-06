@@ -18,8 +18,16 @@ if [[ $img -ge 0 ]]; then
   case "$verb" in
     rcat) [[ "${STUB_FAIL:-}" == rcat ]] && { echo "upload failed for key $RCLONE_CONFIG_R2_SECRET_ACCESS_KEY" >&2; exit 1; }; exit 0 ;;
     size) printf '{"count":1,"bytes":%s,"sizeless":0}\n' "${STUB_BYTES:-4096}"; exit 0 ;;
-    moveto|deletefile) exit 0 ;;
-    lsf) printf '%s' "${STUB_LISTING:-}"; exit 0 ;;
+    moveto) [[ "${STUB_FAIL:-}" == moveto ]] && { echo "copy ok, delete failed" >&2; exit 1; }; exit 0 ;;
+    deletefile) exit 0 ;;
+    lsf)
+      last="${args[$((${#args[@]}-1))]}"
+      case "$last" in
+        */) printf '%s' "${STUB_LISTING:-}" ;;
+        *.archive) [[ "${STUB_ABSENT:-}" == final ]] || basename "$last" ;;
+        *) [[ "${STUB_ABSENT:-}" == partial ]] || basename "$last" ;;
+      esac
+      exit 0 ;;
     cat)
       case "${args[$((img+6))]}" in
         *.counts) printf '%s' "${STUB_COUNTS-farol.users	3
@@ -43,7 +51,14 @@ case "$entry" in
     fi
     head -c 2048 /dev/zero
     exit 0 ;;
-  sh) [[ "${STUB_FAIL:-}" == mongorestore ]] && { echo "restore failed at $DRILL_URI" >&2; exit 1; }; exit 0 ;;
+  sh)
+    if [[ "${STUB_FAIL:-}" == mongorestore ]]; then
+      echo "restore failed at $DRILL_URI" >&2
+      echo 'Failed: farol.users: E11000 duplicate key error collection: farol.users index: email_1 dup key: { email: "person@example.invalid" }' >&2
+      echo 'error: (DocumentValidationFailure) Document failed validation errInfo: { details: { phone: "+5511999990000" } }' >&2
+      exit 1
+    fi
+    exit 0 ;;
   mongosh)
     echo x >> "$dir/mongosh.count"
     calls=$(wc -l < "$dir/mongosh.count")

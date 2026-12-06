@@ -53,7 +53,8 @@ if [[ -z "$endpoint" ]]; then
   [[ "${R2_BACKUP_ACCOUNT_ID:-}" =~ ^[0-9a-f]{32}$ ]] || die "set R2_BACKUP_ACCOUNT_ID (32 hex characters) or R2_BACKUP_ENDPOINT."
   endpoint="https://${R2_BACKUP_ACCOUNT_ID}.r2.cloudflarestorage.com"
 fi
-[[ "$endpoint" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "the R2 endpoint must be an https:// host name without a path."
+endpoint_pattern='^https://[a-z0-9]{32}(\.(eu|fedramp))?\.r2\.cloudflarestorage\.com$'
+[[ "$endpoint" =~ $endpoint_pattern ]] || die "the R2 endpoint must be https://<account id>.r2.cloudflarestorage.com (with .eu or .fedramp for those jurisdictions): the key pair is sent there."
 
 label="${DUMP_LABEL:-}"
 [[ -z "$label" || "$label" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || die "DUMP_LABEL may only hold a-z, 0-9 and - (40 characters at most)."
@@ -77,11 +78,11 @@ uri_pattern='^mongodb(\+srv)?://[^[:space:]"'"'"'\]+$'
 
 # The database the URI names (after the host list, before the query). Without one, DUMP_DB is needed.
 uri_rest="${mongodb_uri#*://}"
-uri_rest="${uri_rest#*@}"
+uri_rest="${uri_rest%%\?*}"
+uri_rest="${uri_rest##*@}"
 uri_db=""
 if [[ "$uri_rest" == */* ]]; then
   uri_db="${uri_rest#*/}"
-  uri_db="${uri_db%%\?*}"
 fi
 db_args=()
 if [[ -z "$uri_db" ]]; then
@@ -137,6 +138,9 @@ counts_may_exist=0
 redact() {
   local text secret password
   text="$(tail -n 15 -- "$1" 2>/dev/null || true)"
+  # A tool's error can carry a document's values (a duplicate key's `dup key: { email: ... }`, a
+  # validation error's details): every line is cut before the first value, and kept short (SC-15).
+  text="$(printf '%s\n' "$text" | sed -E 's/dup key.*$/dup key: (value hidden)/; s/[{].*$/{ (hidden)/' | cut -c 1-300)"
   password="${mongodb_uri#*://}"
   password="${password%%@*}"
   password="${password#*:}"
@@ -159,18 +163,25 @@ rclone_run() {
     "$RCLONE_IMAGE" --retries 2 --low-level-retries 5 "$@"
 }
 
+# Deletes an object this run may have created. Nothing is said when it is not there; when the
+# bucket cannot even be asked, deletion is attempted anyway. stdin is closed so the container
+# never reads the terminal.
+delete_if_present() {
+  local key="$1" listing
+  if listing="$(rclone_run lsf "r2:$bucket/$key" 2>/dev/null </dev/null)" && [[ -z "$listing" ]]; then
+    return 0
+  fi
+  rclone_run deletefile "r2:$bucket/$key" >/dev/null 2>&1 </dev/null || log "could not delete $key: delete it in the bucket by hand."
+}
+
 cleanup() {
   local status=$?
   if [[ "$completed" -ne 1 ]]; then
     log "FAILED (exit $status): no backup was made."
     if [[ -s "$dump_err" ]]; then log "mongodump said (credentials masked):"; redact "$dump_err"; fi
     if [[ -s "$upload_err" ]]; then log "rclone said (credentials masked):"; redact "$upload_err"; fi
-    if [[ "$partial_may_exist" -eq 1 ]]; then
-      rclone_run deletefile "r2:$bucket/$partial_key" >/dev/null 2>&1 || log "could not delete $partial_key: delete it in the bucket by hand."
-    fi
-    if [[ "$counts_may_exist" -eq 1 ]]; then
-      rclone_run deletefile "r2:$bucket/$counts_key" >/dev/null 2>&1 || log "could not delete $counts_key: delete it in the bucket by hand."
-    fi
+    if [[ "$partial_may_exist" -eq 1 ]]; then delete_if_present "$partial_key"; fi
+    if [[ "$counts_may_exist" -eq 1 ]]; then delete_if_present "$counts_key"; fi
   fi
   rm -rf -- "$scratch"
   # A failure inside this trap must not hide the original exit status.
@@ -207,7 +218,14 @@ bytes="$(printf '%s' "$size_json" | sed -nE 's/.*"bytes": ?([0-9]+).*/\1/p')"
 
 counts_may_exist=1
 printf '%s\n' "$manifest" | rclone_run rcat "r2:$bucket/$counts_key" 2>"$upload_err"
-rclone_run moveto "r2:$bucket/$partial_key" "r2:$bucket/$final_key" 2>"$upload_err"
+# S3 has no rename: the move is a copy, then a delete. When the delete half fails the archive is
+# already complete under its final name, so it is kept with its counts and only the partial goes.
+if ! rclone_run moveto "r2:$bucket/$partial_key" "r2:$bucket/$final_key" 2>"$upload_err" </dev/null; then
+  present="$(rclone_run lsf "r2:$bucket/$final_key" 2>/dev/null </dev/null)" || present=""
+  [[ -n "$present" ]] || die "could not move the upload to its final key."
+  log "the archive is in place, but the partial copy could not be removed in the same step."
+  delete_if_present "$partial_key"
+fi
 partial_may_exist=0
 counts_may_exist=0
 completed=1

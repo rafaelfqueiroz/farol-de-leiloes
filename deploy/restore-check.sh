@@ -50,7 +50,8 @@ if [[ -z "$endpoint" ]]; then
   [[ "${R2_BACKUP_ACCOUNT_ID:-}" =~ ^[0-9a-f]{32}$ ]] || die "set R2_BACKUP_ACCOUNT_ID (32 hex characters) or R2_BACKUP_ENDPOINT."
   endpoint="https://${R2_BACKUP_ACCOUNT_ID}.r2.cloudflarestorage.com"
 fi
-[[ "$endpoint" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "the R2 endpoint must be an https:// host name without a path."
+endpoint_pattern='^https://[a-z0-9]{32}(\.(eu|fedramp))?\.r2\.cloudflarestorage\.com$'
+[[ "$endpoint" =~ $endpoint_pattern ]] || die "the R2 endpoint must be https://<account id>.r2.cloudflarestorage.com (with .eu or .fedramp for those jurisdictions): the key pair is sent there."
 
 # Asks for a value without echoing it, unless the environment already has it.
 ask_secret() {
@@ -80,21 +81,28 @@ env_file_value() {
 # second one, `ab1cd` in `cluster0.ab1cd.mongodb.net`). Two URIs that share any line are the same
 # cluster, whatever their credentials, ports or options. Prints nothing for an unparseable URI.
 cluster_identities() {
-  local rest="${1#*://}" authority hosts host label
-  authority="${rest%%[/?]*}"
-  hosts="${authority##*@}"
+  local rest="${1#*://}" hosts host label found=""
+  # The userinfo ends at the LAST `@` before the query, so a password with an unescaped `/` cannot
+  # hide the real host; the host list ends at the first `/` after it.
+  rest="${rest%%\?*}"
+  rest="${rest##*@}"
+  hosts="${rest%%/*}"
   local IFS=','
   for host in $hosts; do
     host="$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')"
     host="${host%%:*}"
-    [[ -n "$host" ]] || continue
+    host="${host%.}"
+    # Anything that is not a plain DNS name (IPv6 literals, odd characters) cannot be compared
+    # with production's, so it is refused rather than guessed at.
+    [[ "$host" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || return 1
     host="$(printf '%s' "$host" | sed -E 's/-shard-[0-9]+-[0-9]+\./\./; s/-pri\./\./')"
-    printf '%s\n' "$host"
+    found="$found$host"$'\n'
     if [[ "$host" == *.mongodb.net ]]; then
       label="${host#*.}"
-      printf 'atlas:%s\n' "${label%%.*}"
+      found="${found}atlas:${label%%.*}"$'\n'
     fi
   done
+  printf '%s' "$found"
 }
 
 uri_pattern='^mongodb(\+srv)?://[^[:space:]"'"'"'\]+$'
@@ -105,19 +113,19 @@ production_uri="$(env_file_value "$BACKEND_ENV_FILE" MONGODB_URI)" || die "MONGO
 ask_secret DRILL_MONGODB_URI "Temporary cluster connection string (NOT production's)" "$uri_pattern"
 drill_uri="$DRILL_MONGODB_URI"
 
-production_ids="$(cluster_identities "$production_uri")"
-drill_ids="$(cluster_identities "$drill_uri")"
-[[ -n "$production_ids" ]] || die "could not read a host from production's URI (value not shown)."
-[[ -n "$drill_ids" ]] || die "could not read a host from the temporary cluster's URI."
+production_ids="$(cluster_identities "$production_uri")" || production_ids=""
+drill_ids="$(cluster_identities "$drill_uri")" || drill_ids=""
+[[ -n "$production_ids" ]] || die "could not read plain host names from production's URI (value not shown)."
+[[ -n "$drill_ids" ]] || die "REFUSED: the temporary cluster's URI has a host that is not a plain DNS name, so it cannot be compared with production's."
 if [[ "$drill_uri" == "$production_uri" ]] || grep -qxFf <(printf '%s\n' "$production_ids") <(printf '%s\n' "$drill_ids"); then
   die "REFUSED: the temporary cluster's URI is production's cluster. A drill never restores into production."
 fi
 # A database in the path would make mongorestore filter or rename namespaces; the archive carries its own.
 drill_rest="${drill_uri#*://}"
-drill_rest="${drill_rest#*@}"
+drill_rest="${drill_rest%%\?*}"
+drill_rest="${drill_rest##*@}"
 if [[ "$drill_rest" == */* ]]; then
   drill_path="${drill_rest#*/}"
-  drill_path="${drill_path%%\?*}"
   [[ -z "$drill_path" ]] || die "the temporary cluster's URI names a database: remove it (use mongodb+srv://user:pw@host/?options)."
 fi
 
@@ -146,6 +154,9 @@ restore_began=0
 redact() {
   local text secret password
   text="$(tail -n 15 -- "$1" 2>/dev/null || true)"
+  # A tool's error can carry a document's values (a duplicate key's `dup key: { email: ... }`, a
+  # validation error's details): every line is cut before the first value, and kept short (SC-15).
+  text="$(printf '%s\n' "$text" | sed -E 's/dup key.*$/dup key: (value hidden)/; s/[{].*$/{ (hidden)/' | cut -c 1-300)"
   password="${drill_uri#*://}"
   password="${password%%@*}"
   password="${password#*:}"
@@ -224,6 +235,7 @@ dump_counts="$(rclone_run cat "r2:$bucket/$key.counts" 2>"$rclone_err")" || die 
 # --- the target must be empty -------------------------------------------------------------------
 log "checking that the temporary cluster is empty"
 mongosh_script >"$scratch/empty.out" 2>"$check_err" <<'JS'
+disableTelemetry();
 const conn = connect(process.env.DRILL_URI);
 const names = conn.adminCommand({ listDatabases: 1, nameOnly: true }).databases
   .map((d) => d.name)
@@ -253,6 +265,7 @@ restore_seconds=$((SECONDS - restore_started))
 log "checking"
 check_status=0
 mongosh_script 2>"$check_err" <<'JS' || check_status=$?
+disableTelemetry();
 const conn = connect(process.env.DRILL_URI);
 const dumped = {};
 for (const line of (process.env.DUMP_COUNTS || '').split('\n')) {

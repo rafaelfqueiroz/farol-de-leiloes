@@ -164,6 +164,29 @@ describe('deploy/backup-dump.sh (#114, SC-15, SC-16)', () => {
     expectNoSecrets(result.output);
   });
 
+  it('a mongodump that failed before anything was uploaded does not try to delete a missing partial', () => {
+    const result = run(DUMP, { env: { STUB_FAIL: 'mongodump', STUB_ABSENT: 'partial' } });
+    expect(result.status).not.toBe(0);
+    expect(result.verbs).not.toContain('rclone:deletefile');
+    expect(result.output).not.toContain('could not delete');
+  });
+
+  it('a rename whose delete half failed keeps the archive and its counts, and removes only the partial', () => {
+    const result = run(DUMP, { env: { STUB_FAIL: 'moveto' } });
+    expect(result.status).toBe(0);
+    expect(result.verbs.filter((verb) => verb === 'rclone:deletefile')).toHaveLength(1);
+    expect(result.calls).toMatch(/deletefile r2:farol-backups\/mongodb\/\S+\.archive\.partial\s/);
+    expect(result.calls).not.toMatch(/deletefile \S+\.counts/);
+    expect(result.output).toContain('key=mongodb/farol-prod-');
+  });
+
+  it('a rename that did not leave the final archive fails and removes the partial and the counts', () => {
+    const result = run(DUMP, { env: { STUB_FAIL: 'moveto', STUB_ABSENT: 'final' } });
+    expect(result.status).not.toBe(0);
+    expect(result.calls).toMatch(/deletefile \S+\.archive\.partial\s/);
+    expect(result.calls).toMatch(/deletefile \S+\.archive\.counts\s/);
+  });
+
   it('an archive that is missing or tiny is not kept', () => {
     const result = run(DUMP, { env: { STUB_BYTES: '10' } });
     expect(result.status).not.toBe(0);
@@ -202,7 +225,12 @@ describe('deploy/backup-dump.sh (#114, SC-15, SC-16)', () => {
     ['a missing bucket', { R2_BACKUP_BUCKET: '' }, 'R2_BACKUP_BUCKET'],
     ['a bad bucket name', { R2_BACKUP_BUCKET: 'Bad Bucket!' }, 'R2_BACKUP_BUCKET'],
     ['a bad account id', { R2_BACKUP_ACCOUNT_ID: 'nope' }, 'R2_BACKUP_ACCOUNT_ID'],
-    ['an endpoint that is not https', { R2_BACKUP_ENDPOINT: 'http://example.com' }, 'https'],
+    ['an endpoint that is not https', { R2_BACKUP_ENDPOINT: 'http://example.com' }, 'R2 endpoint'],
+    [
+      'an endpoint that is not Cloudflare R2',
+      { R2_BACKUP_ENDPOINT: 'https://example.com' },
+      'R2 endpoint',
+    ],
     ['a bad label', { DUMP_LABEL: 'Has Space' }, 'DUMP_LABEL'],
     ['no R2 key and no terminal', { R2_BACKUP_ACCESS_KEY_ID: '' }, 'R2_BACKUP_ACCESS_KEY_ID'],
   ])('refuses %s before running any container', (_name, env, message) => {
@@ -288,6 +316,16 @@ describe('deploy/restore-check.sh (#114, SC-15, SC-16)', () => {
       'mongodb+srv://other:pw12345@another.ab1cd.mongodb.net/',
     ],
     ['the same host in other letters', 'mongodb+srv://other:pw12345@CLUSTER0.AB1CD.MONGODB.NET/'],
+    [
+      'the same host written with a trailing dot',
+      'mongodb+srv://other:pw12345@cluster0.ab1cd.mongodb.net./',
+    ],
+    [
+      "production's host behind a password with an unescaped slash",
+      'mongodb+srv://other:pw/12345@cluster0.ab1cd.mongodb.net/?w=1',
+    ],
+    ['a host that is not a plain DNS name', 'mongodb://other:pw12345@[::1]:27017/?ssl=true'],
+    ['a host with unexpected characters', 'mongodb://other:pw12345@host_name$.example.com/'],
   ])('refuses %s as the temporary cluster, before any container runs', (_name, uri) => {
     const result = run(RESTORE, { env: { DRILL_MONGODB_URI: uri } });
     expect(result.status).not.toBe(0);
@@ -331,6 +369,27 @@ describe('deploy/restore-check.sh (#114, SC-15, SC-16)', () => {
     expect(result.status).not.toBe(0);
     expect(result.output).toContain('delete the cluster');
     expectNoSecrets(result.output);
+  });
+
+  it('shows no document value when a tool fails: index and validation errors are cut before their values', () => {
+    const result = run(RESTORE, {
+      env: { ...baseEnv, STUB_LISTING: listing, STUB_FAIL: 'mongorestore' },
+    });
+    expect(result.status).not.toBe(0);
+    expect(result.output).not.toContain('person@example.invalid');
+    expect(result.output).not.toContain('+5511999990000');
+    expect(result.output).toContain('E11000 duplicate key error collection: farol.users');
+  });
+
+  it('turns telemetry off in the mongosh scripts', () => {
+    const result = run(RESTORE, { env: { ...baseEnv, STUB_LISTING: listing } });
+    expect(result.status).toBe(0);
+    const scripts = readdirSync(stubDir)
+      .filter((name) => name.startsWith('stdin.'))
+      .map((name) => readFileSync(join(stubDir, name), 'utf8'))
+      .filter((text) => text.includes('connect(process.env.DRILL_URI)'));
+    expect(scripts).toHaveLength(2);
+    for (const script of scripts) expect(script.startsWith('disableTelemetry();')).toBe(true);
   });
 
   it('refuses a dump with no counts manifest', () => {
