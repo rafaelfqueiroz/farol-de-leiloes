@@ -72,6 +72,10 @@ export default function FavoritesView() {
   const ownChanges = useRef<string[][]>([]);
   // AR-35: only a load that started takes a number; a response is used only if it is still the latest
   const loadSeq = useRef(0);
+  // AR-35: favourites this page removed, with the load number when the API answered the DELETE
+  // (null until then). A load numbered up to that one left before the DELETE was done and may still
+  // list the favourite, so its answer is stripped of it.
+  const removedCodes = useRef(new Map<string, { answeredAt: number | null }>());
   const expectCodes = (change: (codes: string[]) => string[]) => {
     ownChanges.current.push(change(ownChanges.current.at(-1) ?? favoriteCodes));
   };
@@ -90,13 +94,32 @@ export default function FavoritesView() {
     // a change from elsewhere: whatever this page expected no longer holds
     ownChanges.current = [];
     const seq = ++loadSeq.current;
+    const withoutGhosts = (body: Paginated<FavoriteItem>, from: number) => {
+      const ghosts = body.items.filter((item) => {
+        const removed = removedCodes.current.get(item.code);
+        return removed !== undefined && (removed.answeredAt === null || from <= removed.answeredAt);
+      });
+      // what a load started after the answer says is the truth: those entries are done with
+      for (const [code, removed] of removedCodes.current) {
+        if (removed.answeredAt !== null && from > removed.answeredAt) {
+          removedCodes.current.delete(code);
+        }
+      }
+      if (ghosts.length === 0) return body;
+      return {
+        ...body,
+        items: body.items.filter((item) => !ghosts.includes(item)),
+        total: body.total - ghosts.length,
+      };
+    };
     const load = async () => {
       try {
         // BR-007-05, DL-007-09: the whole list, active first, then the ones that are gone
-        const body = await apiJson<Paginated<FavoriteItem>>(
+        let body = await apiJson<Paginated<FavoriteItem>>(
           `/api/favorites?page=${page}&pageSize=${PAGE_SIZE}&includeUnavailable=true`,
         );
         if (seq !== loadSeq.current) return;
+        body = withoutGhosts(body, seq);
         if (body.items.length === 0 && page > 1) {
           // the last favourite of the last page was removed: step back
           setPage(pageCount(body.total, PAGE_SIZE));
@@ -174,6 +197,7 @@ export default function FavoritesView() {
     const index = items.findIndex((candidate) => candidate.code === item.code);
     if (index < 0) return;
     expectCodes((codes) => codes.filter((code) => code !== item.code));
+    removedCodes.current.set(item.code, { answeredAt: null });
     setResult((previous) =>
       previous
         ? {
@@ -186,9 +210,11 @@ export default function FavoritesView() {
     const removed = await removeFavorite(item.code);
     if (!removed) {
       ownChanges.current = [];
+      removedCodes.current.delete(item.code);
       putBack(item, index);
       return;
     }
+    removedCodes.current.set(item.code, { answeredAt: loadSeq.current });
     if (items.length === 1 && page > 1) {
       // the page is empty now: load the one before it
       ownChanges.current = [];
@@ -222,6 +248,7 @@ export default function FavoritesView() {
       ownChanges.current = [];
       return;
     }
+    removedCodes.current.delete(last.item.code);
     putBack(last.item, last.index);
   };
 

@@ -607,4 +607,35 @@ describe('FavoritesView removing and undoing', () => {
       vi.useRealTimers();
     }
   });
+
+  // AR-35: a load that left before the DELETE can still answer with the removed favourite
+  it('does not bring back a card removed while a load was on its way', async () => {
+    const user = userEvent.setup();
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    env.favorites.favoriteCodes = ['A0', 'A1'];
+    answers = [page(many(0, 20), 45), { ...page([item('A1'), ...many(21, 19)], 45, 2), gate }];
+    const { rerender } = render(<FavoritesView />);
+    await screen.findByRole('heading', { level: 3, name: 'Casa em Bairro A1' });
+
+    await user.click(screen.getByRole('button', { name: /page 2|página 2/i }));
+    await user.click(
+      screen.getByRole('button', { name: 'Remover dos favoritos: Casa em Bairro A1' }),
+    );
+    env.favorites = { ...env.favorites, favoriteCodes: ['A0'] };
+    await act(async () => {
+      rerender(<FavoritesView />);
+    });
+    await act(async () => {
+      open();
+    });
+
+    expect(
+      await screen.findByRole('heading', { level: 3, name: 'Casa em Bairro A21' }),
+    ).toBeVisible();
+    expect(screen.queryByText('Casa em Bairro A1')).not.toBeInTheDocument();
+    expect(screen.getByText(/44 leilões marcados como favoritos/)).toBeVisible();
+  });
 });
