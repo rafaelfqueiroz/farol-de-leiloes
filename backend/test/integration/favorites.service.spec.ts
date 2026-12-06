@@ -223,7 +223,7 @@ describe('FavoritesService (integration)', () => {
   });
 
   describe('findPageIncludingUnavailable (AR-28, BR-007-03)', () => {
-    it('lists every favorite newest first: active, withdrawn, past and a deleted property', async () => {
+    it('lists every favorite: the active ones first, then withdrawn, past and deleted ones, each newest first (BR-007-05)', async () => {
       const userId = new Types.ObjectId();
       const ctx = await anAccessContext(userId.toHexString());
       const auctions = moduleRef.get<Model<AuctionEntity>>(getModelToken(AuctionEntity.name));
@@ -245,30 +245,31 @@ describe('FavoritesService (integration)', () => {
       const page = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 20 });
 
       expect(page.total).toBe(4);
+      // A1 is the only active one; the rest are newest first: A3-closed (every round date passed
+      // by the fixed clock), A4-unavailable (withdrawn), GHOST (deleted from the base).
       expect(page.items.map((item) => [item.code, item.active, item.auction === null])).toEqual([
+        ['A1', true, false],
         ['A3-closed', false, false],
         ['A4-unavailable', false, false],
         ['GHOST', false, true],
-        ['A1', true, false],
       ]);
+      expect(page.items.map((item) => item.addedAt)).toEqual([at(1), at(4), at(3), at(2)]);
       // the default listing still drops everything that is not active
       const active = await service.findPage(ctx, { page: 1, pageSize: 20 });
       expect(active.items.map((item) => item.code)).toEqual(['A1']);
     });
 
-    it('cuts pages in the database without repeating or skipping, and AR-12: never another account', async () => {
+    it('pages after that order without repeating or skipping, and AR-12: never another account', async () => {
       const ctx = await anAccessContext(USER_A.toHexString());
 
       const first = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 3 });
       const second = await service.findPageIncludingUnavailable(ctx, { page: 2, pageSize: 3 });
 
       expect([first.total, second.total]).toEqual([4, 4]);
-      expect([...first.items, ...second.items].map((item) => item.code)).toEqual([
-        'A4-unavailable',
-        'A3-closed',
-        'A2',
-        'A1',
-      ]);
+      // A's favorites, newest first: A4 (withdrawn), A3 (closed), A2, A1 -> active first: A2, A1,
+      // then A4, A3. Page size 3 straddles the two groups.
+      expect(first.items.map((item) => item.code)).toEqual(['A2', 'A1', 'A4-unavailable']);
+      expect(second.items.map((item) => item.code)).toEqual(['A3-closed']);
     });
   });
 });

@@ -9,7 +9,9 @@ export class ListFavoritesQueryDto extends PaginationQueryDto {
     default: false,
     description:
       'AR-28 (expand): true answers EVERY favorite, active or not, as { code, active, addedAt, ' +
-      'auction } (auction is null when the property was deleted). The default (false) keeps the ' +
+      'auction } (auction is null when the property was deleted): the active properties first, ' +
+      'then the others, each group most recently added first, ordered before paging (BR-007-05). ' +
+      'The default (false) keeps the ' +
       'current answer: the favorited properties that are active, as auctions.',
   })
   @IsOptional()

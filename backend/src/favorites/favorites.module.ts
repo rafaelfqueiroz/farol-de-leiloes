@@ -4,6 +4,7 @@ import { FavoritesController } from './favorites.controller.js';
 import { FavoritesRepository } from './favorites.repository.js';
 import { FavoritesService } from './favorites.service.js';
 import { FavoriteEntity, FavoriteSchema } from './schemas/favorite.schema.js';
+import { CommonModule } from '../common/common.module.js';
 import { AuctionsModule } from '../auctions/auctions.module.js';
 import { FavoritesPersonalData } from './favorites.personal-data.js';
 import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-registry.module.js';
@@ -12,6 +13,7 @@ import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-re
   imports: [
     MongooseModule.forFeature([{ name: FavoriteEntity.name, schema: FavoriteSchema }]),
     AuctionsModule,
+    CommonModule, // AR-24: the injected clock
     PersonalDataRegistryModule, // SPEC-010: registered for export and purge
   ],
   controllers: [FavoritesController],
