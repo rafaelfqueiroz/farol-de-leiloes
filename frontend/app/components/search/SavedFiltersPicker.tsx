@@ -66,8 +66,8 @@ export default function SavedFiltersPicker({ value, onPick }: SavedFiltersPicker
   }
 
   // The filter counts as chosen only while the search is what it asks for (the same mapping that
-  // applies it, from page 1): once the filters are changed by hand the placeholder shows again, so
-  // choosing it again is a change and applies it.
+  // applies it, from page 1). After the filters are changed by hand the button shows the
+  // placeholder again, so picking the same filter once more applies it again.
   const asksFor = (filter: SavedFilter) =>
     toApiQuery({ ...searchFromFilterData(filter.filters, value), page: 1 }) ===
     toApiQuery({ ...value, page: 1 });

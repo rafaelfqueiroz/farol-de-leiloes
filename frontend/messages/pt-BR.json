@@ -603,7 +603,7 @@
   "savedFilters": {
     "title": "Filtros salvos",
     "summary": "{count, plural, one {# filtro salvo.} other {# filtros salvos.}}",
-    "summaryWithLimit": "{count} de {limit} filtros salvos.",
+    "summaryWithLimit": "{count, number} de {limit, number} filtros salvos.",
     "emptySummary": "Você ainda não salvou nenhum filtro.",
     "emptyTitle": "Você ainda não salvou nenhum filtro",
     "emptyHint": "Escolha os filtros da busca e use “Salvar filtro” para voltar a eles com um toque.",

@@ -100,6 +100,16 @@ describe('SaveFilterDialog', () => {
     },
   );
 
+  it('at the limit, focus starts on "Gerenciar filtros", since the field is off (DS-21)', async () => {
+    env.saved.limit = 1;
+    env.saved.savedFilters = [{ _id: 'a' }];
+    render(<Dialog onSaved={vi.fn()} onClose={vi.fn()} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'Gerenciar filtros' })).toHaveFocus(),
+    );
+  });
+
   it('opens ready to save while the account is under the limit, or the limit is not known', () => {
     env.saved.limit = 2;
     env.saved.savedFilters = [{ _id: 'a' }];

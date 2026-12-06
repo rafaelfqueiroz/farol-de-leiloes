@@ -10,7 +10,7 @@ import MuiLink from '@mui/material/Link';
 import TextField from '@mui/material/TextField';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import { useAccountPrompt } from '@/app/components/account/AccountPrompt';
 import BusyButton from '@/app/components/patterns/BusyButton';
 import InlineAlert from '@/app/components/patterns/InlineAlert';
@@ -63,6 +63,10 @@ export default function SaveFilterDialog({
     if (open && !isAuthenticated) onClose();
   }, [open, isAuthenticated, onClose]);
 
+  // DS-21: at the limit the name field is off, so the way out ("Gerenciar filtros") takes the focus
+  // the field would have had. A stable callback: it runs once, when the link mounts.
+  const focusOnMount = useCallback((element: HTMLAnchorElement | null) => element?.focus(), []);
+
   const close = () => {
     if (saving) return;
     setName('');
@@ -112,7 +116,7 @@ export default function SaveFilterDialog({
                 <InlineAlert
                   severity="warning"
                   action={
-                    <MuiLink component={Link} href="/saved-filters">
+                    <MuiLink component={Link} href="/saved-filters" ref={focusOnMount}>
                       {tSaved('manage')}
                     </MuiLink>
                   }
