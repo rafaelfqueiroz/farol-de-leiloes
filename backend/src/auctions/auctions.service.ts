@@ -116,28 +116,39 @@ export class AuctionsService {
     return doc ? toAuction(doc, this.clock.now()) : null; // AR-24
   }
 
-  /** The auctions among `codes` (BR-004-17: unavailable and inactive ones too), in no particular order. */
-  async findByCodes(codes: string[]): Promise<Auction[]> {
+  /**
+   * The auctions among `codes` (BR-004-17: unavailable and inactive ones too), in no particular
+   * order, mapped at `now` (default: the clock's, AR-24) so a caller that also asked which are
+   * active reads both at one instant. Bounded in time like the search (AR-35, SC-04).
+   */
+  async findByCodes(codes: string[], now: Date = this.clock.now()): Promise<Auction[]> {
     if (!codes.length) return [];
-    const docs = await this.auctionRepository
-      .find({ code: serverOperators({ $in: codes }) })
-      .lean()
-      .exec();
-    return docs.map((doc) => toAuction(doc, this.clock.now())); // AR-24
+    const docs = await this.withinTime(() =>
+      this.auctionRepository
+        .find({ code: serverOperators({ $in: codes }) })
+        .maxTimeMS(this.maxTimeMs)
+        .lean()
+        .exec(),
+    );
+    return docs.map((doc) => toAuction(doc, now));
   }
 
   /**
-   * The codes among `codes` whose auction is active (BR-004-16): the same predicate search uses
-   * (`activeAuctionFilter`), asked of the database, so a caller can count and page a large set
-   * before loading whole auctions.
+   * The codes among `codes` whose auction is active (BR-004-16) at `now` (default: the clock's,
+   * AR-24): the same predicate search uses (`activeAuctionFilter`), asked of the database, so a
+   * caller can count and page a large set before loading whole auctions. Bounded in time like the
+   * search (AR-35, SC-04).
    */
-  async findActiveCodes(codes: string[]): Promise<Set<string>> {
+  async findActiveCodes(codes: string[], now: Date = this.clock.now()): Promise<Set<string>> {
     if (!codes.length) return new Set();
-    const docs = await this.auctionRepository
-      .find({ code: serverOperators({ $in: codes }), ...activeAuctionFilter(this.clock.now()) }) // AR-24
-      .select('code')
-      .lean()
-      .exec();
+    const docs = await this.withinTime(() =>
+      this.auctionRepository
+        .find({ code: serverOperators({ $in: codes }), ...activeAuctionFilter(now) })
+        .select('code')
+        .maxTimeMS(this.maxTimeMs)
+        .lean()
+        .exec(),
+    );
     return new Set(docs.map((doc) => doc.code));
   }
 
