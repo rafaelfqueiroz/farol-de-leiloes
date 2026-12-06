@@ -6,13 +6,11 @@ import { PaginationQueryDto } from '../../common/pagination/pagination-query.dto
 export class ListFavoritesQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({
     type: Boolean,
-    default: false,
+    deprecated: true,
     description:
-      'AR-28 (expand): true answers EVERY favorite, active or not, as { code, active, addedAt, ' +
-      'auction } (auction is null when the property was deleted): the active properties first, ' +
-      'then the others, each group most recently added first, ordered before paging (BR-007-05). ' +
-      'The default (false) keeps the ' +
-      'current answer: the favorited properties that are active, as auctions.',
+      'DEPRECATED, ignored (AR-28 contract): the list always answers every favorite, as ' +
+      '{ code, active, addedAt, auction }. Still accepted (true or false) so a client that sends ' +
+      'it gets no 400; any other value is refused.',
   })
   @IsOptional()
   @Transform(({ value }: { value: unknown }) =>
