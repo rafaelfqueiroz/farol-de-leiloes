@@ -52,7 +52,10 @@ import { GET as plans } from './plans/route';
 import { GET as checkoutStatus } from './subscriptions/checkout/[ref]/status/route';
 import { DELETE as deleteReminder, PATCH as updateReminder } from './reminders/[id]/route';
 import { POST as createReminder } from './reminders/route';
-import { DELETE as deleteSavedFilter } from './saved-filters/[id]/route';
+import {
+  DELETE as deleteSavedFilter,
+  PATCH as renameSavedFilter,
+} from './saved-filters/[id]/route';
 import { POST as createSavedFilter } from './saved-filters/route';
 import { POST as sendSupport } from './support/route';
 import { GET as supportContact } from './support/contact/route';
@@ -195,6 +198,8 @@ const routes: RouteCase[] = [
   signedInRoute('PATCH', '/api/reminders/r1', updateReminder, { id: 'r1' }),
   signedInRoute('DELETE', '/api/reminders/r1', deleteReminder, { id: 'r1' }),
   signedInRoute('POST', '/api/saved-filters', createSavedFilter),
+  // SPEC-007 BR-007-11: rename
+  signedInRoute('PATCH', '/api/saved-filters/f1', renameSavedFilter, { id: 'f1' }),
   signedInRoute('DELETE', '/api/saved-filters/f1', deleteSavedFilter, { id: 'f1' }),
   signedInRoute('POST', '/api/support', sendSupport),
   // SPEC-009: the support address is public; everything else needs a session
@@ -457,6 +462,7 @@ describe('dynamic segments', () => {
       '/coupons/..%2Fx/invalidate',
     ],
     ['DELETE /api/reminders/[id]', deleteReminder, 'DELETE', '../x', '/reminders/..%2Fx'],
+    ['PATCH /api/saved-filters/[id]', renameSavedFilter, 'PATCH', '../x', '/saved-filters/..%2Fx'],
     [
       'DELETE /api/saved-filters/[id]',
       deleteSavedFilter,
