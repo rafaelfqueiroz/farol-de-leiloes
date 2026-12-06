@@ -27,7 +27,7 @@ import Pager from '@/app/components/patterns/Pager';
 import Toast from '@/app/components/patterns/Toast';
 import { useAuth } from '@/app/contexts/AuthContext';
 import { useFavorites } from '@/app/contexts/FavoritesContext';
-import { SavedFiltersProvider } from '@/app/contexts/SavedFiltersContext';
+import { SavedFiltersProvider, type SavedFilter } from '@/app/contexts/SavedFiltersContext';
 import type { AuctionRecord } from '@/lib/auction';
 import { readApiError, useApiErrorMessage } from '@/lib/api-error';
 import { formatMoney } from '@/lib/money';
@@ -46,6 +46,7 @@ import {
   type SearchState,
 } from '@/lib/search-query';
 import SaveFilterDialog from './SaveFilterDialog';
+import AppliedSavedFilterNotice from './AppliedSavedFilterNotice';
 import SavedFiltersPicker from './SavedFiltersPicker';
 import SearchFilterFields from './SearchFilterFields';
 import SearchResultsSkeleton, { resultsGridSx } from './SearchResultsSkeleton';
@@ -260,6 +261,13 @@ function SearchPage({ updatedAt }: SearchViewProps) {
     pageSize: search.pageSize,
   };
   const clear = () => apply(emptyFilters);
+  // SPEC-007 frame s7: the saved filter the person chose last; its notice shows only while the
+  // search still asks for exactly it (a change of any filter clears the notice)
+  const [pickedFilter, setPickedFilter] = useState<SavedFilter | null>(null);
+  const asksForPicked =
+    pickedFilter !== null &&
+    toApiQuery({ ...searchFromFilterData(pickedFilter.filters, search), page: 1 }) ===
+      toApiQuery({ ...search, page: 1 });
 
   // --- results ---
   const data = view !== null && 'data' in view ? view.data : null;
@@ -423,7 +431,10 @@ function SearchPage({ updatedAt }: SearchViewProps) {
               <>
                 <SavedFiltersPicker
                   value={value}
-                  onPick={(filter) => setValue(searchFromFilterData(filter.filters, value))}
+                  onPick={(filter) => {
+                    setPickedFilter(filter);
+                    setValue(searchFromFilterData(filter.filters, value));
+                  }}
                 />
                 <SearchFilterFields
                   value={value}
@@ -439,6 +450,9 @@ function SearchPage({ updatedAt }: SearchViewProps) {
         </Box>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
           {header}
+          {pickedFilter !== null && asksForPicked && data !== null ? (
+            <AppliedSavedFilterNotice filter={pickedFilter} total={data.total} />
+          ) : null}
           <AppliedFilterChips filters={chips} onClear={clear} />
           {body}
         </Box>

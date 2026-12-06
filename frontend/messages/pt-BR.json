@@ -844,9 +844,15 @@
     "range": "{from, number}–{to, number} de {total, number} {total, plural, one {imóvel} other {imóveis}}",
     "saved": {
       "label": "Filtros salvos",
-      "placeholder": "Escolha um filtro",
+      "placeholder": "Escolha um filtro salvo",
       "none": "Você ainda não salvou nenhum filtro. Escolha os filtros e use “Salvar filtro”.",
       "manage": "Gerenciar filtros",
+      "applied": {
+        "title": "Filtro “{name}” aplicado",
+        "found": "Aplicamos os filtros e a ordem como foram salvos.",
+        "empty": "Mantivemos os filtros como foram salvos. Hoje nenhum imóvel ativo combina com eles, então a busca não foi ampliada.",
+        "neighborhoodEmpty": "Mantivemos {neighborhood} como foi salvo. Hoje o bairro não tem imóveis ativos, então a busca não foi ampliada para {city} inteira."
+      },
       "save": "Salvar filtro",
       "savedToast": "Filtro “{name}” salvo.",
       "dialog": {

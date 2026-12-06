@@ -50,7 +50,7 @@ export async function fetchAllPages<T>(
   for (let page = 1; ; page++) {
     const response = await apiFetch(`${path}${separator}page=${page}&pageSize=${MAX_PAGE_SIZE}`);
     if (!response.ok) throw await readApiError(response);
-    const body: Paginated<T> = await response.json();
+    const body: Paginated<T> & Record<string, unknown> = await response.json();
     if (!isCurrent()) throw new PaginationCancelledError();
     onPage?.(body);
     items.push(...body.items);
