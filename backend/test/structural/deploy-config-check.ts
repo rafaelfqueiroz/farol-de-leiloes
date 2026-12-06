@@ -179,12 +179,12 @@ export function findSecretSourceProblems(entries: readonly RendererEntry[]): str
 
 /**
  * The entries marked `required` are exactly `required`, and each `llm:<provider>` entry is the key
- * that provider needs (LLM_PROVIDER_KEY), every cloud provider having one.
+ * setting that provider needs (LLM_PROVIDER_KEYS), every cloud provider having at least one.
  */
 export function findRequirementProblems(
   entries: readonly RendererEntry[],
   required: readonly string[],
-  llmKeys: Readonly<Record<string, string>>,
+  llmKeys: Readonly<Record<string, readonly string[]>>,
 ): string[] {
   const problems: string[] = [];
   const marked = entries.filter((entry) => entry.need === 'required').map((entry) => entry.name);
@@ -195,13 +195,15 @@ export function findRequirementProblems(
     if (!required.includes(name)) problems.push(`${name}: marked required, optional in production`);
   }
   const llm = entries.filter((entry) => entry.need.startsWith('llm:'));
-  for (const [provider, key] of Object.entries(llmKeys)) {
-    if (!llm.some((entry) => entry.need === `llm:${provider}` && entry.name === key)) {
-      problems.push(`${key}: must be marked llm:${provider}`);
+  for (const [provider, keys] of Object.entries(llmKeys)) {
+    for (const key of keys) {
+      if (!llm.some((entry) => entry.need === `llm:${provider}` && entry.name === key)) {
+        problems.push(`${key}: must be marked llm:${provider}`);
+      }
     }
   }
   for (const entry of llm) {
-    if (llmKeys[entry.need.slice('llm:'.length)] !== entry.name) {
+    if (!llmKeys[entry.need.slice('llm:'.length)]?.includes(entry.name)) {
       problems.push(`${entry.name}: marked ${entry.need}, which is not that provider's key`);
     }
   }

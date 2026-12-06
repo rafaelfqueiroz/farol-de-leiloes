@@ -112,7 +112,6 @@ jobs:
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
           WHATSAPP_API_KEY: ${{ secrets.WHATSAPP_API_KEY }}
-          LLM_PROVIDER: ${{ vars.LLM_PROVIDER }}
           OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL }}
           OLLAMA_BASE_URL: ${{ vars.OLLAMA_BASE_URL }}
           GROQ_MODEL: ${{ vars.GROQ_MODEL }}
@@ -123,6 +122,10 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          VERTEX_PROJECT_ID: ${{ vars.VERTEX_PROJECT_ID }}
+          VERTEX_LOCATION: ${{ vars.VERTEX_LOCATION }}
+          VERTEX_SEARCH_MODEL: ${{ vars.VERTEX_SEARCH_MODEL }}
+          VERTEX_SERVICE_ACCOUNT_KEY: ${{ secrets.VERTEX_SERVICE_ACCOUNT_KEY }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

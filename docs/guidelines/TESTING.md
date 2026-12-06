@@ -57,7 +57,7 @@ A controller's HTTP contract that needs no database — query-string parsing, th
 | **TS-04** | No test uses the implementation's own output as its expectation. Expected values are computed by hand — the arithmetic written in a comment — or taken from an external authority. |
 | **TS-05** | Every test is independent and order-agnostic. Each integration file uses its own database name on the shared container and drops it in `afterAll`; no test depends on another's data. |
 | **TS-06** | Time is controlled: services get a fake `Clock`; `domain/` gets the time as an argument. No test sleeps, and no test passes or fails depending on the day it runs. |
-| **TS-07** | No test reaches a live external system. Caixa is replayed from fixtures, Stripe/OpenAI/SMTP/R2 are fakes of their ports, and Google sign-in is stubbed. |
+| **TS-07** | No test reaches a live external system. Caixa is replayed from fixtures, Stripe/Vertex AI/SMTP/R2 are fakes of their ports, and Google sign-in is stubbed. |
 
 ## 3. The critical modules
 
@@ -265,7 +265,7 @@ The probe and the monthly availability report (BR-003-01, BR-003-02, BR-003-04) 
 - Next.js framework behaviour
 - Pixel-level visual regression
 - Load beyond the SPEC-003 reference workload
-- Live providers — Caixa, Stripe, OpenAI — replaced by fixtures and fakes (TS-07)
+- Live providers — Caixa, Stripe, Vertex AI — replaced by fixtures and fakes (TS-07)
 
 ---
 

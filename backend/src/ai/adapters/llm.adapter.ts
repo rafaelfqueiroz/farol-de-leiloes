@@ -1,13 +1,37 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { GoogleGenAI } from '@google/genai';
 import type { Env, LlmProvider } from '../../config/env.js';
+import { parseServiceAccountKey } from '../../config/env.js';
 
-export interface LlmConfig {
-  provider: LlmProvider;
+/** A provider reached over an OpenAI-compatible or Anthropic HTTP API with an API key (or none). */
+export interface HttpLlmConfig {
+  provider: Exclude<LlmProvider, 'vertex'>;
   model: string;
   baseUrl: string;
   apiKey?: string;
 }
+
+/**
+ * #101, SC-30: Gemini on Google Cloud Vertex AI, the only provider production runs. It signs in
+ * with a service account (the base64 of its JSON key), never an API key, and `location` is where
+ * the model processes the request (`us`, `eu` or a region).
+ */
+export interface VertexLlmConfig {
+  provider: 'vertex';
+  model: string;
+  project?: string;
+  location: string;
+  serviceAccountKey?: string;
+}
+
+export type LlmConfig = HttpLlmConfig | VertexLlmConfig;
+
+// Room for the answer: a Gemini 3 model counts its thinking tokens in this cap too.
+const VERTEX_MAX_OUTPUT_TOKENS = 1024;
+// A stalled Google must not hold a request and a socket open for ever; past this the call fails
+// like any other Vertex error and the search answers with no filters.
+const VERTEX_TIMEOUT_MS = 15_000;
 
 interface OpenAiCompatibleResponse {
   choices: Array<{
@@ -25,10 +49,21 @@ interface AnthropicResponse {
 }
 
 @Injectable()
-export class LlmAdapter {
+export class LlmAdapter implements OnModuleInit {
   private readonly logger = new Logger(LlmAdapter.name);
 
+  private vertexClient?: GoogleGenAI;
+
   constructor(private readonly configService: ConfigService<Env, true>) {}
+
+  /**
+   * Production may start before the AI provider is set up (#101). The search then fails closed on
+   * every call; this says so once, at start-up, naming the variable and never a value (SC-16).
+   */
+  onModuleInit(): void {
+    const validation = this.validateConfig(this.getConfig());
+    if (!validation.valid) this.logger.warn(`AI search is not set up: ${validation.error}`);
+  }
 
   // AR-41: provider, models and the selected provider's key are validated at boot; the defaults
   // live in the schema (src/config/env.schema.ts).
@@ -69,6 +104,13 @@ export class LlmAdapter {
         baseUrl: 'https://api.anthropic.com/v1',
         apiKey: get('ANTHROPIC_API_KEY'),
       },
+      vertex: {
+        provider: 'vertex',
+        model: get('VERTEX_SEARCH_MODEL'),
+        project: get('VERTEX_PROJECT_ID'),
+        location: get('VERTEX_LOCATION'),
+        serviceAccountKey: get('VERTEX_SERVICE_ACCOUNT_KEY'),
+      },
     };
   }
 
@@ -78,9 +120,22 @@ export class LlmAdapter {
       return { valid: true };
     }
 
+    if (config.provider === 'vertex') {
+      if (!config.project) return missingVertexSetting('VERTEX_PROJECT_ID');
+      if (!config.serviceAccountKey) return missingVertexSetting('VERTEX_SERVICE_ACCOUNT_KEY');
+      if (!parseServiceAccountKey(config.serviceAccountKey)) {
+        // SC-16: names the variable, never its value.
+        return {
+          valid: false,
+          error: 'VERTEX_SERVICE_ACCOUNT_KEY is not the base64 of a service-account JSON key',
+        };
+      }
+      return { valid: true };
+    }
+
     // Cloud providers need API key
     if (!config.apiKey) {
-      const envVarName: Record<LlmProvider, string> = {
+      const envVarName: Record<Exclude<LlmProvider, 'vertex'>, string> = {
         ollama: 'N/A',
         groq: 'GROQ_API_KEY',
         gemini: 'GOOGLE_API_KEY',
@@ -107,6 +162,10 @@ export class LlmAdapter {
 
     this.logger.log(`Using LLM provider: ${config.provider} (model: ${config.model})`);
 
+    if (config.provider === 'vertex') {
+      return this.callVertexApi(config, systemPrompt, userMessage);
+    }
+
     if (config.provider === 'anthropic') {
       return this.callAnthropicApi(config, systemPrompt, userMessage);
     }
@@ -114,8 +173,59 @@ export class LlmAdapter {
     return this.callOpenAiCompatibleApi(config, systemPrompt, userMessage);
   }
 
+  /**
+   * Gemini on Vertex AI through Google's SDK. The service-account key is parsed in memory and
+   * handed to the SDK as credentials, so no file is written and no ambient credential is used. A
+   * failure carries the HTTP status only: the SDK's message may quote the request, which holds the
+   * user's text (SC-15, SC-22).
+   */
+  private async callVertexApi(
+    config: VertexLlmConfig,
+    systemPrompt: string,
+    userMessage: string,
+  ): Promise<string> {
+    try {
+      const { models: gemini } = this.vertexClientFor(config);
+      const response = await gemini.generateContent({
+        model: config.model,
+        contents: userMessage,
+        config: {
+          systemInstruction: systemPrompt,
+          temperature: 0,
+          maxOutputTokens: VERTEX_MAX_OUTPUT_TOKENS,
+        },
+      });
+      return response.text ?? '';
+    } catch (error) {
+      const status = (error as { status?: unknown } | null)?.status;
+      const shown = typeof status === 'number' ? status : 'no status';
+      this.logger.error(`Vertex AI request failed (${shown})`);
+      throw new Error(`Vertex AI error (${shown})`);
+    }
+  }
+
+  /** One client for the process: it holds the signed-in credentials and their token cache. */
+  private vertexClientFor(config: VertexLlmConfig): GoogleGenAI {
+    if (!this.vertexClient) {
+      // validateConfig ran first, so the key parses; the check keeps the type honest.
+      const credentials = parseServiceAccountKey(config.serviceAccountKey ?? '');
+      if (!credentials) throw new Error('Vertex AI credentials are not configured');
+      this.vertexClient = new GoogleGenAI({
+        enterprise: true,
+        project: config.project,
+        location: config.location,
+        httpOptions: { timeout: VERTEX_TIMEOUT_MS },
+        googleAuthOptions: {
+          credentials,
+          scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+        },
+      });
+    }
+    return this.vertexClient;
+  }
+
   private async callOpenAiCompatibleApi(
-    config: LlmConfig,
+    config: HttpLlmConfig,
     systemPrompt: string,
     userMessage: string,
   ): Promise<string> {
@@ -151,7 +261,7 @@ export class LlmAdapter {
   }
 
   private async callAnthropicApi(
-    config: LlmConfig,
+    config: HttpLlmConfig,
     systemPrompt: string,
     userMessage: string,
   ): Promise<string> {
@@ -179,4 +289,8 @@ export class LlmAdapter {
     const textContent = data.content.find((block) => block.type === 'text');
     return textContent?.text || '';
   }
+}
+
+function missingVertexSetting(variable: string): { valid: false; error: string } {
+  return { valid: false, error: `Missing Vertex AI setting. Set ${variable} in environment` };
 }

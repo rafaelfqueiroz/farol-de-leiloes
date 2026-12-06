@@ -5,9 +5,15 @@
 // (env-example.spec.ts) fails here until it is added to both deploy files.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
+import { spawnSync } from 'child_process';
 import { join } from 'path';
 import type { ZodType } from 'zod';
-import { ENV_KEYS, LLM_PROVIDER_KEY, envSchema } from '../../src/config/env.schema.js';
+import {
+  ENV_KEYS,
+  LLM_PROVIDER_KEYS,
+  PRODUCTION_LLM_PROVIDER,
+  envSchema,
+} from '../../src/config/env.schema.js';
 import { exampleKeys } from './env-example-check.js';
 import {
   type RendererEntry,
@@ -23,11 +29,17 @@ import {
   runtimeConfigMapping,
 } from './deploy-config-check.js';
 
+/** The providers whose settings the deploy must carry: production's own provider has none required. */
+const LLM_KEYS_WITH_DEPLOY_ENTRY = Object.fromEntries(
+  Object.entries(LLM_PROVIDER_KEYS).filter(([provider]) => provider !== PRODUCTION_LLM_PROVIDER),
+);
+
 const root = join(import.meta.dirname, '..', '..', '..');
 const read = (path: string): string => readFileSync(join(root, path), 'utf8');
 
 // What production requires beyond the schema's own required keys: the log hash key (the schema's
-// superRefine, AR-46) and the proxy hop count (Caddy is one hop; the default 0 breaks SC-04).
+// superRefine, AR-46) and the proxy hop count (Caddy is one hop; the default 0 breaks SC-04). The
+// AI provider is a deploy constant, not an entry (#101).
 const PRODUCTION_REQUIRED = ['LOG_HASH_SECRET', 'TRUST_PROXY_HOPS'];
 
 /** The keys the schema rejects when absent: no default and not optional. */
@@ -77,7 +89,61 @@ describe('ADR-004: production configuration from the deploy-production environme
 
   it('marks as required what production requires, and each LLM key for its provider', () => {
     const required = [...schemaRequiredKeys(), ...PRODUCTION_REQUIRED, ...caddyNames];
-    expect(findRequirementProblems(entries, required, LLM_PROVIDER_KEY)).toEqual([]);
+    expect(findRequirementProblems(entries, required, LLM_KEYS_WITH_DEPLOY_ENTRY)).toEqual([]);
+  });
+});
+
+describe('#101, SC-30: production runs the one provider the backend accepts', () => {
+  const script = read('deploy/render-env.sh');
+  const { entries } = rendererEntries(script);
+
+  it('writes LLM_PROVIDER as a constant equal to the schema production provider', () => {
+    expect(constantNames(script, 'BACKEND_CONSTANTS')).toContain('LLM_PROVIDER');
+    expect(script).toContain(`"LLM_PROVIDER=${PRODUCTION_LLM_PROVIDER}"`);
+    expect(script).toMatch(
+      new RegExp(`^readonly PRODUCTION_LLM_PROVIDER=${PRODUCTION_LLM_PROVIDER}$`, 'm'),
+    );
+  });
+
+  it('does not map LLM_PROVIDER from the environment: nobody can configure another one', () => {
+    expect(entries.map((entry) => entry.name)).not.toContain('LLM_PROVIDER');
+    expect(Object.keys(runtimeConfigMapping(read('.github/workflows/deploy.yml')))).not.toContain(
+      'LLM_PROVIDER',
+    );
+  });
+
+  it('keeps the Vertex project and key optional: production may boot before the AI search is set up', () => {
+    const need = (name: string) => entries.find((entry) => entry.name === name)?.need;
+    expect(need('VERTEX_PROJECT_ID')).toBe('optional');
+    expect(need('VERTEX_SERVICE_ACCOUNT_KEY')).toBe('optional');
+  });
+
+  /** `render-env.sh check` with only these variables set (nothing else comes from this machine). */
+  function preflight(env: Record<string, string>): string {
+    const run = spawnSync('bash', [join(root, 'deploy', 'render-env.sh'), 'check'], {
+      env: { PATH: process.env.PATH ?? '', ...env },
+      encoding: 'utf8',
+    });
+    return `${run.stdout}${run.stderr}`;
+  }
+
+  it('refuses VERTEX_LOCATION=global, which the backend refuses at boot, and never prints the value of a secret', () => {
+    const output = preflight({
+      VERTEX_LOCATION: 'global',
+      VERTEX_SERVICE_ACCOUNT_KEY: 'c2VjcmV0LXZhbHVl',
+    });
+    expect(output).toContain('Variable VERTEX_LOCATION must name a location in production');
+    expect(output).not.toContain('c2VjcmV0LXZhbHVl');
+  });
+
+  it('accepts a named location', () => {
+    expect(preflight({ VERTEX_LOCATION: 'us' })).not.toContain('VERTEX_LOCATION');
+  });
+
+  it('does not ask for the Vertex project or key', () => {
+    const output = preflight({});
+    expect(output).not.toContain('VERTEX_PROJECT_ID');
+    expect(output).not.toContain('VERTEX_SERVICE_ACCOUNT_KEY');
   });
 });
 
@@ -177,15 +243,30 @@ describe('deploy config checks', () => {
     ];
     expect(
       findRequirementProblems(entries, ['B'], {
-        groq: 'GROQ_API_KEY',
-        openai: 'OPENAI_API_KEY',
+        groq: ['GROQ_API_KEY'],
+        openai: ['OPENAI_API_KEY'],
+        vertex: ['VERTEX_PROJECT_ID', 'VERTEX_SERVICE_ACCOUNT_KEY'],
       }),
     ).toEqual([
       'B: required in production, not marked so',
       'A: marked required, optional in production',
       'GROQ_API_KEY: must be marked llm:groq',
       'OPENAI_API_KEY: must be marked llm:openai',
+      'VERTEX_PROJECT_ID: must be marked llm:vertex',
+      'VERTEX_SERVICE_ACCOUNT_KEY: must be marked llm:vertex',
       "GROQ_API_KEY: marked llm:openai, which is not that provider's key",
     ]);
+  });
+
+  it('accepts a provider whose settings are several entries, each marked for it', () => {
+    const entries = [
+      entry('VERTEX_PROJECT_ID', 'variable', 'llm:vertex'),
+      entry('VERTEX_SERVICE_ACCOUNT_KEY', 'secret', 'llm:vertex'),
+    ];
+    expect(
+      findRequirementProblems(entries, [], {
+        vertex: ['VERTEX_PROJECT_ID', 'VERTEX_SERVICE_ACCOUNT_KEY'],
+      }),
+    ).toEqual([]);
   });
 });
