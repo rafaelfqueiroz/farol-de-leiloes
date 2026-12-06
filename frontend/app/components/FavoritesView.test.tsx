@@ -115,14 +115,13 @@ describe('FavoritesView', () => {
   });
 
   it.each(['light', 'dark'] as const)(
-    'puts the unavailable group, with its count, after the active cards, and passes axe (%s)',
+    'puts the unavailable group after the active cards, and passes axe (%s)',
     async (scheme) => {
       answers = [page([item('A1'), item('A2'), item('G1', 'gone'), item('M1', 'missing')])];
       const { container } = render(<FavoritesView />, { scheme });
       await screen.findByRole('heading', { level: 3, name: 'Casa em Bairro A1' });
 
       const group = screen.getByRole('heading', { level: 2, name: /Não estão mais disponíveis/ });
-      expect(group).toHaveTextContent('2');
       const order = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
       expect(order).toEqual([
         'Casa em Bairro A1',
@@ -159,11 +158,20 @@ describe('FavoritesView', () => {
     answers = [page([item('G1', 'gone'), item('M1', 'missing'), item('G2', 'gone')], 23, 2)];
     render(<FavoritesView />);
 
-    expect(
-      await screen.findByRole('heading', { level: 2, name: /Não estão mais disponíveis/ }),
-    ).toHaveTextContent('3');
+    await screen.findByRole('heading', { level: 2, name: /Não estão mais disponíveis/ });
     expect(screen.getAllByRole('article')).toHaveLength(3);
     expect(screen.queryByText('Lance mínimo atual')).not.toBeInTheDocument();
+  });
+
+  it('names the unavailable group without a count: the API does not give the size of the group', async () => {
+    answers = [page([item('G1', 'gone'), item('G2', 'gone')], 25, 2)];
+    render(<FavoritesView />);
+
+    const group = await screen.findByRole('heading', {
+      level: 2,
+      name: 'Não estão mais disponíveis',
+    });
+    expect(group).toHaveTextContent(/^Não estão mais disponíveis$/);
   });
 
   it('shows the tail of the active group and the start of the unavailable one on the same page', async () => {
@@ -173,7 +181,7 @@ describe('FavoritesView', () => {
     await screen.findByRole('heading', { level: 3, name: 'Casa em Bairro A19' });
     expect(
       screen.getByRole('heading', { level: 2, name: /Não estão mais disponíveis/ }),
-    ).toHaveTextContent('1');
+    ).toBeInTheDocument();
   });
 
   it('loads the next page from the pagination control', async () => {
@@ -418,7 +426,7 @@ describe('FavoritesView removing and undoing', () => {
     await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
 
     const group = screen.getByRole('heading', { level: 2, name: /Não estão mais disponíveis/ });
-    expect(group).toHaveTextContent('2');
+    expect(group).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
       'Casa em Bairro A1',
       'Casa em Bairro G1',

@@ -287,19 +287,6 @@ export default function FavoritesView() {
             sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
           >
             {t('unavailableGroup')}
-            <Box
-              component="span"
-              sx={(theme) => ({
-                px: 1,
-                borderRadius: `${theme.shape.pillRadius}px`,
-                bgcolor: 'background.muted',
-                color: 'text.secondary',
-                ...theme.typography.caption,
-                fontWeight: theme.typography.button.fontWeight,
-              })}
-            >
-              {unavailable.length}
-            </Box>
           </Typography>
           <Box sx={cardGridSx}>{unavailable.map(renderItem)}</Box>
         </Box>

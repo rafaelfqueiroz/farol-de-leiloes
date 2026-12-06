@@ -52,7 +52,7 @@ async function check(page: Page) {
   );
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-    // Found by this journey, outside SPEC-007 (DV-23: to be filed as its own issue): the sidebar
+    // Found by this journey, outside SPEC-007 (issue #262): the sidebar
     // item names itself "Favoritos, 2" by aria-label while its visible text is "Favoritos" and an
     // aria-hidden count, which axe reports as label-content-name-mismatch as soon as the count
     // shows (the seeded accounts had none). Only that one item is left out of the check.

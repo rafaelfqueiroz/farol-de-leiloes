@@ -437,7 +437,7 @@ SPEC-007 (the favourites list, `/favorites`; owner-approved on issue #7, P4 opti
 
 - Heart failures stay inline and silent (as today); the frame's error toast (s8, s11) breaks "failures are never a toast".
 - "Último lance mínimo" on the withdrawn card, not the frame's "Último preço mínimo": the repository says "lance mínimo" everywhere (AuctionCard test).
-- Loading shows the sr-only `h1`, two bars and the search skeleton cards; the group heading's count is the cards on this page, since the API does not give the size of the group.
+- Loading shows the sr-only `h1`, two bars and the search skeleton cards; the frame draws a count on the group heading, but the API does not return the group's size, so the count is left out rather than shown per page.
 - An sr-only `h2` "Disponíveis" heads the active cards so the outline never jumps from `h1` to `h3` (axe `heading-order`).
 - "Desfazer" puts the card back in place for the session; after a reload an undone favourite sits at the top of its group, because the POST gives it a new date.
 
