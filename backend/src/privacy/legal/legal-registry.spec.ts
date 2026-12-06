@@ -24,7 +24,7 @@ const PINNED: Record<string, { effectiveAt: string; contentHash: string }> = {
   // #101: a DRAFT not in force. Its date is a far-future placeholder and its text is under legal
   // review: the owner re-pins both when the lawyer approves it, before it ever takes effect.
   'privacy@0.2': {
-    effectiveAt: '2099-01-01T03:00:00.000Z',
+    effectiveAt: '2999-01-01T03:00:00.000Z',
     contentHash: 'bd431ea17e4c412118af7bb65593724e8a1aadf18e854ade5bf81c23063ff223',
   },
 };
@@ -180,7 +180,7 @@ describe('#101, SC-30: privacy 0.2 names the AI provider before it receives data
   it('is not in force: its date is a placeholder in the future, set when the lawyer approves', () => {
     // A draft in force would be the version a sign-up records (BR-010-04) and would close the
     // privacy-policy gate (legal-validation.md); the owner sets the real instant at approval.
-    expect(v02?.effectiveAt.getTime()).toBeGreaterThan(Date.UTC(2090, 0, 1));
+    expect(v02?.effectiveAt.getTime()).toBeGreaterThan(Date.UTC(2900, 0, 1));
   });
 
   it('names Google Cloud (Vertex AI) as the AI operator and no longer OpenAI', () => {

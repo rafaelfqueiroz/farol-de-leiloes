@@ -2,7 +2,7 @@
 // Cloud (Vertex AI) as the AI operator and discloses the international transfer of the text of a
 // natural-language search. Topics only, never final legal prose (Q-21, BR-010-26); the owner and
 // the lawyer review it, and the owner sets the real `effectiveAt` when they approve it. Until then
-// its date is a placeholder in the far future, so this draft is not served as current, is not the
+// its date is a placeholder in the far future (year 2999: the specs' fake clocks run in 2099), so this draft is not served as current, is not the
 // version a sign-up records and does not reopen the privacy-policy gate (legal-validation.md).
 // Everything else is the 0.1 outline, unchanged. A published version is never edited: its hash is
 // pinned, and a change is a new version.
@@ -92,7 +92,7 @@ export const PRIVACY_0_2: LegalDocumentSource = {
   version: '0.2',
   // PLACEHOLDER (far future): the owner replaces it, and its pin in legal-registry.spec.ts, with
   // the midnight in Brasília (UTC-3) of the day the approved text takes effect.
-  effectiveAt: new Date('2099-01-01T03:00:00.000Z'),
+  effectiveAt: new Date('2999-01-01T03:00:00.000Z'),
   draft: true,
   title: 'Política de Privacidade',
   banner: DRAFT_BANNER,
