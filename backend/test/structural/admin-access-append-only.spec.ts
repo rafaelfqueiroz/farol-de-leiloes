@@ -83,7 +83,8 @@ const NAME_ALLOWED = [
  * options change (MongoDB has no in-place change of a partial filter), or drop an index of a
  * contracted shape (AR-28): 0018 (DL-007-10) and the shared helper later migrations call
  * (`index-swap.ts`, 0019 on: the SPEC-007 contract). The two protected collections are named in
- * neither (NAME_ALLOWED stays as it is).
+ * neither (NAME_ALLOWED stays as it is), and index-swap-importers.spec.ts keeps every file but a
+ * migration from importing the helper, so the allowance cannot be borrowed from elsewhere in src/.
  */
 const DROP_INDEX_ALLOWED = [
   'migrations/0018-reminders-unique-sending.migration.ts',
