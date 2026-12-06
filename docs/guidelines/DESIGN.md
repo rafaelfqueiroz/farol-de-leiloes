@@ -460,6 +460,8 @@ SPEC-007 (reminders: "Criar lembrete" on the property page and `/reminders`; own
 - A reminder that predates dates (no round, no lead time: the "fixed-time" ones the migration kept) shows only its send time and has "Excluir" but not "Editar antecedência": there is no date to count back from.
 - A reminder being sent (`SENDING`) is in "Agendados" as "Enviando", with no actions: the API refuses to change it.
 - States the frame does not draw: the toasts after changing the lead time ("Antecedência alterada: enviaremos em …") and after deleting ("Lembrete excluído."); an empty "Histórico"; a lead time that is not a whole number or is over 366 days; a property with no date left (the dialog says so and the button is not drawn on the page); a failed delete, shown inside the confirmation as an `alert`. Focus after a delete goes to the next row's title (else the previous one's, else the `h1`).
+- "Histórico" is ordered by the moment each row shows, most recent first: a sent reminder by when it was sent, the others by their planned send time (the frame lists only planned times).
+- The dialog keeps offering the dates that were ahead when it opened: a date chosen that passes while it is open is refused with the past-time message, not dropped from the list.
 - The sidebar count, the "Lembretes" item and the top-bar shortcut are for every signed-in account (#251): reminders have no plan tier.
 
 ## 11. What is not used

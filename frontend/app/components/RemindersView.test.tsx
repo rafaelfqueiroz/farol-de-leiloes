@@ -450,6 +450,44 @@ describe('RemindersView, deleting (DS-27, frame s10)', () => {
     );
   });
 
+  it('moves focus to the previous row when the last one is deleted (DS-21)', async () => {
+    env.reminders.reminders = [PONTA, PARNAMIRIM];
+    const user = userEvent.setup();
+    render(<RemindersView />);
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Excluir lembrete: Casa em Nova Parnamirim, 2º Leilão, 1 dia',
+      }),
+    );
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Excluir lembrete' }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 2, name: 'Casa em Ponta Negra' })).toHaveFocus(),
+    );
+  });
+
+  it('moves focus to the page title when the only row is deleted (DS-21)', async () => {
+    env.reminders.reminders = [PONTA];
+    const user = userEvent.setup();
+    render(<RemindersView />);
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Excluir lembrete: Casa em Ponta Negra, 1º Leilão, 1 dia',
+      }),
+    );
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Excluir lembrete' }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Lembretes' })).toHaveFocus(),
+    );
+  });
+
   it('keeps the dialog open with the reason when the API refuses (it was sent meanwhile)', async () => {
     env.reminders.deleteReminder.mockRejectedValue(new ApiError('REMINDER_ALREADY_SENT', {}, 409));
     const user = userEvent.setup();
@@ -491,6 +529,20 @@ describe('RemindersView, the states (DS-19, DS-15)', () => {
     expect(screen.getByText('Você não tem lembretes agendados')).toBeVisible();
     await user.click(screen.getByRole('tab', { name: 'Histórico 1' }));
     expect(rows()).toHaveLength(1);
+  });
+
+  it('orders by the moment each row shows: a reminder sent late comes before one cancelled earlier, whatever its planned time (BR-007-20)', async () => {
+    // planned for 01/11 but sent on 01/12, after the other one's planned time of 30/11
+    env.reminders.reminders = [
+      CANCELLED_UNAVAILABLE,
+      { ...SENT, sendAt: '2026-11-01T13:00:00.000Z', sentAt: '2026-12-01T13:00:05.000Z' },
+    ];
+    const user = userEvent.setup();
+    render(<RemindersView />);
+
+    await user.click(screen.getByRole('tab', { name: 'Histórico 2' }));
+
+    expect(rowTitles()).toEqual(['Casa em Pitimbu', 'Apartamento em Lagoa Nova']);
   });
 
   it('has an empty history said so', async () => {

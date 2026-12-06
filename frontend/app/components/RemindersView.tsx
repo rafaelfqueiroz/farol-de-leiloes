@@ -43,6 +43,8 @@ function CountPill({ value }: { value: number }) {
   );
 }
 
+// BR-007-20: the history is ordered by the moment its row shows: when it was sent, else its planned time
+const shownTime = (reminder: Reminder) => Date.parse(reminder.sentAt ?? reminder.sendAt);
 const byTime = (a: Reminder, b: Reminder) => Date.parse(a.sendAt) - Date.parse(b.sendAt);
 
 /**
@@ -120,7 +122,7 @@ export default function RemindersView() {
   const scheduled = reminders.filter(isUpcoming).sort(byTime);
   const history = reminders
     .filter((reminder) => !isUpcoming(reminder))
-    .sort((a, b) => byTime(b, a));
+    .sort((a, b) => shownTime(b) - shownTime(a));
   const shown = tab === 'scheduled' ? scheduled : history;
 
   // BR-007-17: the confirmation repeats the send time, in Brasília time (DS-29, BR-003-23)
