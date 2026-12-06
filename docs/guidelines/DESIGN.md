@@ -433,6 +433,14 @@ SPEC-004 (the admins' daily Import Runs, `/admin/imports`; owner-approved on iss
 - Existing patterns keep their look: the `ErrorState`, `EmptyState` and phone `Pager` (bordered buttons); table headers use `subtitle2`; the pager shows only past one page.
 - A state the frame does not draw: a start or end on another day than the run's own carries its date.
 
+SPEC-007 (the favourites list, `/favorites`; owner-approved on issue #7, P4 option B: the server orders the whole list, active first): new parts added to the system first (DS-17): the `Toast` `action`, the withdrawn variant of `AuctionCard` and `MissingFavoriteCard` (a favourite whose property left the base). Deviations the build made, listed in the PR:
+
+- Heart failures stay inline and silent (as today); the frame's error toast (s8, s11) breaks "failures are never a toast".
+- "Último lance mínimo" on the withdrawn card, not the frame's "Último preço mínimo": the repository says "lance mínimo" everywhere (AuctionCard test).
+- Loading shows the sr-only `h1`, two bars and the search skeleton cards; the group heading's count is the cards on this page, since the API does not give the size of the group.
+- An sr-only `h2` "Disponíveis" heads the active cards so the outline never jumps from `h1` to `h3` (axe `heading-order`).
+- "Desfazer" puts the card back in place for the session; after a reload an undone favourite sits at the top of its group, because the POST gives it a new date.
+
 ## 11. What is not used
 
 **DS-23 — Tailwind is not used.** It is removed from the frontend (packages, config and directives). Two styling systems means two sets of tokens that drift. Likewise no CSS modules, no global CSS beyond the MUI baseline, and no second component library.
