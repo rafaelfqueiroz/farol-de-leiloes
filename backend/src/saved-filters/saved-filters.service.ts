@@ -73,9 +73,8 @@ export class SavedFiltersService {
    * `count >= max` is checked first only to answer the plain case cheaply and to hold an account
    * that is over a limit lowered since (SAVED_FILTERS_MAX_PER_USER, AR-43).
    *
-   * A name already taken is refused by the unique indexes (E11000): an exact twin by `{ userId,
-   * name }`, a case or spacing twin by `{ userId, nameKey }`; both are SAVED_FILTER_NAME_TAKEN, never
-   * a 500.
+   * A name already taken, exactly or by case or spacing, is refused by the unique `{ userId,
+   * nameKey }` index (E11000): SAVED_FILTER_NAME_TAKEN, never a 500.
    */
   async create(ctx: AccessContext, rawName: string, filters: FilterData): Promise<SavedFilter> {
     const { name, nameKey } = this.nameOf(rawName);
@@ -97,10 +96,9 @@ export class SavedFiltersService {
           slot,
           filters: toStoredFilterData(filters),
         });
-        // AR-15: the places hold the limit only for filters that hold one in 1..max. A filter with
-        // none (written by the previous release) or above a limit lowered since holds no place, so
-        // count again after the insert: past the limit, take this one back. Two racers may both
-        // back off; that is the safe side.
+        // AR-15: the places hold the limit only for filters that hold one in 1..max. A filter
+        // above a limit lowered since holds no place in it, so count again after the insert: past
+        // the limit, take this one back. Two racers may both back off; that is the safe side.
         if ((await this.savedFilters.count(ctx)) > maxPerUser) {
           await this.savedFilters.deleteById(ctx, saved._id.toString());
           throw limitReached();

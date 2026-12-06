@@ -157,6 +157,9 @@ describe('SC-10: Mongo operator injection (integration)', () => {
     await savedFilterModel.collection.insertOne({
       userId: USER_B,
       name: 'Casas em SP',
+      // every filter has its key and place since the AR-28 contract (migration 0019)
+      nameKey: 'casas em sp',
+      slot: 1,
       filters: {},
       createdAt: FAR_FUTURE,
       updatedAt: FAR_FUTURE,
