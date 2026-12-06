@@ -140,7 +140,8 @@ export const ROUTES: readonly AppRoute[] = [
   { name: 'favorites', path: '/favorites', as: 'investor', heading: 'Leilões favoritos' },
   // SPEC-007 BR-007-11: the saved filters of the account (the seeded investor has none: empty state)
   { name: 'saved filters', path: '/saved-filters', as: 'investor', heading: 'Filtros salvos' },
-  { name: 'reminders', path: '/reminders', as: 'investor', heading: 'Meus Lembretes' },
+  // SPEC-007 BR-007-17: the seeded investor has none: the empty "Agendados" tab
+  { name: 'reminders', path: '/reminders', as: 'investor', heading: 'Lembretes' },
   // SPEC-009: /support is public; a visitor, a confirmed account and an unconfirmed one each get
   // their own card, so each is checked. The admin screens about one record need an id that exists
   // only once something happens: support-journey.spec.ts checks them.

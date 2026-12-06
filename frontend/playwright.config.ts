@@ -18,7 +18,11 @@ const FAVORITES_SPECS = /favorites-journey\.spec\.ts/;
 // SPEC-007: the saved-filters journey saves filters on the same account, which the picker of its
 // search lists; so it runs alone too, after the favourites one, and removes what it saved.
 const SAVED_FILTERS_SPECS = /saved-filters-journey\.spec\.ts/;
-const ALONE = [MAINTENANCE_SPECS, FAVORITES_SPECS, SAVED_FILTERS_SPECS];
+// SPEC-007: the reminders journey creates a reminder on the same account, which the sidebar counts
+// on every page that account opens; so it runs alone too, after the saved-filters one, and removes
+// what it created.
+const REMINDERS_SPECS = /reminders-journey\.spec\.ts/;
+const ALONE = [MAINTENANCE_SPECS, FAVORITES_SPECS, SAVED_FILTERS_SPECS, REMINDERS_SPECS];
 const DESKTOP = { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } };
 const PHONE_360 = {
   ...devices['Desktop Chrome'],
@@ -95,6 +99,18 @@ export default defineConfig({
       name: 'saved-filters-phone-360',
       testMatch: SAVED_FILTERS_SPECS,
       dependencies: ['saved-filters-desktop'],
+      use: PHONE_360,
+    },
+    {
+      name: 'reminders-desktop',
+      testMatch: REMINDERS_SPECS,
+      dependencies: ['saved-filters-phone-360'],
+      use: DESKTOP,
+    },
+    {
+      name: 'reminders-phone-360',
+      testMatch: REMINDERS_SPECS,
+      dependencies: ['reminders-desktop'],
       use: PHONE_360,
     },
   ],
