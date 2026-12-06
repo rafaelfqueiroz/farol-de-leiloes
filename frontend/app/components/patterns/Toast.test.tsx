@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe, renderWithProviders } from '@/test/render';
 import Toast from './Toast';
 
-// DS-17, DS-25: a toast that offers an action ("Desfazer", SPEC-007 BR-007-03) stays long enough
+// DS-17, DS-21 (WCAG 2.2.1 timing): a toast that offers an action ("Desfazer", SPEC-007 BR-007-03) stays long enough
 // for keyboard and screen-reader users to reach it, and never while focus is in it.
 describe('Toast with an action', () => {
   beforeEach(() => {
@@ -79,5 +79,18 @@ describe('Toast with an action', () => {
     });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
+  });
+
+  // the toast closes with an exit transition; its words and its action do not vanish before it ends
+  it('keeps its message and action while it closes', () => {
+    const action = { label: 'Desfazer', onClick: vi.fn() };
+    const { rerender } = renderWithProviders(
+      <Toast message="Feito." onClose={vi.fn()} action={action} />,
+    );
+
+    rerender(<Toast message={null} onClose={vi.fn()} />);
+
+    expect(screen.getByRole('status')).toHaveTextContent('Feito.');
+    expect(screen.getByRole('button', { name: 'Desfazer' })).toBeInTheDocument();
   });
 });

@@ -6,6 +6,7 @@ import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
 import Snackbar from '@mui/material/Snackbar';
+import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 
 export interface ToastAction {
@@ -23,7 +24,8 @@ export interface ToastProps {
 }
 
 const DURATION_MS = 6000;
-// DS-17: a toast with an action stays long enough for keyboard and screen-reader users to reach it
+// DS-21 (WCAG 2.2.1 timing): a toast with an action stays long enough for keyboard and
+// screen-reader users to reach it
 const DURATION_WITH_ACTION_MS = 12000;
 
 /**
@@ -35,6 +37,16 @@ const DURATION_WITH_ACTION_MS = 12000;
  */
 export default function Toast({ message, onClose, action }: ToastProps) {
   const tCommon = useTranslations('common');
+  // The words and the verb it showed last stay on screen until the exit transition ends, so the
+  // action and the close button do not flicker away while the toast closes (DS-21).
+  const [kept, setKept] = useState<{ message: string | null; label: string | null }>({
+    message,
+    label: action?.label ?? null,
+  });
+  const label = action?.label ?? null;
+  if (message !== null && (kept.message !== message || kept.label !== label)) {
+    setKept({ message, label });
+  }
   return (
     <Snackbar
       open={message !== null}
@@ -49,19 +61,19 @@ export default function Toast({ message, onClose, action }: ToastProps) {
         variant="outlined"
         severity="success"
         icon={<CheckCircleOutlined aria-hidden />}
-        onClose={action ? undefined : onClose}
+        onClose={kept.label !== null ? undefined : onClose}
         action={
-          action ? (
+          kept.label !== null ? (
             <>
               <Button
                 color="inherit"
                 size="small"
                 onClick={() => {
-                  action.onClick();
+                  action?.onClick();
                   onClose();
                 }}
               >
-                {action.label}
+                {kept.label}
               </Button>
               <IconButton
                 color="inherit"
@@ -82,7 +94,7 @@ export default function Toast({ message, onClose, action }: ToastProps) {
           boxShadow: theme.shadows[8],
         })}
       >
-        {message}
+        {message ?? kept.message}
       </Alert>
     </Snackbar>
   );
