@@ -594,6 +594,10 @@ describe('FavoritesView removing and undoing', () => {
       await user.click(
         screen.getByRole('button', { name: 'Remover dos favoritos: Casa em Bairro A2' }),
       );
+      // React renders the second toast now, before the first one's 12 s are up
+      await act(async () => {
+        await Promise.resolve();
+      });
       // 13 s after the first removal, then long enough for an exit transition to have ended
       await act(async () => {
         vi.advanceTimersByTime(2_000);
