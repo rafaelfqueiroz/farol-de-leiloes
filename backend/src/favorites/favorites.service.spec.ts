@@ -59,6 +59,27 @@ describe('FavoritesService.create', () => {
   });
 });
 
+describe('FavoritesService.findPage (AR-24)', () => {
+  it('reads the active set and the page at one instant, taken once per request', async () => {
+    const ticks = [DEFAULT_FAKE_NOW, new Date('2026-01-15T12:00:00.500Z')];
+    const clock = { now: vi.fn(() => ticks.shift() ?? new Date('2030-01-01T00:00:00.000Z')) };
+    const { favorites, auctions } = build();
+    favorites.findCodes.mockResolvedValue(['A1']);
+    auctions.findActiveCodes.mockResolvedValue(new Set(['A1']));
+    const service = new FavoritesService(
+      favorites as unknown as ServiceDeps[0],
+      auctions as unknown as ServiceDeps[1],
+      clock as unknown as ServiceDeps[2],
+    );
+
+    await service.findPage(ctx, { page: 1, pageSize: 20 });
+
+    expect(clock.now).toHaveBeenCalledTimes(1);
+    expect(auctions.findActiveCodes).toHaveBeenCalledWith(['A1'], DEFAULT_FAKE_NOW);
+    expect(auctions.findByCodes).toHaveBeenCalledWith(['A1'], DEFAULT_FAKE_NOW);
+  });
+});
+
 describe('FavoritesService.findPageIncludingUnavailable (AR-28, BR-007-05, DL-007-09)', () => {
   const at = (minute: number) => new Date(Date.UTC(2026, 0, 15, 12, minute));
   // Added newest to oldest: F1 withdrawn, F2 active, F3 deleted from the base, F4 active, F5 inactive.
@@ -138,6 +159,14 @@ describe('FavoritesService.findPageIncludingUnavailable (AR-28, BR-007-05, DL-00
     const page = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 20 });
 
     expect(page.items.map((item) => item.addedAt)).toEqual([at(4), at(2), at(5), at(3), at(1)]);
+  });
+
+  it('answers a page past the end with no items and the total of every favorite', async () => {
+    const { service } = scenario();
+
+    const page = await service.findPageIncludingUnavailable(ctx, { page: 4, pageSize: 2 });
+
+    expect(page).toEqual({ items: [], total: 5, page: 4, pageSize: 2 });
   });
 
   it('pages after that order: [F2, F4], then [F1, F3], then [F5], total 5 each time', async () => {

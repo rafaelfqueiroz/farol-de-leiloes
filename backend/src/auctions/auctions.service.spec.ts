@@ -256,6 +256,16 @@ describe('AuctionsService.findByCodes and findActiveCodes: instant and time limi
     });
   });
 
+  it.each([
+    ['findByCodes', (service: AuctionsService) => service.findByCodes(['A1'])],
+    ['findActiveCodes', (service: AuctionsService) => service.findActiveCodes(['A1'])],
+  ])('%s: a query that passed its time limit is SEARCH_BUSY (AR-35)', async (_name, run) => {
+    const { service, repo } = build();
+    repo.find.mockReturnValue(new FakeQuery(Object.assign(new Error('time'), { code: 50 })));
+
+    await expect(run(service)).rejects.toEqual(new DomainError('SEARCH_BUSY'));
+  });
+
   it('both queries carry maxTimeMS from the configuration', async () => {
     const { service, query } = build(4321);
 

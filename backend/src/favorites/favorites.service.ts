@@ -38,14 +38,15 @@ export class FavoritesService {
    * so the account's codes are filtered first (light projection) and only the page is loaded whole.
    */
   async findPage(ctx: AccessContext, page: PageRequest): Promise<Paginated<Auction>> {
+    const now = this.clock.now(); // AR-24: one instant for the active set and the page's properties
     const codes = await this.findCodes(ctx);
-    const active = await this.auctionsService.findActiveCodes(codes);
+    const active = await this.auctionsService.findActiveCodes(codes, now);
     const { items: pageCodes, total } = pageOfList(
       codes.filter((code) => active.has(code)),
       page,
     );
     const auctions = new Map(
-      (await this.auctionsService.findByCodes(pageCodes)).map((a) => [a.code, a]),
+      (await this.auctionsService.findByCodes(pageCodes, now)).map((a) => [a.code, a]),
     );
     const items = pageCodes.flatMap((code) => auctions.get(code) ?? []);
     return paginated(items, total, page);
@@ -101,7 +102,8 @@ export class FavoritesService {
       const auction = found.get(row.auctionCode) ?? null;
       return {
         code: row.auctionCode,
-        // the page's property is as the clock saw it a moment ago; the set decided the order
+        // from the active set read at this request's instant; false when the property vanished
+        // before the page was loaded
         active: active.has(row.auctionCode) && auction !== null,
         addedAt: row.createdAt ?? null,
         auction,
