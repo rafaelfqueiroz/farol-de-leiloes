@@ -814,6 +814,18 @@ describe('SavedFiltersProvider mutations', () => {
     expect(result.current.savedFilters.map((f) => f._id)).toEqual(['f2']);
   });
 
+  it('deleteFilter encodes the id into the path (SC-10)', async () => {
+    const { result } = await mounted([filter('a/b', 'Natal')]);
+    route = (url, method) =>
+      method === 'DELETE' && url === '/api/saved-filters/a%2Fb' ? { status: 204 } : undefined;
+
+    const outcome = await act(() => result.current.deleteFilter('a/b'));
+
+    expect(outcome).toBe(true);
+    expect(calls.at(-1)?.url).toBe('/api/saved-filters/a%2Fb');
+    expect(result.current.savedFilters).toEqual([]);
+  });
+
   it('deleteFilter keeps the filter, and reports, when the API refuses', async () => {
     const { result } = await mounted([filter('f1', 'Natal')]);
     route = () => ({ status: 404, body: { code: 'SAVED_FILTER_NOT_FOUND', context: {} } });

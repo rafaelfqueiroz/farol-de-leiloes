@@ -188,7 +188,9 @@ export function SavedFiltersProvider({ children }: { children: ReactNode }) {
 
     const generation = accountGeneration.current;
     try {
-      const response = await apiFetch(`/api/saved-filters/${id}`, { method: 'DELETE' });
+      const response = await apiFetch(`/api/saved-filters/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
 
       if (response.ok || response.status === 204) {
         if (generation !== accountGeneration.current) return true; // #42: another account now
