@@ -13,7 +13,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from './AuthContext';
 import { useReloadOnUserChange } from './use-reload-on-user-change';
 import { apiFetch } from '@/lib/api-client';
-import { isEmailVerificationRequired, readApiError } from '@/lib/api-error';
+import { ApiError, isEmailVerificationRequired, readApiError } from '@/lib/api-error';
 import { useAccountPrompt } from '@/app/components/account/AccountPrompt';
 import { reportClientError } from '@/lib/report-client-error';
 import type { AuctionRecord } from '@/lib/auction';
@@ -45,6 +45,9 @@ const FavoritesContext = createContext<FavoritesContextType | undefined>(undefin
  * they were on (path and query) to come back to. Read when it happens, from the address, so the
  * provider needs no router hooks; the home page is the default and needs no `next`.
  */
+const isAuctionNotFound = (error: unknown) =>
+  error instanceof ApiError && error.code === 'AUCTION_NOT_FOUND';
+
 function loginForCurrentPage(): string {
   const here = `${window.location.pathname}${window.location.search}`;
   return withNext('/login', here === '/' ? null : here);
@@ -204,7 +207,8 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
         router.push(loginForCurrentPage());
       } else {
         const error = await readApiError(response);
-        if (!isEmailVerificationRequired(error)) {
+        // BR-007-04: a property gone from the base cannot be favourited again, an expected refusal
+        if (!isEmailVerificationRequired(error) && !isAuctionNotFound(error)) {
           reportClientError(error, { where: 'FavoritesContext.addFavorite' });
         }
       }

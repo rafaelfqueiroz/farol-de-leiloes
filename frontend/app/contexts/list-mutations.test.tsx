@@ -384,6 +384,20 @@ describe('FavoritesProvider', () => {
     expect(result.current.favoriteCodes).toEqual([]);
   });
 
+  // BR-007-04, AR-39: a property gone from the base is an expected refusal, not an error to report
+  it('addFavorite answers false without reporting when the property is not in the base', async () => {
+    const { result } = await mounted([]);
+    route = () => ({ status: 404, body: { code: 'AUCTION_NOT_FOUND', context: {} } });
+    let done: boolean | void = undefined;
+
+    await act(async () => {
+      done = await result.current.addFavorite('A');
+    });
+
+    expect(done).toBe(false);
+    expect(env.report).not.toHaveBeenCalled();
+  });
+
   it('addFavorite sends the user to the login when the session ended', async () => {
     const { result } = await mounted([]);
     route = () => ({ status: 401, body: { code: 'UNAUTHENTICATED', context: {} } });

@@ -413,25 +413,20 @@ describe('FavoritesView removing and undoing', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('removes the card of a property gone from the base and undoes it into the group', async () => {
+  // BR-007-04: the API refuses to favourite a property that is no longer in the base, so there is
+  // nothing to undo; the toast only confirms
+  it('removes the card of a property gone from the base and offers no "Desfazer"', async () => {
     const user = userEvent.setup();
     answers = [page([item('A1'), item('G1', 'gone'), item('M1', 'missing')])];
     render(<FavoritesView />);
     await screen.findByText('Imóvel M1 não está mais na base da Caixa');
 
     await user.click(screen.getByRole('button', { name: 'Remover dos favoritos: imóvel M1' }));
+
     expect(env.favorites.removeFavorite).toHaveBeenCalledWith('M1');
     expect(screen.queryByText('Imóvel M1 não está mais na base da Caixa')).not.toBeInTheDocument();
-
-    await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
-
-    const group = screen.getByRole('heading', { level: 2, name: /Não estão mais disponíveis/ });
-    expect(group).toBeInTheDocument();
-    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
-      'Casa em Bairro A1',
-      'Casa em Bairro G1',
-      'Imóvel M1 não está mais na base da Caixa',
-    ]);
+    expect(await screen.findByRole('status')).toHaveTextContent('Imóvel removido dos favoritos.');
+    expect(screen.queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
   });
 
   it('keeps the card and shows no toast when the removal fails', async () => {

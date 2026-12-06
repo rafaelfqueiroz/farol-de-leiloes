@@ -220,7 +220,12 @@ export default function FavoritesView() {
   const toast = (
     <Toast
       message={removal ? t('removed') : null}
-      action={{ label: t('undo'), onClick: () => void undo() }}
+      // BR-007-04: a property gone from the base cannot be favourited again, so the toast only confirms
+      action={
+        removal && removal.item.auction !== null
+          ? { label: t('undo'), onClick: () => void undo() }
+          : undefined
+      }
       onClose={() => setRemoval(null)}
     />
   );
