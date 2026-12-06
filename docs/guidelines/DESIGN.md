@@ -446,7 +446,7 @@ SPEC-007 (saved filters, `/saved-filters`; owner-approved on issue #7, P3 option
 - The picker's list is a `menu` of `menuitemradio` items, not the frame's `listbox` of options: a link can sit in a menu with valid ARIA, and MUI's `Menu` gives Escape, focus return and arrow keys.
 - Error messages are the catalogue's (AR-39), not the frame's: "Já existe um filtro com este nome. Escolha outro nome." for a taken name. The limit warning of the save dialog before saving uses the frame's text; the API's own refusal, if it still comes, shows the catalogue's.
 - The row summary uses the search's own chip wording ("Estado: RN · Cidade: Natal"), not the frame's compact "RN · Natal · Casa" (DS-28 reuse).
-- The notice over the results has the frame's exact text for a single neighborhood with no active property; for other results it says the filters and the order were applied as saved, or that nothing was widened.
+- The notice over the results has the frame's exact text only when the saved filter has one state, one city and one neighborhood and no other criterion (no property type, modality, payment method, occupancy, price bound or minimum discount) and the result is empty: then the neighborhood is the only thing that can have emptied it. With any other criterion and an empty result it says that no active property matches the filters and that nothing was widened; with results it says the filters and the order were applied as saved. The frame has no copy for those two cases.
 - Renaming has no toast (the frame draws none): the dialog closes and the row shows the new name.
 
 ## 11. What is not used

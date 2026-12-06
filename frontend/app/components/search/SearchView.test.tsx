@@ -799,7 +799,7 @@ describe('SearchView: visitor and account', () => {
 
   describe('the notice that a saved filter was applied (frame s7, BR-007-10)', () => {
     const PONTA_NEGRA = saved(
-      { state: 'RN', city: ['Natal'], neighborhood: ['Ponta Negra'], propertyType: ['Casa'] },
+      { state: 'RN', city: ['Natal'], neighborhood: ['Ponta Negra'] },
       'Ponta Negra casas',
     );
 

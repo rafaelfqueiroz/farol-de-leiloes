@@ -44,4 +44,47 @@ describe('AppliedSavedFilterNotice (SPEC-007 frame s7)', () => {
 
     expect(screen.getByText(/nenhum imóvel ativo combina com eles/)).toBeVisible();
   });
+
+  it.each([
+    ['a price bound', { maxPrice: '100000.00' }],
+    ['a minimum discount', { minDiscount: '40.00' }],
+    ['an occupancy', { occupancy: 'OCCUPIED' }],
+    ['a modality', { modality: ['SFI_AUCTION'] }],
+    ['a payment method', { paymentMethods: ['FGTS'] }],
+    ['a property type', { propertyType: ['Casa'] }],
+  ])(
+    'does not blame the neighborhood when %s also narrows the search (BR-007-10)',
+    (_name, extra) => {
+      render(
+        <AppliedSavedFilterNotice
+          filter={filter({
+            state: 'RN',
+            city: ['Natal'],
+            neighborhood: ['Ponta Negra'],
+            ...extra,
+          })}
+          total={0}
+        />,
+      );
+
+      expect(screen.getByText(/nenhum imóvel ativo combina com eles/)).toBeVisible();
+      expect(screen.queryByText(/o bairro não tem imóveis ativos/)).not.toBeInTheDocument();
+    },
+  );
+
+  it('blames the neighborhood when it is the only narrowing beyond its city and state', () => {
+    render(
+      <AppliedSavedFilterNotice
+        filter={filter({
+          state: 'RN',
+          city: ['Natal'],
+          neighborhood: ['Ponta Negra'],
+          sort: 'price_asc',
+        })}
+        total={0}
+      />,
+    );
+
+    expect(screen.getByText(/Hoje o bairro não tem imóveis ativos/)).toBeVisible();
+  });
 });
