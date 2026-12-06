@@ -15,7 +15,10 @@ const MAINTENANCE_SPECS = /maintenance-journey\.spec\.ts/;
 // the sidebar of every page that account opens; so it runs alone, after all the others, one
 // viewport at a time, and removes what it saved.
 const FAVORITES_SPECS = /favorites-journey\.spec\.ts/;
-const ALONE = [MAINTENANCE_SPECS, FAVORITES_SPECS];
+// SPEC-007: the saved-filters journey saves filters on the same account, which the picker of its
+// search lists; so it runs alone too, after the favourites one, and removes what it saved.
+const SAVED_FILTERS_SPECS = /saved-filters-journey\.spec\.ts/;
+const ALONE = [MAINTENANCE_SPECS, FAVORITES_SPECS, SAVED_FILTERS_SPECS];
 const DESKTOP = { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } };
 const PHONE_360 = {
   ...devices['Desktop Chrome'],
@@ -80,6 +83,18 @@ export default defineConfig({
       name: 'favorites-phone-360',
       testMatch: FAVORITES_SPECS,
       dependencies: ['favorites-desktop'],
+      use: PHONE_360,
+    },
+    {
+      name: 'saved-filters-desktop',
+      testMatch: SAVED_FILTERS_SPECS,
+      dependencies: ['favorites-phone-360'],
+      use: DESKTOP,
+    },
+    {
+      name: 'saved-filters-phone-360',
+      testMatch: SAVED_FILTERS_SPECS,
+      dependencies: ['saved-filters-desktop'],
       use: PHONE_360,
     },
   ],

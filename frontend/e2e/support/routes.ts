@@ -138,6 +138,8 @@ export const ROUTES: readonly AppRoute[] = [
   },
   // SPEC-005: favourites have their own signed-in page; the seeded investor has none saved
   { name: 'favorites', path: '/favorites', as: 'investor', heading: 'Leilões favoritos' },
+  // SPEC-007 BR-007-11: the saved filters of the account (the seeded investor has none: empty state)
+  { name: 'saved filters', path: '/saved-filters', as: 'investor', heading: 'Filtros salvos' },
   { name: 'reminders', path: '/reminders', as: 'investor', heading: 'Meus Lembretes' },
   // SPEC-009: /support is public; a visitor, a confirmed account and an unconfirmed one each get
   // their own card, so each is checked. The admin screens about one record need an id that exists

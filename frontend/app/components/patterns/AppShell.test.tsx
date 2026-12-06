@@ -346,7 +346,15 @@ describe('AppShell — navigation by role', () => {
     [
       'free',
       ['Busca', 'Conta'],
-      ['Buscar imóveis', 'Favoritos', 'Perfil', 'Assinatura', 'Privacidade', 'Suporte'],
+      [
+        'Buscar imóveis',
+        'Favoritos',
+        'Filtros salvos',
+        'Perfil',
+        'Assinatura',
+        'Privacidade',
+        'Suporte',
+      ],
     ],
     [
       'standard',
@@ -354,6 +362,7 @@ describe('AppShell — navigation by role', () => {
       [
         'Buscar imóveis',
         'Favoritos',
+        'Filtros salvos',
         'Lembretes',
         'Perfil',
         'Assinatura',
@@ -367,6 +376,7 @@ describe('AppShell — navigation by role', () => {
       [
         'Buscar imóveis',
         'Favoritos',
+        'Filtros salvos',
         'Lembretes',
         'Perfil',
         'Assinatura',
@@ -378,7 +388,15 @@ describe('AppShell — navigation by role', () => {
     [
       'admin',
       ['Busca', 'Conta'],
-      ['Buscar imóveis', 'Favoritos', 'Perfil', 'Assinatura', 'Privacidade', 'Suporte'],
+      [
+        'Buscar imóveis',
+        'Favoritos',
+        'Filtros salvos',
+        'Perfil',
+        'Assinatura',
+        'Privacidade',
+        'Suporte',
+      ],
     ],
   ] as const)('shows %s its groups and destinations in the fixed order', (role, groups, links) => {
     setViewport(DESKTOP);
@@ -427,6 +445,7 @@ describe('AppShell — navigation by role', () => {
       [
         'Buscar imóveis',
         'Favoritos',
+        'Filtros salvos',
         'Perfil',
         'Assinatura',
         'Privacidade',
@@ -443,6 +462,7 @@ describe('AppShell — navigation by role', () => {
       [
         'Buscar imóveis',
         'Favoritos',
+        'Filtros salvos',
         'Lembretes',
         'Perfil',
         'Assinatura',
@@ -486,6 +506,7 @@ describe('AppShell — navigation by role', () => {
   it.each([
     ['/search', '', 'Buscar imóveis'],
     ['/favorites', '', 'Favoritos'],
+    ['/saved-filters', '', 'Filtros salvos'],
     ['/admin/coupons/novo', '', 'Cupons'],
     ['/auction/1444419920935', '', 'Buscar imóveis'],
     ['/plans', '', 'Assinatura'],
@@ -659,6 +680,7 @@ describe('AppShell — phone drawer', () => {
     expect(linkNames(within(dialog).getByRole('navigation'))).toEqual([
       'Buscar imóveis',
       'Favoritos',
+      'Filtros salvos',
       'Perfil',
       'Assinatura',
       'Privacidade',

@@ -191,7 +191,7 @@ describe('SearchView: a visitor, no filters', () => {
     expect(screen.getByLabelText('Ordenar por')).toHaveValue('date_asc');
     expect(screen.queryByRole('group', { name: 'Filtros aplicados' })).not.toBeInTheDocument();
     // a visitor has no saved filters
-    expect(screen.queryByLabelText('Filtros salvos')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Filtros salvos/ })).not.toBeInTheDocument();
   });
 
   it('leaves the update line out when there is no update yet, and the pager when one page holds all', async () => {
@@ -682,7 +682,7 @@ describe('SearchView: visitor and account', () => {
       minDiscount: '30.00',
       sort: 'price_asc',
     });
-    expect(await screen.findByText('Filtro salvo.')).toBeVisible();
+    expect(await screen.findByText('Filtro “Casas em Natal” salvo.')).toBeVisible();
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Salvar filtro' })).not.toBeInTheDocument(),
     );
@@ -715,6 +715,13 @@ describe('SearchView: visitor and account', () => {
     updatedAt: '2026-11-01T00:00:00.000Z',
   });
 
+  /** Opens the picker and chooses a filter by its name. */
+  async function choose(user: ReturnType<typeof userEvent.setup>, name: string) {
+    await user.click(within(panel()).getByRole('button', { name: /Filtros salvos/ }));
+    await user.click(await screen.findByRole('menuitemradio', { name: new RegExp(name) }));
+  }
+  const picker = () => within(panel()).getByRole('button', { name: /Filtros salvos/ });
+
   it('applies a saved filter through the URL rules, dropping a legacy value', async () => {
     const user = userEvent.setup();
     env.auth = { isAuthenticated: true };
@@ -733,7 +740,7 @@ describe('SearchView: visitor and account', () => {
     ];
     await open('/search?pageSize=40&sort=discount_desc&page=2');
 
-    await user.selectOptions(within(panel()).getByLabelText('Filtros salvos'), 'f1');
+    await choose(user, 'Meu filtro');
 
     await waitFor(() =>
       expect(env.pushed.at(-1)).toBe(
@@ -749,7 +756,7 @@ describe('SearchView: visitor and account', () => {
     env.saved.savedFilters = [saved({ state: 'SP' })];
     await open('/search?sort=price_asc');
 
-    await user.selectOptions(within(panel()).getByLabelText('Filtros salvos'), 'f1');
+    await choose(user, 'Meu filtro');
 
     await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP&sort=price_asc'));
   });
@@ -760,40 +767,111 @@ describe('SearchView: visitor and account', () => {
     env.saved.isAuthenticated = true;
     env.saved.savedFilters = [saved({ state: 'SP' }, 'Casas em SP')];
     await open();
-    const picker = () => within(panel()).getByLabelText('Filtros salvos');
 
-    await user.selectOptions(picker(), 'f1');
+    await choose(user, 'Casas em SP');
     await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP'));
-    expect(picker()).toHaveValue('f1');
-    expect(within(panel()).getByRole('button', { name: 'Excluir filtro' })).toBeVisible();
+    await waitFor(() => expect(picker()).toHaveTextContent('Casas em SP'));
 
     await user.click(within(panel()).getByRole('checkbox', { name: 'FGTS' }));
     await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP&paymentMethods=FGTS'));
-    expect(picker()).toHaveValue('');
-    expect(
-      within(panel()).queryByRole('button', { name: 'Excluir filtro' }),
-    ).not.toBeInTheDocument();
+    expect(picker()).toHaveTextContent('Escolha um filtro salvo');
 
-    await user.selectOptions(picker(), 'f1');
+    await choose(user, 'Casas em SP');
     await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP'));
-    expect(picker()).toHaveValue('f1');
+    await waitFor(() => expect(picker()).toHaveTextContent('Casas em SP'));
   });
 
-  it('deletes a saved filter after a confirmation', async () => {
+  it('only applies saved filters: no delete here, and a link to manage them (SPEC-007 P3-B)', async () => {
     const user = userEvent.setup();
     env.auth = { isAuthenticated: true };
     env.saved.isAuthenticated = true;
     env.saved.savedFilters = [saved({ state: 'SP' }, 'Casas em SP')];
-    env.saved.deleteFilter.mockResolvedValue(true);
     await open();
 
-    await user.selectOptions(within(panel()).getByLabelText('Filtros salvos'), 'f1');
-    await user.click(within(panel()).getByRole('button', { name: 'Excluir filtro' }));
-    const dialog = await screen.findByRole('alertdialog');
-    expect(dialog).toHaveTextContent('Excluir o filtro “Casas em SP”?');
-    await user.click(within(dialog).getByRole('button', { name: 'Excluir' }));
+    await user.click(picker());
 
-    await waitFor(() => expect(env.saved.deleteFilter).toHaveBeenCalledWith('f1'));
+    expect(screen.queryByRole('button', { name: /Excluir/ })).not.toBeInTheDocument();
+    expect(await screen.findByRole('menuitem', { name: 'Gerenciar filtros' })).toHaveAttribute(
+      'href',
+      '/saved-filters',
+    );
+  });
+
+  describe('the notice that a saved filter was applied (frame s7, BR-007-10)', () => {
+    const PONTA_NEGRA = saved(
+      { state: 'RN', city: ['Natal'], neighborhood: ['Ponta Negra'] },
+      'Ponta Negra casas',
+    );
+
+    it('says the saved neighborhood stays applied, and nothing widens, when it has no properties', async () => {
+      const user = userEvent.setup();
+      env.auth = { isAuthenticated: true };
+      env.saved.isAuthenticated = true;
+      env.saved.savedFilters = [PONTA_NEGRA];
+      await open();
+      searchReply = () => list(0);
+
+      await choose(user, 'Ponta Negra casas');
+
+      const notice = await screen.findByRole('status', { name: '' });
+      expect(notice).toHaveTextContent('Filtro “Ponta Negra casas” aplicado');
+      expect(notice).toHaveTextContent(
+        'Mantivemos Ponta Negra como foi salvo. Hoje o bairro não tem imóveis ativos, então a busca não foi ampliada para Natal inteira.',
+      );
+      // the neighborhood is still in the search and its chip; the result is the empty state
+      expect(env.pushed.at(-1)).toContain('neighborhood=Ponta+Negra');
+      expect(
+        screen.getByRole('button', { name: 'Remover filtro Bairro: Ponta Negra' }),
+      ).toBeVisible();
+      expect(
+        await screen.findByRole('heading', { name: 'Nenhum imóvel com esses filtros' }),
+      ).toBeVisible();
+    });
+
+    it('says the filters and the order were applied as saved when there are results', async () => {
+      const user = userEvent.setup();
+      env.auth = { isAuthenticated: true };
+      env.saved.isAuthenticated = true;
+      env.saved.savedFilters = [saved({ state: 'SP' }, 'Casas em SP')];
+      await open();
+
+      await choose(user, 'Casas em SP');
+
+      const notice = await screen.findByRole('status', { name: '' });
+      expect(notice).toHaveTextContent('Filtro “Casas em SP” aplicado');
+      expect(notice).toHaveTextContent('Aplicamos os filtros e a ordem como foram salvos.');
+    });
+
+    it('says no active property matches, with no neighborhood to name, when the result is empty', async () => {
+      const user = userEvent.setup();
+      env.auth = { isAuthenticated: true };
+      env.saved.isAuthenticated = true;
+      env.saved.savedFilters = [saved({ state: 'SP' }, 'Casas em SP')];
+      await open();
+      searchReply = () => list(0);
+
+      await choose(user, 'Casas em SP');
+
+      expect(await screen.findByRole('status', { name: '' })).toHaveTextContent(
+        'Mantivemos os filtros como foram salvos. Hoje nenhum imóvel ativo combina com eles, então a busca não foi ampliada.',
+      );
+    });
+
+    it('goes away once the filters are no longer what the saved filter asks for', async () => {
+      const user = userEvent.setup();
+      env.auth = { isAuthenticated: true };
+      env.saved.isAuthenticated = true;
+      env.saved.savedFilters = [saved({ state: 'SP' }, 'Casas em SP')];
+      await open();
+      await choose(user, 'Casas em SP');
+      expect(await screen.findByText('Filtro “Casas em SP” aplicado')).toBeVisible();
+
+      await user.click(within(panel()).getByRole('checkbox', { name: 'FGTS' }));
+
+      await waitFor(() =>
+        expect(screen.queryByText('Filtro “Casas em SP” aplicado')).not.toBeInTheDocument(),
+      );
+    });
   });
 });
 

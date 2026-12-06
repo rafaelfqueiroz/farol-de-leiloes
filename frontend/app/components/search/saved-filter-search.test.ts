@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { EMPTY_SEARCH, toPageQuery, type SearchState } from '@/lib/search-query';
-import { searchFromFilterData, toFilterData } from './saved-filter-search';
+import {
+  searchFromFilterData,
+  searchHrefFromFilterData,
+  toFilterData,
+} from './saved-filter-search';
 
 const FULL: SearchState = {
   state: 'RN',
@@ -118,5 +122,37 @@ describe('searchFromFilterData', () => {
     );
 
     expect(toPageQuery(result)).toBe('modality=SFI_AUCTION&sort=discount_desc&pageSize=60');
+  });
+});
+
+describe('searchHrefFromFilterData (SPEC-007 "Ver imóveis")', () => {
+  it('is the search page with what the filter asks for, from page 1, in the saved order', () => {
+    expect(
+      searchHrefFromFilterData({
+        state: 'RN',
+        city: ['Natal'],
+        neighborhood: ['Ponta Negra'],
+        minPrice: '100000.00',
+        sort: 'price_desc',
+      }),
+    ).toBe(
+      '/search?state=RN&city=Natal&neighborhood=Ponta+Negra&minPrice=100000.00&sort=price_desc',
+    );
+  });
+
+  it('keeps a neighborhood with no properties today (BR-007-10) and drops what the search refuses', () => {
+    expect(
+      searchHrefFromFilterData({
+        state: 'RN',
+        city: ['Natal'],
+        neighborhood: ['Ponta Negra'],
+        modality: ['AUCTION_LEGACY'],
+      }),
+    ).toBe('/search?state=RN&city=Natal&neighborhood=Ponta+Negra');
+  });
+
+  it('is the bare search for a filter with nothing set, in the default order', () => {
+    expect(searchHrefFromFilterData({})).toBe('/search');
+    expect(searchHrefFromFilterData({ sort: 'date_asc' })).toBe('/search');
   });
 });
