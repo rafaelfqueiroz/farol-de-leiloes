@@ -28,7 +28,13 @@ interface FavoritesContextType {
   favoriteCodes: string[];
   isFavorite: (code: string) => boolean;
   toggleFavorite: (auction: Pick<AuctionRecord, 'code'>) => void;
-  removeFavorite: (code: string) => void;
+  /** DELETE by code; true when the favourite is gone (BR-007-03), false when it stayed. */
+  removeFavorite: (code: string) => Promise<boolean>;
+  /**
+   * POST the code, idempotent (BR-007-04): the "Desfazer" of the list page. True when the code is a
+   * favourite, false when it is not (a refusal, a failure, a session that ended).
+   */
+  addFavorite: (code: string) => Promise<boolean>;
   loading: boolean;
 }
 
@@ -162,25 +168,62 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const removeFavorite = async (code: string) => {
+  const removeFavorite = async (code: string): Promise<boolean> => {
     const generation = accountGeneration.current;
     try {
       const response = await apiFetch(`/api/favorites/${encodeURIComponent(code)}`, {
         method: 'DELETE',
       });
       // #42: started by an account that has since signed out
-      if (generation !== accountGeneration.current) return;
+      if (generation !== accountGeneration.current) return false;
       if (response.ok || response.status === 204) {
         setFavoriteCodes((prev) => prev.filter((favorite) => favorite !== code));
+        return true;
       }
     } catch (error) {
       reportClientError(error, { where: 'FavoritesContext.removeFavorite' });
     }
+    return false;
+  };
+
+  const addFavorite = async (code: string): Promise<boolean> => {
+    const generation = accountGeneration.current;
+    try {
+      const response = await apiFetch('/api/favorites', {
+        method: 'POST',
+        // AR-34: the API takes the code alone and refuses any other field with a 400
+        json: { code },
+      });
+      if (generation !== accountGeneration.current) return false;
+      if (response.ok) {
+        setFavoriteCodes((prev) => (prev.includes(code) ? prev : [...prev, code]));
+        return true;
+      }
+      if (response.status === 401) {
+        // Session ended (apiFetch told the app), redirect to login
+        router.push(loginForCurrentPage());
+      } else {
+        const error = await readApiError(response);
+        if (!isEmailVerificationRequired(error)) {
+          reportClientError(error, { where: 'FavoritesContext.addFavorite' });
+        }
+      }
+    } catch (error) {
+      reportClientError(error, { where: 'FavoritesContext.addFavorite' });
+    }
+    return false;
   };
 
   return (
     <FavoritesContext.Provider
-      value={{ favoriteCodes, isFavorite, toggleFavorite, removeFavorite, loading }}
+      value={{
+        favoriteCodes,
+        isFavorite,
+        toggleFavorite,
+        removeFavorite,
+        addFavorite,
+        loading,
+      }}
     >
       {children}
       {accountPrompt}
