@@ -13,7 +13,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from './AuthContext';
 import { useReloadOnUserChange } from './use-reload-on-user-change';
 import { apiFetch } from '@/lib/api-client';
-import { isEmailVerificationRequired, readApiError } from '@/lib/api-error';
+import { ApiError, isEmailVerificationRequired, readApiError } from '@/lib/api-error';
 import { useAccountPrompt } from '@/app/components/account/AccountPrompt';
 import { reportClientError } from '@/lib/report-client-error';
 import type { AuctionRecord } from '@/lib/auction';
@@ -28,11 +28,20 @@ interface FavoritesContextType {
   favoriteCodes: string[];
   isFavorite: (code: string) => boolean;
   toggleFavorite: (auction: Pick<AuctionRecord, 'code'>) => void;
-  removeFavorite: (code: string) => void;
+  /** DELETE by code; true when the favourite is gone (BR-007-03), false when it stayed. */
+  removeFavorite: (code: string) => Promise<boolean>;
+  /**
+   * POST the code, idempotent (BR-007-04): the "Desfazer" of the list page. True when the code is a
+   * favourite, false when it is not (a refusal, a failure, a session that ended).
+   */
+  addFavorite: (code: string) => Promise<boolean>;
   loading: boolean;
 }
 
 const FavoritesContext = createContext<FavoritesContextType | undefined>(undefined);
+
+const isAuctionNotFound = (error: unknown) =>
+  error instanceof ApiError && error.code === 'AUCTION_NOT_FOUND';
 
 /**
  * BR-005-03: where a session that ended mid-action sends the person: the sign-in, with the page
@@ -131,56 +140,70 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
       }
     } else {
       // Add to favorites
-      try {
-        const response = await apiFetch('/api/favorites', {
-          method: 'POST',
-          // AR-34: the API takes the code alone and refuses any other field with a 400
-          json: { code: auction.code },
-        });
-
-        if (!sameAccount()) return; // #42: started by an account that has since signed out
-
-        if (response.ok) {
-          await response.json();
-          if (!sameAccount()) return;
-          setFavoriteCodes((prev) =>
-            prev.includes(auction.code) ? prev : [...prev, auction.code],
-          );
-        } else if (response.status === 401) {
-          // Session ended (apiFetch told the app), redirect to login
-          router.push(loginForCurrentPage());
-        } else {
-          const error = await readApiError(response);
-          // BR-001-04: the action is not done and the banner already says why: no second alert
-          if (!isEmailVerificationRequired(error)) {
-            reportClientError(error, { where: 'FavoritesContext.toggleFavorite' });
-          }
-        }
-      } catch (error) {
-        reportClientError(error, { where: 'FavoritesContext.toggleFavorite' });
-      }
+      await addCode(auction.code, 'FavoritesContext.toggleFavorite');
     }
   };
 
-  const removeFavorite = async (code: string) => {
+  const removeFavorite = async (code: string): Promise<boolean> => {
     const generation = accountGeneration.current;
     try {
       const response = await apiFetch(`/api/favorites/${encodeURIComponent(code)}`, {
         method: 'DELETE',
       });
       // #42: started by an account that has since signed out
-      if (generation !== accountGeneration.current) return;
+      if (generation !== accountGeneration.current) return false;
       if (response.ok || response.status === 204) {
         setFavoriteCodes((prev) => prev.filter((favorite) => favorite !== code));
+        return true;
       }
     } catch (error) {
       reportClientError(error, { where: 'FavoritesContext.removeFavorite' });
     }
+    return false;
   };
+
+  // one add for the heart and for "Desfazer"; `where` says which of them to name in a report
+  const addCode = async (code: string, where: string): Promise<boolean> => {
+    const generation = accountGeneration.current;
+    try {
+      const response = await apiFetch('/api/favorites', {
+        method: 'POST',
+        // AR-34: the API takes the code alone and refuses any other field with a 400
+        json: { code },
+      });
+      if (generation !== accountGeneration.current) return false;
+      if (response.ok) {
+        setFavoriteCodes((prev) => (prev.includes(code) ? prev : [...prev, code]));
+        return true;
+      }
+      if (response.status === 401) {
+        // Session ended (apiFetch told the app), redirect to login
+        router.push(loginForCurrentPage());
+      } else {
+        const error = await readApiError(response);
+        // BR-007-04: a property gone from the base cannot be favourited again, an expected refusal
+        if (!isEmailVerificationRequired(error) && !isAuctionNotFound(error)) {
+          reportClientError(error, { where });
+        }
+      }
+    } catch (error) {
+      reportClientError(error, { where });
+    }
+    return false;
+  };
+
+  const addFavorite = (code: string) => addCode(code, 'FavoritesContext.addFavorite');
 
   return (
     <FavoritesContext.Provider
-      value={{ favoriteCodes, isFavorite, toggleFavorite, removeFavorite, loading }}
+      value={{
+        favoriteCodes,
+        isFavorite,
+        toggleFavorite,
+        removeFavorite,
+        addFavorite,
+        loading,
+      }}
     >
       {children}
       {accountPrompt}

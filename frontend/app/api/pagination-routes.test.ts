@@ -166,6 +166,26 @@ describe.each([
   });
 });
 
+// SPEC-007 BR-007-05, DL-007-09: the list page asks for the whole list, the unavailable ones too.
+// SC-10: only the two booleans reach the backend; anything else is dropped, not forwarded.
+describe('GET /api/favorites includeUnavailable', () => {
+  it.each(['true', 'false'])('forwards includeUnavailable=%s after the paging', async (flag) => {
+    await favorites(
+      request(`/api/favorites?includeUnavailable=${flag}&page=2&pageSize=20`, signedIn),
+    );
+
+    expect(calledUrl()).toBe(
+      `http://backend:3000/api/favorites?page=2&pageSize=20&includeUnavailable=${flag}`,
+    );
+  });
+
+  it.each(['1', 'yes', '', 'TRUE', '$ne'])('drops includeUnavailable=%j', async (value) => {
+    await favorites(request(`/api/favorites?includeUnavailable=${value}&page=1`, signedIn));
+
+    expect(calledUrl()).toBe('http://backend:3000/api/favorites?page=1');
+  });
+});
+
 describe('GET /api/favorites/codes', () => {
   it('proxies the codes of the favourites, signed in', async () => {
     fetchMock.mockResolvedValueOnce(

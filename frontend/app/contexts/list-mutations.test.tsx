@@ -317,6 +317,100 @@ describe('FavoritesProvider', () => {
     expect(result.current.favoriteCodes).toEqual(['A']);
   });
 
+  // SPEC-007 BR-007-03, BR-007-04: the list page's "Desfazer" puts a removed favourite back; the
+  // answer says whether it worked, so the page can restore or keep the card
+  it('removeFavorite says whether the removal happened', async () => {
+    const { result } = await mounted(['A', 'B']);
+    route = (url, method) =>
+      method === 'DELETE' && url === '/api/favorites/A' ? { status: 204 } : undefined;
+    let done: boolean | void = undefined;
+
+    await act(async () => {
+      done = await result.current.removeFavorite('A');
+    });
+    expect(done).toBe(true);
+
+    route = () => ({ status: 500, body: { code: 'INTERNAL_ERROR', context: {} } });
+    await act(async () => {
+      done = await result.current.removeFavorite('B');
+    });
+    expect(done).toBe(false);
+  });
+
+  it('addFavorite posts the code alone (AR-34) and the code joins the favourites', async () => {
+    const { result } = await mounted(['B']);
+    route = (url, method) =>
+      method === 'POST' && url === '/api/favorites'
+        ? { status: 201, body: { code: 'A' } }
+        : undefined;
+    let done: boolean | void = undefined;
+
+    await act(async () => {
+      done = await result.current.addFavorite('A');
+    });
+
+    expect(done).toBe(true);
+    expect(calls.at(-1)).toMatchObject({ method: 'POST', body: JSON.stringify({ code: 'A' }) });
+    expect(result.current.favoriteCodes).toEqual(['B', 'A']);
+  });
+
+  it('addFavorite of a code already held keeps one copy (BR-007-04)', async () => {
+    const { result } = await mounted(['A']);
+    route = () => ({ status: 200, body: { code: 'A' } });
+
+    await act(() => result.current.addFavorite('A'));
+
+    expect(result.current.favoriteCodes).toEqual(['A']);
+  });
+
+  it('addFavorite answers false and reports when the API refuses or the network fails', async () => {
+    const { result } = await mounted([]);
+    let done: boolean | void = undefined;
+    route = () => ({ status: 500, body: { code: 'INTERNAL_ERROR', context: {} } });
+    await act(async () => {
+      done = await result.current.addFavorite('A');
+    });
+    expect(done).toBe(false);
+
+    route = () => new TypeError('Failed to fetch');
+    await act(async () => {
+      done = await result.current.addFavorite('A');
+    });
+    expect(done).toBe(false);
+    expect(reportedWhere()).toEqual([
+      'FavoritesContext.addFavorite',
+      'FavoritesContext.addFavorite',
+    ]);
+    expect(result.current.favoriteCodes).toEqual([]);
+  });
+
+  // BR-007-04, AR-39: a property gone from the base is an expected refusal, not an error to report
+  it('addFavorite answers false without reporting when the property is not in the base', async () => {
+    const { result } = await mounted([]);
+    route = () => ({ status: 404, body: { code: 'AUCTION_NOT_FOUND', context: {} } });
+    let done: boolean | void = undefined;
+
+    await act(async () => {
+      done = await result.current.addFavorite('A');
+    });
+
+    expect(done).toBe(false);
+    expect(env.report).not.toHaveBeenCalled();
+  });
+
+  it('addFavorite sends the user to the login when the session ended', async () => {
+    const { result } = await mounted([]);
+    route = () => ({ status: 401, body: { code: 'UNAUTHENTICATED', context: {} } });
+    let done: boolean | void = undefined;
+
+    await act(async () => {
+      done = await result.current.addFavorite('A');
+    });
+
+    expect(done).toBe(false);
+    expect(env.push).toHaveBeenCalledWith(expect.stringContaining('/login'));
+  });
+
   it('is only usable inside the provider', () => {
     // React reports the throw on the console even though the test expects it
     const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);

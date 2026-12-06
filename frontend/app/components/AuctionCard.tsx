@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
 import IconButton from '@mui/material/IconButton';
 import Link from '@mui/material/Link';
@@ -16,7 +17,7 @@ import { useTranslations } from 'next-intl';
 import Money from './patterns/Money';
 import DateText from './patterns/DateText';
 import StatusBadge from './patterns/StatusBadge';
-import type { AuctionRecord } from '@/lib/auction';
+import type { AuctionRecord, AuctionRound } from '@/lib/auction';
 import { useAuctionLabels } from './auction/labels';
 import { cardHeading, formatDiscount, modalityOf, occupancyState } from '@/lib/auction-view';
 
@@ -24,6 +25,22 @@ interface AuctionCardProps {
   auction: AuctionRecord;
   isFavorite: boolean;
   onToggleFavorite: () => void;
+  /**
+   * SPEC-007 BR-007-05, DL-007-01: a favourite whose property left the sale. The card is grey, says
+   * so in words (DS-10), shows the LAST known minimum bid and date instead of the current ones, and
+   * carries a written "Remover dos favoritos" button besides the heart.
+   */
+  withdrawn?: boolean;
+}
+
+/** The last date the property had: the current round's, else the latest round that had one. */
+function lastKnownDate(auction: AuctionRecord): string | null {
+  const current = auction.currentRound?.date ?? null;
+  if (current !== null) return current;
+  const dated = (auction.rounds ?? []).filter(
+    (round): round is AuctionRound & { date: string } => round.date !== null,
+  );
+  return dated.at(-1)?.date ?? null;
 }
 
 /**
@@ -34,7 +51,12 @@ interface AuctionCardProps {
  * opens the property through the title link's stretched hit area; the heart sits beside that link,
  * not inside it, so the two controls never nest.
  */
-export default function AuctionCard({ auction, isFavorite, onToggleFavorite }: AuctionCardProps) {
+export default function AuctionCard({
+  auction,
+  isFavorite,
+  onToggleFavorite,
+  withdrawn = false,
+}: AuctionCardProps) {
   const t = useTranslations('auctionCard');
   const labels = useAuctionLabels();
   const { title, place } = cardHeading(auction);
@@ -42,6 +64,7 @@ export default function AuctionCard({ auction, isFavorite, onToggleFavorite }: A
   const occupancy = occupancyState(auction);
   const modality = modalityOf(auction);
   const roundDate = auction.currentRound?.date ?? null;
+  const lastDate = withdrawn ? lastKnownDate(auction) : null;
   const photo = auction.photoUrls[0] ?? auction.imageUrl;
   // the address that failed to load, so a card handed another photo tries it (never DOM mutation)
   const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
@@ -57,6 +80,7 @@ export default function AuctionCard({ auction, isFavorite, onToggleFavorite }: A
         flexDirection: 'column',
         minWidth: 0,
         transition: 'box-shadow 0.2s',
+        ...(withdrawn && { bgcolor: 'background.muted' }),
         '&:hover': { boxShadow: 4 },
         '&:has(a:focus-visible)': {
           outline: `${theme.spacing(0.25)} solid ${theme.palette.primary.main}`,
@@ -145,7 +169,7 @@ export default function AuctionCard({ auction, isFavorite, onToggleFavorite }: A
 
         <Box sx={{ display: 'flex', flexDirection: 'column' }}>
           <Typography variant="caption" color="text.secondary">
-            {t('currentMinimumBid')}
+            {withdrawn ? t('lastMinimumBid') : t('currentMinimumBid')}
           </Typography>
           <Typography variant="metric" component="p">
             <Money value={auction.currentMinimumPrice} />
@@ -156,16 +180,22 @@ export default function AuctionCard({ auction, isFavorite, onToggleFavorite }: A
         </Box>
 
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-          {discount !== null && (
-            <StatusBadge status="onTime" label={t('discount', { percent: discount })} />
-          )}
-          {occupancy.kind === 'unknown' ? (
-            <StatusBadge status="cancelled" label={t('occupancy.unknown')} />
+          {withdrawn ? (
+            <StatusBadge status="neutral" label={t('withdrawn')} />
           ) : (
-            <StatusBadge
-              status={occupancy.value === 'UNOCCUPIED' ? 'done' : 'neutral'}
-              label={t(`occupancy.${occupancy.value}`)}
-            />
+            <>
+              {discount !== null && (
+                <StatusBadge status="onTime" label={t('discount', { percent: discount })} />
+              )}
+              {occupancy.kind === 'unknown' ? (
+                <StatusBadge status="cancelled" label={t('occupancy.unknown')} />
+              ) : (
+                <StatusBadge
+                  status={occupancy.value === 'UNOCCUPIED' ? 'done' : 'neutral'}
+                  label={t(`occupancy.${occupancy.value}`)}
+                />
+              )}
+            </>
           )}
         </Box>
 
@@ -186,15 +216,31 @@ export default function AuctionCard({ auction, isFavorite, onToggleFavorite }: A
           >
             <EventOutlined aria-hidden fontSize="small" />
             <span>
-              {roundDate !== null && auction.currentRound !== null
-                ? t.rich('roundOn', {
-                    label: auction.currentRound.label,
-                    date: () => <DateText value={roundDate} withTime />,
-                  })
-                : t('noDate')}
+              {withdrawn
+                ? lastDate !== null
+                  ? t.rich('lastDate', { date: () => <DateText value={lastDate} withTime /> })
+                  : t('lastDateUnknown')
+                : roundDate !== null && auction.currentRound !== null
+                  ? t.rich('roundOn', {
+                      label: auction.currentRound.label,
+                      date: () => <DateText value={roundDate} withTime />,
+                    })
+                  : t('noDate')}
             </span>
           </Typography>
         </Box>
+
+        {withdrawn && (
+          <Button
+            variant="outlined"
+            onClick={onToggleFavorite}
+            startIcon={<FavoriteIcon aria-hidden />}
+            // above the title link's stretched hit area, so the button takes its own taps
+            sx={{ position: 'relative', zIndex: 2, alignSelf: 'flex-start' }}
+          >
+            {t('removeFromFavorites')}
+          </Button>
+        )}
       </Box>
     </Card>
   );
