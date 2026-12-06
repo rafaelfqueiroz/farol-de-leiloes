@@ -5,6 +5,7 @@ import { Decimal } from '../common/money/money.js';
 import { AuctionsService } from './auctions.service.js';
 import { activeAuctionFilter } from './utils/auction-filters.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
+import { FakeQuery } from '../../test/fakes/fake-query.js';
 
 type ServiceDeps = ConstructorParameters<typeof AuctionsService>;
 
@@ -169,8 +170,7 @@ describe('AuctionsService document id lookups (AR-09, SC-10)', () => {
 // in-memory isActive means is test/integration/active-predicate.spec.ts.
 describe('AuctionsService.findActiveCodes', () => {
   function build(docs: unknown[], now: Date) {
-    const lean = vi.fn().mockReturnValue({ exec: vi.fn().mockResolvedValue(docs) });
-    const repo = { find: vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ lean }) }) };
+    const repo = { find: vi.fn().mockReturnValue(new FakeQuery(docs)) };
     const service = new AuctionsService(
       repo as unknown as ServiceDeps[0],
       {} as ServiceDeps[1],
@@ -202,5 +202,66 @@ describe('AuctionsService.findActiveCodes', () => {
       code: serverOperators({ $in: ['A1'] }),
       ...activeAuctionFilter(later),
     });
+  });
+});
+
+// AR-24, AR-35, SC-04: the favorites listing reads at one instant the caller chooses and every query
+// is bounded in time like the search.
+describe('AuctionsService.findByCodes and findActiveCodes: instant and time limit', () => {
+  const LATER = new Date('2026-01-16T00:00:00.001Z');
+  // the only round is between NOW and LATER: active at NOW, passed at LATER
+  const doc = {
+    code: 'A1',
+    available: true,
+    updatedAt: NOW,
+    rounds: [{ label: '1º', date: new Date('2026-01-15T18:00:00.000Z') }],
+  };
+
+  function build(maxTimeMs?: number) {
+    const query = new FakeQuery([doc]);
+    const repo = { find: vi.fn().mockReturnValue(query) };
+    const service = new AuctionsService(
+      repo as unknown as ServiceDeps[0],
+      {} as ServiceDeps[1],
+      {
+        get: vi
+          .fn()
+          .mockReturnValue(
+            maxTimeMs === undefined ? undefined : { cache: {}, search: { maxTimeMs } },
+          ),
+      } as unknown as ServiceDeps[2],
+      new FakeClock(NOW),
+    );
+    return { service, query, repo };
+  }
+
+  it('findByCodes maps `active` with the given instant, not the clock', async () => {
+    const { service } = build();
+
+    const [atClock] = await service.findByCodes(['A1']);
+    const [atGiven] = await service.findByCodes(['A1'], LATER);
+
+    expect(atClock?.active).toBe(true);
+    expect(atGiven?.active).toBe(false);
+  });
+
+  it('findActiveCodes asks the predicate at the given instant', async () => {
+    const { service, repo } = build();
+
+    await service.findActiveCodes(['A1'], LATER);
+
+    expect(repo.find).toHaveBeenCalledWith({
+      code: serverOperators({ $in: ['A1'] }),
+      ...activeAuctionFilter(LATER),
+    });
+  });
+
+  it('both queries carry maxTimeMS from the configuration', async () => {
+    const { service, query } = build(4321);
+
+    await service.findByCodes(['A1']);
+    await service.findActiveCodes(['A1']);
+
+    expect(query.calls['maxTimeMS']).toEqual([[4321], [4321]]);
   });
 });

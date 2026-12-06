@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Types } from 'mongoose';
 import { FavoritesService } from './favorites.service.js';
 import { DomainError } from '../common/errors/domain-error.js';
+import { DEFAULT_FAKE_NOW, FakeClock } from '../../test/fakes/fake-clock.js';
 import { anAccessContext } from '../../test/fakes/fake-access-sources.js';
 
 type ServiceDeps = ConstructorParameters<typeof FavoritesService>;
@@ -31,6 +32,7 @@ function build(parts: { found?: unknown; auctions?: Record<string, unknown> } = 
   const service = new FavoritesService(
     favorites as unknown as ServiceDeps[0],
     auctions as unknown as ServiceDeps[1],
+    new FakeClock(),
   );
   return { service, favorites, auctions };
 }
@@ -104,7 +106,30 @@ describe('FavoritesService.findPageIncludingUnavailable (AR-28, BR-007-05, DL-00
       ['F5', false, false],
     ]);
     expect(favorites.findAddedCodes).toHaveBeenCalledWith(ctx);
-    expect(auctions.findActiveCodes).toHaveBeenCalledWith(['F1', 'F2', 'F3', 'F4', 'F5']);
+    expect(auctions.findActiveCodes).toHaveBeenCalledWith(
+      ['F1', 'F2', 'F3', 'F4', 'F5'],
+      DEFAULT_FAKE_NOW,
+    );
+  });
+
+  it('AR-24: reads the active set and the page at one instant, taken once per request', async () => {
+    const ticks = [new Date('2026-01-15T12:00:00.000Z'), new Date('2026-01-15T12:00:00.500Z')];
+    const clock = { now: vi.fn(() => ticks.shift() ?? new Date('2030-01-01T00:00:00.000Z')) };
+    const { favorites, auctions } = scenario();
+    const service = new FavoritesService(
+      favorites as unknown as ServiceDeps[0],
+      auctions as unknown as ServiceDeps[1],
+      clock as unknown as ServiceDeps[2],
+    );
+
+    await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 20 });
+
+    expect(clock.now).toHaveBeenCalledTimes(1);
+    expect(auctions.findActiveCodes).toHaveBeenCalledWith(expect.any(Array), expect.any(Date));
+    const [, activeAt] = auctions.findActiveCodes.mock.calls[0] as [string[], Date];
+    const [, pageAt] = auctions.findByCodes.mock.calls[0] as [string[], Date];
+    expect(activeAt).toEqual(new Date('2026-01-15T12:00:00.000Z'));
+    expect(pageAt).toBe(activeAt);
   });
 
   it('keeps each favorite’s own createdAt as addedAt', async () => {
@@ -129,7 +154,7 @@ describe('FavoritesService.findPageIncludingUnavailable (AR-28, BR-007-05, DL-00
     ]);
     expect([first.total, second.total, third.total]).toEqual([5, 5, 5]);
     // only the page's properties are loaded whole
-    expect(auctions.findByCodes).toHaveBeenNthCalledWith(2, ['F1', 'F3']);
+    expect(auctions.findByCodes).toHaveBeenNthCalledWith(2, ['F1', 'F3'], DEFAULT_FAKE_NOW);
   });
 
   it('a page may straddle the two groups: size 3 gives [F2, F4, F1]', async () => {
@@ -150,7 +175,7 @@ describe('FavoritesService.findPageIncludingUnavailable (AR-28, BR-007-05, DL-00
     const page = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 20 });
 
     expect(page).toEqual({ items: [], total: 0, page: 1, pageSize: 20 });
-    expect(auctions.findByCodes).toHaveBeenCalledWith([]);
+    expect(auctions.findByCodes).toHaveBeenCalledWith([], DEFAULT_FAKE_NOW);
   });
 
   it('a favorite active a moment ago whose property vanished before the load is shown as gone', async () => {

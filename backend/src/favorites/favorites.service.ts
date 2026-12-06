@@ -3,6 +3,7 @@ import type { AccessContext } from '../access/access-context.js';
 import { FavoritesRepository, type FavoriteRecord } from './favorites.repository.js';
 import { AuctionsService } from '../auctions/auctions.service.js';
 import { Auction } from '../auctions/interfaces/auction.interface.js';
+import { Clock } from '../common/clock/clock.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import {
   type PageRequest,
@@ -27,6 +28,7 @@ export class FavoritesService {
     // AR-08 / SPEC-002 BR-002-02: the account's own data, through its account-scoped repository.
     private readonly favorites: FavoritesRepository,
     private readonly auctionsService: AuctionsService,
+    private readonly clock: Clock, // AR-24
   ) {}
 
   /**
@@ -75,17 +77,25 @@ export class FavoritesService {
     page: PageRequest,
   ): Promise<Paginated<FavoriteListing>> {
     const rows = await this.favorites.findAddedCodes(ctx);
-    const active = await this.auctionsService.findActiveCodes(rows.map((row) => row.auctionCode));
+    // AR-24: one instant for the active set and the page's properties, so an item never reads
+    // `active: true` beside a property that is inactive at that same moment.
+    const now = this.clock.now();
+    const active = await this.auctionsService.findActiveCodes(
+      rows.map((row) => row.auctionCode),
+      now,
+    );
     const ordered = [
       ...rows.filter((row) => active.has(row.auctionCode)),
       ...rows.filter((row) => !active.has(row.auctionCode)),
     ];
     const { items: pageRows, total } = pageOfList(ordered, page);
     const found = new Map(
-      (await this.auctionsService.findByCodes(pageRows.map((row) => row.auctionCode))).map((a) => [
-        a.code,
-        a,
-      ]),
+      (
+        await this.auctionsService.findByCodes(
+          pageRows.map((row) => row.auctionCode),
+          now,
+        )
+      ).map((a) => [a.code, a]),
     );
     const items = pageRows.map((row): FavoriteListing => {
       const auction = found.get(row.auctionCode) ?? null;
