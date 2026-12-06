@@ -2,7 +2,7 @@
 
 **Use when:** provisioning the production server for the first time, turning on the deploy job, changing a production setting or secret, deploying a release by hand in an emergency, or rolling back one that misbehaves.
 
-**Governs:** DEVELOPMENT.md DV-33 (SHA-tagged images, rollback), DV-34 (migrations before new code), DV-35 (deploy and runtime secrets in the `deploy-production` environment), DV-36, SECURITY.md SC-16 and SC-17, ARCHITECTURE.md AR-28 and AR-48, [ADR-002](../adr/002-hosting-and-environments.md), [ADR-004](../adr/004-production-configuration-from-github.md). The files are in [`deploy/`](../../deploy/): `compose.production.yml`, `Caddyfile`, `setup-server.sh`, `close-ssh-login.sh`, and `render-env.sh`, `release.sh` and `check-health.sh`, which the deploy job in [`deploy.yml`](../../.github/workflows/deploy.yml) uses.
+**Governs:** DEVELOPMENT.md DV-33 (SHA-tagged images, rollback), DV-34 (migrations before new code), DV-35 (deploy and runtime secrets in the `deploy-production` environment), DV-36, SECURITY.md SC-16 and SC-17, ARCHITECTURE.md AR-28 and AR-48, [ADR-002](../adr/002-hosting-and-environments.md), [ADR-004](../adr/004-production-configuration-from-github.md). The files are in [`deploy/`](../../deploy/): `compose.production.yml`, `Caddyfile`, `setup-server.sh`, `close-ssh-login.sh`, and `render-env.sh`, `release.sh` and `check-health.sh`, which the deploy job in [`deploy.yml`](../../.github/workflows/deploy.yml) uses; `backup-dump.sh` and `restore-check.sh` are run by hand, see [backup-and-restore.md](backup-and-restore.md).
 
 ## Known gaps
 
@@ -160,8 +160,10 @@ When the domain is bought, in this order. People are signed out once, because th
 3. **Stripe:** add a webhook endpoint for `https://api.<domain>/api/payments/webhook`, and note its new signing secret.
 4. **Build variables:** set the repository variables `NEXT_PUBLIC_AUCTIONS_API_URL` and `NEXT_PUBLIC_SITE_URL` to the new addresses (first provisioning step 5).
 5. **Update the GitHub values** in the `deploy-production` environment: the variables `SITE_DOMAIN`, `API_DOMAIN`, `FRONTEND_URL` and `GOOGLE_CALLBACK_URL`, and the secret `STRIPE_WEBHOOK_SECRET` (first provisioning step 3).
-6. **Deploy:** run `deploy.yml` on `main` (`gh workflow run deploy.yml --ref main`). It rebuilds the images with the new build variables, delivers the new env files and recreates Caddy, which reads the new names and gets their certificates. The job checks health on the new addresses; check `https://api.<domain>/api/health` yourself too.
-7. **Clean up:** remove the old Stripe endpoint and the old Google redirect URI. Optionally, redirect `<vps-hostname>` to the domain in the Caddyfile, through a reviewed change.
+6. **Pause the UptimeRobot monitors** (the owner's account, [health-check.md](health-check.md#availability-probe-uptimerobot-stage-1)): once Caddy serves only the new names, the old addresses stop answering and the three monitors would raise false alerts.
+7. **Deploy:** run `deploy.yml` on `main` (`gh workflow run deploy.yml --ref main`). It rebuilds the images with the new build variables, delivers the new env files and recreates Caddy, which reads the new names and gets their certificates. The job checks health on the new addresses; check `https://api.<domain>/api/health` yourself too.
+8. **Update the monitors and resume them:** edit `farol-site` to `https://<domain>/`, `farol-property` to `https://<domain>/auction/<code>` (the same property) and `farol-api-health` to `https://api.<domain>/api/health`, then resume all three. Wait for the next interval: all three must read Up. A monitor left on the old address would alert, or worse keep reading Up through a redirect while the real site is down.
+9. **Clean up:** remove the old Stripe endpoint and the old Google redirect URI. Optionally, redirect `<vps-hostname>` to the domain in the Caddyfile, through a reviewed change; the monitors then follow the redirect, so keep their URLs on the domain.
 
 ### Client address behind the BFF
 
