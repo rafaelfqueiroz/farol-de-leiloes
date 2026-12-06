@@ -17,6 +17,8 @@ import Person from '@mui/icons-material/Person';
 import PersonOutlined from '@mui/icons-material/PersonOutlined';
 import PrivacyTip from '@mui/icons-material/PrivacyTip';
 import PrivacyTipOutlined from '@mui/icons-material/PrivacyTipOutlined';
+import BookmarkBorderOutlined from '@mui/icons-material/BookmarkBorderOutlined';
+import Bookmark from '@mui/icons-material/Bookmark';
 import Search from '@mui/icons-material/Search';
 import SearchOutlined from '@mui/icons-material/SearchOutlined';
 import SupportAgent from '@mui/icons-material/SupportAgent';
@@ -101,6 +103,17 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         requires: { plan: 'free' },
         count: 'favorites',
         match: { paths: ['/favorites'] },
+      },
+      {
+        // SPEC-007 BR-007-11: rename and delete saved filters (owner decision P3-B). Any signed-in
+        // account, like Favoritos; no count pill.
+        id: 'savedFilters',
+        labelKey: 'savedFilters',
+        href: '/saved-filters',
+        Icon: BookmarkBorderOutlined,
+        CurrentIcon: Bookmark,
+        requires: { plan: 'free' },
+        match: { paths: ['/saved-filters'] },
       },
     ],
   },
