@@ -7,9 +7,11 @@
 // URL is dropped here, silently, and the rest still applies.
 import type { FilterData } from '@/app/contexts/SavedFiltersContext';
 import {
+  EMPTY_SEARCH,
   MIN_DISCOUNT_STEPS,
   SORTS,
   parseSearchParams,
+  toPageQuery,
   type SearchState,
   type Sort,
 } from '@/lib/search-query';
@@ -93,4 +95,14 @@ export function searchFromFilterData(data: FilterData, current: SearchState): Se
     page: 1,
     pageSize: current.pageSize,
   };
+}
+
+/**
+ * Where "Ver imóveis" goes (the saved-filters page): the search page with what the filter asks for,
+ * from page 1, in the order it was saved with (the default one when it has none), through the same
+ * rules as `searchFromFilterData`.
+ */
+export function searchHrefFromFilterData(data: FilterData): string {
+  const query = toPageQuery(searchFromFilterData(data, EMPTY_SEARCH));
+  return query === '' ? '/search' : `/search?${query}`;
 }

@@ -600,6 +600,42 @@
     "undo": "Desfazer",
     "loading": "Carregando favoritos"
   },
+  "savedFilters": {
+    "title": "Filtros salvos",
+    "summary": "{count, plural, one {# filtro salvo.} other {# filtros salvos.}}",
+    "summaryWithLimit": "{count} de {limit} filtros salvos.",
+    "emptySummary": "Você ainda não salvou nenhum filtro.",
+    "emptyTitle": "Você ainda não salvou nenhum filtro",
+    "emptyHint": "Escolha os filtros da busca e use “Salvar filtro” para voltar a eles com um toque.",
+    "emptyAction": "Buscar imóveis",
+    "loading": "Carregando filtros salvos",
+    "list": "Seus filtros salvos",
+    "allProperties": "Todos os imóveis",
+    "sortLine": "Ordem: {sort}",
+    "savedOn": "salvo em <date></date>",
+    "view": "Ver imóveis",
+    "viewLabel": "Ver imóveis: {name}",
+    "rename": "Renomear",
+    "renameLabel": "Renomear: {name}",
+    "delete": "Excluir",
+    "deleteLabel": "Excluir: {name}",
+    "renameDialog": {
+      "title": "Renomear filtro",
+      "name": "Nome do filtro",
+      "help": "Maiúsculas e espaços nas pontas não contam como nomes diferentes.",
+      "nameRequired": "Digite um nome para o filtro.",
+      "submit": "Salvar nome",
+      "saving": "Salvando…"
+    },
+    "deleteDialog": {
+      "title": "Excluir o filtro “{name}”?",
+      "description": "O filtro deixa de existir, e os alertas dele, se houver, também terminam. Seus favoritos e lembretes não mudam. Não dá para desfazer.",
+      "confirm": "Excluir filtro",
+      "deleting": "Excluindo…",
+      "failed": "Não foi possível excluir o filtro. Tente de novo."
+    },
+    "deleted": "Filtro “{name}” excluído."
+  },
   "auctionDetail": {
     "breadcrumbs": {
       "label": "Você está em",
@@ -809,22 +845,17 @@
     "saved": {
       "label": "Filtros salvos",
       "placeholder": "Escolha um filtro",
-      "none": "Você ainda não salvou nenhum filtro.",
-      "delete": "Excluir filtro",
-      "deleteTitle": "Excluir o filtro “{name}”?",
-      "deleteDescription": "Ele deixa de aparecer em Filtros salvos. Isso não pode ser desfeito.",
-      "deleteConfirm": "Excluir",
-      "deleteFailed": "Não foi possível excluir o filtro. Tente de novo.",
+      "none": "Você ainda não salvou nenhum filtro. Escolha os filtros e use “Salvar filtro”.",
+      "manage": "Gerenciar filtros",
       "save": "Salvar filtro",
-      "savedToast": "Filtro salvo.",
+      "savedToast": "Filtro “{name}” salvo.",
       "dialog": {
         "title": "Salvar filtro",
         "name": "Nome do filtro",
         "help": "Salva os filtros e a ordenação de agora.",
         "nameRequired": "Digite um nome para o filtro.",
         "saving": "Salvando…"
-      },
-      "deleting": "Excluindo…"
+      }
     }
   },
   "reminders": {
