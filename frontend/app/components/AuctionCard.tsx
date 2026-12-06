@@ -40,7 +40,7 @@ function lastKnownDate(auction: AuctionRecord): string | null {
   const dated = (auction.rounds ?? []).filter(
     (round): round is AuctionRound & { date: string } => round.date !== null,
   );
-  return dated.length > 0 ? dated[dated.length - 1].date : null;
+  return dated.at(-1)?.date ?? null;
 }
 
 /**
