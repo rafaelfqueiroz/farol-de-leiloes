@@ -73,10 +73,12 @@ function defaultLead(dateAt: string | null, now: Date): { amount: string; unit: 
 /**
  * SPEC-007 BR-007-13 to BR-007-16, BR-007-20, DL-007-05, DL-007-06 (frames s1 to s5 and s9): one
  * dialog for creating a reminder (a date of the property, then how long before) and for changing
- * the lead time of a scheduled one (the date shown, not editable). The send time is computed here
- * for the person to read; the API recomputes it and is the authority, so each refusal it gives has
- * its place: a repeated reminder at the top, a past send time under the lead time, the rest as an
- * alert. Mounted only while open, so every opening starts a fresh draft (AR-22, AR-23).
+ * the lead time of a scheduled one (the date shown, not editable). The send time is computed here,
+ * on instants and shown in Brasília time, for the person to read (AR-22, AR-23); the API recomputes
+ * it and is the authority, so each refusal it gives has its place: a repeated reminder at the top,
+ * a past send time under the lead time, the rest as an alert. Mounted only while open, so every
+ * opening starts a fresh draft. The dates offered are those ahead when it opened and stay offered:
+ * one the person chose that passes meanwhile is refused with the past-time message, not dropped.
  */
 export default function ReminderDialog(props: ReminderDialogProps) {
   const { onClose, onSaved } = props;
@@ -88,14 +90,17 @@ export default function ReminderDialog(props: ReminderDialogProps) {
   const titleId = useId();
   const datesId = useId();
 
-  // the clock the dates are judged by; read once at opening, again when the person submits
+  // the clock the send time is judged by; read at opening, again when the person submits
   const [clock, setClock] = useState(() => new Date());
-  const options =
+  // BR-007-14, DS-19: the dates offered are those ahead at opening; they are not recomputed, so a
+  // chosen date that passes while the dialog is open stays chosen and the form says why it is refused
+  const [options] = useState(() =>
     props.mode === 'create'
       ? props.rounds
           .filter((round) => (tryParseInstant(round.date)?.getTime() ?? 0) > clock.getTime())
           .sort((a, b) => a.date.localeCompare(b.date))
-      : [];
+      : [],
+  );
   const [roundLabel, setRoundLabel] = useState(
     props.mode === 'create' ? (options[0]?.label ?? '') : (props.reminder.roundLabel ?? ''),
   );

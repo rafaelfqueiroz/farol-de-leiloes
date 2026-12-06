@@ -191,6 +191,43 @@ describe('ReminderDialog, creating', () => {
     expect(create()).toBeDisabled();
   });
 
+  it('re-checks the send time against the clock when the person submits: it passed while the dialog was open (BR-007-14)', async () => {
+    const user = userEvent.setup();
+    renderCreate();
+    expect(create()).toBeEnabled();
+
+    // 01/03/2027 10:00 in Brasília is the default send time (1 day before the 1º Leilão): now past it
+    vi.setSystemTime(new Date('2027-03-01T13:00:01.000Z'));
+    await user.click(create());
+
+    expect(env.createReminder).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Esse horário já passou. Escolha uma antecedência menor.',
+    );
+    expect(create()).toBeDisabled();
+  });
+
+  it('keeps the date the person chose when it passes while the dialog is open: the message shows, nothing is sent (BR-007-14, DS-19)', async () => {
+    const user = userEvent.setup();
+    renderCreate();
+    expect(screen.getByRole('radio', { name: '1º Leilão' })).toBeChecked();
+
+    // the 1º Leilão (02/03/2027 10:00) is over by the time of the click
+    vi.setSystemTime(new Date('2027-03-02T13:00:01.000Z'));
+    await user.click(create());
+
+    expect(env.createReminder).not.toHaveBeenCalled();
+    expect(screen.getByRole('radio', { name: '1º Leilão' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: '2º Leilão' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Esse horário já passou. Escolha uma antecedência menor.',
+    );
+
+    // another date, still ahead, is a way out
+    await user.click(screen.getByRole('radio', { name: '2º Leilão' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('sends the property number, the round label and the lead time in minutes, and no channel (DL-007-05)', async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();
