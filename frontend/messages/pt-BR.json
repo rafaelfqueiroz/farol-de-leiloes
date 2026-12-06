@@ -556,6 +556,7 @@
     },
     "roundOn": "{label} · <date></date>",
     "noDate": "Venda direta, sem data",
+    "dateNotAvailable": "Data ainda não disponível",
     "withdrawn": "Não está mais disponível",
     "lastMinimumBid": "Último lance mínimo",
     "lastDate": "Última data: <date></date>",

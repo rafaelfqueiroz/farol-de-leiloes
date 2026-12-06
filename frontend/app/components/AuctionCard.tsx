@@ -19,7 +19,13 @@ import DateText from './patterns/DateText';
 import StatusBadge from './patterns/StatusBadge';
 import type { AuctionRecord, AuctionRound } from '@/lib/auction';
 import { useAuctionLabels } from './auction/labels';
-import { cardHeading, formatDiscount, modalityOf, occupancyState } from '@/lib/auction-view';
+import {
+  cardHeading,
+  formatDiscount,
+  hasDiscount,
+  modalityOf,
+  occupancyState,
+} from '@/lib/auction-view';
 
 interface AuctionCardProps {
   auction: AuctionRecord;
@@ -60,7 +66,8 @@ export default function AuctionCard({
   const t = useTranslations('auctionCard');
   const labels = useAuctionLabels();
   const { title, place } = cardHeading(auction);
-  const discount = formatDiscount(auction);
+  // BR-005-10: no badge for a discount that shows as zero or below (above the appraisal)
+  const discount = hasDiscount(auction) ? formatDiscount(auction) : null;
   const occupancy = occupancyState(auction);
   const modality = modalityOf(auction);
   const roundDate = auction.currentRound?.date ?? null;
@@ -225,7 +232,9 @@ export default function AuctionCard({
                       label: auction.currentRound.label,
                       date: () => <DateText value={roundDate} withTime />,
                     })
-                  : t('noDate')}
+                  : modality === 'DIRECT_ONLINE_SALES'
+                    ? t('noDate')
+                    : t('dateNotAvailable')}
             </span>
           </Typography>
         </Box>
