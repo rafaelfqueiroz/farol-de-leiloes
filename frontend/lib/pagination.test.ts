@@ -41,6 +41,24 @@ describe('fetchAllPages', () => {
     expect(fetchMock.mock.calls[0]?.[1]).toEqual({ credentials: 'same-origin' });
   });
 
+  it('hands every page body to onPage, so a field beside the envelope is not lost', async () => {
+    vi.stubGlobal('fetch', fetchMock);
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ items: [1], total: 1, page: 1, pageSize: 100, limit: 10 }), {
+        status: 200,
+      }),
+    );
+    const bodies: unknown[] = [];
+
+    await fetchAllPages<number>(
+      '/api/x',
+      () => true,
+      (body) => bodies.push(body),
+    );
+
+    expect(bodies).toEqual([{ items: [1], total: 1, page: 1, pageSize: 100, limit: 10 }]);
+  });
+
   it('appends to a path that already has a query', async () => {
     vi.stubGlobal('fetch', fetchMock);
     fetchMock.mockResolvedValueOnce(page([], 0));

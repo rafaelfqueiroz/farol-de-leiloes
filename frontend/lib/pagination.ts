@@ -36,10 +36,14 @@ export class PaginationCancelledError extends Error {
  * #42). That rejects with `PaginationCancelledError` rather than resolving with the pages read so
  * far, so a cancelled walk can never be taken for a complete list. Throws the `ApiError` of the
  * first page that fails.
+ *
+ * `onPage` sees each page's whole body once it is known to be wanted, for a field an endpoint adds
+ * beside the envelope (the saved-filters `limit`, SPEC-007).
  */
 export async function fetchAllPages<T>(
   path: string,
   isCurrent: () => boolean = () => true,
+  onPage?: (body: Paginated<T> & Record<string, unknown>) => void,
 ): Promise<T[]> {
   const items: T[] = [];
   const separator = path.includes('?') ? '&' : '?';
@@ -48,6 +52,7 @@ export async function fetchAllPages<T>(
     if (!response.ok) throw await readApiError(response);
     const body: Paginated<T> = await response.json();
     if (!isCurrent()) throw new PaginationCancelledError();
+    onPage?.(body);
     items.push(...body.items);
     if (items.length >= body.total || body.items.length === 0) return items;
   }

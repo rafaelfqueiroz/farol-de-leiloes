@@ -854,7 +854,8 @@
         "name": "Nome do filtro",
         "help": "Salva os filtros e a ordenação de agora.",
         "nameRequired": "Digite um nome para o filtro.",
-        "saving": "Salvando…"
+        "saving": "Salvando…",
+        "limitReached": "Você chegou ao limite de {limit, plural, one {# filtro salvo} other {# filtros salvos}}. Exclua um para salvar outro."
       }
     }
   },

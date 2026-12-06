@@ -43,9 +43,9 @@ interface SavedFiltersContextType {
   loadFailed: boolean;
   isAuthenticated: boolean;
   /**
-   * The most filters one account may keep, as the API last said it (SAVED_FILTER_LIMIT_REACHED's
-   * `limit`, a setting of the server, AR-43), or null while it has not said: the client never
-   * assumes a number.
+   * The most filters one account may keep, as the API last said it (the list's `limit`, or
+   * SAVED_FILTER_LIMIT_REACHED's, a setting of the server, AR-43), or null while it has not said:
+   * the client never assumes a number.
    */
   limit: number | null;
   saveFilter: (name: string, filters: FilterData) => Promise<SavedFilter | null>;
@@ -84,7 +84,10 @@ export function SavedFiltersProvider({ children }: { children: ReactNode }) {
       setLoadFailed(false);
       // AR-35: the endpoint is paginated and the filter picker needs every filter, so they are
       // read page by page
-      const items = await fetchAllPages<SavedFilter>('/api/saved-filters', isLatest);
+      const items = await fetchAllPages<SavedFilter>('/api/saved-filters', isLatest, (body) => {
+        // SPEC-007: the list says how many filters the account may keep (AR-43)
+        if (typeof body.limit === 'number') setLimit(body.limit);
+      });
       // fetchAllPages rejects instead of returning part of the list, so `items` is complete
       if (isLatest()) setSavedFilters(items);
     } catch (error) {

@@ -776,7 +776,19 @@ describe('SavedFiltersProvider mutations', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('knows the limit only from the API: none until it refuses a save for it', async () => {
+  it('takes the limit from the list the API answers (SPEC-007)', async () => {
+    route = (url) =>
+      url.startsWith('/api/saved-filters?')
+        ? { status: 200, body: { ...page([filter('f1', 'Natal')]), limit: 10 } }
+        : undefined;
+    const { result } = renderHook(() => useSavedFilters(), { wrapper });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.limit).toBe(10);
+  });
+
+  it('knows the limit from a refused save too, when the list did not say it', async () => {
     const { result } = await mounted();
     expect(result.current.limit).toBeNull();
     route = () => ({
