@@ -169,6 +169,11 @@ check() {
     error "Variable LLM_PROVIDER must be one of:${LLM_PROVIDERS% } in production (#101, SC-30)"
     problems=1
   fi
+  # The backend refuses `global` in production: it processes the request anywhere (SC-30).
+  if [[ "$(value_of VERTEX_LOCATION)" == global ]]; then
+    error "Variable VERTEX_LOCATION must name a location in production: global promises none (#101, SC-30)"
+    problems=1
+  fi
   for entry in "${ENTRIES[@]}"; do
     read -r name source _ need <<<"$entry"
     value="$(value_of "$name")"

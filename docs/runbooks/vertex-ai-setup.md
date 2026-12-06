@@ -39,6 +39,6 @@ The backend logs `Vertex AI request failed (<status>)` and answers the search wi
 | 401, 403 | The key was deleted or disabled, the role was removed, or the API is not enabled on the project. |
 | 404 | The model id in `VERTEX_SEARCH_MODEL` is retired or not served in `VERTEX_LOCATION` (Google retires models; see the lifecycle page). Set another and redeploy. |
 | 429 | Quota. Check the project's quotas in the console. |
-| no status | The network between the server and Google. |
+| no status | The network between the server and Google, the 15-second timeout, or a key that cannot sign (check the secret). |
 
 Boot fails with `VERTEX_SERVICE_ACCOUNT_KEY: must be the base64 of a Google Cloud service-account JSON key` when the secret is not the base64 of the JSON key file (a pasted file without encoding, or a truncated value).

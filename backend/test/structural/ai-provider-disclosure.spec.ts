@@ -18,7 +18,8 @@ export function aiProviderDisclosureProblem(
   accessModule: string,
   privacyInForce: string | undefined,
 ): string | undefined {
-  if (NO_MEMBERSHIP.test(accessModule)) return undefined; // no search can reach the provider
+  const code = accessModule.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  if (NO_MEMBERSHIP.test(code)) return undefined; // no search can reach the provider
   if (privacyInForce !== undefined && privacyInForce.includes('Vertex AI')) return undefined;
   return 'a real MEMBERSHIP_SOURCE is bound but the privacy policy in force does not name Google Cloud (Vertex AI) (SC-30)';
 }
@@ -42,6 +43,14 @@ describe('SC-30: the AI provider is disclosed before a search can reach it', () 
       'SC-30',
     );
     expect(aiProviderDisclosureProblem(open, undefined)).toContain('SC-30');
+  });
+
+  it('is not satisfied by a comment that quotes the closed binding', () => {
+    const commented =
+      '// { provide: MEMBERSHIP_SOURCE, useClass: NoMembershipSource }\n' +
+      '/* { provide: MEMBERSHIP_SOURCE, useClass: NoMembershipSource } */\n' +
+      'providers: [{ provide: MEMBERSHIP_SOURCE, useClass: OfficeMembershipSource }]';
+    expect(aiProviderDisclosureProblem(commented, 'names OpenAI')).toContain('SC-30');
   });
 
   it('passes once the policy in force names Vertex AI', () => {

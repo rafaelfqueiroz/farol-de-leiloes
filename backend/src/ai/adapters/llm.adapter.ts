@@ -52,7 +52,7 @@ interface AnthropicResponse {
 export class LlmAdapter {
   private readonly logger = new Logger(LlmAdapter.name);
 
-  private vertexClient?: { key: string; client: GoogleGenAI };
+  private vertexClient?: GoogleGenAI;
 
   constructor(private readonly configService: ConfigService<Env, true>) {}
 
@@ -166,7 +166,7 @@ export class LlmAdapter {
 
   /**
    * Gemini on Vertex AI through Google's SDK. The service-account key is parsed in memory and
-   * handed to the SDK as credentials, so no file is written and no ambient credential is read. A
+   * handed to the SDK as credentials, so no file is written and no ambient credential is used. A
    * failure carries the HTTP status only: the SDK's message may quote the request, which holds the
    * user's text (SC-15, SC-22).
    */
@@ -195,28 +195,24 @@ export class LlmAdapter {
     }
   }
 
-  /** One client per configuration: it holds the signed-in credentials and their token cache. */
+  /** One client for the process: it holds the signed-in credentials and their token cache. */
   private vertexClientFor(config: VertexLlmConfig): GoogleGenAI {
-    const key = [config.project, config.location, config.serviceAccountKey].join('|');
-    if (this.vertexClient?.key !== key) {
+    if (!this.vertexClient) {
       // validateConfig ran first, so the key parses; the check keeps the type honest.
       const credentials = parseServiceAccountKey(config.serviceAccountKey ?? '');
       if (!credentials) throw new Error('Vertex AI credentials are not configured');
-      this.vertexClient = {
-        key,
-        client: new GoogleGenAI({
-          enterprise: true,
-          project: config.project,
-          location: config.location,
-          httpOptions: { timeout: VERTEX_TIMEOUT_MS },
-          googleAuthOptions: {
-            credentials,
-            scopes: ['https://www.googleapis.com/auth/cloud-platform'],
-          },
-        }),
-      };
+      this.vertexClient = new GoogleGenAI({
+        enterprise: true,
+        project: config.project,
+        location: config.location,
+        httpOptions: { timeout: VERTEX_TIMEOUT_MS },
+        googleAuthOptions: {
+          credentials,
+          scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+        },
+      });
     }
-    return this.vertexClient.client;
+    return this.vertexClient;
   }
 
   private async callOpenAiCompatibleApi(

@@ -5,9 +5,15 @@
 // (env-example.spec.ts) fails here until it is added to both deploy files.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
+import { spawnSync } from 'child_process';
 import { join } from 'path';
 import type { ZodType } from 'zod';
-import { ENV_KEYS, LLM_PROVIDER_KEYS, envSchema } from '../../src/config/env.schema.js';
+import {
+  ENV_KEYS,
+  LLM_PROVIDER_KEYS,
+  PRODUCTION_LLM_PROVIDER,
+  envSchema,
+} from '../../src/config/env.schema.js';
 import { exampleKeys } from './env-example-check.js';
 import {
   type RendererEntry,
@@ -79,6 +85,44 @@ describe('ADR-004: production configuration from the deploy-production environme
   it('marks as required what production requires, and each LLM key for its provider', () => {
     const required = [...schemaRequiredKeys(), ...PRODUCTION_REQUIRED, ...caddyNames];
     expect(findRequirementProblems(entries, required, LLM_PROVIDER_KEYS)).toEqual([]);
+  });
+});
+
+describe('#101, SC-30: the preflight refuses what the backend refuses at boot', () => {
+  const script = read('deploy/render-env.sh');
+
+  it('lists exactly the production provider, as the schema does', () => {
+    const literal = /^readonly LLM_PROVIDERS="([^"]*)"$/m.exec(script)?.[1];
+    expect(literal).toBe(` ${PRODUCTION_LLM_PROVIDER} `);
+  });
+
+  /** `render-env.sh check` with only these variables set (nothing else comes from this machine). */
+  function preflight(env: Record<string, string>): string {
+    const run = spawnSync('bash', [join(root, 'deploy', 'render-env.sh'), 'check'], {
+      env: { PATH: process.env.PATH ?? '', ...env },
+      encoding: 'utf8',
+    });
+    return `${run.stdout}${run.stderr}`;
+  }
+
+  it('refuses a provider other than vertex, naming the variable', () => {
+    expect(preflight({ LLM_PROVIDER: 'ollama' })).toContain('Variable LLM_PROVIDER must be one of');
+  });
+
+  it('refuses VERTEX_LOCATION=global, which the backend refuses at boot, and never prints the value of a secret', () => {
+    const output = preflight({
+      LLM_PROVIDER: 'vertex',
+      VERTEX_LOCATION: 'global',
+      VERTEX_SERVICE_ACCOUNT_KEY: 'c2VjcmV0LXZhbHVl',
+    });
+    expect(output).toContain('Variable VERTEX_LOCATION must name a location in production');
+    expect(output).not.toContain('c2VjcmV0LXZhbHVl');
+  });
+
+  it('accepts a named location', () => {
+    expect(preflight({ LLM_PROVIDER: 'vertex', VERTEX_LOCATION: 'us' })).not.toContain(
+      'VERTEX_LOCATION',
+    );
   });
 });
 
