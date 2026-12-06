@@ -1,9 +1,19 @@
 import { NextRequest } from 'next/server';
 import { pageQuery, proxyToBackend } from '@/lib/backend';
 
+/**
+ * AR-35: the list is paginated. SPEC-007 BR-007-05, DL-007-09: `includeUnavailable` asks for the
+ * whole list, the unavailable favourites too; SC-10: only `true` or `false` is forwarded.
+ */
+function favoritesQuery(request: NextRequest): string {
+  const params = new URLSearchParams(pageQuery(request));
+  const flag = request.nextUrl.searchParams.get('includeUnavailable');
+  if (flag === 'true' || flag === 'false') params.set('includeUnavailable', flag);
+  return params.toString();
+}
+
 export async function GET(request: NextRequest) {
-  // AR-35: the list is paginated
-  return proxyToBackend(request, '/favorites', { auth: true, query: pageQuery(request) });
+  return proxyToBackend(request, '/favorites', { auth: true, query: favoritesQuery(request) });
 }
 
 export async function POST(request: NextRequest) {
