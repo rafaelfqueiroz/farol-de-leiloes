@@ -45,11 +45,11 @@ All three are "HTTP(s)" monitors with a **5-minute interval** (the free plan's m
 
 | Name | URL | Up means | A down alert means |
 |---|---|---|---|
-| `farol-site` | `https://srv2137870.hstgr.cloud/` | The frontend answers the search page with 200 | Caddy, the frontend container, TLS or the server itself is down |
-| `farol-property` | `https://srv2137870.hstgr.cloud/auction/<code>` | A property page renders (200): the frontend **and** the backend and database behind it answer | The property is gone (see [the property page](#the-property-page)), or the backend or database is down |
-| `farol-api-health` | `https://api.srv2137870.hstgr.cloud/api/health` | The API answers **200** (`ok` or `degraded`) | `down` (503, MongoDB unreachable), or the backend, Caddy or the server is down |
+| `farol-site` | `https://<vps-hostname>/` | The landing page answers 200: Caddy, TLS and the frontend are up (it does not touch the backend: the next monitor does) | Caddy, the frontend container, TLS or the server itself is down |
+| `farol-property` | `https://<vps-hostname>/auction/<code>` | A property page renders (200): the frontend **and** the backend and database behind it answer | The property is gone (see [the property page](#the-property-page)), or the backend or database is down |
+| `farol-api-health` | `https://api.<vps-hostname>/api/health` | The API answers **200** (`ok` or `degraded`) | `down` (503, MongoDB unreachable), or the backend, Caddy or the server is down |
 
-Until a domain exists the host is Hostinger's (`srv2137870.hstgr.cloud`); [Move to the domain](deploy-and-rollback.md#move-to-the-domain) replaces it.
+Until a domain exists `<vps-hostname>` is the server's Hostinger name (`srvNNNNNNN.hstgr.cloud`, from hPanel or `hostname -f`; it is not written here on purpose, see [Without a domain](deploy-and-rollback.md#without-a-domain)); you type the real value into UptimeRobot. [Move to the domain](deploy-and-rollback.md#move-to-the-domain) replaces it.
 
 ### Who is alerted
 
@@ -76,12 +76,12 @@ As ADR-002 records it, BR-003-02 asks for a probe outside the hosting environmen
 
 Agents do not create accounts: every step is the **owner's**.
 
-1. **Create the account** at uptimerobot.com on the free plan, with the alert email. Use a password from your password manager, turn on two-factor sign-in if it is offered, and enter no card. Note the date you accepted the terms.
+1. **Create the account** at uptimerobot.com on the free plan, with the alert email. Re-read its terms of service and fair-use policy first and confirm that the free plan may be used for a commercial product: they said so on 2026-12-06 (SECURITY.md, subprocessors), but plans change. Use a password from your password manager, turn on two-factor sign-in if it is offered, and enter no card. Note the date you accepted the terms.
 2. **Choose the property page** as above. Check in a private window that it opens.
 3. **Add the three monitors** (Dashboard, Add New Monitor): type **HTTP(s)**, the friendly names and URLs of the table, interval **5 minutes**, alert contact: your email ticked. Leave the advanced options alone: no authentication, no custom headers, no cookies.
 4. **Check that all three read Up** after the first interval. Open the health URL in a browser as well: it answers 200 with `{"status":…}`.
-5. **Test the alert path without touching production:** add a fourth, temporary monitor on `https://srv2137870.hstgr.cloud/nao-existe-alerta` (a page that answers 404, so UptimeRobot sees it as down). Within about 5 minutes you must receive a down email; then delete the temporary monitor. If the dashboard offers a "test notification" for the contact, that is also fine. Check the spam folder if nothing arrives, and mark the sender as safe.
-6. **Forced failure, out of hours** (for example 02:00 Brasília time, with nobody using the product): on the server, as `deploy`, in `/srv/farol`, stop the frontend with `docker compose -f compose.production.yml stop frontend`. Within about 10 minutes `farol-site` and `farol-property` must alert **down** while `farol-api-health` stays up. Start it again with `docker compose -f compose.production.yml start frontend`, and confirm you receive the **recovery** emails. Write down the times of the stop, each alert and each recovery. Do not stop the backend or the database for this test.
+5. **Test the alert path without touching production:** add a fourth, temporary monitor on `https://<vps-hostname>/nao-existe-alerta` (a page that answers 404, so UptimeRobot sees it as down). Within about 5 minutes you must receive a down email; then delete the temporary monitor. If the dashboard offers a "test notification" for the contact, that is also fine. Check the spam folder if nothing arrives, and mark the sender as safe.
+6. **Forced failure, out of hours** (for example 02:00 Brasília time, with nobody using the product): on the server, as `deploy`, in `/srv/farol`, `export RELEASE_SHA="$(cat .release)"` (the compose file refuses to run without it), then stop the frontend with `docker compose -f compose.production.yml stop frontend`. Within about 10 minutes `farol-site` and `farol-property` must alert **down** while `farol-api-health` stays up. Start it again with `docker compose -f compose.production.yml start frontend` (same shell), and confirm you receive the **recovery** emails. Write down the times of the stop, each alert and each recovery. Do not stop the backend or the database for this test.
 7. **Record the result** as a comment on #115: the date, the page chosen and its auction date, how long each alert and recovery took, and anything unexpected. No keys or account details.
 8. **Ask UptimeRobot for its data-processing agreement** if you want one on file (the DPA is on its site and available on request; whether it covers free accounts is not stated), and tell the lawyer that UptimeRobot is a subprocessor that receives no users' personal data, so the next privacy policy outline can name it ([SECURITY.md](../guidelines/SECURITY.md), subprocessors).
 9. **Put two reminders in your calendar:** check the property monitor monthly and when its auction date is near; and the stage 2 probe (Checkly) before the first paying user.

@@ -167,8 +167,10 @@ rclone_run() {
 # bucket cannot even be asked, deletion is attempted anyway. stdin is closed so the container
 # never reads the terminal.
 delete_if_present() {
-  local key="$1" listing
-  if listing="$(rclone_run lsf "r2:$bucket/$key" 2>/dev/null </dev/null)" && [[ -z "$listing" ]]; then
+  local key="$1" listing rc
+  # rclone lsf exits 3 for an object that is not there.
+  listing="$(rclone_run lsf "r2:$bucket/$key" 2>/dev/null </dev/null)" && rc=0 || rc=$?
+  if [[ "$rc" -eq 3 || ( "$rc" -eq 0 && -z "$listing" ) ]]; then
     return 0
   fi
   rclone_run deletefile "r2:$bucket/$key" >/dev/null 2>&1 </dev/null || log "could not delete $key: delete it in the bucket by hand."

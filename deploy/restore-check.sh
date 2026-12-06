@@ -139,7 +139,7 @@ command -v docker >/dev/null || die "docker is not installed or not on PATH."
 ask_secret R2_BACKUP_ACCESS_KEY_ID "R2 access key id (backup bucket only)" '^[A-Za-z0-9/+=_.-]+$'
 ask_secret R2_BACKUP_SECRET_ACCESS_KEY "R2 secret access key" '^[A-Za-z0-9/+=_.-]+$'
 # Pulled first, so that the pull's progress is not mixed into the tools' diagnostics and a registry
-# problem fails before anything is dumped. The images are pinned by digest.
+# problem fails before anything is restored. The images are pinned by digest.
 docker pull --quiet "$MONGO_TOOLS_IMAGE" >/dev/null || die "could not pull $MONGO_TOOLS_IMAGE."
 docker pull --quiet "$RCLONE_IMAGE" >/dev/null || die "could not pull $RCLONE_IMAGE."
 
@@ -286,11 +286,18 @@ for (const dbName of dbNames) {
     .filter((n) => !n.startsWith('system.')).sort();
   for (const name of names) {
     const ns = `${dbName}.${name}`;
-    const count = database.getCollection(name).countDocuments({});
+    const collection = database.getCollection(name);
+    const count = collection.countDocuments({});
     restored[ns] = count;
     const expected = dumped[ns];
-    const verdict = expected === undefined ? 'NOT IN DUMP' : expected === count ? 'OK' : 'DIFFERENT';
-    if (verdict !== 'OK') failures += 1;
+    // A TTL index (sessions, login attempts, account tokens) deletes documents on the restored
+    // cluster too, between the dump and this check: fewer is expected there, more never is.
+    const expires = collection.getIndexes().some((index) => index.expireAfterSeconds !== undefined);
+    let verdict = 'DIFFERENT';
+    if (expected === undefined) verdict = 'NOT IN DUMP';
+    else if (expected === count) verdict = 'OK';
+    else if (expires && count < expected) verdict = 'OK (TTL: expired since the dump)';
+    if (!verdict.startsWith('OK')) failures += 1;
     print(`${ns}\t${count} | ${expected === undefined ? '-' : expected}\t${verdict}`);
   }
 }

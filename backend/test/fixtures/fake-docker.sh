@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 dir="$STUB_DIR"
 n=$$ # pipeline stages start together: a counter would race, the pid is unique
-printf '%s ' "$@" >> "$dir/calls.log"; printf '\n' >> "$dir/calls.log"
+# one write per call, so the two stages of a pipeline never interleave their lines
+printf '%s \n' "$*" >> "$dir/calls.log"
 [[ "$1" == pull ]] && exit 0
 cat > "$dir/stdin.$n" 2>/dev/null || true
 printf 'DRILL_URI=%s\nRCLONE_KEY=%s\n' "${DRILL_URI-}" "${RCLONE_CONFIG_R2_ACCESS_KEY_ID-}" > "$dir/env.$n"
@@ -24,8 +25,8 @@ if [[ $img -ge 0 ]]; then
       last="${args[$((${#args[@]}-1))]}"
       case "$last" in
         */) printf '%s' "${STUB_LISTING:-}" ;;
-        *.archive) [[ "${STUB_ABSENT:-}" == final ]] || basename "$last" ;;
-        *) [[ "${STUB_ABSENT:-}" == partial ]] || basename "$last" ;;
+        *.archive) [[ "${STUB_ABSENT:-}" == final ]] && exit 3; basename "$last" ;;
+        *) [[ "${STUB_ABSENT:-}" == partial ]] && exit 3; basename "$last" ;;
       esac
       exit 0 ;;
     cat)
@@ -41,6 +42,11 @@ farol.jobexecutions	2
 fi
 case "$entry" in
   mongodump)
+    if [[ "${STUB_FAIL:-}" == hang ]]; then
+      : > "$dir/hanging"
+      sleep 30
+      exit 1
+    fi
     if [[ "${STUB_FAIL:-}" == mongodump ]]; then
       echo "Failed: can't create session: failed to connect to $(cat "$dir/stdin.$n" | sed 's/^uri: "//; s/"$//')" >&2
       exit 1

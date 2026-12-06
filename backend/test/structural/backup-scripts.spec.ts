@@ -5,7 +5,7 @@
 // in the output, a failed dump leaves no good-looking object, the restore refuses production, a
 // database in the URI and a target that is not empty, and shellcheck stays clean.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import {
   chmodSync,
   existsSync,
@@ -64,24 +64,28 @@ interface Run {
   verbs: string[];
 }
 
+function runEnv(extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    PATH: `${stubDir}:${process.env.PATH ?? ''}`,
+    HOME: work,
+    TMPDIR: tmpScratch,
+    STUB_DIR: stubDir,
+    BACKEND_ENV_FILE: envFile,
+    R2_BACKUP_BUCKET: 'farol-backups',
+    R2_BACKUP_ACCOUNT_ID: ACCOUNT_ID,
+    R2_BACKUP_ACCESS_KEY_ID: R2_KEY_ID,
+    R2_BACKUP_SECRET_ACCESS_KEY: R2_SECRET,
+    ...extra,
+  };
+}
+
 function run(
   script: string,
   options: { args?: string[]; env?: Record<string, string>; bash?: string[] } = {},
 ): Run {
   const result = spawnSync('bash', [...(options.bash ?? []), script, ...(options.args ?? [])], {
     encoding: 'utf8',
-    env: {
-      PATH: `${stubDir}:${process.env.PATH ?? ''}`,
-      HOME: work,
-      TMPDIR: tmpScratch,
-      STUB_DIR: stubDir,
-      BACKEND_ENV_FILE: envFile,
-      R2_BACKUP_BUCKET: 'farol-backups',
-      R2_BACKUP_ACCOUNT_ID: ACCOUNT_ID,
-      R2_BACKUP_ACCESS_KEY_ID: R2_KEY_ID,
-      R2_BACKUP_SECRET_ACCESS_KEY: R2_SECRET,
-      ...options.env,
-    },
+    env: runEnv(options.env),
   });
   const read = (name: string): string => {
     const path = join(stubDir, name);
@@ -133,7 +137,7 @@ describe('deploy/backup-dump.sh (#114, SC-15, SC-16)', () => {
   it('does not write the dump to a local file', () => {
     const result = run(DUMP);
     expect(result.status).toBe(0);
-    expect(result.calls).not.toMatch(/ -v |--volume|--mount/);
+    expect(result.calls).not.toMatch(/ -v |--volume|--mount|--tmpfs/);
     expect(leftovers()).toEqual([]);
   });
 
@@ -185,6 +189,25 @@ describe('deploy/backup-dump.sh (#114, SC-15, SC-16)', () => {
     expect(result.status).not.toBe(0);
     expect(result.calls).toMatch(/deletefile \S+\.archive\.partial\s/);
     expect(result.calls).toMatch(/deletefile \S+\.archive\.counts\s/);
+  });
+
+  it('an interrupt while the dump runs removes the partial and exits 143', async () => {
+    const child = spawn('bash', [DUMP], {
+      detached: true,
+      env: runEnv({ STUB_FAIL: 'hang' }),
+      stdio: 'ignore',
+    });
+    const exited = new Promise<number | null>((resolve) =>
+      child.on('exit', (code) => resolve(code)),
+    );
+    for (let waited = 0; !existsSync(join(stubDir, 'hanging')) && waited < 100; waited += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(existsSync(join(stubDir, 'hanging'))).toBe(true);
+    // Ctrl-C and a stop signal reach the whole process group, the tools included.
+    process.kill(-(child.pid as number), 'SIGTERM');
+    expect(await exited).toBe(143);
+    expect(readFileSync(join(stubDir, 'verbs.log'), 'utf8')).toContain('rclone:deletefile');
   });
 
   it('an archive that is missing or tiny is not kept', () => {
@@ -271,7 +294,9 @@ describe('deploy/restore-check.sh (#114, SC-15, SC-16)', () => {
   it('restores the latest complete dump, checks it, and keeps every secret off command lines and output', () => {
     const result = run(RESTORE, { env: { ...baseEnv, STUB_LISTING: listing } });
     expect(result.status).toBe(0);
-    expect(result.calls).toContain('r2:farol-backups/mongodb/farol-prod-20261201T090000Z.archive');
+    expect(result.calls).toMatch(
+      / cat r2:farol-backups\/mongodb\/farol-prod-20261201T090000Z\.archive \n/,
+    );
     expect(result.calls).toContain('farol-prod-20261201T090000Z.archive.counts');
     expect(result.calls).toContain(
       'exec mongorestore --config=/tmp/restore.yml --gzip --archive --stopOnError',
@@ -298,7 +323,9 @@ describe('deploy/restore-check.sh (#114, SC-15, SC-16)', () => {
       env: baseEnv,
     });
     expect(result.status).toBe(0);
-    expect(result.calls).toContain('r2:farol-backups/mongodb/farol-prod-20261101T090000Z.archive');
+    expect(result.calls).toMatch(
+      / cat r2:farol-backups\/mongodb\/farol-prod-20261101T090000Z\.archive \n/,
+    );
   });
 
   it.each([
@@ -395,13 +422,22 @@ describe('deploy/restore-check.sh (#114, SC-15, SC-16)', () => {
   it('refuses a dump with no counts manifest', () => {
     const result = run(RESTORE, { env: { ...baseEnv, STUB_LISTING: listing, STUB_COUNTS: '' } });
     expect(result.status).not.toBe(0);
+    expect(result.output).toContain('counts manifest');
     expect(result.calls).not.toContain('mongorestore');
   });
 
   it('refuses the URI as an argument, and an argument that is not a dump key', () => {
-    expect(run(RESTORE, { args: [DRILL_URI], env: baseEnv }).status).not.toBe(0);
-    expect(run(RESTORE, { args: ['latest', DRILL_URI], env: baseEnv }).status).not.toBe(0);
-    expect(run(RESTORE, { args: ['../../etc/passwd'], env: baseEnv }).status).not.toBe(0);
+    const env = { ...baseEnv, STUB_LISTING: listing };
+    const asArgument = run(RESTORE, { args: [DRILL_URI], env });
+    expect(asArgument.status).not.toBe(0);
+    expect(asArgument.output).toContain("'latest' or an object key");
+    const second = run(RESTORE, { args: ['latest', DRILL_URI], env });
+    expect(second.status).not.toBe(0);
+    expect(second.output).toContain('one argument at most');
+    expect(second.calls).toBe('');
+    const traversal = run(RESTORE, { args: ['../../etc/passwd'], env });
+    expect(traversal.status).not.toBe(0);
+    expect(traversal.calls).toBe('');
   });
 
   it('refuses without a temporary cluster URI when there is no terminal to ask on', () => {
@@ -436,6 +472,9 @@ describe('deploy scripts: static checks', () => {
       // The values are held in variables that no echo/printf of the scripts shows.
       expect(text).not.toMatch(
         /(echo|printf)[^\n|>]*\$\{?(mongodb_uri|production_uri|drill_uri|DRILL_MONGODB_URI|R2_BACKUP_SECRET_ACCESS_KEY|R2_BACKUP_ACCESS_KEY_ID)\b[^\n|>]*>&2/,
+      );
+      expect(text).not.toMatch(
+        /\b(log|die)\b[^\n]*\$\{?(mongodb_uri|production_uri|drill_uri|DRILL_MONGODB_URI|R2_BACKUP_SECRET_ACCESS_KEY|R2_BACKUP_ACCESS_KEY_ID)\b/,
       );
       expect(text).not.toMatch(/--uri[ =]/);
       expect(text).not.toMatch(/console\./);
