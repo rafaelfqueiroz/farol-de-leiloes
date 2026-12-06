@@ -574,4 +574,37 @@ describe('FavoritesView removing and undoing', () => {
     expect(screen.queryByText('Casa em Bairro A2')).not.toBeInTheDocument();
     expect(urls).toHaveLength(1);
   });
+
+  // DS-21: every removal gets its own time to reach "Desfazer", not what is left of the last one's
+  it('gives a second removal its own 12 s for "Desfazer"', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      answers = [page([item('A1'), item('A2'), item('A3')])];
+      render(<FavoritesView />);
+      await screen.findByRole('heading', { level: 3, name: 'Casa em Bairro A1' });
+
+      await user.click(
+        screen.getByRole('button', { name: 'Remover dos favoritos: Casa em Bairro A1' }),
+      );
+      await screen.findByRole('button', { name: 'Desfazer' });
+      await act(async () => {
+        vi.advanceTimersByTime(11_000);
+      });
+      await user.click(
+        screen.getByRole('button', { name: 'Remover dos favoritos: Casa em Bairro A2' }),
+      );
+      // 13 s after the first removal, then long enough for an exit transition to have ended
+      await act(async () => {
+        vi.advanceTimersByTime(2_000);
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(1_000);
+      });
+
+      expect(screen.getByRole('button', { name: 'Desfazer' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

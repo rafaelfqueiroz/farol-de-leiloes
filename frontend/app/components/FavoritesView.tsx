@@ -63,6 +63,9 @@ export default function FavoritesView() {
   const [attempt, setAttempt] = useState(0);
   // BR-007-03: the last removal, which the toast offers to undo
   const [removal, setRemoval] = useState<Removal | null>(null);
+  // DS-21: each removal gets its own toast, so its 12 s start with it (a Snackbar keeps the timer
+  // it had while it stays open); the key outlives the removal so a closing toast keeps its exit
+  const [toastKey, setToastKey] = useState(0);
   // The codes lists this page itself is about to cause in the context (a removal or its undo, in
   // order): the list already shows each change, and a reload would move an undone card to the top of
   // its group (the server gives it a new date), so the reload each change would cause is skipped.
@@ -193,6 +196,7 @@ export default function FavoritesView() {
       setAttempt((n) => n + 1);
       return;
     }
+    setToastKey((key) => key + 1);
     setRemoval({ item, index });
   };
 
@@ -223,6 +227,7 @@ export default function FavoritesView() {
 
   const toast = (
     <Toast
+      key={toastKey}
       message={removal ? t('removed') : null}
       // BR-007-04: a property gone from the base cannot be favourited again, so the toast only confirms
       action={
