@@ -18,6 +18,7 @@ import { accountStatusEventsIndexes } from './0014-account-status-events-indexes
 import { auctionSearchIndexes } from './0015-auction-search-indexes.migration.js';
 import { savedFilterNames } from './0016-saved-filter-names.migration.js';
 import { remindersModel } from './0017-reminders-model.migration.js';
+import { remindersUniqueSending } from './0018-reminders-unique-sending.migration.js';
 import type { Migration } from './migration.js';
 
 export const MIGRATIONS: readonly Migration[] = [
@@ -38,4 +39,5 @@ export const MIGRATIONS: readonly Migration[] = [
   auctionSearchIndexes,
   savedFilterNames,
   remindersModel,
+  remindersUniqueSending,
 ];

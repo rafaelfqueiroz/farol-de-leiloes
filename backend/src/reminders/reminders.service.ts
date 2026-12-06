@@ -439,25 +439,14 @@ export class RemindersService {
         attemptCounts = outcome.afterSend;
         break;
     }
-    const token = reminder.claimToken ?? '';
-    try {
-      return await this.reminders.settleClaimAcrossAccounts(
-        reminder._id.toString(),
-        token,
-        changes,
-        attemptCounts ? 0 : -1,
-      );
-    } catch (error) {
-      if (outcome.kind !== 'RELEASE' || !isDuplicateKey(error)) throw error;
-      // AR-15: a SENDING row is outside the unique index, so an identical reminder may have been
-      // created meanwhile; back to SCHEDULED would collide with it. This one is redundant: cancel it.
-      return this.reminders.settleClaimAcrossAccounts(
-        reminder._id.toString(),
-        token,
-        { ...ended(ReminderState.CANCELLED), cancelReason: ReminderCancelReason.DUPLICATE },
-        -1, // nothing was sent
-      );
-    }
+    // AR-15, BR-007-16: a SENDING row holds its place in the unique index, so no identical reminder
+    // exists to collide with a release back to SCHEDULED; any write error is the caller's.
+    return this.reminders.settleClaimAcrossAccounts(
+      reminder._id.toString(),
+      reminder.claimToken ?? '',
+      changes,
+      attemptCounts ? 0 : -1,
+    );
   }
 
   /**

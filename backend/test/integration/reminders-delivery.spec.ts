@@ -313,35 +313,36 @@ describe('reminder delivery and date sync (integration)', () => {
       expect(await stored(id)).toMatchObject({ state: 'CANCELLED', status: 'CANCELLED' });
     });
 
-    it('a stuck claim whose date moved onto an identical scheduled reminder is CANCELLED (DUPLICATE), not left SENDING', async () => {
+    it('AR-15: a claimed reminder holds its place; released after a temporary failure it ends SCHEDULED, never cancelled', async () => {
       const lea = await app.signUp('lea');
       const code = await property([{ label: '2º Leilão', date: MAR_09 }]);
-      const stuck = await seed(lea, code, {
-        sendAt: new Date(AUTH_TEST_START.getTime() - MIN),
-        extra: {
-          state: 'SENDING',
-          claimToken: 'dead-sender',
-          leaseUntil: new Date(AUTH_TEST_START.getTime() - MIN),
-          attempts: 1,
-        },
+      const id = await seed(lea, code, { sendAt: new Date(AUTH_TEST_START.getTime() - MIN) });
+      const attempts: number[] = [];
+      vi.spyOn(app.harness.mailbox, 'sendReminderEmail').mockImplementationOnce(async () => {
+        // while the claim is held, an identical reminder cannot be created
+        attempts.push(
+          (
+            await app
+              .as(lea)
+              .post('/api/reminders')
+              .send({ auctionCode: code, roundLabel: '2º Leilão', leadMinutes: DAY })
+          ).status,
+        );
+        throw new Error('provider down');
       });
-      await auctions.updateOne({ code }, { $set: { 'rounds.0.date': MAR_16 } });
-      await app
-        .as(lea)
-        .post('/api/reminders')
-        .send({ auctionCode: code, roundLabel: '2º Leilão', leadMinutes: DAY })
-        .expect(201); // outside the unique index while the first is SENDING
 
       await run();
+      vi.restoreAllMocks();
 
-      expect(mailsTo(lea)).toEqual([]);
-      expect(await stored(stuck)).toMatchObject({
-        state: 'CANCELLED',
-        status: 'CANCELLED',
-        cancelReason: 'DUPLICATE',
+      expect(attempts).toEqual([409]);
+      expect(await stored(id)).toMatchObject({
+        state: 'SCHEDULED',
+        status: 'PENDING',
         claimToken: null,
         leaseUntil: null,
       });
+      expect(await stored(id)).not.toHaveProperty('cancelReason', 'DUPLICATE');
+      expect(await reminders.countDocuments({ auctionCode: code })).toBe(1);
     });
 
     it('an unconfirmed owner is not mailed: deferred an hour, and failed once the date has passed', async () => {

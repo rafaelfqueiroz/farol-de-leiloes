@@ -5,7 +5,7 @@
 // reminder by e-mail and writing the state and the legacy status together.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getModelToken } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
+import { Types, type Model } from 'mongoose';
 import request from 'supertest';
 import { AuctionsModule } from '../../src/auctions/auctions.module.js';
 import { AuctionEntity } from '../../src/auctions/schemas/auction.schema.js';
@@ -333,6 +333,29 @@ describe('reminders (integration)', () => {
       expect(past.body).toMatchObject({ code: 'REMINDER_DATE_IN_PAST' });
       expect(twin.body).toEqual({ code: 'REMINDER_DUPLICATE', context: {} });
       expect(await read(pat, a._id)).toMatchObject({ leadMinutes: DAY, sendAt: a.sendAt });
+    });
+
+    it('AR-15, BR-007-16: a reminder being sent holds its place: creating, or editing into, an identical one is 409', async () => {
+      const [uma] = (await app.signUpAll('uma')) as [TestAccount];
+      const sending = (await post(uma, newShape(DAY)).expect(201)).body as ReminderBody;
+      const other = (await post(uma, newShape(60)).expect(201)).body as ReminderBody;
+      // the claim of a delivery in flight
+      await reminders.updateOne(
+        { _id: sending._id },
+        { $set: { state: 'SENDING', claimToken: 'in-flight', leaseUntil: new Date('2999-01-01') } },
+      );
+
+      const created = await post(uma, newShape(DAY)).expect(409);
+      const edited = await app
+        .as(uma)
+        .patch(`/api/reminders/${other._id}`)
+        .send({ leadMinutes: DAY })
+        .expect(409);
+
+      expect(created.body).toEqual({ code: 'REMINDER_DUPLICATE', context: {} });
+      expect(edited.body).toEqual({ code: 'REMINDER_DUPLICATE', context: {} });
+      expect(await reminders.countDocuments({ userId: new Types.ObjectId(uma.id) })).toBe(2);
+      expect(await read(uma, other._id)).toMatchObject({ leadMinutes: 60 });
     });
 
     it('PATCH with the legacy scheduledAt moves the send time (the channel is ignored)', async () => {
