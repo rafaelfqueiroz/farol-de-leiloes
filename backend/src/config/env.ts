@@ -5,6 +5,7 @@ import { envSchema, type Env } from './env.schema.js';
 
 // Other modules import from here: AR-09's lint reads any `*.schema` path as a Mongoose schema.
 export type { Env, LlmProvider } from './env.schema.js';
+export { parseServiceAccountKey } from './env.schema.js';
 
 /**
  * The typed ConfigService: `config.get('PORT', { infer: true })` is a number, never undefined.

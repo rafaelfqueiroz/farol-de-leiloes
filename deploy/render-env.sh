@@ -28,7 +28,8 @@ set -euo pipefail
 
 # NAME, SOURCE (secret = environment secret, variable = environment variable), FILE (the env file
 # it goes to) and NEED: required, optional, or llm:<provider> (required when LLM_PROVIDER is that
-# provider). `required` is what src/config/env.schema.ts requires in production, plus
+# provider; production's provider is the constant LLM_PROVIDER below, never configured).
+# `required` is what src/config/env.schema.ts requires in production, plus
 # TRUST_PROXY_HOPS (Caddy is one hop; the schema's default of 0 would break SC-04 behind it) and
 # Caddy's two host names.
 readonly ENTRIES=(
@@ -54,7 +55,6 @@ readonly ENTRIES=(
   "SMTP_PASS                    secret    backend  required"
   "SUPPORT_EMAIL                variable  backend  required"
   "WHATSAPP_API_KEY             secret    backend  required"
-  "LLM_PROVIDER                 variable  backend  optional"
   "OLLAMA_MODEL                 variable  backend  optional"
   "OLLAMA_BASE_URL              variable  backend  optional"
   "GROQ_MODEL                   variable  backend  optional"
@@ -65,6 +65,10 @@ readonly ENTRIES=(
   "OPENAI_API_KEY               secret    backend  llm:openai"
   "ANTHROPIC_MODEL              variable  backend  optional"
   "ANTHROPIC_API_KEY            secret    backend  llm:anthropic"
+  "VERTEX_PROJECT_ID            variable  backend  optional"
+  "VERTEX_LOCATION              variable  backend  optional"
+  "VERTEX_SEARCH_MODEL          variable  backend  optional"
+  "VERTEX_SERVICE_ACCOUNT_KEY   secret    backend  optional"
   "CLOUDFLARE_ACCOUNT_ID        variable  backend  required"
   "R2_ACCESS_KEY_ID             secret    backend  required"
   "R2_SECRET_ACCESS_KEY         secret    backend  required"
@@ -128,15 +132,23 @@ readonly ENTRIES=(
 
 # Fixed by compose.production.yml rather than configured: the Caddyfile and the frontend reach the
 # backend on port 3000 over the private network.
+#
+# LLM_PROVIDER is a constant too (#101, SC-30, ADR-007): production runs Gemini on Vertex AI and
+# nothing else, so it is not configuration, and the backend refuses any other value at boot. The
+# Vertex project and key are optional: until the owner sets them up the AI search fails closed
+# (it is off for everyone anyway, SC-22) and the backend warns at start-up.
 readonly BACKEND_CONSTANTS=(
   "PORT=3000"
+  "LLM_PROVIDER=vertex"
 )
 readonly FRONTEND_CONSTANTS=(
   "BACKEND_API_URL=http://backend:3000"
 )
 
 readonly FILES=(caddy frontend backend)
-readonly LLM_PROVIDERS=" ollama groq gemini openai anthropic "
+# #101, SC-30: production sends data to one AI subprocessor, Gemini on Vertex AI. The backend
+# refuses any other provider at boot; LLM_PROVIDER is written as a constant (BACKEND_CONSTANTS).
+readonly PRODUCTION_LLM_PROVIDER=vertex
 
 error() { printf '::error::%s\n' "$*" >&2; }
 
@@ -156,9 +168,10 @@ kind_of() {
 
 check() {
   local problems=0 entry name source need value provider
-  provider="$(value_of LLM_PROVIDER)"
-  if [[ -n "$provider" && "$LLM_PROVIDERS" != *" $provider "* ]]; then
-    error "Variable LLM_PROVIDER must be one of:${LLM_PROVIDERS% } (AR-41)"
+  provider="$PRODUCTION_LLM_PROVIDER"
+  # The backend refuses `global` in production: it processes the request anywhere (SC-30).
+  if [[ "$(value_of VERTEX_LOCATION)" == global ]]; then
+    error "Variable VERTEX_LOCATION must name a location in production: global promises none (#101, SC-30)"
     problems=1
   fi
   for entry in "${ENTRIES[@]}"; do

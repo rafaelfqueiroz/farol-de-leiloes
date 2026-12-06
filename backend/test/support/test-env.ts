@@ -33,9 +33,40 @@ export const TEST_ENV = {
   LOG_HASH_SECRET: 'test-log-hash-secret-not-a-real-one-000',
 } as const satisfies Record<string, string>;
 
+/**
+ * What NODE_ENV=production adds to TEST_ENV (#101, SC-30): production runs Gemini on Vertex AI
+ * only, so a spec that boots as production spreads this in. The key is an obviously fake service
+ * account, never a credential; no spec reaches Google (TS-07).
+ */
+export const VERTEX_TEST_ENV = {
+  LLM_PROVIDER: 'vertex',
+  VERTEX_PROJECT_ID: 'test-project',
+  VERTEX_SERVICE_ACCOUNT_KEY: Buffer.from(
+    JSON.stringify({
+      type: 'service_account',
+      project_id: 'test-project',
+      client_email: 'farol@test-project.iam.gserviceaccount.com',
+      private_key: '-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----\n',
+    }),
+  ).toString('base64'),
+} as const satisfies Record<string, string>;
+
+/**
+ * A spec that boots as production without choosing an AI provider gets the Vertex one (#101): the
+ * schema refuses every other, and what these specs test is something else. A spec that sets
+ * LLM_PROVIDER itself, to test the refusal, gets exactly what it wrote.
+ */
+function withProductionProvider(
+  overrides: Record<string, string | undefined>,
+): Record<string, string | undefined> {
+  return overrides.NODE_ENV === 'production' && !('LLM_PROVIDER' in overrides)
+    ? { ...VERTEX_TEST_ENV, ...overrides }
+    : overrides;
+}
+
 /** The validated test environment, with `overrides` (raw strings, as the process would hold). */
 export function testEnv(overrides: Record<string, string | undefined> = {}): Env {
-  return validateEnv({ ...TEST_ENV, ...overrides });
+  return validateEnv({ ...TEST_ENV, ...withProductionProvider(overrides) });
 }
 
 /**
