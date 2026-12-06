@@ -31,10 +31,17 @@ function CardSkeleton() {
  * DS-19, frame "Carregando": placeholders in the shape of the cards. The region is announced once
  * ("Carregando imóveis") and the cards themselves are hidden from assistive technology.
  */
-export default function SearchResultsSkeleton({ count = 6 }: { count?: number }) {
+export default function SearchResultsSkeleton({
+  count = 6,
+  label,
+}: {
+  count?: number;
+  /** The announcement of another page that reuses these cards (SPEC-007: "Carregando favoritos"). */
+  label?: string;
+}) {
   const t = useTranslations('search');
   return (
-    <Box role="status" aria-busy="true" aria-label={t('loading')} sx={resultsGridSx}>
+    <Box role="status" aria-busy="true" aria-label={label ?? t('loading')} sx={resultsGridSx}>
       {Array.from({ length: count }, (_, index) => (
         <CardSkeleton key={index} />
       ))}

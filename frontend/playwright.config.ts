@@ -11,6 +11,11 @@ const TIME_ZONE_SPECS = /brasilia-time\.spec\.ts/;
 // SPEC-003 BR-003-03: an announced window puts a notice on every shell page, so the specs that
 // announce one run alone, after all the others, one viewport at a time.
 const MAINTENANCE_SPECS = /maintenance-journey\.spec\.ts/;
+// SPEC-007: the favourites journey saves favourites on the seeded investor, which puts a count in
+// the sidebar of every page that account opens; so it runs alone, after all the others, one
+// viewport at a time, and removes what it saved.
+const FAVORITES_SPECS = /favorites-journey\.spec\.ts/;
+const ALONE = [MAINTENANCE_SPECS, FAVORITES_SPECS];
 const DESKTOP = { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } };
 const PHONE_360 = {
   ...devices['Desktop Chrome'],
@@ -40,8 +45,8 @@ export default defineConfig({
   },
   projects: [
     // TS-23 / BR-003-12: every page on a desktop viewport and a 360 px phone.
-    { name: 'desktop', testIgnore: [TIME_ZONE_SPECS, MAINTENANCE_SPECS], use: DESKTOP },
-    { name: 'phone-360', testIgnore: [TIME_ZONE_SPECS, MAINTENANCE_SPECS], use: PHONE_360 },
+    { name: 'desktop', testIgnore: [TIME_ZONE_SPECS, ...ALONE], use: DESKTOP },
+    { name: 'phone-360', testIgnore: [TIME_ZONE_SPECS, ...ALONE], use: PHONE_360 },
     // BR-003-23: the property page shows Brasília time whatever the browser's zone.
     {
       name: 'tz-manaus',
@@ -63,6 +68,18 @@ export default defineConfig({
       name: 'maintenance-phone-360',
       testMatch: MAINTENANCE_SPECS,
       dependencies: ['maintenance-desktop'],
+      use: PHONE_360,
+    },
+    {
+      name: 'favorites-desktop',
+      testMatch: FAVORITES_SPECS,
+      dependencies: ['maintenance-phone-360'],
+      use: DESKTOP,
+    },
+    {
+      name: 'favorites-phone-360',
+      testMatch: FAVORITES_SPECS,
+      dependencies: ['favorites-desktop'],
       use: PHONE_360,
     },
   ],
