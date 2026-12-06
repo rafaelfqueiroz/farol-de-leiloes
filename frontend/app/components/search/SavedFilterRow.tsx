@@ -9,7 +9,7 @@ import Card from '@mui/material/Card';
 import Typography from '@mui/material/Typography';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useId } from 'react';
+import { useId, type Ref } from 'react';
 import DateText from '@/app/components/patterns/DateText';
 import type { SavedFilter } from '@/app/contexts/SavedFiltersContext';
 import { searchHrefFromFilterData } from './saved-filter-search';
@@ -19,6 +19,8 @@ export interface SavedFilterRowProps {
   filter: SavedFilter;
   onRename: (filter: SavedFilter) => void;
   onDelete: (filter: SavedFilter) => void;
+  /** The name's heading, for the page to move focus to it when a neighbour row is deleted (DS-21). */
+  headingRef?: Ref<HTMLHeadingElement>;
 }
 
 /**
@@ -28,7 +30,12 @@ export interface SavedFilterRowProps {
  * its visible words stay inside that name (WCAG 2.5.3). The actions are 44 px (DS-16) and wrap under
  * the text on a phone (DS-13).
  */
-export default function SavedFilterRow({ filter, onRename, onDelete }: SavedFilterRowProps) {
+export default function SavedFilterRow({
+  filter,
+  onRename,
+  onDelete,
+  headingRef,
+}: SavedFilterRowProps) {
   const t = useTranslations('savedFilters');
   const { summary, sortLabel } = useSavedFilterSummary();
   const headingId = useId();
@@ -52,7 +59,14 @@ export default function SavedFilterRow({ filter, onRename, onDelete }: SavedFilt
       }}
     >
       <Box sx={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-        <Typography id={headingId} variant="h5" component="h2" sx={{ overflowWrap: 'anywhere' }}>
+        <Typography
+          id={headingId}
+          ref={headingRef}
+          tabIndex={-1}
+          variant="h5"
+          component="h2"
+          sx={{ overflowWrap: 'anywhere' }}
+        >
           {filter.name}
         </Typography>
         <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>

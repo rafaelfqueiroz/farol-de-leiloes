@@ -110,7 +110,7 @@ test.describe('saved filters', () => {
       // the sidebar leads to the page, which lists it
       await openFromSidebar(page);
       await expect(page.getByRole('heading', { level: 1, name: 'Filtros salvos' })).toBeVisible();
-      await expect(page.getByText('1 filtro salvo.')).toBeVisible();
+      await expect(page.getByText('1 de 10 filtros salvos.')).toBeVisible();
       const row = page.getByRole('article', { name: 'natal casas', exact: true });
       await expect(row).toContainText('Estado: RN · Cidade: Natal · Tipo: Casa');
       await expect(row).toContainText(/salvo em \d{2}\/\d{2}\/\d{4}/);
@@ -142,6 +142,21 @@ test.describe('saved filters', () => {
       await expect(page).toHaveURL(/\/search\?state=RN&city=Natal&propertyType=Casa$/);
       await expect(page.getByRole('heading', { level: 1, name: 'Buscar imóveis' })).toBeVisible();
 
+      // the search's picker only applies: a list of the filters with "Gerenciar filtros" at its foot,
+      // and the page says the filter was applied as saved (frames s6, s7)
+      let filters = page.getByRole('complementary', { name: 'Filtros' });
+      if (isPhone()) {
+        await page.getByRole('button', { name: /^Filtros/ }).click();
+        filters = page.getByRole('dialog', { name: 'Filtros' });
+      }
+      await filters.getByRole('button', { name: /Filtros salvos/ }).click();
+      const list = page.getByRole('menu', { name: 'Filtros salvos' });
+      await expect(list.getByRole('menuitem', { name: 'Gerenciar filtros' })).toBeVisible();
+      await page.getByRole('menuitemradio', { name: /Ponta Negra casas/ }).click();
+      if (isPhone()) await page.getByRole('button', { name: /^Ver (\d+ )?imóve/ }).click();
+      await expect(page.getByText('Filtro “Ponta Negra casas” aplicado')).toBeVisible();
+      await check(page);
+
       // deleting asks first, then says it is done
       await openFromSidebar(page);
       await page.getByRole('button', { name: 'Excluir: Natal casas 2' }).click();
@@ -156,6 +171,10 @@ test.describe('saved filters', () => {
       await expect(
         page.getByRole('article', { name: 'Ponta Negra casas', exact: true }),
       ).toBeVisible();
+      // focus did not fall to the page: it is on the row that took its place (DS-21)
+      await expect(
+        page.getByRole('heading', { level: 2, name: 'Ponta Negra casas' }),
+      ).toBeFocused();
       await check(page);
     });
 

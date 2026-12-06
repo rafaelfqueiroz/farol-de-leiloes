@@ -3,7 +3,7 @@
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 
 export interface PageHeaderProps {
   /** Rendered as the page's only <h1> (DS-15). */
@@ -15,6 +15,11 @@ export interface PageHeaderProps {
   breadcrumbs?: ReactNode;
   /** Right of the title from md; below it on phone. */
   actions?: ReactNode;
+  /**
+   * The `h1` itself, for a page that moves focus to its title when what had focus is gone (DS-21):
+   * given, the title is focusable by script (`tabIndex` -1), never by Tab.
+   */
+  titleRef?: Ref<HTMLHeadingElement>;
 }
 
 export default function PageHeader({
@@ -23,6 +28,7 @@ export default function PageHeader({
   titleAdornment,
   breadcrumbs,
   actions,
+  titleRef,
 }: PageHeaderProps) {
   return (
     <Stack spacing={1}>
@@ -37,6 +43,8 @@ export default function PageHeader({
             <Typography
               variant="h1"
               component="h1"
+              ref={titleRef}
+              tabIndex={titleRef ? -1 : undefined}
               sx={{ textWrap: 'balance', overflowWrap: 'anywhere', minWidth: 0 }}
             >
               {title}

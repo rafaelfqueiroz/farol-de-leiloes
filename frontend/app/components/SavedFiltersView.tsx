@@ -8,7 +8,7 @@ import Typography from '@mui/material/Typography';
 import { visuallyHidden } from '@mui/utils';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSavedFilters, type SavedFilter } from '@/app/contexts/SavedFiltersContext';
 import EmptyState from './patterns/EmptyState';
 import ErrorState from './patterns/ErrorState';
@@ -40,6 +40,18 @@ export default function SavedFiltersView() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // DS-21: when a deleted row takes focus with it, the next row's heading (else the previous one's,
+  // else the page's h1) gets it, once the list no longer holds the row
+  const headings = useRef(new Map<string, HTMLHeadingElement>());
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const focusAfterDelete = useRef<string | 'title' | null>(null);
+  // runs after every render: the render that follows a delete is the one without the row
+  useEffect(() => {
+    const wanted = focusAfterDelete.current;
+    if (wanted === null) return;
+    focusAfterDelete.current = null;
+    (wanted === 'title' ? titleRef.current : headings.current.get(wanted))?.focus();
+  });
 
   // SC-02: the (authenticated) layout is the guard; nothing is listed for a signed-out session
   if (!isAuthenticated) return null;
@@ -89,6 +101,9 @@ export default function SavedFiltersView() {
     const done = await deleteFilter(deleting._id);
     setBusy(false);
     if (done) {
+      const at = savedFilters.findIndex((filter) => filter._id === deleting._id);
+      const neighbour = savedFilters[at + 1] ?? savedFilters[at - 1];
+      focusAfterDelete.current = neighbour?._id ?? 'title';
       setToast(t('deleted', { name: deleting.name }));
       setDeleting(null);
     } else {
@@ -121,7 +136,7 @@ export default function SavedFiltersView() {
   if (savedFilters.length === 0) {
     return (
       <>
-        <PageHeader title={t('title')} summary={t('emptySummary')} />
+        <PageHeader title={t('title')} summary={t('emptySummary')} titleRef={titleRef} />
         <EmptyState
           icon={BookmarkBorderOutlined}
           title={t('emptyTitle')}
@@ -141,6 +156,7 @@ export default function SavedFiltersView() {
     <>
       <PageHeader
         title={t('title')}
+        titleRef={titleRef}
         summary={
           limit === null
             ? t('summary', { count: savedFilters.length })
@@ -156,6 +172,10 @@ export default function SavedFiltersView() {
           <li key={filter._id}>
             <SavedFilterRow
               filter={filter}
+              headingRef={(element) => {
+                if (element) headings.current.set(filter._id, element);
+                else headings.current.delete(filter._id);
+              }}
               onRename={setRenaming}
               onDelete={(target) => {
                 setFailure(null);

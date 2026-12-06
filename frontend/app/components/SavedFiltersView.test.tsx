@@ -128,6 +128,79 @@ describe('SavedFiltersView', () => {
     expect(await screen.findByText('Filtro “natal casas” excluído.')).toBeVisible();
   });
 
+  /** The mock deletes like the context does: the list loses the filter before the answer. */
+  const deletesFromList = () =>
+    env.saved.deleteFilter.mockImplementation(async (id: string) => {
+      env.saved.savedFilters = (env.saved.savedFilters as SavedFilter[]).filter(
+        (f) => f._id !== id,
+      );
+      return true;
+    });
+  async function deleteRow(user: ReturnType<typeof userEvent.setup>, name: string) {
+    await user.click(screen.getByRole('button', { name: `Excluir: ${name}` }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Excluir filtro' }));
+  }
+
+  it('after a delete, moves focus to the next row heading (DS-21)', async () => {
+    const user = userEvent.setup();
+    deletesFromList();
+    render(<SavedFiltersView />);
+
+    await deleteRow(user, 'Ponta Negra casas');
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('heading', { level: 2, name: 'Parnamirim até R$ 150 mil' }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it('after deleting the last row, moves focus to the previous row heading', async () => {
+    const user = userEvent.setup();
+    deletesFromList();
+    render(<SavedFiltersView />);
+
+    await deleteRow(user, 'Apartamentos FGTS');
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('heading', { level: 2, name: 'Parnamirim até R$ 150 mil' }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it('after deleting the only filter, moves focus to the page h1', async () => {
+    const user = userEvent.setup();
+    deletesFromList();
+    env.saved.savedFilters = [FOUR[0]];
+    render(<SavedFiltersView />);
+
+    await deleteRow(user, 'natal casas');
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Filtros salvos' })).toHaveFocus(),
+    );
+  });
+
+  it('after a rename, focus is back on that row\'s "Renomear" button', async () => {
+    const user = userEvent.setup();
+    env.saved.renameFilter.mockResolvedValue({ ...FOUR[1], name: 'Outro nome' });
+    render(<SavedFiltersView />);
+
+    await user.click(screen.getByRole('button', { name: 'Renomear: Ponta Negra casas' }));
+    const dialog = screen.getByRole('dialog', { name: 'Renomear filtro' });
+    await user.type(within(dialog).getByLabelText('Nome do filtro'), 'x');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar nome' }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Renomear filtro' })).not.toBeInTheDocument(),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Renomear: Ponta Negra casas' })).toHaveFocus(),
+    );
+  });
+
   it('keeps the filter and says so inside the dialog when the delete fails', async () => {
     const user = userEvent.setup();
     env.saved.deleteFilter.mockResolvedValue(false);
