@@ -23,10 +23,9 @@ import { FavoritesService } from '../../src/favorites/favorites.service.js';
 import { FavoriteEntity, FavoriteSchema } from '../../src/favorites/schemas/favorite.schema.js';
 import { RemindersService } from '../../src/reminders/reminders.service.js';
 import {
-  ReminderChannel,
   ReminderEntity,
   ReminderSchema,
-  ReminderStatus,
+  ReminderState,
 } from '../../src/reminders/schemas/reminder.schema.js';
 import {
   NotificationLog,
@@ -186,21 +185,20 @@ describe('SC-10: Mongo operator injection (integration)', () => {
       await expect(auctions.findDocumentByCode('A1')).resolves.toMatchObject({ code: 'A1' });
     });
 
-    it('findDocumentById accepts exact ids and rejects missing, invalid and operator ids', async () => {
+    it('findForReminder finds by property number only: never by a document id, never an operator', async () => {
       const auctionModel = moduleRef.get<Model<AuctionEntity>>(getModelToken(AuctionEntity.name));
       const id = new Types.ObjectId('64b7f0000000000000000d01');
       await auctionModel.collection.insertOne(auction('id-lookup', { _id: id, available: false }));
 
-      // AR-09: the service owns the legacy reminder lookup, including unavailable auctions.
-      await expect(auctions.findDocumentById(id.toString())).resolves.toMatchObject({
-        code: 'id-lookup',
-        available: false,
+      // AR-09: the service owns the reminder lookup, including unavailable auctions. SPEC-007
+      // AR-28 contract: the previous release's lookup by document id is gone.
+      await expect(auctions.findForReminder('id-lookup')).resolves.toMatchObject({
+        id,
+        auction: { code: 'id-lookup', available: false },
       });
-      await expect(auctions.findDocumentById('64b7f0000000000000000d02')).resolves.toBeNull();
-      await expect(auctions.findDocumentById('not-an-id')).resolves.toBeNull();
-      await expect(auctions.findDocumentById('abcdefghijkl')).resolves.toBeNull();
-      await expect(auctions.findDocumentById(NE_NULL)).resolves.toBeNull();
-      await expect(auctions.findDocumentById(GT_EMPTY)).resolves.toBeNull();
+      await expect(auctions.findForReminder(id.toString())).resolves.toBeNull();
+      await expect(auctions.findForReminder(NE_NULL)).resolves.toBeNull();
+      await expect(auctions.findForReminder(GT_EMPTY)).resolves.toBeNull();
     });
 
     it('query refuses an operator object in any filter, leaking no auction', async () => {
@@ -314,7 +312,7 @@ describe('SC-10: Mongo operator injection (integration)', () => {
   describe('RemindersService', () => {
     const REMINDER_ID = new Types.ObjectId('64b7f0000000000000000c01');
 
-    it('creates by code or document id and reschedules through AuctionsService (AR-09)', async () => {
+    it('creates by property number and changes the lead time through AuctionsService (AR-09)', async () => {
       const userId = new Types.ObjectId('64b7f0000000000000000e01');
       const auctionId = new Types.ObjectId('64b7f0000000000000000e02');
       const userModel = moduleRef.get<Model<UserEntity>>(getModelToken(UserEntity.name));
@@ -330,7 +328,7 @@ describe('SC-10: Mongo operator injection (integration)', () => {
       await auctionModel.collection.insertOne(
         auction('reminder-lookup', {
           _id: auctionId,
-          // a round the reminder is for (SPEC-007 BR-007-13); the legacy shape maps a time to it
+          // a round the reminder is for (SPEC-007 BR-007-13)
           rounds: [
             { label: '1º Leilão', minimumPrice: null, date: new Date('2026-01-20T13:00:00.000Z') },
           ],
@@ -338,28 +336,20 @@ describe('SC-10: Mongo operator injection (integration)', () => {
         }),
       );
       const ctxReminder = await anAccessContext(userId.toHexString());
-      const dto = {
-        auctionId: 'reminder-lookup',
-        channel: ReminderChannel.EMAIL,
-        scheduledAt: '2026-01-16T12:00:00.000Z',
-      };
+      const dto = { auctionCode: 'reminder-lookup', roundLabel: '1º Leilão', leadMinutes: 1440 };
 
-      const byCode = await reminders.create(ctxReminder, dto);
-      const byId = await reminders.create(ctxReminder, {
-        ...dto,
-        auctionId: auctionId.toString(),
-        scheduledAt: '2026-01-18T12:00:00.000Z', // not identical to the first (BR-007-16)
-      });
-      expect(byCode.auction).toMatchObject({ _id: auctionId, code: 'reminder-lookup' });
-      expect(byId.auction).toMatchObject({ _id: auctionId, code: 'reminder-lookup' });
+      const created = await reminders.create(ctxReminder, dto);
+      expect(created.auction).toMatchObject({ _id: auctionId, code: 'reminder-lookup' });
 
-      const updated = await reminders.update(ctxReminder, byId._id.toString(), {
-        scheduledAt: '2026-01-17T12:00:00.000Z',
+      // 20/01 13:00Z minus 60 minutes.
+      const updated = await reminders.update(ctxReminder, created._id.toString(), {
+        leadMinutes: 60,
       });
-      expect(updated.scheduledAt).toEqual(new Date('2026-01-17T12:00:00.000Z'));
-      for (const invalid of ['not-an-id', NE_NULL]) {
+      expect(updated.sendAt).toEqual(new Date('2026-01-20T12:00:00.000Z'));
+      // a document id is not a property number any more (AR-28 contract), nor is an operator
+      for (const invalid of ['not-an-id', auctionId.toString(), NE_NULL]) {
         await expect(
-          reminders.create(ctxReminder, { ...dto, auctionId: invalid }),
+          reminders.create(ctxReminder, { ...dto, auctionCode: invalid }),
         ).rejects.toMatchObject({ code: 'AUCTION_NOT_FOUND' });
       }
     });
@@ -373,16 +363,14 @@ describe('SC-10: Mongo operator injection (integration)', () => {
           _id: REMINDER_ID,
           userId: USER_A,
           auction: new Types.ObjectId(),
-          channel: ReminderChannel.EMAIL,
-          scheduledAt: new Date('2000-01-01T00:00:00.000Z'),
-          status: ReminderStatus.PENDING,
+          sendAt: new Date('2000-01-01T00:00:00.000Z'),
+          state: ReminderState.SCHEDULED,
         },
         {
           userId: USER_A,
           auction: new Types.ObjectId(),
-          channel: ReminderChannel.EMAIL,
-          scheduledAt: FAR_FUTURE,
-          status: ReminderStatus.PENDING,
+          sendAt: FAR_FUTURE,
+          state: ReminderState.SCHEDULED,
         },
       ]);
 

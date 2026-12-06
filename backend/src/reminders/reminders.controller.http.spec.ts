@@ -7,7 +7,7 @@ import request from 'supertest';
 import { Types } from 'mongoose';
 import { RemindersController } from './reminders.controller.js';
 import { RemindersService } from './reminders.service.js';
-import { ReminderChannel, ReminderState, ReminderStatus } from './schemas/reminder.schema.js';
+import { ReminderState } from './schemas/reminder.schema.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { createHttpApp, TEST_USER } from '../../test/support/http-app.js';
 
@@ -17,10 +17,7 @@ const AS_TEST_USER = expect.objectContaining({ accountId: TEST_USER.userId });
 
 const REMINDER = {
   _id: new Types.ObjectId('64b7f00000000000000000bb'),
-  channel: ReminderChannel.SMS,
-  scheduledAt: new Date('2026-02-01T09:00:00.000Z'),
   description: 'Bid before noon',
-  status: ReminderStatus.PENDING,
   auctionCode: 'A1',
   roundLabel: '2º Leilão',
   dateAt: new Date('2026-02-02T09:00:00.000Z'),
@@ -42,10 +39,7 @@ const EXPECTED = {
   state: 'SCHEDULED',
   cancelReason: null,
   sentAt: null,
-  channel: 'SMS',
-  scheduledAt: '2026-02-01T09:00:00.000Z',
   description: 'Bid before noon',
-  status: 'PENDING',
   createdAt: '2026-01-15T12:00:00.000Z',
   auction: { _id: '', code: '', title: null, city: null, state: null, detailsUrl: null },
 };
@@ -84,14 +78,16 @@ describe('RemindersController over HTTP', () => {
     expect(reminders.findOne).toHaveBeenCalledWith(AS_TEST_USER, 'abc');
   });
 
-  // AR-28: a row the previous release wrote has no sendAt, state or round; the response reads it
-  // from its legacy fields.
-  it('GET /api/reminders/:id reads a legacy row (no state, no sendAt) from its status and scheduledAt', async () => {
+  // AR-28 contract: the response carries the new fields only; a fixed-time reminder (no round, a
+  // row 0017 could not resolve) answers its own send time and state, and the code of its auction.
+  it('GET /api/reminders/:id answers a fixed-time reminder with no legacy field', async () => {
     reminders.findOne.mockResolvedValue({
       _id: REMINDER._id,
-      channel: ReminderChannel.EMAIL,
-      scheduledAt: REMINDER.scheduledAt,
-      status: ReminderStatus.SENT,
+      roundLabel: null,
+      dateAt: null,
+      leadMinutes: null,
+      sendAt: REMINDER.sendAt,
+      state: ReminderState.SENT,
       createdAt: REMINDER.createdAt,
       auction: { _id: new Types.ObjectId('64b7f00000000000000000cc'), code: 'A9', address: {} },
     });
@@ -105,8 +101,10 @@ describe('RemindersController over HTTP', () => {
       leadMinutes: null,
       sendAt: '2026-02-01T09:00:00.000Z',
       state: 'SENT',
-      status: 'SENT',
     });
+    for (const legacy of ['channel', 'scheduledAt', 'status']) {
+      expect(res.body).not.toHaveProperty(legacy);
+    }
   });
 
   it('GET /api/reminders/:id answers 404 REMINDER_NOT_FOUND for a reminder that is not theirs', async () => {
@@ -119,9 +117,9 @@ describe('RemindersController over HTTP', () => {
 
   it('POST /api/reminders creates a reminder for the signed-in user (201)', async () => {
     const body = {
-      auctionId: 'A1',
-      channel: 'SMS',
-      scheduledAt: '2026-02-01T09:00:00.000Z',
+      auctionCode: 'A1',
+      roundLabel: '2º Leilão',
+      leadMinutes: 1440,
       description: 'Bid before noon',
     };
 
@@ -131,12 +129,34 @@ describe('RemindersController over HTTP', () => {
     expect(reminders.create).toHaveBeenCalledWith(AS_TEST_USER, body);
   });
 
-  it('POST /api/reminders accepts the new shape (no channel, no scheduledAt)', async () => {
+  it('POST /api/reminders takes a lead time of zero (at the date itself)', async () => {
     const body = { auctionCode: 'A1', roundLabel: '2º Leilão', leadMinutes: 0 };
 
     await request(app.getHttpServer()).post('/api/reminders').send(body).expect(201);
 
     expect(reminders.create).toHaveBeenCalledWith(AS_TEST_USER, body);
+  });
+
+  // AR-28 contract: the previous shape is gone; a client still sending it gets a 400, never a
+  // reminder made from half a request (forbidNonWhitelisted).
+  it.each([
+    [
+      'the legacy shape',
+      { auctionId: 'A1', channel: 'EMAIL', scheduledAt: '2026-02-01T09:00:00.000Z' },
+    ],
+    ['a legacy auctionId beside the new shape', { auctionId: 'A1' }],
+    ['a channel', { channel: 'EMAIL' }],
+    ['a scheduledAt', { scheduledAt: '2026-02-01T09:00:00.000Z' }],
+  ])('POST /api/reminders refuses %s with 400 VALIDATION_FAILED', async (name, extra) => {
+    const body =
+      name === 'the legacy shape'
+        ? extra
+        : { auctionCode: 'A1', roundLabel: '2º Leilão', leadMinutes: 60, ...extra };
+
+    const res = await request(app.getHttpServer()).post('/api/reminders').send(body).expect(400);
+
+    expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(reminders.create).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -166,20 +186,6 @@ describe('RemindersController over HTTP', () => {
     expect(reminders.create).not.toHaveBeenCalled();
   });
 
-  it('SC-10: a legacy auctionId over 40 characters is a 400 VALIDATION_FAILED naming it', async () => {
-    const res = await request(app.getHttpServer())
-      .post('/api/reminders')
-      .send({
-        auctionId: 'x'.repeat(10_000),
-        channel: 'EMAIL',
-        scheduledAt: '2026-02-01T09:00:00.000Z',
-      })
-      .expect(400);
-
-    expect(JSON.stringify(res.body)).toContain('auctionId');
-    expect(reminders.create).not.toHaveBeenCalled();
-  });
-
   it('SC-10: a code of exactly 40 characters is accepted', async () => {
     reminders.create.mockResolvedValue({ _id: 'abc' });
     await request(app.getHttpServer())
@@ -199,17 +205,12 @@ describe('RemindersController over HTTP', () => {
     expect(res.body).toEqual({ code: 'REMINDER_DUPLICATE', context: {} });
   });
 
-  it.each([
-    ['an unknown channel', { channel: 'PIGEON' }],
-    ['a scheduledAt that is not a date', { scheduledAt: 'tomorrow' }],
-    ['a legacy request without scheduledAt', { scheduledAt: undefined }],
-    ['a description over 500 characters', { description: 'x'.repeat(501) }],
-  ])('POST /api/reminders refuses %s with 400', async (_name, override) => {
+  it('POST /api/reminders refuses a description over 500 characters with 400', async () => {
     const body = {
-      auctionId: 'A1',
-      channel: 'EMAIL',
-      scheduledAt: '2026-02-01T09:00:00.000Z',
-      ...override,
+      auctionCode: 'A1',
+      roundLabel: '2º Leilão',
+      leadMinutes: 60,
+      description: 'x'.repeat(501),
     };
 
     await request(app.getHttpServer()).post('/api/reminders').send(body).expect(400);
@@ -248,12 +249,17 @@ describe('RemindersController over HTTP', () => {
     },
   );
 
-  it('PATCH /api/reminders/:id refuses a body with an invalid channel', async () => {
-    await request(app.getHttpServer())
+  // AR-28 contract: the legacy time and channel are no longer part of a change.
+  it.each([
+    ['a channel', { channel: 'EMAIL' }],
+    ['a scheduledAt', { scheduledAt: '2026-02-01T09:00:00.000Z' }],
+  ])('PATCH /api/reminders/:id refuses %s with 400 VALIDATION_FAILED', async (_name, body) => {
+    const res = await request(app.getHttpServer())
       .patch('/api/reminders/abc')
-      .send({ channel: 'PIGEON' })
+      .send(body)
       .expect(400);
 
+    expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED' });
     expect(reminders.update).not.toHaveBeenCalled();
   });
 

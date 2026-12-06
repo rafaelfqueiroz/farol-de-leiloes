@@ -8,7 +8,7 @@ import { RemindersService } from './reminders.service.js';
 import type { CreateReminderDto } from './dto/create-reminder.dto.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { anAccessContext } from '../../test/fakes/fake-access-sources.js';
-import { ReminderChannel, ReminderState, ReminderStatus } from './schemas/reminder.schema.js';
+import { ReminderState } from './schemas/reminder.schema.js';
 
 type Deps = ConstructorParameters<typeof RemindersService>;
 
@@ -60,8 +60,8 @@ const newShape = (overrides: Partial<CreateReminderDto> = {}) =>
     ...overrides,
   }) as CreateReminderDto;
 
-describe('RemindersService.create (new shape)', () => {
-  it('BR-007-14: stores the round, the lead time and the send time, with the legacy fields in sync (AR-28)', async () => {
+describe('RemindersService.create', () => {
+  it('BR-007-14: stores the round, the lead time and the send time, and no legacy field (AR-28 contract)', async () => {
     const { service, reminders, auctions, populated } = build();
 
     await expect(service.create(ctx, newShape({ description: 'visitar' }))).resolves.toBe(
@@ -83,9 +83,6 @@ describe('RemindersService.create (new shape)', () => {
       sentAt: null,
       attempts: 0,
       description: 'visitar',
-      channel: ReminderChannel.EMAIL,
-      scheduledAt: sendAt,
-      status: ReminderStatus.PENDING,
     });
     expect(auctions.findForReminder).toHaveBeenCalledWith('A1');
   });
@@ -123,63 +120,6 @@ describe('RemindersService.create (new shape)', () => {
     reminders.create.mockRejectedValue(new Error('connection lost'));
 
     await expect(service.create(ctx, newShape())).rejects.toThrow('connection lost');
-  });
-});
-
-// AR-28: the deployed UI sends the property number as `auctionId`, a time and a channel.
-describe('RemindersService.create (legacy shape)', () => {
-  const legacy = (overrides: Record<string, unknown> = {}) =>
-    ({
-      auctionId: 'A1',
-      channel: ReminderChannel.SMS,
-      scheduledAt: '2026-01-19T13:00:00.000Z',
-      ...overrides,
-    }) as unknown as CreateReminderDto;
-
-  it('maps the time to the earliest round at or after it and ignores the channel (DL-007-05)', async () => {
-    const { service, reminders, auctions } = build();
-
-    await service.create(ctx, legacy());
-
-    // 19/01 13:00Z is 1 day before the 2º Leilão (the 1º, 18/01, is before it).
-    expect(reminders.create).toHaveBeenCalledWith(
-      ctx,
-      expect.objectContaining({
-        roundLabel: '2º Leilão',
-        leadMinutes: 1440,
-        sendAt: new Date('2026-01-19T13:00:00.000Z'),
-        scheduledAt: new Date('2026-01-19T13:00:00.000Z'),
-        channel: ReminderChannel.EMAIL,
-      }),
-    );
-    expect(auctions.findForReminder).toHaveBeenCalledWith('A1');
-  });
-
-  it('reads a time without an offset as Brasília time, not the server zone (AR-23)', async () => {
-    const { service, reminders } = build();
-
-    // 19/01 10:00 in Brasília = 13:00Z.
-    await service.create(ctx, legacy({ scheduledAt: '2026-01-19T10:00:00' }));
-
-    expect(reminders.create).toHaveBeenCalledWith(
-      ctx,
-      expect.objectContaining({ sendAt: new Date('2026-01-19T13:00:00.000Z') }),
-    );
-  });
-
-  it('keeps the old refusals: a time at or before now, after every round, a property with no dated round', async () => {
-    const past = build();
-    await expect(
-      past.service.create(ctx, legacy({ scheduledAt: '2026-01-15T12:00:00.000Z' })),
-    ).rejects.toEqual(new DomainError('REMINDER_DATE_IN_PAST'));
-    const after = build();
-    await expect(
-      after.service.create(ctx, legacy({ scheduledAt: '2026-01-20T13:00:01.000Z' })),
-    ).rejects.toEqual(new DomainError('REMINDER_AFTER_AUCTION_START'));
-    const undated = build(aProperty({ rounds: [] }));
-    await expect(undated.service.create(ctx, legacy())).rejects.toEqual(
-      new DomainError('AUCTION_START_DATE_MISSING'),
-    );
   });
 });
 

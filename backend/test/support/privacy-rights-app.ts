@@ -231,11 +231,14 @@ export async function seedAccount(
   await as
     .post('/api/reminders')
     .send({
-      auctionId: AUCTION_CODE,
-      channel: 'EMAIL',
-      scheduledAt: new Date(
-        app.harness.clock.now().getTime() + REMINDER_DUE_AFTER_MS,
-      ).toISOString(),
+      auctionCode: AUCTION_CODE,
+      roundLabel: '1º Leilão',
+      // SPEC-007 BR-007-14: the lead time that sends it one day after now (whole minutes, so at
+      // most a minute later)
+      leadMinutes: Math.floor(
+        (Date.parse(AUCTION_START) - app.harness.clock.now().getTime() - REMINDER_DUE_AFTER_MS) /
+          60_000,
+      ),
       description: `${label}-lembrete`,
     })
     .expect(201);

@@ -117,7 +117,7 @@ describe('AuctionsService code lookups (SC-10)', () => {
   });
 });
 
-describe('AuctionsService document id lookups (AR-09, SC-10)', () => {
+describe('AuctionsService.findForReminder (AR-09, SC-10)', () => {
   function build() {
     const exec = vi.fn().mockResolvedValue(null);
     const repo = { findOne: vi.fn().mockReturnValue({ exec }) };
@@ -130,38 +130,31 @@ describe('AuctionsService document id lookups (AR-09, SC-10)', () => {
     return { service, repo, exec };
   }
 
-  it('compares the document id by equality, including unavailable auctions', async () => {
+  // SPEC-007 AR-28 contract: a reminder names its property by number only; the previous
+  // release's document ids are no longer looked up.
+  it('findForReminder looks the property up by its number, never by a document id', async () => {
     const { service, repo, exec } = build();
-    const doc = { code: 'A1', available: false };
-    exec.mockResolvedValue(doc);
 
-    await expect(service.findDocumentById('64b000000000000000000001')).resolves.toBe(doc);
-    expect(repo.findOne).toHaveBeenCalledWith({ _id: { $eq: '64b000000000000000000001' } });
+    await expect(service.findForReminder('64b000000000000000000001')).resolves.toBeNull();
+
+    expect(repo.findOne).toHaveBeenCalledTimes(1);
+    expect(repo.findOne).toHaveBeenCalledWith({ code: { $eq: '64b000000000000000000001' } });
+    expect(exec).toHaveBeenCalledTimes(1);
   });
 
-  it('finds nothing and never queries for an operator object', async () => {
+  it('findForReminder finds nothing, and never queries, for an operator object (SC-10)', async () => {
     const { service, repo } = build();
 
-    await expect(service.findDocumentById({ $ne: null } as unknown as string)).resolves.toBeNull();
+    await expect(service.findForReminder({ $ne: null } as unknown as string)).resolves.toBeNull();
     expect(repo.findOne).not.toHaveBeenCalled();
   });
 
-  it.each(['not-an-id', '', 'abcdefghijkl', '64b00000000000000000000g'])(
-    'finds nothing and never queries for malformed id %j',
-    async (id) => {
-      const { service, repo } = build();
-
-      await expect(service.findDocumentById(id)).resolves.toBeNull();
-      expect(repo.findOne).not.toHaveBeenCalled();
-    },
-  );
-
-  it('propagates database failures for a valid id', async () => {
+  it('findForReminder propagates database failures', async () => {
     const { service, exec } = build();
     const databaseError = new Error('database unavailable');
     exec.mockRejectedValue(databaseError);
 
-    await expect(service.findDocumentById('64b000000000000000000001')).rejects.toBe(databaseError);
+    await expect(service.findForReminder('A1')).rejects.toBe(databaseError);
   });
 });
 

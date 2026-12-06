@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { ConfigService } from '@nestjs/config';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Cache } from 'cache-manager';
-import { isObjectIdOrHexString, Model, type Types } from 'mongoose';
+import { Model, type Types } from 'mongoose';
 import { AuctionEntity, AuctionDocument } from './schemas/auction.schema.js';
 import { Auction, AuctionRecord } from './interfaces/auction.interface.js';
 import { toAuction } from './auction.mapper.js';
@@ -158,23 +158,14 @@ export class AuctionsService {
     return this.auctionRepository.findOne({ code: { $eq: code } }).exec();
   }
 
-  /** AR-09: reminders resolve legacy document ids through the auctions service boundary. */
-  async findDocumentById(id: string): Promise<AuctionDocument | null> {
-    // SC-10: reject operator objects and malformed ids before querying; database faults propagate.
-    if (typeof id !== 'string' || !isObjectIdOrHexString(id)) return null;
-    return this.auctionRepository.findOne({ _id: { $eq: id } }).exec();
-  }
-
   /**
-   * AR-09: what a reminder needs of a property: its id (the legacy reference) and the property as it
-   * is at the read's "now" (rounds, available, active). `codeOrId` is the property number, or, for
-   * the deployed UI's older requests, the document id. Null when there is none.
+   * AR-09: what a reminder needs of a property: its id (the reference a reminder populates) and the
+   * property as it is at the read's "now" (rounds, available, active). By property number only: the
+   * previous release's requests by document id are gone (SPEC-007 AR-28 contract). Null when there
+   * is none.
    */
-  async findForReminder(
-    codeOrId: string,
-  ): Promise<{ id: Types.ObjectId; auction: Auction } | null> {
-    const doc =
-      (await this.findDocumentByCode(codeOrId)) ?? (await this.findDocumentById(codeOrId));
+  async findForReminder(code: string): Promise<{ id: Types.ObjectId; auction: Auction } | null> {
+    const doc = await this.findDocumentByCode(code);
     return doc ? { id: doc._id, auction: toAuction(doc, this.clock.now()) } : null; // AR-24
   }
 
