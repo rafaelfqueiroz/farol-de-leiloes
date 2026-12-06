@@ -46,11 +46,17 @@ export class SavedFiltersController {
 
   @Get()
   @ApiOperation({ summary: 'The signed-in user saved filters, newest first (paginated, AR-35)' })
-  @ApiPaginatedResponse(SavedFilterResponseDto)
+  @ApiPaginatedResponse(SavedFilterResponseDto, {
+    limit: {
+      type: 'integer',
+      minimum: 1,
+      description: 'The most saved filters one account may keep (SAVED_FILTERS_MAX_PER_USER)',
+    },
+  })
   async findAll(
     @Access() access: AccessContext,
     @Query() query: PaginationQueryDto,
-  ): Promise<Paginated<SavedFilterResponseDto>> {
+  ): Promise<Paginated<SavedFilterResponseDto> & { limit: number }> {
     const page = await this.savedFiltersService.findPage(access, query);
     return mapPage(page, (filter) => new SavedFilterResponseDto(filter));
   }

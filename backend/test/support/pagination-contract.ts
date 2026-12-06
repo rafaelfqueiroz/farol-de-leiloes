@@ -18,6 +18,8 @@ export interface PaginatedEndpoint {
   item: unknown;
   /** That item as the response body shows it, mapped to its DTO and serialised. */
   expectedItem: unknown;
+  /** Fields the service adds beside the envelope (SPEC-007: a saved-filters `limit`). */
+  extra?: Record<string, unknown>;
 }
 
 export function itAnswersPages(endpoint: PaginatedEndpoint): void {
@@ -25,9 +27,10 @@ export function itAnswersPages(endpoint: PaginatedEndpoint): void {
   const http = () => request(endpoint.app().getHttpServer());
 
   function servePage(total: number): void {
-    method.mockImplementation(async (...args: unknown[]) =>
-      paginated([endpoint.item], total, args[pageArg] as PageRequest),
-    );
+    method.mockImplementation(async (...args: unknown[]) => ({
+      ...paginated([endpoint.item], total, args[pageArg] as PageRequest),
+      ...endpoint.extra,
+    }));
   }
 
   it('AR-35: defaults to page 1 of 20 and answers { items, total, page, pageSize }', async () => {
@@ -40,6 +43,7 @@ export function itAnswersPages(endpoint: PaginatedEndpoint): void {
       total: 1,
       page: 1,
       pageSize: 20,
+      ...endpoint.extra,
     });
     expect(method).toHaveBeenCalledTimes(1);
     expect(method.mock.calls[0]?.[pageArg]).toEqual({ page: 1, pageSize: 20 });

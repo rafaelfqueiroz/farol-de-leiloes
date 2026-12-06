@@ -206,3 +206,31 @@ describe('SavedFiltersService.rename (BR-007-11)', () => {
     );
   });
 });
+
+describe('SavedFiltersService.findPage reports the limit (SPEC-007 BR-007-11, AR-43)', () => {
+  function build(overrides: Record<string, string | undefined> = {}) {
+    const repository = {
+      count: vi.fn().mockResolvedValue(0),
+      findPage: vi.fn().mockResolvedValue([]),
+    };
+    return new SavedFiltersService(
+      repository as unknown as ServiceDeps[0],
+      testBusinessConfig(overrides),
+    );
+  }
+
+  it('answers the page with the per-account limit, 10 by default', async () => {
+    const page = await build().findPage(ctx, { page: 1, pageSize: 20 });
+
+    expect(page).toEqual({ items: [], total: 0, page: 1, pageSize: 20, limit: 10 });
+  });
+
+  it('follows SAVED_FILTERS_MAX_PER_USER with no code change', async () => {
+    const page = await build({ SAVED_FILTERS_MAX_PER_USER: '3' }).findPage(ctx, {
+      page: 1,
+      pageSize: 20,
+    });
+
+    expect(page.limit).toBe(3);
+  });
+});

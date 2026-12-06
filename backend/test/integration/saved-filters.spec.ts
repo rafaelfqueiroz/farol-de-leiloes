@@ -287,6 +287,23 @@ describe('saved filters (integration)', () => {
     });
   });
 
+  describe('the limit in the list (SPEC-007 BR-007-11, AR-43)', () => {
+    it('GET answers the configured limit next to the page, empty or full', async () => {
+      const empty = await request(app.getHttpServer()).get('/api/saved-filters').expect(200);
+      expect(empty.body).toMatchObject({ total: 0, limit: LIMIT });
+
+      for (let n = 0; n < LIMIT; n++) {
+        await request(app.getHttpServer())
+          .post('/api/saved-filters')
+          .send({ name: `Limite ${n}`, filters: {} })
+          .expect(201);
+      }
+      const full = await request(app.getHttpServer()).get('/api/saved-filters').expect(200);
+      expect(full.body).toMatchObject({ total: LIMIT, limit: LIMIT });
+      await model.deleteMany({ userId: new Types.ObjectId(TEST_USER.userId) });
+    });
+  });
+
   describe('#176: a filter saved with no criteria', () => {
     it('POST with filters {} is 201 and answers filters {}, and lists back the same', async () => {
       const name = `Vazio ${new Types.ObjectId().toHexString()}`;

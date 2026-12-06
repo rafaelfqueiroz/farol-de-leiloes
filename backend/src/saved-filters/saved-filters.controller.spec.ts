@@ -49,6 +49,22 @@ describe('SavedFiltersController over HTTP', () => {
         filters: { state: 'RN', city: ['Natal'], maxPrice: '300000.00' },
         createdAt: '2026-01-15T12:00:00.000Z',
       },
+      // SPEC-007: the limit rides next to the page fields
+      extra: { limit: 10 },
+    });
+
+    it('SPEC-007: answers the per-account limit next to the page fields', async () => {
+      savedFilters.findPage.mockResolvedValue({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 20,
+        limit: 10,
+      });
+
+      const response = await request(app.getHttpServer()).get('/api/saved-filters').expect(200);
+
+      expect(response.body).toEqual({ items: [], total: 0, page: 1, pageSize: 20, limit: 10 });
     });
   });
 
