@@ -826,9 +826,20 @@ describe('SavedFiltersProvider mutations', () => {
     expect(result.current.savedFilters).toEqual([]);
   });
 
+  it('deleteFilter treats a filter the API no longer has as deleted, and drops it (AR-39)', async () => {
+    const { result } = await mounted([filter('f1', 'Natal'), filter('f2', 'Recife')]);
+    route = () => ({ status: 404, body: { code: 'SAVED_FILTER_NOT_FOUND', context: {} } });
+
+    const outcome = await act(() => result.current.deleteFilter('f1'));
+
+    expect(outcome).toBe(true);
+    expect(result.current.savedFilters.map((f) => f._id)).toEqual(['f2']);
+    expect(env.report).not.toHaveBeenCalled();
+  });
+
   it('deleteFilter keeps the filter, and reports, when the API refuses', async () => {
     const { result } = await mounted([filter('f1', 'Natal')]);
-    route = () => ({ status: 404, body: { code: 'SAVED_FILTER_NOT_FOUND', context: {} } });
+    route = () => ({ status: 500, body: { code: 'INTERNAL_ERROR', context: {} } });
 
     const outcome = await act(() => result.current.deleteFilter('f1'));
 

@@ -196,12 +196,20 @@ export function SavedFiltersProvider({ children }: { children: ReactNode }) {
         if (generation !== accountGeneration.current) return true; // #42: another account now
         setSavedFilters((prev) => prev.filter((f) => f._id !== id));
         return true;
-      } else {
-        reportClientError(new Error(`Deleting a filter failed with HTTP ${response.status}`), {
-          where: 'SavedFiltersContext.deleteFilter',
-        });
-        return false;
       }
+      // AR-39: a filter the API no longer has (deleted elsewhere) is what the person wanted gone
+      if (
+        response.status === 404 &&
+        (await readApiError(response)).code === 'SAVED_FILTER_NOT_FOUND'
+      ) {
+        if (generation !== accountGeneration.current) return true;
+        setSavedFilters((prev) => prev.filter((f) => f._id !== id));
+        return true;
+      }
+      reportClientError(new Error(`Deleting a filter failed with HTTP ${response.status}`), {
+        where: 'SavedFiltersContext.deleteFilter',
+      });
+      return false;
     } catch (error) {
       reportClientError(error, { where: 'SavedFiltersContext.deleteFilter' });
       return false;
