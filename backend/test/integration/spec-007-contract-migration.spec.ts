@@ -117,6 +117,13 @@ describe('0019-spec-007-contract (integration)', () => {
       previous('8', { auction: GONE }),
       // a status nobody knows: left as it is, legacy fields kept
       previous('9', { status: 'WEIRD' }),
+      // the running release's own send in flight while the migration runs (AR-15, AR-28)
+      expanded('a', {
+        auctionCode: 'A6',
+        state: 'SENDING',
+        claimToken: 't',
+        leaseUntil: at('2099-12-31T00:00:00.000Z'),
+      }),
     ]);
     await db.collection('savedfilters').insertMany([
       // the previous release's: no nameKey, no slot
@@ -191,12 +198,12 @@ describe('0019-spec-007-contract (integration)', () => {
     expect(row).toMatchObject({ status: 'WEIRD', scheduledAt: SEND_AT, channel: 'SMS' });
   });
 
-  it('every row with a state has a send time and no legacy field', async () => {
+  it('every row with a state has a send time and no legacy field, but a live claim', async () => {
     const reminders = db.collection('reminders');
-    expect(await reminders.countDocuments({ state: { $exists: true } })).toBe(8);
+    expect(await reminders.countDocuments({ state: { $exists: true } })).toBe(9);
     expect(
       await reminders.countDocuments({
-        state: { $exists: true },
+        state: { $exists: true, $ne: 'SENDING' },
         $or: [
           { sendAt: { $not: { $type: 'date' } } },
           ...LEGACY.map((f) => ({ [f]: { $exists: true } })),
@@ -259,5 +266,21 @@ describe('0019-spec-007-contract (integration)', () => {
     await spec007Contract.up(db);
 
     expect(await snapshot()).toBe(before);
+  });
+
+  // Last: the previous release's settle writes its legacy fields back (as it would), which a
+  // re-run of the migration would then contract; the idempotency check above runs before it.
+  it('AR-15, AR-28: a send in flight keeps its legacy fields, so the previous release settles it SENT (never re-claimed, never sent twice)', async () => {
+    const reminders = db.collection('reminders');
+    expect(await byId('a')).toMatchObject({ state: 'SENDING', status: 'PENDING', claimToken: 't' });
+
+    // exactly the previous release's settle (settleClaimAcrossAccounts of the expand)
+    const settled = await reminders.updateOne(
+      { _id: id('a'), state: 'SENDING', status: 'PENDING', claimToken: { $eq: 't' } },
+      { $set: { state: 'SENT', status: 'SENT', claimToken: null, leaseUntil: null } },
+    );
+
+    expect(settled.modifiedCount).toBe(1);
+    expect(await byId('a')).toMatchObject({ state: 'SENT' });
   });
 });

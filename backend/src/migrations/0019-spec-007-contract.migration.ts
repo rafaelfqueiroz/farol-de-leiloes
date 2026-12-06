@@ -22,6 +22,9 @@
 //   3. `status`, `scheduledAt` and `channel` are unset on every row that has a `state`, AFTER the new
 //      index stands (a row without `status` is outside the old index's filter). A row with no state
 //      and a status the plan does not know is left as it is, legacy fields included, and counted.
+//      So is a SENDING row: it may be the running release's own send in flight, whose settle needs
+//      `status: PENDING` (else it is re-claimed after its lease and mailed twice, AR-15); the new
+//      code ignores the fields it keeps.
 //   4. The legacy `{ scheduledAt: 1, status: 1 }` index (the previous release's due query) and the
 //      `{ scheduledAt: 1 }` one (the field's own) are dropped.
 //
@@ -227,7 +230,9 @@ export function unchangedSince(row: ReminderRow): Record<string, unknown> {
   const same = (value: unknown) => ({ $eq: value ?? null });
   return {
     _id: row._id,
-    state: row.state === undefined || row.state === null ? { $exists: false } : { $eq: row.state },
+    // AR-29: a missing and a stored null state are both "no state"; `$eq: null` matches either
+    // (`$exists: false` would miss the null the plan was made from).
+    state: { $eq: row.state ?? null },
     status: same(row.status),
     scheduledAt: same(row.scheduledAt),
     sendAt: same(row.sendAt),
@@ -328,10 +333,16 @@ function sanitized(error: unknown): unknown {
   return isDuplicateKey(error) ? new Error('E11000 reconciling a reminder') : error;
 }
 
+/**
+ * Step 3. Every row that has a state (a null one is none), except a live claim: a SENDING row may be
+ * the running previous release's own send, and its settle is conditional on `status: PENDING`;
+ * without it the settle matches nothing, the row stays SENDING and is claimed again after its lease
+ * and mailed twice (AR-15, AR-28). Such a row keeps its legacy fields, which the new code ignores.
+ */
 export async function removeLegacyReminderFields(db: mongo.Db): Promise<number> {
   const result = await db.collection(REMINDERS).updateMany(
     {
-      state: { $exists: true },
+      state: { $exists: true, $nin: [null, 'SENDING'] },
       $or: LEGACY_REMINDER_FIELDS.map((field) => ({ [field]: { $exists: true } })),
     },
     { $unset: Object.fromEntries(LEGACY_REMINDER_FIELDS.map((field) => [field, ''])) },

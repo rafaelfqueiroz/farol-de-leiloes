@@ -265,6 +265,11 @@ describe('planReconcile: a row the previous release wrote after 0017 (no state)'
 });
 
 describe('unchangedSince', () => {
+  it('AR-29: a stored null state is pinned as null, never as missing (which would match nothing)', () => {
+    expect(unchangedSince(scheduled({ state: null })).state).toEqual({ $eq: null });
+    expect(unchangedSince(scheduled({ state: undefined })).state).toEqual({ $eq: null });
+  });
+
   it('pins everything the plan read, a missing field as missing-or-null', () => {
     expect(unchangedSince(scheduled())).toEqual({
       _id: 'r1',
@@ -278,7 +283,7 @@ describe('unchangedSince', () => {
     });
     expect(unchangedSince({ _id: 'r9', status: 'PENDING', scheduledAt: SEND_AT })).toEqual({
       _id: 'r9',
-      state: { $exists: false },
+      state: { $eq: null },
       status: { $eq: 'PENDING' },
       scheduledAt: { $eq: SEND_AT },
       sendAt: { $eq: null },
@@ -452,12 +457,14 @@ describe('reconcileReminders', () => {
 });
 
 describe('removeLegacyReminderFields', () => {
-  it('unsets status, scheduledAt and channel on every row that has a state', async () => {
+  it('unsets status, scheduledAt and channel on every row that has a state, but a live claim (AR-15, AR-28)', async () => {
     const { db, updateMany } = fakeDb({});
     await expect(removeLegacyReminderFields(db)).resolves.toBe(7);
     expect(updateMany).toHaveBeenCalledWith(
       {
-        state: { $exists: true },
+        // a null state is no state (AR-29); a SENDING row may be the running release's own send,
+        // whose settle needs `status: PENDING` to mark it SENT (else it is re-claimed and sent twice)
+        state: { $exists: true, $nin: [null, 'SENDING'] },
         $or: [
           { status: { $exists: true } },
           { scheduledAt: { $exists: true } },
