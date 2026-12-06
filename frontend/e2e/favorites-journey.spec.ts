@@ -50,17 +50,30 @@ async function check(page: Page) {
   await page.waitForFunction(() =>
     document.getAnimations().every((a) => a.playState !== 'running'),
   );
+  const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+  // Issue #262: the sidebar item names itself "Favoritos, 2" by aria-label while its visible text is
+  // "Favoritos" and an aria-hidden count, which axe reports as label-content-name-mismatch as soon
+  // as the count shows (the seeded accounts had none). The item is left out of the main analysis
+  // and checked on its own below with only that rule off. Both go when #262 lands.
+  const FAVORITES_LINK = 'nav[aria-label="Principal"] a[href="/favorites"]';
   const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-    // Found by this journey, outside SPEC-007 (issue #262): the sidebar
-    // item names itself "Favoritos, 2" by aria-label while its visible text is "Favoritos" and an
-    // aria-hidden count, which axe reports as label-content-name-mismatch as soon as the count
-    // shows (the seeded accounts had none). Only that one item is left out of the check.
-    .exclude('nav[aria-label="Principal"] a[href="/favorites"]')
+    .withTags(TAGS)
+    .exclude(FAVORITES_LINK)
     .analyze();
   expect(
     violations.map(({ id, nodes }) => ({ id, at: nodes.map((n) => [n.target, n.html]) })),
   ).toEqual([]);
+  // the phone keeps the item in a drawer that is closed, so it may not be on the page
+  if ((await page.locator(FAVORITES_LINK).count()) > 0) {
+    const link = await new AxeBuilder({ page })
+      .withTags(TAGS)
+      .include(FAVORITES_LINK)
+      .disableRules(['label-content-name-mismatch'])
+      .analyze();
+    expect(
+      link.violations.map(({ id, nodes }) => ({ id, at: nodes.map((n) => [n.target, n.html]) })),
+    ).toEqual([]);
+  }
   const { scrollWidth, innerWidth } = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     innerWidth: window.innerWidth,
