@@ -58,7 +58,10 @@ export class SavedFiltersController {
     @Query() query: PaginationQueryDto,
   ): Promise<Paginated<SavedFilterResponseDto> & { limit: number }> {
     const page = await this.savedFiltersService.findPage(access, query);
-    return mapPage(page, (filter) => new SavedFilterResponseDto(filter));
+    return {
+      ...mapPage(page, (filter) => new SavedFilterResponseDto(filter)),
+      limit: page.limit,
+    };
   }
 
   @Post()
