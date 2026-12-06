@@ -287,6 +287,24 @@ describe('validateEnv', () => {
       expect(message).toContain('VERTEX_SERVICE_ACCOUNT_KEY: required when LLM_PROVIDER is vertex');
     });
 
+    it('boots in production WITHOUT the project and the key: the AI search is not set up yet and fails closed', () => {
+      const env = testEnv({ NODE_ENV: 'production', LLM_PROVIDER: 'vertex' });
+      expect(env.LLM_PROVIDER).toBe('vertex');
+      expect(env.VERTEX_PROJECT_ID).toBeUndefined();
+      expect(env.VERTEX_SERVICE_ACCOUNT_KEY).toBeUndefined();
+    });
+
+    it('still refuses a malformed key in production when one is given, without echoing it', () => {
+      const message = errorOf({
+        ...TEST_ENV,
+        NODE_ENV: 'production',
+        LLM_PROVIDER: 'vertex',
+        VERTEX_SERVICE_ACCOUNT_KEY: 'not-a-key',
+      });
+      expect(message).toContain('VERTEX_SERVICE_ACCOUNT_KEY:');
+      expect(message).not.toContain('not-a-key');
+    });
+
     it('needs neither for another provider', () => {
       const env = testEnv({ LLM_PROVIDER: 'ollama' });
       expect(env.VERTEX_PROJECT_ID).toBeUndefined();

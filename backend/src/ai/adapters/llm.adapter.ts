@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { GoogleGenAI } from '@google/genai';
 import type { Env, LlmProvider } from '../../config/env.js';
@@ -49,12 +49,21 @@ interface AnthropicResponse {
 }
 
 @Injectable()
-export class LlmAdapter {
+export class LlmAdapter implements OnModuleInit {
   private readonly logger = new Logger(LlmAdapter.name);
 
   private vertexClient?: GoogleGenAI;
 
   constructor(private readonly configService: ConfigService<Env, true>) {}
+
+  /**
+   * Production may start before the AI provider is set up (#101). The search then fails closed on
+   * every call; this says so once, at start-up, naming the variable and never a value (SC-16).
+   */
+  onModuleInit(): void {
+    const validation = this.validateConfig(this.getConfig());
+    if (!validation.valid) this.logger.warn(`AI search is not set up: ${validation.error}`);
+  }
 
   // AR-41: provider, models and the selected provider's key are validated at boot; the defaults
   // live in the schema (src/config/env.schema.ts).

@@ -1,6 +1,6 @@
 # Vertex AI setup (Gemini for the AI search)
 
-Production runs Gemini on Google Cloud Vertex AI and refuses to boot with any other provider ([ADR-007](../adr/007-gemini-on-vertex-ai-only-in-production.md), SC-30, #101). **Agents never create the account, the project, the billing or the key; the owner does, once.** Do it **before** the first deploy of the code that adds the provider, or the deploy's preflight stops and the running release stays as it is.
+Production runs Gemini on Google Cloud Vertex AI and refuses to boot with any other provider ([ADR-007](../adr/007-gemini-on-vertex-ai-only-in-production.md), SC-30, #101). **Agents never create the account, the project, the billing or the key; the owner does, once.** It can wait until the AI search is about to go live (natural-language search is off for everyone until SPEC-011 binds a membership source, SC-22): until then the backend boots, warns at start-up that the AI search is not set up, and every AI search fails closed. Do it before that milestone, and before any real search can reach Google (SC-30).
 
 ## One-time setup (owner)
 
@@ -13,12 +13,11 @@ Production runs Gemini on Google Cloud Vertex AI and refuses to boot with any ot
 
    ```bash
    base64 -i key.json | tr -d '\n' | gh secret set VERTEX_SERVICE_ACCOUNT_KEY --env deploy-production
-   gh variable set LLM_PROVIDER --env deploy-production --body 'vertex'
    gh variable set VERTEX_PROJECT_ID --env deploy-production --body '<the project id>'
    ```
 
    Then **delete `key.json`** (`rm -P key.json` on macOS). Leave `VERTEX_LOCATION` and `VERTEX_SEARCH_MODEL` unset to take the defaults (`us`, `gemini-3.5-flash-lite`); set them only together with the SECURITY.md paragraph that records the location.
-7. **Check:** `gh secret list --env deploy-production` shows `VERTEX_SERVICE_ACCOUNT_KEY`; the next deploy's `preflight` passes.
+7. **Check:** `gh secret list --env deploy-production` shows `VERTEX_SERVICE_ACCOUNT_KEY`; the next deploy writes both values and the start-up warning disappears. (`LLM_PROVIDER` is not set by you: the deploy writes `vertex` itself.)
 
 ## Decisions that stay with the owner
 

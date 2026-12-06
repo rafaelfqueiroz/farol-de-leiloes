@@ -435,8 +435,12 @@ export const envSchema = z
       // The provider itself may be the invalid value, hence the lookup guard.
       const provider = env.LLM_PROVIDER;
       if (provider === 'ollama' || !(provider in LLM_PROVIDER_KEYS)) return;
+      // Production may boot before the Google Cloud project exists (#101): the AI search is off for
+      // everyone until a membership source is bound (SC-22), and the adapter fails closed, with a
+      // warning at start-up, until the settings are there. A key that is given is still validated.
+      const optionalHere = provider === 'vertex' && env.NODE_ENV === 'production';
       for (const key of LLM_PROVIDER_KEYS[provider]) {
-        if (!env[key]) {
+        if (!env[key] && !optionalHere) {
           ctx.addIssue({
             code: 'custom',
             path: [key],

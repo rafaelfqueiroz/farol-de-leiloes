@@ -29,13 +29,18 @@ import {
   runtimeConfigMapping,
 } from './deploy-config-check.js';
 
+/** The providers whose settings the deploy must carry: production's own provider has none required. */
+const LLM_KEYS_WITH_DEPLOY_ENTRY = Object.fromEntries(
+  Object.entries(LLM_PROVIDER_KEYS).filter(([provider]) => provider !== PRODUCTION_LLM_PROVIDER),
+);
+
 const root = join(import.meta.dirname, '..', '..', '..');
 const read = (path: string): string => readFileSync(join(root, path), 'utf8');
 
 // What production requires beyond the schema's own required keys: the log hash key (the schema's
-// superRefine, AR-46), the proxy hop count (Caddy is one hop; the default 0 breaks SC-04) and the
-// AI provider, which must be written down as vertex because the default is a local model (#101).
-const PRODUCTION_REQUIRED = ['LOG_HASH_SECRET', 'TRUST_PROXY_HOPS', 'LLM_PROVIDER'];
+// superRefine, AR-46) and the proxy hop count (Caddy is one hop; the default 0 breaks SC-04). The
+// AI provider is a deploy constant, not an entry (#101).
+const PRODUCTION_REQUIRED = ['LOG_HASH_SECRET', 'TRUST_PROXY_HOPS'];
 
 /** The keys the schema rejects when absent: no default and not optional. */
 function schemaRequiredKeys(): string[] {
@@ -84,16 +89,33 @@ describe('ADR-004: production configuration from the deploy-production environme
 
   it('marks as required what production requires, and each LLM key for its provider', () => {
     const required = [...schemaRequiredKeys(), ...PRODUCTION_REQUIRED, ...caddyNames];
-    expect(findRequirementProblems(entries, required, LLM_PROVIDER_KEYS)).toEqual([]);
+    expect(findRequirementProblems(entries, required, LLM_KEYS_WITH_DEPLOY_ENTRY)).toEqual([]);
   });
 });
 
-describe('#101, SC-30: the preflight refuses what the backend refuses at boot', () => {
+describe('#101, SC-30: production runs the one provider the backend accepts', () => {
   const script = read('deploy/render-env.sh');
+  const { entries } = rendererEntries(script);
 
-  it('lists exactly the production provider, as the schema does', () => {
-    const literal = /^readonly LLM_PROVIDERS="([^"]*)"$/m.exec(script)?.[1];
-    expect(literal).toBe(` ${PRODUCTION_LLM_PROVIDER} `);
+  it('writes LLM_PROVIDER as a constant equal to the schema production provider', () => {
+    expect(constantNames(script, 'BACKEND_CONSTANTS')).toContain('LLM_PROVIDER');
+    expect(script).toContain(`"LLM_PROVIDER=${PRODUCTION_LLM_PROVIDER}"`);
+    expect(script).toMatch(
+      new RegExp(`^readonly PRODUCTION_LLM_PROVIDER=${PRODUCTION_LLM_PROVIDER}$`, 'm'),
+    );
+  });
+
+  it('does not map LLM_PROVIDER from the environment: nobody can configure another one', () => {
+    expect(entries.map((entry) => entry.name)).not.toContain('LLM_PROVIDER');
+    expect(Object.keys(runtimeConfigMapping(read('.github/workflows/deploy.yml')))).not.toContain(
+      'LLM_PROVIDER',
+    );
+  });
+
+  it('keeps the Vertex project and key optional: production may boot before the AI search is set up', () => {
+    const need = (name: string) => entries.find((entry) => entry.name === name)?.need;
+    expect(need('VERTEX_PROJECT_ID')).toBe('optional');
+    expect(need('VERTEX_SERVICE_ACCOUNT_KEY')).toBe('optional');
   });
 
   /** `render-env.sh check` with only these variables set (nothing else comes from this machine). */
@@ -105,13 +127,8 @@ describe('#101, SC-30: the preflight refuses what the backend refuses at boot', 
     return `${run.stdout}${run.stderr}`;
   }
 
-  it('refuses a provider other than vertex, naming the variable', () => {
-    expect(preflight({ LLM_PROVIDER: 'ollama' })).toContain('Variable LLM_PROVIDER must be one of');
-  });
-
   it('refuses VERTEX_LOCATION=global, which the backend refuses at boot, and never prints the value of a secret', () => {
     const output = preflight({
-      LLM_PROVIDER: 'vertex',
       VERTEX_LOCATION: 'global',
       VERTEX_SERVICE_ACCOUNT_KEY: 'c2VjcmV0LXZhbHVl',
     });
@@ -120,9 +137,13 @@ describe('#101, SC-30: the preflight refuses what the backend refuses at boot', 
   });
 
   it('accepts a named location', () => {
-    expect(preflight({ LLM_PROVIDER: 'vertex', VERTEX_LOCATION: 'us' })).not.toContain(
-      'VERTEX_LOCATION',
-    );
+    expect(preflight({ VERTEX_LOCATION: 'us' })).not.toContain('VERTEX_LOCATION');
+  });
+
+  it('does not ask for the Vertex project or key', () => {
+    const output = preflight({});
+    expect(output).not.toContain('VERTEX_PROJECT_ID');
+    expect(output).not.toContain('VERTEX_SERVICE_ACCOUNT_KEY');
   });
 });
 

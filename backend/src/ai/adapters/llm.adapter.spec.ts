@@ -339,6 +339,25 @@ describe('LlmAdapter.chat with Gemini on Vertex AI (#101)', () => {
     logged.mockRestore();
   });
 
+  it('warns once at start-up, naming the variable, when the provider is not set up (the AI search then fails closed)', () => {
+    const warned = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    aAdapter({ ...vertexEnv, VERTEX_PROJECT_ID: undefined }).onModuleInit();
+
+    expect(warned).toHaveBeenCalledTimes(1);
+    expect(warned).toHaveBeenCalledWith(
+      'AI search is not set up: Missing Vertex AI setting. Set VERTEX_PROJECT_ID in environment',
+    );
+    warned.mockRestore();
+  });
+
+  it('is quiet at start-up when the provider is set up', () => {
+    const warned = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    aAdapter(vertexEnv).onModuleInit();
+    expect(warned).not.toHaveBeenCalled();
+    warned.mockRestore();
+  });
+
   it('fails without a status when the SDK error carries none', async () => {
     vertex.generateContent.mockRejectedValue(new Error('connect ECONNRESET with the prompt'));
     await expect(aAdapter(vertexEnv).chat('s', 'u')).rejects.toThrow('Vertex AI error (no status)');
