@@ -21,6 +21,7 @@ import {
   ApiTags,
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
+import { RemindersAccountThrottlerGuard } from './reminders-throttler.module.js';
 import { RemindersService } from './reminders.service.js';
 import type { AccessContext } from '../access/access-context.js';
 import { Access } from '../access/decorators/access.decorator.js';
@@ -79,6 +80,7 @@ export class RemindersController {
   }
 
   @Post()
+  @UseGuards(RemindersAccountThrottlerGuard) // SC-04: per account
   @ApiOperation({
     summary: 'Schedule a reminder for a date of an active property',
     description:
@@ -103,6 +105,7 @@ export class RemindersController {
   }
 
   @Patch(':id')
+  @UseGuards(RemindersAccountThrottlerGuard) // SC-04: per account
   @ApiOperation({
     summary: 'Change the lead time of a scheduled reminder',
     description:

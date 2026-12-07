@@ -2,6 +2,10 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { ConfigModule } from '@nestjs/config';
 import { RemindersController } from './reminders.controller.js';
+import {
+  RemindersAccountThrottlerGuard,
+  RemindersThrottlerModule,
+} from './reminders-throttler.module.js';
 import { RemindersService } from './reminders.service.js';
 import { RemindersRepository } from './reminders.repository.js';
 import { NotificationLogsRepository } from './notification-logs.repository.js';
@@ -30,10 +34,12 @@ import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-re
     UsersModule,
     EmailModule,
     CommonModule,
+    RemindersThrottlerModule, // SC-04: a per-account limit on the reminder write routes
     PersonalDataRegistryModule, // SPEC-010: registered for export and purge
   ],
   controllers: [RemindersController],
   providers: [
+    RemindersAccountThrottlerGuard,
     RemindersService,
     RemindersScheduler,
     RemindersDateSync,
