@@ -21,6 +21,8 @@ export interface RadioOptionCardProps {
   badge?: ReactNode;
   /** Not choosable (the plan already in effect). */
   disabled?: boolean;
+  /** Takes focus when it mounts: the first choice of a dialog (DS-21). */
+  autoFocus?: boolean;
 }
 
 /**
@@ -37,6 +39,7 @@ export default function RadioOptionCard({
   effect,
   badge,
   disabled = false,
+  autoFocus = false,
 }: RadioOptionCardProps) {
   const group = useRadioGroup();
   const selected = group?.value === value;
@@ -75,6 +78,8 @@ export default function RadioOptionCard({
       <Radio
         value={value}
         disabled={disabled}
+        // eslint-disable-next-line jsx-a11y/no-autofocus -- a caller opts in: focus goes to the first choice when a dialog opens (DS-21)
+        autoFocus={autoFocus}
         // the label wraps everything, so the name is the title alone and the rest is the description
         slotProps={{
           input: {

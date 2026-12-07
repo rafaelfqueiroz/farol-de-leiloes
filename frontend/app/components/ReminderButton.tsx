@@ -1,259 +1,70 @@
 'use client';
 
-import dynamic from 'next/dynamic';
-import { useState } from 'react';
-import { useTranslations } from 'next-intl';
-import {
-  IconButton,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  Button,
-  TextField,
-  Box,
-  Typography,
-  Alert,
-  CircularProgress,
-  Skeleton,
-} from '@mui/material';
-import { subHours } from 'date-fns';
-import NotificationsIcon from '@mui/icons-material/Notifications';
-import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
-import NotificationsActiveOutlined from '@mui/icons-material/NotificationsActiveOutlined';
 import NotificationsOutlined from '@mui/icons-material/NotificationsOutlined';
-import DeleteIcon from '@mui/icons-material/Delete';
-import { useReminders } from '../contexts/RemindersContext';
+import Button from '@mui/material/Button';
+import { useTranslations } from 'next-intl';
+import { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import type { Reminder } from '../contexts/RemindersContext';
 import { useAccountPrompt } from './account/AccountPrompt';
-import { useApiErrorMessage } from '@/lib/api-error';
-import { toUtcInstant, tryParseInstant } from '@/lib/dates';
-import { formatCount } from '@/lib/numbers';
-import DateText from './patterns/DateText';
-
-const NOTE_MAX_LENGTH = 500;
-
-const DateField = dynamic(() => import('./DateField'), {
-  ssr: false,
-  // DS-19: the field's place is held while its chunk loads, so the note below does not jump.
-  loading: () => <Skeleton data-testid="reminder-date-loading" variant="rounded" height={56} />,
-});
+import Toast from './patterns/Toast';
+import ReminderDialog, { type ReminderDateOption } from './reminders/ReminderDialog';
+import { formatDateTime } from '@/lib/dates';
 
 interface ReminderButtonProps {
-  /** `icon` (the bell, default) or `button`: the text button of the property page (DS-30). */
-  variant?: 'icon' | 'button';
   auctionCode: string;
   auctionTitle: string;
-  auctionDate?: string;
+  /** The property's dates a reminder can be for (BR-007-13); the dialog offers those not yet past. */
+  rounds: readonly ReminderDateOption[];
 }
 
-export default function ReminderButton({
-  variant = 'icon',
-  auctionCode,
-  auctionTitle,
-  auctionDate,
-}: ReminderButtonProps) {
+/**
+ * SPEC-007 BR-007-13, BR-007-16, BR-007-17 (owner decision P5-A, frames s1 and s5): "Criar lembrete"
+ * on the property page, the only place a reminder is created. It is always "Criar lembrete", never
+ * "Gerenciar": a person may have several reminders for one property (other dates, other lead
+ * times), and they are listed, changed and deleted on /reminders. A visitor is invited to sign in
+ * and comes back to this page (SPEC-005 BR-005-02, BR-005-03). The dialog mounts only while open,
+ * so each opening starts a fresh draft.
+ */
+export default function ReminderButton({ auctionCode, auctionTitle, rounds }: ReminderButtonProps) {
   const { isAuthenticated } = useAuth();
-  const { hasReminderForAuction, getReminderForAuction, createReminder, deleteReminder } =
-    useReminders();
-  // SPEC-005 BR-005-02, BR-005-03: a visitor is invited to sign in and comes back to this page
   const { show: showAccountPrompt, prompt: accountPrompt } = useAccountPrompt();
-  const apiErrorMessage = useApiErrorMessage();
   const t = useTranslations('reminderButton');
-  // the form wording is shared with the reminders page: one wording per concept (DS-28)
-  const tr = useTranslations('reminders');
-  const tc = useTranslations('common');
-
+  const tReminders = useTranslations('reminders');
+  const tDate = useTranslations('patterns.dateText');
   const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [scheduledAt, setScheduledAt] = useState<string | null>(null);
-  const [description, setDescription] = useState('');
+  const [toast, setToast] = useState<string | null>(null);
 
-  const hasReminder = hasReminderForAuction(auctionCode);
-  const existingReminder = getReminderForAuction(auctionCode);
-
-  const handleClick = () => {
-    if (!isAuthenticated) {
-      showAccountPrompt('reminder');
-      return;
-    }
-    setOpen(true);
-    setError(null);
-
-    if (!hasReminder) {
-      // AR-22/AR-23: reopening starts a fresh draft from the current auction instant.
-      const start = auctionDate ? tryParseInstant(auctionDate) : null;
-      setScheduledAt(start ? toUtcInstant(subHours(start, 1)) : null);
-      setDescription('');
-    }
-  };
-
-  const handleClose = () => {
-    setOpen(false);
-    setError(null);
-  };
-
-  const handleCreate = async () => {
-    if (!scheduledAt || !tryParseInstant(scheduledAt)) {
-      setError(tr('form.scheduledAtRequired'));
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
-
-    try {
-      // DL-007-05: no channel is sent, the API ignores it and delivers by e-mail
-      const result = await createReminder({
-        auctionId: auctionCode,
-        scheduledAt,
-        description: description || undefined,
-      });
-
-      if (result) {
-        handleClose();
-      } else {
-        setError(apiErrorMessage(null));
-      }
-    } catch (err: unknown) {
-      setError(apiErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!existingReminder) return;
-
-    setLoading(true);
-    setError(null);
-
-    try {
-      const success = await deleteReminder(existingReminder._id);
-      if (success) {
-        handleClose();
-      } else {
-        setError(apiErrorMessage(null));
-      }
-    } catch (err: unknown) {
-      setError(apiErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
+  const created = (reminder: Reminder) => {
+    // BR-007-17: the confirmation repeats the send time, in Brasília time (DS-29, BR-003-23)
+    setToast(
+      tReminders('created', {
+        date: `${formatDateTime(reminder.sendAt)}${tDate('timeZoneMarker')}`,
+      }),
+    );
   };
 
   return (
     <>
-      {variant === 'button' ? (
-        <Button
-          variant="outlined"
-          onClick={handleClick}
-          startIcon={hasReminder ? <NotificationsActiveOutlined /> : <NotificationsOutlined />}
-        >
-          {hasReminder ? t('tooltip.manage') : t('tooltip.create')}
-        </Button>
-      ) : (
-        <IconButton
-          onClick={handleClick}
-          size="small"
-          sx={{
-            color: hasReminder ? 'warning.main' : 'action.active',
-            '&:hover': {
-              color: 'warning.main',
-            },
-          }}
-          title={hasReminder ? t('tooltip.manage') : t('tooltip.create')}
-        >
-          {hasReminder ? <NotificationsActiveIcon /> : <NotificationsIcon />}
-        </IconButton>
-      )}
+      <Button
+        variant="outlined"
+        startIcon={<NotificationsOutlined />}
+        onClick={() => (isAuthenticated ? setOpen(true) : showAccountPrompt('reminder'))}
+      >
+        {t('create')}
+      </Button>
       {accountPrompt}
-
-      <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
-        <DialogTitle>{hasReminder ? t('dialogTitle.manage') : t('dialogTitle.create')}</DialogTitle>
-        <DialogContent>
-          <Box sx={{ pt: 1 }}>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              {auctionTitle || tr('auctionFallbackTitle', { code: auctionCode })}
-            </Typography>
-
-            {error && (
-              <Alert severity="error" sx={{ mb: 2 }}>
-                {error}
-              </Alert>
-            )}
-
-            {hasReminder && existingReminder ? (
-              <Box sx={{ mb: 2 }}>
-                <Alert severity="info" sx={{ mb: 2 }}>
-                  {t.rich('scheduled', {
-                    date: () => <DateText value={existingReminder.scheduledAt} withTime />,
-                  })}
-                </Alert>
-                {existingReminder.description && (
-                  <Typography variant="body2" color="text.secondary">
-                    {t('note', { text: existingReminder.description })}
-                  </Typography>
-                )}
-              </Box>
-            ) : (
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <Typography variant="body2" color="text.secondary">
-                  {t('byEmail')}
-                </Typography>
-
-                <DateField
-                  type="datetime"
-                  label={tr('form.scheduledAt')}
-                  value={scheduledAt}
-                  onChange={setScheduledAt}
-                  minuteStep={10}
-                  helperText={tr('form.scheduledAtHelper')}
-                />
-
-                <TextField
-                  label={tr('form.note')}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  multiline
-                  rows={2}
-                  fullWidth
-                  slotProps={{ htmlInput: { maxLength: NOTE_MAX_LENGTH } }}
-                  helperText={tr('form.noteCounter', {
-                    count: formatCount(description.length),
-                    max: formatCount(NOTE_MAX_LENGTH),
-                  })}
-                />
-              </Box>
-            )}
-          </Box>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={handleClose} disabled={loading}>
-            {tc('cancel')}
-          </Button>
-          {hasReminder ? (
-            <Button
-              onClick={handleDelete}
-              color="destructive"
-              startIcon={loading ? <CircularProgress size={16} /> : <DeleteIcon />}
-              disabled={loading}
-            >
-              {t('remove')}
-            </Button>
-          ) : (
-            <Button
-              onClick={handleCreate}
-              variant="contained"
-              disabled={loading}
-              startIcon={loading ? <CircularProgress size={16} /> : null}
-            >
-              {t('create')}
-            </Button>
-          )}
-        </DialogActions>
-      </Dialog>
+      {open ? (
+        <ReminderDialog
+          mode="create"
+          auctionCode={auctionCode}
+          propertyTitle={auctionTitle}
+          rounds={rounds}
+          onClose={() => setOpen(false)}
+          onSaved={created}
+        />
+      ) : null}
+      <Toast message={toast} onClose={() => setToast(null)} />
     </>
   );
 }

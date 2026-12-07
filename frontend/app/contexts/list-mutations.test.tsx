@@ -428,14 +428,20 @@ describe('RemindersProvider mutations', () => {
     <RemindersProvider>{children}</RemindersProvider>
   );
 
+  // the API's ReminderResponseDto (SPEC-007), without the legacy channel, scheduledAt and status
   const reminder = (id: string, code: string, description: string | null = null) =>
     ({
       _id: id,
-      channel: 'EMAIL',
-      scheduledAt: '2026-11-14T13:00:00Z',
+      auctionCode: code,
+      roundLabel: '1º Leilão',
+      dateAt: '2026-11-15T13:00:00.000Z',
+      leadMinutes: 1440,
+      sendAt: '2026-11-14T13:00:00.000Z',
+      state: 'SCHEDULED',
+      cancelReason: null,
+      sentAt: null,
       description,
-      status: 'PENDING',
-      createdAt: '2026-11-01T12:00:00Z',
+      createdAt: '2026-11-01T12:00:00.000Z',
       auction: { _id: `a-${code}`, code, title: null, city: null, state: null, detailsUrl: null },
     }) satisfies Reminder;
 
@@ -447,19 +453,8 @@ describe('RemindersProvider mutations', () => {
     return hook;
   }
 
-  const newReminder = {
-    auctionId: 'a-X',
-    scheduledAt: '2026-11-14T13:00:00Z',
-  };
-
-  it('finds the reminder of an auction by its code', async () => {
-    const { result } = await mounted([reminder('r1', 'A'), reminder('r2', 'B')]);
-
-    expect(result.current.hasReminderForAuction('A')).toBe(true);
-    expect(result.current.hasReminderForAuction('Z')).toBe(false);
-    expect(result.current.getReminderForAuction('B')?._id).toBe('r2');
-    expect(result.current.getReminderForAuction('Z')).toBeUndefined();
-  });
+  // BR-007-13, BR-007-14: a date of the property (its round label) and a lead time, no channel
+  const newReminder = { auctionCode: 'X', roundLabel: '1º Leilão', leadMinutes: 1440 };
 
   it('clears the list, without flagging a failure, when the session is no longer valid', async () => {
     route = () => ({ status: 401, body: { code: 'UNAUTHENTICATED', context: {} } });
@@ -502,7 +497,7 @@ describe('RemindersProvider mutations', () => {
   ];
   const mutations: Mutation[] = [
     ['createReminder', (r) => r.createReminder(newReminder), null],
-    ['updateReminder', (r) => r.updateReminder('r1', {}), false],
+    ['updateReminder', (r) => r.updateReminder('r1', {}), null],
     ['deleteReminder', (r) => r.deleteReminder('r1'), false],
   ];
 
@@ -542,18 +537,18 @@ describe('RemindersProvider mutations', () => {
 
   it('updateReminder patches and swaps in the reminder the API answered with', async () => {
     const { result } = await mounted([reminder('r1', 'A'), reminder('r2', 'B')]);
+    const updated = { ...reminder('r1', 'A'), leadMinutes: 60, sendAt: '2026-11-15T12:00:00.000Z' };
     route = (url, method) =>
       method === 'PATCH' && url === '/api/reminders/r1'
-        ? { status: 200, body: reminder('r1', 'A', 'novo texto') }
+        ? { status: 200, body: updated }
         : undefined;
 
-    const outcome = await act(() =>
-      result.current.updateReminder('r1', { description: 'novo texto' }),
-    );
+    const outcome = await act(() => result.current.updateReminder('r1', { leadMinutes: 60 }));
 
-    expect(outcome).toBe(true);
-    expect(calls.at(-1)?.body).toBe(JSON.stringify({ description: 'novo texto' }));
-    expect(result.current.reminders.map((r) => r.description)).toEqual(['novo texto', null]);
+    // BR-007-20: the lead time is what changes; the answer carries the send time the API computed
+    expect(outcome).toEqual(updated);
+    expect(calls.at(-1)?.body).toBe(JSON.stringify({ leadMinutes: 60 }));
+    expect(result.current.reminders.map((r) => r.leadMinutes)).toEqual([60, 1440]);
   });
 
   it('deleteReminder deletes and drops the reminder', async () => {

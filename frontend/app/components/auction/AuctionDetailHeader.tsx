@@ -10,7 +10,7 @@ import NextLink from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useFavorites } from '@/app/contexts/FavoritesContext';
 import type { AuctionRecord } from '@/lib/auction';
-import { addressLineOf, cardHeading, forSale, modalityOf } from '@/lib/auction-view';
+import { addressLineOf, cardHeading, forSale, modalityOf, reminderDates } from '@/lib/auction-view';
 import ReminderButton from '../ReminderButton';
 import { useAuctionLabels } from './labels';
 import PageHeader from '../patterns/PageHeader';
@@ -28,9 +28,9 @@ export interface AuctionDetailHeaderProps {
  * way back is a plain link to /search, with
  * no parameter read from the address (#130). The favourite is offered to a visitor too: the click
  * goes to the favourites context, which opens the account prompt and saves nothing (BR-005-02,
- * AR-51). "Criar lembrete" is the reminder form of `ReminderButton` (the visitor's click opens the
- * same prompt) and is offered only for a property for sale (owner decision i, BR-005-23); with no
- * round date the form starts empty. "Simular viabilidade" and "Análise jurídica" are not here: they
+ * AR-51). "Criar lembrete" is `ReminderButton` (the visitor's click opens the same prompt) and is
+ * offered only for a property for sale (owner decision i, BR-005-23) that has a date left to
+ * remind (SPEC-007 BR-007-13); the dialog offers those dates. "Simular viabilidade" and "Análise jurídica" are not here: they
  * have no destination yet.
  */
 export default function AuctionDetailHeader({ auction }: AuctionDetailHeaderProps) {
@@ -42,6 +42,7 @@ export default function AuctionDetailHeader({ auction }: AuctionDetailHeaderProp
   const { title, place } = cardHeading(auction);
   const heading = place ? `${title}, ${place}` : title;
   const modality = modalityOf(auction);
+  const dates = reminderDates(auction);
   // BR-005-18, BR-005-20, BR-005-22: each part says what is true of it. A missing street is "não
   // informado" (Caixa published none, BR-005-20); a missing zip code is "ainda não disponível" (the
   // importer does not collect it yet, BR-005-22). Text nodes only: what Caixa published is never
@@ -89,14 +90,10 @@ export default function AuctionDetailHeader({ auction }: AuctionDetailHeaderProp
       breadcrumbs={breadcrumbs}
       actions={
         <>
-          {/* owner decision i: a property off sale keeps the heart and loses the reminder */}
-          {forSale(auction) ? (
-            <ReminderButton
-              variant="button"
-              auctionCode={auction.code}
-              auctionTitle={heading}
-              auctionDate={auction.currentRound?.date ?? undefined}
-            />
+          {/* owner decision i: a property off sale keeps the heart and loses the reminder; so does
+              one with no date left to remind (SPEC-007 BR-007-13, frame s6) */}
+          {forSale(auction) && dates.length > 0 ? (
+            <ReminderButton auctionCode={auction.code} auctionTitle={heading} rounds={dates} />
           ) : null}
           <IconButton
             aria-label={favorite ? tCard('favorite.remove') : tCard('favorite.add')}

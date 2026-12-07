@@ -234,7 +234,7 @@
     "SAVED_FILTER_LIMIT_REACHED": "Você atingiu o limite de {limit, plural, one {# filtro salvo} other {# filtros salvos}}. Remova um filtro para salvar outro.",
     "SAVED_FILTER_NAME_TAKEN": "Já existe um filtro com este nome. Escolha outro nome.",
     "REMINDER_ALREADY_SENT": "Este lembrete já foi enviado e não pode mais ser alterado.",
-    "REMINDER_DATE_IN_PAST": "Escolha uma data e hora futuras para o lembrete.",
+    "REMINDER_DATE_IN_PAST": "Esse horário já passou. Escolha uma antecedência menor.",
     "REMINDER_AFTER_AUCTION_START": "O lembrete precisa ser anterior ao início do leilão.",
     "AUCTION_START_DATE_MISSING": "Este leilão não tem data de início definida, então não dá para criar um lembrete.",
     "AUCTION_ALREADY_STARTED": "Este leilão já começou.",
@@ -875,60 +875,116 @@
     }
   },
   "reminders": {
-    "featureName": "Lembretes",
-    "title": "Meus Lembretes",
-    "subtitle": "Gerencie seus lembretes de leilões",
+    "title": "Lembretes",
+    "summary": "Todos os horários são de Brasília. Você recebe os lembretes por e-mail, conforme suas preferências de notificação.",
+    "tabsLabel": "Lembretes",
+    "tabs": {
+      "scheduled": "Agendados <count></count>",
+      "history": "Histórico <count></count>"
+    },
+    "loading": "Carregando lembretes",
+    "lists": {
+      "scheduled": "Lembretes agendados",
+      "history": "Histórico de lembretes"
+    },
     "empty": {
-      "title": "Nenhum lembrete agendado",
-      "description": "Adicione lembretes aos leilões para receber notificações antes do início",
-      "action": "Buscar leilões"
+      "scheduled": {
+        "title": "Você não tem lembretes agendados",
+        "description": "Na página de um imóvel, escolha “Criar lembrete” para ser avisado antes de uma data do leilão.",
+        "action": "Buscar imóveis"
+      },
+      "history": {
+        "title": "Nenhum lembrete no histórico",
+        "description": "Os lembretes enviados, os que falharam e os cancelados aparecem aqui."
+      }
     },
-    "auctionFallbackTitle": "Leilão {code}",
-    "locationMissing": "Localização não informada",
-    "scheduledFor": "<strong>Agendado para:</strong> <date></date>",
-    "note": "<strong>Nota:</strong> {text}",
+    "propertyFallback": "Imóvel {code}",
+    "row": {
+      "date": "Data",
+      "lead": "Antecedência",
+      "sendsAt": "Envio em",
+      "sentAt": "Enviado em",
+      "plannedFor": "Envio previsto para",
+      "note": "Nota: {text}",
+      "name": "{property}, {round}, {lead}",
+      "nameNoRound": "{property}",
+      "dateValue": "{round} — <date></date>"
+    },
+    "state": {
+      "SCHEDULED": "Agendado",
+      "SENDING": "Enviando",
+      "SENT": "Enviado",
+      "FAILED": "Falhou",
+      "CANCELLED": "Cancelado"
+    },
+    "failed": "Não conseguimos enviar o e-mail.",
+    "cancelReason": {
+      "PROPERTY_UNAVAILABLE": "Imóvel não está mais disponível",
+      "DATE_REMOVED": "A data foi retirada pela Caixa"
+    },
     "actions": {
-      "viewAuction": "Ver leilão",
-      "edit": "Editar lembrete",
-      "remove": "Remover lembrete"
+      "edit": "Editar antecedência",
+      "editLabel": "Editar antecedência: {name}",
+      "delete": "Excluir",
+      "deleteLabel": "Excluir lembrete: {name}"
     },
-    "channel": {
-      "EMAIL": "E-mail",
-      "SMS": "SMS",
-      "WHATSAPP": "WhatsApp"
+    "lead": {
+      "atDate": "Na hora da data",
+      "minutes": "{count, plural, one {# minuto} other {# minutos}}",
+      "hours": "{count, plural, one {# hora} other {# horas}}",
+      "days": "{count, plural, one {# dia} other {# dias}}",
+      "before": "{lead} antes",
+      "beforeAtDate": "na hora da data"
     },
-    "channelRestricted": "{channel} (Standard/Premium)",
-    "form": {
-      "channel": "Canal de notificação",
-      "scheduledAt": "Data e hora do lembrete",
-      "scheduledAtHelper": "O lembrete deve ser antes do início do leilão",
-      "scheduledAtRequired": "Selecione a data e hora do lembrete",
-      "note": "Nota (opcional)",
-      "noteCounter": "{count}/{max} caracteres"
+    "dialog": {
+      "createTitle": "Criar lembrete",
+      "editTitle": "Alterar antecedência",
+      "property": "{title} · imóvel nº {code}",
+      "datesLegend": "Para qual data?",
+      "onlyDate": "Esta é a única data que ainda não passou.",
+      "noDate": "Este imóvel não tem mais uma data futura para o lembrete.",
+      "fixedLegend": "Data do lembrete",
+      "fixedHint": "A data não muda. Para outra data, crie outro lembrete.",
+      "leadLegend": "Quanto tempo antes?",
+      "amount": "Antecedência",
+      "amountHelp": "Use 0 para receber na hora da data.",
+      "invalid": "Digite um número inteiro, de 0 em diante.",
+      "tooLong": "A antecedência máxima é de 366 dias.",
+      "unit": "Unidade",
+      "units": {
+        "minutes": "minutos",
+        "hours": "horas",
+        "days": "dias"
+      },
+      "shortcuts": "Atalhos de antecedência",
+      "shortcut": {
+        "hour": "1 hora",
+        "day": "1 dia",
+        "threeDays": "3 dias",
+        "week": "1 semana"
+      },
+      "sendLine": "Enviaremos em <date></date>.",
+      "delivery": "Você recebe este lembrete por e-mail. Para mudar, ajuste suas preferências de notificação.",
+      "duplicate": "Você já tem um lembrete igual a este: {round}, {lead}.",
+      "create": "Criar lembrete",
+      "creating": "Criando…",
+      "save": "Salvar",
+      "saving": "Salvando…",
+      "fixedValue": "<strong>{round}</strong> — <date></date>"
     },
-    "editDialog": {
-      "title": "Editar Lembrete"
-    },
+    "created": "Lembrete criado: enviaremos em {date}.",
+    "updated": "Antecedência alterada: enviaremos em {date}.",
+    "deleted": "Lembrete excluído.",
     "deleteDialog": {
-      "title": "Remover Lembrete",
-      "confirm": "Tem certeza que deseja remover o lembrete para <strong>{auction}</strong>?",
-      "submit": "Remover"
+      "title": "Excluir este lembrete?",
+      "description": "Você deixa de receber o aviso de <date></date> sobre {round} de {property}. Não dá para desfazer.",
+      "descriptionNoRound": "Você deixa de receber o aviso de <date></date> sobre {property}. Não dá para desfazer.",
+      "confirm": "Excluir lembrete",
+      "deleting": "Excluindo…"
     }
   },
   "reminderButton": {
-    "tooltip": {
-      "manage": "Gerenciar lembrete",
-      "create": "Criar lembrete"
-    },
-    "dialogTitle": {
-      "manage": "Gerenciar Lembrete",
-      "create": "Criar Lembrete"
-    },
-    "scheduled": "Lembrete agendado para <date></date> por e-mail",
-    "byEmail": "O lembrete chega por e-mail.",
-    "note": "Nota: {text}",
-    "remove": "Remover Lembrete",
-    "create": "Criar Lembrete"
+    "create": "Criar lembrete"
   },
   "support": {
     "meta": {

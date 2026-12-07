@@ -182,3 +182,16 @@ export function hasDiscount(auction: Pick<AuctionRecord, 'discountPercent'>): bo
     new Decimal(auction.discountPercent).toDecimalPlaces(1, Decimal.ROUND_DOWN).gt(0)
   );
 }
+
+/**
+ * SPEC-007 BR-007-13: the dates of a property a reminder can be for: the rounds with a date that
+ * had not passed when the server answered (`past`, its clock, so server and browser render the
+ * same). An open-ended round has no date, and unknown rounds (null) have none to offer.
+ */
+export function reminderDates(
+  auction: Pick<AuctionRecord, 'rounds'>,
+): { label: string; date: string }[] {
+  return (auction.rounds ?? []).flatMap((round) =>
+    round.date !== null && !round.past ? [{ label: round.label, date: round.date }] : [],
+  );
+}

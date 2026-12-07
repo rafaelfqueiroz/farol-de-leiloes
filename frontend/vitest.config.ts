@@ -13,6 +13,8 @@ const dateTests = [
   'app/components/auction/AuctionPricePanel.dates.test.tsx',
   // BR-003-23: the maintenance notice reads the same on any device.
   'app/components/maintenance/MaintenanceBanner.dates.test.tsx',
+  // SPEC-007 BR-007-14, AR-23: the send time is the date minus the lead time, on any device zone.
+  'lib/reminder-schedule.test.ts',
 ];
 
 export default defineConfig({

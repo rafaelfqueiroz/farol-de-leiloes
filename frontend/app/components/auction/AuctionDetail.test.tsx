@@ -18,12 +18,7 @@ vi.mock('@/app/contexts/AuthContext', () => ({
   }),
 }));
 vi.mock('@/app/contexts/RemindersContext', () => ({
-  useReminders: () => ({
-    hasReminderForAuction: () => false,
-    getReminderForAuction: () => undefined,
-    createReminder: vi.fn(),
-    deleteReminder: vi.fn(),
-  }),
+  useReminders: () => ({ createReminder: vi.fn(), updateReminder: vi.fn() }),
 }));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/auction/1444400000001',

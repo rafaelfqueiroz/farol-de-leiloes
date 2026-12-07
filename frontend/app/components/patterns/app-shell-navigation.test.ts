@@ -43,8 +43,17 @@ describe('app-shell navigation config', () => {
   it.each([
     [
       'free',
-      ['search', 'account'],
-      ['search', 'favorites', 'savedFilters', 'profile', 'subscription', 'privacy', 'support'],
+      ['search', 'tracking', 'account'],
+      [
+        'search',
+        'favorites',
+        'savedFilters',
+        'reminders',
+        'profile',
+        'subscription',
+        'privacy',
+        'support',
+      ],
     ],
     [
       'standard',
@@ -91,11 +100,12 @@ describe('app-shell navigation config', () => {
   });
 
   it('SPEC-002 BR-002-23: the admin capability adds Administração and no plan feature', () => {
-    expect(ids('free', true)).toEqual(['search', 'account', 'admin']);
+    expect(ids('free', true)).toEqual(['search', 'tracking', 'account', 'admin']);
     expect(itemIds('admin', true)).toEqual([
       'search',
       'favorites',
       'savedFilters',
+      'reminders',
       'profile',
       'subscription',
       'privacy',
@@ -121,7 +131,7 @@ describe('app-shell navigation config', () => {
     const member = { role: 'free', isAdmin: false, personas: ['searcher', 'advisor'] };
     const groups = visibleGroups(member);
 
-    expect(groups.map((group) => group.id)).toEqual(['search', 'office', 'account']);
+    expect(groups.map((group) => group.id)).toEqual(['search', 'tracking', 'office', 'account']);
     expect(groups.find((group) => group.id === 'office')?.items.map((item) => item.href)).toEqual([
       '/office/plan',
     ]);
@@ -193,6 +203,16 @@ describe('app-shell navigation config', () => {
     expect(item?.href).toBe('/favorites');
     expect(item?.count).toBe('favorites');
     expect(currentItemId(visibleGroups(as('free')), '/favorites', query())).toBe('favorites');
+  });
+
+  it('SPEC-007 #251: Lembretes is for any signed-in plan, as Favoritos, with the upcoming count', () => {
+    const item = NAV_GROUPS.flatMap((group) => group.items).find(
+      (candidate) => candidate.id === 'reminders',
+    );
+
+    expect(item?.requires).toEqual({ plan: 'free' });
+    expect(item?.count).toBe('upcomingReminders');
+    expect(itemIds('free')).toContain('reminders');
   });
 
   it('SPEC-007: Filtros salvos is for any signed-in plan, right after Favoritos, with no count', () => {

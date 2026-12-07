@@ -1,16 +1,9 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auctionRecord } from '@/test/auction-record';
 import { axe, renderWithProviders } from '@/test/render';
 import AuctionDetailHeader from './AuctionDetailHeader';
-
-// #145: the reminder dialog's date field is its own chunk (next/dynamic), fetched when the dialog
-// opens. Loading it once here is the state of a browser that has it: the dialog's tests read the
-// field, not the first fetch.
-beforeAll(async () => {
-  await import('@/app/components/DateField');
-});
 
 const env = vi.hoisted(() => ({
   toggleFavorite: vi.fn(),
@@ -26,12 +19,7 @@ vi.mock('@/app/contexts/AuthContext', () => ({
   useAuth: () => ({ role: 'free', isAuthenticated: env.signedIn }),
 }));
 vi.mock('@/app/contexts/RemindersContext', () => ({
-  useReminders: () => ({
-    hasReminderForAuction: () => false,
-    getReminderForAuction: () => undefined,
-    createReminder: env.createReminder,
-    deleteReminder: vi.fn(),
-  }),
+  useReminders: () => ({ createReminder: env.createReminder, updateReminder: vi.fn() }),
 }));
 vi.mock('@/app/contexts/FavoritesContext', () => ({
   useFavorites: () => ({
@@ -186,61 +174,105 @@ describe('AuctionDetailHeader', { timeout: 30_000 }, () => {
     expect(screen.queryByText(/Análise jurídica/)).not.toBeInTheDocument();
   });
 
-  // SPEC-005 BR-005-02, BR-005-26, owner decision i: "Criar lembrete" is for a property for sale
+  // SPEC-005 BR-005-02, BR-005-26, owner decision i: "Criar lembrete" is for a property for sale;
+  // SPEC-007 BR-007-13: and for one with a date that has not passed
   describe('"Criar lembrete"', () => {
-    it('opens the reminder form, starting an hour before the current round', async () => {
-      renderWithProviders(<AuctionDetailHeader auction={auctionRecord()} />);
+    const round = (label: string, date: string | null, past = false) => ({
+      label,
+      minimumPrice: null,
+      date,
+      current: !past,
+      past,
+    });
+    // the dialog judges the dates by the browser's clock: pin it, so the dates below stay ahead
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-02T13:00:00.000Z'));
+    });
+    afterEach(() => vi.useRealTimers());
+
+    const withRounds = auctionRecord({
+      rounds: [
+        round('1º Leilão', '2026-12-09T13:00:00.000Z'),
+        round('2º Leilão', '2026-12-16T13:00:00.000Z'),
+      ],
+    });
+
+    it('opens the reminder dialog with the property dates, not a free date field', async () => {
+      renderWithProviders(<AuctionDetailHeader auction={withRounds} />);
 
       await userEvent.click(screen.getByRole('button', { name: 'Criar lembrete' }));
 
-      expect(screen.getByRole('dialog', { name: 'Criar Lembrete' })).toBeVisible();
+      const dialog = screen.getByRole('dialog', { name: 'Criar lembrete' });
       expect(
-        within(screen.getByRole('dialog', { name: 'Criar Lembrete' })).getByText(
-          'Casa em Ponta Negra, Natal/RN',
-        ),
+        within(dialog).getByText(/Casa em Ponta Negra, Natal\/RN · imóvel nº 1444400000001/),
       ).toBeVisible();
-      // 13:00 UTC is 10:00 in Brasília; the form starts at 09:00 (AR-23)
+      expect(within(dialog).getByRole('radio', { name: '1º Leilão' })).toBeInTheDocument();
+      expect(within(dialog).getByRole('radio', { name: '2º Leilão' })).toBeInTheDocument();
       expect(
-        (await screen.findByRole('group', { name: /Data e hora do lembrete/ })).querySelector(
-          'input',
-        ),
-      ).toHaveValue('09/12/2026 09:00');
-      await userEvent.click(screen.getByRole('button', { name: 'Criar Lembrete' }));
-      expect(env.createReminder).toHaveBeenCalledWith(
-        expect.objectContaining({
-          auctionId: '1444400000001',
-          scheduledAt: '2026-12-09T12:00:00.000Z',
-        }),
-      );
+        within(dialog).queryByRole('group', { name: /Data e hora do lembrete/ }),
+      ).not.toBeInTheDocument();
     });
 
-    it('starts with no date when the property has no round date: the person picks one', async () => {
+    it('creates with the round label and the lead time of the property number, whatever the legacy shape was', async () => {
+      renderWithProviders(<AuctionDetailHeader auction={withRounds} />);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Criar lembrete' }));
+      await userEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'Criar lembrete' }),
+      );
+
+      expect(env.createReminder).toHaveBeenCalledWith({
+        auctionCode: '1444400000001',
+        roundLabel: '1º Leilão',
+        leadMinutes: 1440,
+      });
+    });
+
+    it('offers only the dates that have not passed', async () => {
       renderWithProviders(
         <AuctionDetailHeader
-          auction={auctionRecord({ currentRound: { label: 'Venda direta', date: null } })}
+          auction={auctionRecord({
+            rounds: [
+              round('1º Leilão', '2026-11-10T13:00:00.000Z', true),
+              round('2º Leilão', '2026-12-16T13:00:00.000Z'),
+            ],
+          })}
         />,
       );
 
       await userEvent.click(screen.getByRole('button', { name: 'Criar lembrete' }));
-      await userEvent.click(screen.getByRole('button', { name: 'Criar Lembrete' }));
 
-      expect(screen.getByRole('alert')).toHaveTextContent('Selecione a data e hora do lembrete');
-      expect(env.createReminder).not.toHaveBeenCalled();
+      expect(screen.queryByRole('radio', { name: '1º Leilão' })).not.toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: '2º Leilão' })).toBeChecked();
+    });
+
+    it('is not offered when no date is left to remind: an open-ended sale or unknown rounds', () => {
+      const { rerender } = renderWithProviders(
+        <AuctionDetailHeader auction={auctionRecord({ rounds: [round('Venda direta', null)] })} />,
+      );
+      expect(screen.queryByRole('button', { name: 'Criar lembrete' })).not.toBeInTheDocument();
+
+      rerender(<AuctionDetailHeader auction={auctionRecord({ rounds: null })} />);
+      expect(screen.queryByRole('button', { name: 'Criar lembrete' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Adicionar aos favoritos' })).toBeVisible();
     });
 
     it('is offered to a visitor, who gets the account prompt and nothing is saved', async () => {
       env.signedIn = false;
-      renderWithProviders(<AuctionDetailHeader auction={auctionRecord()} />);
+      renderWithProviders(<AuctionDetailHeader auction={withRounds} />);
 
       await userEvent.click(screen.getByRole('button', { name: 'Criar lembrete' }));
 
       expect(await screen.findByRole('dialog', { name: 'Entre ou crie sua conta' })).toBeVisible();
-      expect(screen.queryByRole('dialog', { name: 'Criar Lembrete' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: 'Criar lembrete' })).not.toBeInTheDocument();
       expect(env.createReminder).not.toHaveBeenCalled();
     });
 
     it('is not offered for a property no longer for sale, which keeps the heart', () => {
-      renderWithProviders(<AuctionDetailHeader auction={auctionRecord({ active: false })} />);
+      renderWithProviders(
+        <AuctionDetailHeader auction={auctionRecord({ ...withRounds, active: false })} />,
+      );
 
       expect(screen.queryByRole('button', { name: /lembrete/i })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Adicionar aos favoritos' })).toBeVisible();
