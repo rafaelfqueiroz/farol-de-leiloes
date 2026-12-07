@@ -46,7 +46,7 @@ All three are "HTTP(s)" monitors with a **5-minute interval** (the free plan's m
 | Name | URL | Up means | A down alert means |
 |---|---|---|---|
 | `farol-site` | `https://<vps-hostname>/` | The landing page answers 200: Caddy, TLS and the frontend are up (it does not touch the backend: the next monitor does) | Caddy, the frontend container, TLS or the server itself is down |
-| `farol-property` | `https://<vps-hostname>/auction/<code>` | A property page renders (200): the frontend **and** the backend and database behind it answer | The property is gone (see [the property page](#the-property-page)), or the backend or database is down |
+| `farol-property` | `https://<vps-hostname>/auction/<code>` | A property page renders (200): the frontend **and** the backend and database behind it answer | The property left the list or its page changed (see [the property page](#the-property-page)), or the backend or database is down |
 | `farol-api-health` | `https://api.<vps-hostname>/api/health` | The API answers **200** (`ok` or `degraded`) | `down` (503, MongoDB unreachable), or the backend, Caddy or the server is down |
 
 Until a domain exists `<vps-hostname>` is the server's Hostinger name (`srvNNNNNNN.hstgr.cloud`, from hPanel or `hostname -f`; it is not written here on purpose, see [Without a domain](deploy-and-rollback.md#without-a-domain)); you type the real value into UptimeRobot. [Move to the domain](deploy-and-rollback.md#move-to-the-domain) replaces it.
@@ -65,7 +65,7 @@ As ADR-002 records it, BR-003-02 asks for a probe outside the hosting environmen
 
 ### The property page
 
-`farol-property` breaks when that auction is removed from Caixa's list (the import marks it unavailable and the cleanup job deletes it after `UNAVAILABLE_AUCTION_RETENTION_DAYS`, 14 by default). Choose one that will stay for months, and **do not write its code anywhere in the repository** (it will expire). To choose it, as a visitor:
+`farol-property` stops proving much when that auction leaves Caixa's list: the import marks it unavailable and keeps it (BR-004-17, BR-005-23, #120), so its page still answers 200 with its last known data, but it no longer shows an open auction. Choose one that will stay for months, and **do not write its code anywhere in the repository** (it will expire). To choose it, as a visitor:
 
 1. Open the search page and sort by the auction date (the default order, nearest first, puts the undated properties last).
 2. Go to the **last page of results that still have a date**, and take a property whose date is the farthest away, at least two months from today. Avoid one with no date, which can be a listing about to disappear.
