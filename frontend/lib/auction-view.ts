@@ -96,16 +96,19 @@ export function formatZipcode(zipcode: string): string {
 
 /**
  * The address line of the property page (BR-005-18): the street and the zip code, which the heading
- * (type, neighbourhood, city/UF) does not carry. A part Caixa did not publish is null, and the caller
- * says so ("não informado", BR-005-22); neither known -> unknown, never blank. Plain text: the caller renders it as a React text node (SC-17).
+ * (type, neighbourhood, city/UF) does not carry. A part that is missing is null and the caller says
+ * what is true of it: a missing street is "Logradouro não informado" (Caixa published none, BR-005-20),
+ * a missing zip code is "CEP ainda não disponível" (the importer does not collect it yet, BR-005-22).
+ * Each part stands alone, so there is no "unknown" whole. Plain text: the caller renders it as a React
+ * text node (SC-17).
  */
-export function addressLineOf(
-  auction: Pick<AuctionRecord, 'address'>,
-): { kind: 'unknown' } | { kind: 'value'; street: string | null; zipcode: string | null } {
+export function addressLineOf(auction: Pick<AuctionRecord, 'address'>): {
+  street: string | null;
+  zipcode: string | null;
+} {
   const street = auction.address?.street?.trim() || null;
   const zipcode = auction.address?.zipcode?.trim() ? formatZipcode(auction.address.zipcode) : null;
-  if (street === null && zipcode === null) return { kind: 'unknown' };
-  return { kind: 'value', street, zipcode };
+  return { street, zipcode };
 }
 
 /**

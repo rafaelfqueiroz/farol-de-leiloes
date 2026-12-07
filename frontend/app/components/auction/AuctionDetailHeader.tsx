@@ -23,8 +23,8 @@ export interface AuctionDetailHeaderProps {
  * DS-17, DS-30 (SPEC-005 frame "Imóvel ativo"): the property page's identity and actions. The
  * heading names the type, neighbourhood and city/UF (`cardHeading`, never an invented type); the
  * line under it gives the code and the modalidade, and the next one the address (street and CEP,
- * BR-005-18; a DS-30 deviation: the frame draws none; a part Caixa did not publish reads
- * "Logradouro não informado" or "CEP não informado", both "Endereço não informado", BR-005-22); the
+ * BR-005-18; a DS-30 deviation: the frame draws none; a missing street reads
+ * "Logradouro não informado", BR-005-20, a missing zip code "CEP ainda não disponível", BR-005-22); the
  * way back is a plain link to /search, with
  * no parameter read from the address (#130). The favourite is offered to a visitor too: the click
  * goes to the favourites context, which opens the account prompt and saves nothing (BR-005-02,
@@ -42,21 +42,19 @@ export default function AuctionDetailHeader({ auction }: AuctionDetailHeaderProp
   const { title, place } = cardHeading(auction);
   const heading = place ? `${title}, ${place}` : title;
   const modality = modalityOf(auction);
-  // BR-005-18, BR-005-22: the street and the zip code, each said to be missing when Caixa did not
-  // publish it (the BR-005-20 "Não informado" pattern), the whole line when neither is known.
-  // Text nodes only: what Caixa published is never interpreted as markup (SC-17).
+  // BR-005-18, BR-005-20, BR-005-22: each part says what is true of it. A missing street is "não
+  // informado" (Caixa published none, BR-005-20); a missing zip code is "ainda não disponível" (the
+  // importer does not collect it yet, BR-005-22). Text nodes only: what Caixa published is never
+  // interpreted as markup (SC-17).
   const address = addressLineOf(auction);
-  const addressSummary =
-    address.kind === 'unknown'
-      ? t('address.none')
-      : t('address.line', {
-          value: [
-            address.street ?? t('address.noStreet'),
-            address.zipcode
-              ? t('address.zipcode', { zipcode: address.zipcode })
-              : t('address.noZipcode'),
-          ].join(' · '),
-        });
+  const addressSummary = t('address.line', {
+    value: [
+      address.street ?? t('address.noStreet'),
+      address.zipcode
+        ? t('address.zipcode', { zipcode: address.zipcode })
+        : t('address.zipcodeUnavailable'),
+    ].join(' · '),
+  });
 
   const breadcrumbs = (
     <Breadcrumbs aria-label={t('breadcrumbs.label')}>

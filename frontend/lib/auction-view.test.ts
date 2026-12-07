@@ -230,28 +230,25 @@ describe('formatZipcode (BR-005-18)', () => {
   });
 });
 
-describe('addressLineOf (BR-005-18, BR-005-22)', () => {
-  it('is unknown without an address, or without a street and a zip code (never blank)', () => {
-    expect(addressLineOf({ address: null })).toEqual({ kind: 'unknown' });
-    expect(addressLineOf({ address: {} })).toEqual({ kind: 'unknown' });
+describe('addressLineOf (BR-005-18, BR-005-20, BR-005-22)', () => {
+  it('has a null street and a null zip code without an address, never an "unknown" whole', () => {
+    expect(addressLineOf({ address: null })).toEqual({ street: null, zipcode: null });
+    expect(addressLineOf({ address: {} })).toEqual({ street: null, zipcode: null });
     expect(
       addressLineOf({ address: { city: 'Natal', state: 'RN', street: '  ', zipcode: '' } }),
-    ).toEqual({ kind: 'unknown' });
+    ).toEqual({ street: null, zipcode: null });
   });
 
-  it('gives the street and the formatted zip code, with null for the part Caixa did not publish', () => {
+  it('gives the street and the formatted zip code, with null for the part that is missing', () => {
     expect(addressLineOf({ address: { street: 'Rua A, 1', zipcode: '59000000' } })).toEqual({
-      kind: 'value',
       street: 'Rua A, 1',
       zipcode: '59000-000',
     });
     expect(addressLineOf({ address: { street: ' Rua A, 1 ' } })).toEqual({
-      kind: 'value',
       street: 'Rua A, 1',
       zipcode: null,
     });
     expect(addressLineOf({ address: { zipcode: '59000-000' } })).toEqual({
-      kind: 'value',
       street: null,
       zipcode: '59000-000',
     });

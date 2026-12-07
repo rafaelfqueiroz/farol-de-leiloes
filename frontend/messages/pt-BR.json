@@ -657,8 +657,7 @@
       "line": "Endereço: {value}",
       "zipcode": "CEP {zipcode}",
       "noStreet": "Logradouro não informado",
-      "noZipcode": "CEP não informado",
-      "none": "Endereço não informado"
+      "zipcodeUnavailable": "CEP ainda não disponível"
     },
     "offSale": {
       "title": "Este imóvel não está mais à venda",

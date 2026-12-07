@@ -373,7 +373,7 @@ describe('AuctionDetail', { timeout: 30_000 }, () => {
     expect(within(panel).getByText(/Dados atualizados em/)).toHaveTextContent('01/12/2026');
   });
 
-  it('shows the address under the heading, "Endereço não informado" with none (BR-005-18, BR-005-22)', () => {
+  it('shows the address under the heading, each part said missing with none (BR-005-18, BR-005-20, BR-005-22)', () => {
     const { unmount } = renderPage({
       address: { street: 'Rua das Flores, 100', city: 'Natal', state: 'RN', zipcode: '59090000' },
     });
@@ -383,6 +383,8 @@ describe('AuctionDetail', { timeout: 30_000 }, () => {
     unmount();
 
     renderPage({ address: null });
-    expect(screen.getByText('Endereço não informado')).toBeVisible();
+    expect(screen.getByText(/Endereço:/)).toHaveTextContent(
+      'Endereço: Logradouro não informado · CEP ainda não disponível',
+    );
   });
 });
