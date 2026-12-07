@@ -10,7 +10,7 @@ import NextLink from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useFavorites } from '@/app/contexts/FavoritesContext';
 import type { AuctionRecord } from '@/lib/auction';
-import { cardHeading, forSale, modalityOf } from '@/lib/auction-view';
+import { addressLineOf, cardHeading, forSale, modalityOf } from '@/lib/auction-view';
 import ReminderButton from '../ReminderButton';
 import { useAuctionLabels } from './labels';
 import PageHeader from '../patterns/PageHeader';
@@ -22,7 +22,9 @@ export interface AuctionDetailHeaderProps {
 /**
  * DS-17, DS-30 (SPEC-005 frame "Imóvel ativo"): the property page's identity and actions. The
  * heading names the type, neighbourhood and city/UF (`cardHeading`, never an invented type); the
- * line under it gives the code and the modalidade; the way back is a plain link to /search, with
+ * line under it gives the code and the modalidade, and the next one the address (street and CEP,
+ * BR-005-18; a DS-30 deviation: the frame draws none; "Ainda não disponível" when not collected,
+ * BR-005-22); the way back is a plain link to /search, with
  * no parameter read from the address (#130). The favourite is offered to a visitor too: the click
  * goes to the favourites context, which opens the account prompt and saves nothing (BR-005-02,
  * AR-51). "Criar lembrete" is the reminder form of `ReminderButton` (the visitor's click opens the
@@ -33,12 +35,25 @@ export interface AuctionDetailHeaderProps {
 export default function AuctionDetailHeader({ auction }: AuctionDetailHeaderProps) {
   const t = useTranslations('auctionDetail');
   const tCard = useTranslations('auctionCard');
+  const tParts = useTranslations('auctionParts');
   const labels = useAuctionLabels();
   const { isFavorite, toggleFavorite } = useFavorites();
   const favorite = isFavorite(auction.code);
   const { title, place } = cardHeading(auction);
   const heading = place ? `${title}, ${place}` : title;
   const modality = modalityOf(auction);
+  // BR-005-18, BR-005-22: the street and the zip code; "Ainda não disponível" when neither is known.
+  // Text nodes only: what Caixa published is never interpreted as markup (SC-17).
+  const address = addressLineOf(auction);
+  const addressText =
+    address.kind === 'unknown'
+      ? tParts('notYetAvailable')
+      : [
+          address.street,
+          address.zipcode ? t('address.zipcode', { zipcode: address.zipcode }) : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
 
   const breadcrumbs = (
     <Breadcrumbs aria-label={t('breadcrumbs.label')}>
@@ -61,9 +76,14 @@ export default function AuctionDetailHeader({ auction }: AuctionDetailHeaderProp
     <PageHeader
       title={heading}
       summary={
-        modality
-          ? t('summary', { code: auction.code, modality: labels.modality(modality) })
-          : t('summaryNoModality', { code: auction.code })
+        <>
+          {modality
+            ? t('summary', { code: auction.code, modality: labels.modality(modality) })
+            : t('summaryNoModality', { code: auction.code })}
+          <Typography component="span" variant="body2" sx={{ display: 'block', mt: 0.5 }}>
+            {t('address.line', { value: addressText })}
+          </Typography>
+        </>
       }
       breadcrumbs={breadcrumbs}
       actions={

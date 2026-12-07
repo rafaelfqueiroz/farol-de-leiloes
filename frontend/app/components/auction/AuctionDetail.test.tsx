@@ -73,9 +73,15 @@ const COLLECTED: Partial<AuctionRecord> = {
   },
 };
 
-function renderPage(overrides: Partial<AuctionRecord> = {}) {
+function renderPage(
+  overrides: Partial<AuctionRecord> = {},
+  lastUpdate: string | null = '2026-12-01T10:42:00.000Z',
+) {
   return renderWithProviders(
-    <AuctionDetail auction={auctionRecord({ ...COLLECTED, ...overrides })} />,
+    <AuctionDetail
+      auction={auctionRecord({ ...COLLECTED, ...overrides })}
+      lastUpdate={lastUpdate}
+    />,
   );
 }
 
@@ -290,6 +296,7 @@ describe('AuctionDetail', { timeout: 30_000 }, () => {
           occupancy: null,
           description: 'Casa, 2 quartos.',
         })}
+        lastUpdate={null}
       />,
     );
 
@@ -333,5 +340,49 @@ describe('AuctionDetail', { timeout: 30_000 }, () => {
 
     renderPage({ photoUrls: [] });
     expect(screen.getByText('Fotos ainda não disponíveis')).toBeVisible();
+  });
+
+  // BR-005-17, AC-16: the property page and the search page state the same last daily update
+  it("states the last successful daily update, not the property's own date (BR-005-17, AC-16)", () => {
+    renderPage({ updatedAt: '2026-11-15T10:00:00.000Z' });
+
+    const panel = screen.getByRole('complementary', { name: 'Preço e leilão' });
+    expect(within(panel).getByText(/Dados atualizados em/)).toHaveTextContent(
+      'Dados atualizados em 01/12/2026 07:42 (horário de Brasília)',
+    );
+    expect(within(panel).queryByText(/15\/11\/2026/)).not.toBeInTheDocument();
+  });
+
+  it('leaves the daily update out when it could not be read, and never shows the property date in its place', () => {
+    renderPage({ updatedAt: '2026-11-15T10:00:00.000Z' }, null);
+
+    expect(screen.queryByText(/Dados atualizados em/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/15\/11\/2026/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the off-sale date and the daily update apart, each on its own line (BR-005-23)', () => {
+    renderPage({
+      active: false,
+      available: false,
+      currentRound: null,
+      lastSeenAt: '2026-11-03T10:42:00.000Z',
+    });
+
+    const panel = screen.getByRole('complementary', { name: 'Preço e leilão' });
+    expect(within(panel).getByText(/Últimos dados coletados em/)).toHaveTextContent('03/11/2026');
+    expect(within(panel).getByText(/Dados atualizados em/)).toHaveTextContent('01/12/2026');
+  });
+
+  it('shows the address under the heading, "Ainda não disponível" with none (BR-005-18, BR-005-22)', () => {
+    const { unmount } = renderPage({
+      address: { street: 'Rua das Flores, 100', city: 'Natal', state: 'RN', zipcode: '59090000' },
+    });
+    expect(screen.getByText(/Endereço:/)).toHaveTextContent(
+      'Endereço: Rua das Flores, 100 · CEP 59090-000',
+    );
+    unmount();
+
+    renderPage({ address: null });
+    expect(screen.getByText(/Endereço:/)).toHaveTextContent('Endereço: Ainda não disponível');
   });
 });

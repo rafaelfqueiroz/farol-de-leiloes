@@ -63,6 +63,17 @@ test.describe('an active property with every detail known', () => {
     await expect(panel).toContainText('R$ 120.000,00');
     await expect(panel).toContainText('40,0% de desconto');
     await expect(panel).toContainText('O Farol dos Leilões não faz lances nem pagamentos');
+    // BR-005-17, AC-16: the last successful daily update, not the property's own date. The seeded
+    // Import Runs (backend/scripts/reference-workload/import-runs.ts): the latest to complete its
+    // update ended on 18/11/2026 at 08:47 Brasília, the 23rd's still being under way: the same
+    // moment the search page shows (search-journey.spec.ts).
+    await expect(panel).toContainText(
+      'Dados atualizados em 18/11/2026 08:47 (horário de Brasília)',
+    );
+    // BR-005-18: the street and the zip code, under the heading (the seed's address)
+    await expect(page.getByText(/^Endereço:/)).toHaveText(
+      'Endereço: Rua Exemplo 1, 100 · CEP 59000-000',
+    );
 
     const rounds = section(page, 'Leilões');
     await expect(rounds).toContainText('1º Leilão');
@@ -327,6 +338,12 @@ test.describe('a property no longer for sale', () => {
         'Último lance mínimo',
       );
       await expect(section(page, 'Leilões')).toContainText('Encerrado');
+      // BR-005-23, BR-005-17: since when it is off sale, and the daily update, as two lines
+      const panel = page.getByRole('complementary', { name: 'Preço e leilão' });
+      await expect(panel).toContainText('Últimos dados coletados em');
+      await expect(panel).toContainText(
+        'Dados atualizados em 18/11/2026 08:47 (horário de Brasília)',
+      );
       await expect(robots(page).first()).toHaveAttribute('content', /noindex/);
     });
   }

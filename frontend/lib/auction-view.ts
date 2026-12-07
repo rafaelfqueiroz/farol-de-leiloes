@@ -85,6 +85,30 @@ export function propertyTitle(
 }
 
 /**
+ * `59000-000` for the eight digits Caixa may store as `59000000`; a value that is not eight digits
+ * is returned as published, trimmed (BR-005-18).
+ */
+export function formatZipcode(zipcode: string): string {
+  const value = zipcode.trim();
+  const digits = /^(\d{5})-?(\d{3})$/.exec(value);
+  return digits ? `${digits[1]}-${digits[2]}` : value;
+}
+
+/**
+ * The address line of the property page (BR-005-18): the street and the zip code, which the heading
+ * (type, neighbourhood, city/UF) does not carry. Neither known -> unknown ("Ainda não disponível",
+ * BR-005-22), never blank. Plain text: the caller renders it as a React text node (SC-17).
+ */
+export function addressLineOf(
+  auction: Pick<AuctionRecord, 'address'>,
+): { kind: 'unknown' } | { kind: 'value'; street: string | null; zipcode: string | null } {
+  const street = auction.address?.street?.trim() || null;
+  const zipcode = auction.address?.zipcode?.trim() ? formatZipcode(auction.address.zipcode) : null;
+  if (street === null && zipcode === null) return { kind: 'unknown' };
+  return { kind: 'value', street, zipcode };
+}
+
+/**
  * The heading and the place line of a result card (SPEC-005 frame): "Casa em Ponta Negra" over
  * "Natal/RN". Without a property type or a neighbourhood the heading is `propertyTitle`, which
  * already names the place, so the place line is left out when it would repeat it. Never invents a

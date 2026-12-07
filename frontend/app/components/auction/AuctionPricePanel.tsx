@@ -26,10 +26,16 @@ import NotYetAvailable from './NotYetAvailable';
 export interface AuctionPricePanelProps {
   auction: AuctionRecord;
   /**
-   * When the data was last collected (ISO instant): the property's `updatedAt`, or the last time a
-   * daily list held it once it is no longer for sale. The page decides; the panel only states it.
+   * Off sale only (BR-005-23): the last time a daily list held the property, else when its record
+   * last changed (ISO instant). A different fact from `lastUpdate`; the two are never merged.
    */
-  updatedAt: string;
+  lastCollectedAt: string;
+  /**
+   * The last successful daily update of the whole catalogue (BR-005-17, AC-16; an ISO instant),
+   * from `/auctions/last-update`; null when it could not be read, and the line is then left out.
+   * Never the property's own `updatedAt`: that is not the daily update.
+   */
+  lastUpdate: string | null;
 }
 
 type PriceLabel = 'current' | 'list' | 'last';
@@ -61,10 +67,15 @@ function priceOf(
  * round running now (the server's `currentMinimumPrice`, BR-005-19), its discount, the appraisal,
  * the modalidade and the round's date; the RNF-27 notice that bids and payments happen only on
  * Caixa's channels, with the link to the property there; and when the data is from. Money is the
- * API's string (AR-17); every instant is Brasília time through `DateText` (AR-24). Off sale, the
- * card is muted and the badge is neutral. Nothing here holds state and nothing needs the browser: it renders on the server.
+ * API's string (AR-17); every instant is Brasília time through `DateText` (AR-24). The closing line
+ * is the last successful daily update (BR-005-17); off sale, the card is muted, the badge is neutral
+ * and "Últimos dados coletados em" (BR-005-23) is a line of its own. Nothing here holds state and nothing needs the browser: it renders on the server.
  */
-export default function AuctionPricePanel({ auction, updatedAt }: AuctionPricePanelProps) {
+export default function AuctionPricePanel({
+  auction,
+  lastCollectedAt,
+  lastUpdate,
+}: AuctionPricePanelProps) {
   const t = useTranslations('auctionParts');
   const labels = useAuctionLabels();
   const offSale = !forSale(auction);
@@ -157,15 +168,30 @@ export default function AuctionPricePanel({ auction, updatedAt }: AuctionPricePa
         {t('price.official')}
       </InlineAlert>
 
-      <Typography
-        variant="caption"
-        color="text.secondary"
-        sx={{ fontVariantNumeric: 'tabular-nums' }}
-      >
-        {t.rich(offSale ? 'price.lastCollected' : 'price.updatedAt', {
-          date: () => <DateText value={updatedAt} withTime />,
-        })}
-      </Typography>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+        {offSale ? (
+          // BR-005-23: since when it is no longer for sale; its own line, apart from the daily update
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            sx={{ fontVariantNumeric: 'tabular-nums' }}
+          >
+            {t.rich('price.lastCollected', {
+              date: () => <DateText value={lastCollectedAt} withTime />,
+            })}
+          </Typography>
+        ) : null}
+        {lastUpdate !== null ? (
+          // BR-005-17, AC-16: the last successful daily update, in Brasília time (DS-29)
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            sx={{ fontVariantNumeric: 'tabular-nums' }}
+          >
+            {t.rich('price.updatedAt', { date: () => <DateText value={lastUpdate} withTime /> })}
+          </Typography>
+        ) : null}
+      </Box>
     </Card>
   );
 }

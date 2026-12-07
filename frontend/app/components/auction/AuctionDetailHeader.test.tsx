@@ -50,6 +50,62 @@ beforeEach(() => {
 
 // SPEC-005 frame "Imóvel ativo": identity and actions. BR-005-02: the heart is always offered.
 describe('AuctionDetailHeader', { timeout: 30_000 }, () => {
+  // BR-005-18, BR-005-22: the street and the zip code, under the heading; never blank
+  it('gives the street and the zip code under the heading, formatted NNNNN-NNN', () => {
+    renderWithProviders(
+      <AuctionDetailHeader
+        auction={auctionRecord({
+          address: {
+            street: 'Rua das Flores, 100',
+            neighborhood: 'Ponta Negra',
+            city: 'Natal',
+            state: 'RN',
+            zipcode: '59090000',
+          },
+        })}
+      />,
+    );
+
+    expect(screen.getByText(/Endereço:/)).toHaveTextContent(
+      'Endereço: Rua das Flores, 100 · CEP 59090-000',
+    );
+  });
+
+  it('gives what is known of a partial address', () => {
+    const { rerender } = renderWithProviders(
+      <AuctionDetailHeader
+        auction={auctionRecord({ address: { city: 'Natal', state: 'RN', zipcode: '59090-000' } })}
+      />,
+    );
+    expect(screen.getByText(/Endereço:/)).toHaveTextContent('Endereço: CEP 59090-000');
+
+    rerender(
+      <AuctionDetailHeader
+        auction={auctionRecord({ address: { city: 'Natal', state: 'RN', street: 'Rua A, 1' } })}
+      />,
+    );
+    expect(screen.getByText(/Endereço:/)).toHaveTextContent('Endereço: Rua A, 1');
+  });
+
+  it('says "Ainda não disponível" when the address is not collected yet, never a blank', () => {
+    renderWithProviders(<AuctionDetailHeader auction={auctionRecord({ address: null })} />);
+
+    expect(screen.getByText(/Endereço:/)).toHaveTextContent('Endereço: Ainda não disponível');
+  });
+
+  it('shows the street as text and never as markup (SC-17)', () => {
+    renderWithProviders(
+      <AuctionDetailHeader
+        auction={auctionRecord({
+          address: { street: '<img src=x onerror=alert(1)> Rua A', city: 'Natal', state: 'RN' },
+        })}
+      />,
+    );
+
+    expect(screen.getByText(/Endereço:/)).toHaveTextContent('<img src=x onerror=alert(1)> Rua A');
+    expect(document.querySelector('img[src="x"]')).toBeNull();
+  });
+
   it('names the property by type, neighbourhood and city, over the code and modalidade', () => {
     renderWithProviders(
       <AuctionDetailHeader
