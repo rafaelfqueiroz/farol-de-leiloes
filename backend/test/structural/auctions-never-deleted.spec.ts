@@ -1,0 +1,93 @@
+// SPEC-004 BR-004-17 / DL-004-05: a property record is never deleted, unavailable ones included
+// (favorites, reminders, legal analyses and journeys refer to them); SPEC-005 BR-005-23: the page of
+// an unavailable property stays reachable with its last known data, photos included. Issue #120
+// removed the job that deleted them (AuctionCleanupService), so nothing may bring one back:
+//   1. no file of src/auctions/, and no file that names the auction model or entity anywhere else in
+//      src/, calls or names a delete operation (deleteOne, deleteMany, findOneAndDelete, ... also as
+//      a bulkWrite operation key), and none drops a collection;
+//   2. nothing under src/auctions/ deletes a stored file (`deleteFile`): the photos, matrículas and
+//      editais of a property outlive its availability;
+//   3. the auction schema has no TTL index (`expires`, `expireAfterSeconds`), which would delete the
+//      record with no code of ours running.
+// A source check of the application's own code (like admin-access-append-only.spec.ts); the data is
+// also protected by BR-004-17's tests in the import itself.
+import { describe, expect, it } from 'vitest';
+import { readFileSync, readdirSync } from 'fs';
+import { join, relative } from 'path';
+import * as ts from 'typescript';
+import { parse } from './parsed-source.js';
+
+const SRC = join(import.meta.dirname, '..', '..', 'src');
+
+const DELETE_NAMES = new Set([
+  'deleteOne',
+  'deleteMany',
+  'findOneAndDelete',
+  'findByIdAndDelete',
+  'findOneAndRemove',
+  'findByIdAndRemove',
+  'drop',
+  'dropCollection',
+  'dropDatabase',
+]);
+const FILE_DELETE_NAMES = new Set(['deleteFile', 'deleteObject', 'DeleteObjectCommand']);
+const TTL_NAMES = new Set(['expires', 'expireAfterSeconds']);
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return sourceFiles(path);
+    return entry.name.endsWith('.ts') && !entry.name.endsWith('.spec.ts') ? [path] : [];
+  });
+}
+
+/** Every identifier of the file whose name is in `names`, as `file:line name`. */
+function uses(file: string, names: Set<string>): string[] {
+  const syntax = parse(file, readFileSync(file, 'utf8'));
+  const found: string[] = [];
+  function visit(node: ts.Node): void {
+    if (ts.isIdentifier(node) && names.has(node.text)) {
+      const { line } = syntax.getLineAndCharacterOfPosition(node.getStart(syntax));
+      found.push(`${relative(SRC, file)}:${line + 1} ${node.text}`);
+    }
+    if (ts.isStringLiteralLike(node) && names.has(node.text)) {
+      const { line } = syntax.getLineAndCharacterOfPosition(node.getStart(syntax));
+      found.push(`${relative(SRC, file)}:${line + 1} '${node.text}'`);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(syntax);
+  return found;
+}
+
+const files = sourceFiles(SRC);
+const auctionsDir = join(SRC, 'auctions');
+const inAuctions = files.filter((file) => file.startsWith(auctionsDir));
+const namingTheModel = files.filter(
+  (file) =>
+    !file.startsWith(auctionsDir) &&
+    /\bAuctionEntity\b|AuctionDocument/.test(readFileSync(file, 'utf8')),
+);
+
+describe('a property record and its files are never deleted (BR-004-17, DL-004-05, BR-005-23, #120)', () => {
+  it('scans the places it is meant to scan', () => {
+    expect(inAuctions.length).toBeGreaterThan(20);
+    expect(namingTheModel.length).toBeGreaterThan(0);
+  });
+
+  it('no file that touches the auction model deletes a record or drops a collection', () => {
+    const offenders = [...inAuctions, ...namingTheModel].flatMap((file) =>
+      uses(file, DELETE_NAMES),
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  it('nothing under src/auctions/ deletes a stored file', () => {
+    expect(inAuctions.flatMap((file) => uses(file, FILE_DELETE_NAMES))).toEqual([]);
+  });
+
+  it('the auction schema has no TTL index', () => {
+    const schema = join(SRC, 'auctions', 'schemas', 'auction.schema.ts');
+    expect(uses(schema, TTL_NAMES)).toEqual([]);
+  });
+});

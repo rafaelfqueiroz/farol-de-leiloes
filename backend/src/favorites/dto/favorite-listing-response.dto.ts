@@ -16,7 +16,7 @@ export class FavoriteListingResponseDto {
   @ApiProperty({
     type: () => AuctionResponseDto,
     nullable: true,
-    description: 'The property; null when the cleanup job deleted it',
+    description: 'The property; null when the base has no property with that code',
   })
   auction: AuctionResponseDto | null;
 

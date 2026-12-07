@@ -37,7 +37,6 @@ import { ImportRunService } from './import-runs/import-run.service.js';
 import { PropertyChangeEntity, PropertyChangeSchema } from './changes/property-change.schema.js';
 import { PropertyChangeRepository } from './changes/property-change.repository.js';
 import { PropertyChangeService } from './changes/property-change.service.js';
-import { AuctionCleanupService } from './cleanup/auction-cleanup.service.js';
 import { CommonModule } from '../common/common.module.js';
 import { StorageModule } from '../storage/storage.module.js';
 import schedulerConfig, { SchedulerConfig } from '../config/scheduler.config.js';
@@ -105,7 +104,6 @@ import { HttpCaixaAccess } from './caixa/http-caixa-access.js';
       useFactory: (config: CaixaConfig) => new HttpCaixaAccess(config),
       inject: [caixaConfig.KEY],
     },
-    AuctionCleanupService,
   ],
   // SPEC-008 / SPEC-013 read the change entries and the Import Runs through these services (AR-09).
   exports: [AuctionsService, CacheModule, PropertyChangeService, ImportRunService, DailyUpdateBus],

@@ -15,7 +15,8 @@ interface MissingFavoriteCardProps {
 
 /**
  * SPEC-007 BR-007-05, DL-007-01 (frame "Lista de favoritos"): the favourite of a property the
- * cleanup job deleted from the base. Only its number is known, so the card says that and offers the
+ * base no longer has (a property is never deleted, BR-004-17, so this is a code that was never
+ * there). Only its number is known, so the card says that and offers the
  * one thing left to do. The button is named for the property (its visible "Remover" stays inside
  * the name, WCAG 2.5.3).
  */
