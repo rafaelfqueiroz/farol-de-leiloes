@@ -4,7 +4,7 @@
 // limit in its context, and requests that race for the last place never leave the account over it.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getModelToken } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
+import { Types, type Model } from 'mongoose';
 import request from 'supertest';
 import { AuctionsModule } from '../../src/auctions/auctions.module.js';
 import { AuctionEntity } from '../../src/auctions/schemas/auction.schema.js';
@@ -113,5 +113,54 @@ describe('reminders: the per-account limit (integration)', () => {
     for (const answer of refused) expect(answer.body).toEqual(LIMIT_REACHED);
     expect(await heldBy(dani)).toBeLessThanOrEqual(LIMIT);
     expect(await heldBy(dani)).toBe(LIMIT - 1 + created.length);
+  });
+
+  // AR-28, TS-24: what counts as scheduled is read from rows as the previous release or a delivery
+  // left them, seeded directly (not through create).
+  describe('what counts as scheduled (AR-28)', () => {
+    const SENDAT = new Date('2099-03-01T13:00:00.000Z');
+    const seed = (who: TestAccount, fields: Record<string, unknown>) =>
+      reminders.collection.insertOne({
+        userId: new Types.ObjectId(who.id),
+        auction: new Types.ObjectId(),
+        auctionCode: CODE,
+        roundLabel: null, // a fixed-time row: outside the unique index
+        dateAt: null,
+        leadMinutes: null,
+        sendAt: SENDAT,
+        scheduledAt: SENDAT,
+        channel: 'EMAIL',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        ...fields,
+      } as never);
+    const twoScheduled = async (who: TestAccount) => {
+      await seed(who, { state: 'SCHEDULED', status: 'PENDING' });
+      await seed(who, { state: 'SCHEDULED', status: 'PENDING' });
+    };
+
+    it.each([
+      ['a row with no state (the previous release)', { status: 'PENDING' }],
+      ['a row with a null state', { state: null, status: 'PENDING' }],
+      ['one being sent', { state: 'SENDING', status: 'PENDING' }],
+    ])('%s counts: the next create is refused', async (_name, row) => {
+      const [who] = (await app.signUpAll('legacy-a')) as [TestAccount];
+      await twoScheduled(who);
+      await seed(who, row);
+
+      expect((await create(who, 1).expect(409)).body).toEqual(LIMIT_REACHED);
+    });
+
+    it.each([
+      ['a failed one', { state: 'FAILED', status: 'CANCELLED' }],
+      ['a cancelled one', { state: 'CANCELLED', status: 'CANCELLED' }],
+      ['a sent one', { state: 'SENT', status: 'SENT' }],
+    ])('%s does not count: the next create is accepted', async (_name, row) => {
+      const [who] = (await app.signUpAll('legacy-b')) as [TestAccount];
+      await twoScheduled(who);
+      await seed(who, row);
+
+      await create(who, 1).expect(201);
+    });
   });
 });
