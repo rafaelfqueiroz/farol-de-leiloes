@@ -15,6 +15,8 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import request from 'supertest';
 import { configureApp } from '../../src/app.setup.js';
 import { AccessModule } from '../../src/access/access.module.js';
+import { MEMBERSHIP_SOURCE } from '../../src/access/sources/membership.source.js';
+import { OFFICE_PLAN_SOURCE } from '../../src/access/sources/office-plan.source.js';
 import { AccessContextGuard } from '../../src/access/guards/access-context.guard.js';
 import { JwtAuthGuard } from '../../src/auth/guards/jwt-auth.guard.js';
 import { AuctionsService } from '../../src/auctions/auctions.service.js';
@@ -23,6 +25,7 @@ import { AuctionDocumentsService } from '../../src/auctions/documents/auction-do
 import { applyMongooseDefaults } from '../../src/common/mongo/query-safety.js';
 import { StorageService } from '../../src/storage/storage.service.js';
 import { FakeCopyStorage } from '../fakes/fake-copy-storage.js';
+import { FakeAccessSources } from '../fakes/fake-access-sources.js';
 import { captureAllLogOutput } from '../support/logger-spy.js';
 import { useTestDatabase } from '../support/test-database.js';
 import { testConfigService, testEnv } from '../support/test-env.js';
@@ -30,6 +33,7 @@ import { testConfigService, testEnv } from '../support/test-env.js';
 const SECRET = 'documents-spec-secret-not-a-real-one';
 const ADMIN_ID = '64b7f0000000000000000001';
 const STANDARD_ID = '64b7f0000000000000000002';
+const ADVISOR_ID = '64b7f0000000000000000003';
 const KEY = 'private/auctions/0001/matricula/abcdef0123456789.pdf';
 
 @Injectable()
@@ -54,6 +58,8 @@ describe('GET /api/auctions/:code/matricula-link (integration)', () => {
   let app: INestApplication;
   let adminToken: string;
   let standardToken: string;
+  let advisorToken: string;
+  const sources = new FakeAccessSources();
 
   beforeAll(async () => {
     applyMongooseDefaults();
@@ -77,13 +83,27 @@ describe('GET /api/auctions/:code/matricula-link (integration)', () => {
         { provide: APP_GUARD, useClass: AccessContextGuard },
         { provide: ConfigService, useValue: testConfigService() },
       ],
-    }).compile();
+    })
+      // AccessModule binds the sources itself: replace them where they are bound (TS-03)
+      .overrideProvider(MEMBERSHIP_SOURCE)
+      .useValue(sources)
+      .overrideProvider(OFFICE_PLAN_SOURCE)
+      .useValue(sources)
+      .compile();
     app = moduleRef.createNestApplication();
     configureApp(app);
     await app.init();
     const jwt = moduleRef.get(JwtService);
     adminToken = jwt.sign({ sub: ADMIN_ID, isAdmin: true });
     standardToken = jwt.sign({ sub: STANDARD_ID, isAdmin: false });
+    advisorToken = jwt.sign({ sub: ADVISOR_ID, isAdmin: false });
+    // a member of an office whose advisor plan is in effect (SPEC-012), the persona advisor
+    sources.forAccount(ADVISOR_ID, {
+      memberships: [{ officeId: 'office-advisor' }],
+      officePlans: {
+        'office-advisor': { advisorPlanActive: true, readOnly: false, entitlements: [] },
+      },
+    });
   });
 
   afterAll(async () => {
@@ -121,6 +141,27 @@ describe('GET /api/auctions/:code/matricula-link (integration)', () => {
     });
     expect(response.headers['cache-control']).toMatch(/no-store/);
     expect(storage.linkRequests).toHaveLength(1);
+  });
+
+  it('BR-005-05, BR-005-28: a confirmed member of an office with the advisor plan opens the matrícula on the same terms as the free account', async () => {
+    const free = await get('0001', standardToken).expect(200);
+    const advisor = await get('0001', advisorToken).expect(200);
+
+    expect(advisor.body).toEqual({
+      url: expect.stringContaining('X-Amz-Expires=60'),
+      expiresInSeconds: 60,
+    });
+    expect(advisor.body.expiresInSeconds).toBe(free.body.expiresInSeconds);
+    expect(advisor.headers['cache-control']).toBe(free.headers['cache-control']);
+    expect(storage.linkRequests).toHaveLength(2);
+    // the e-mail confirmation is still the one condition, for an advisor too
+    const unconfirmed = new JwtService({ secret: SECRET }).sign({
+      sub: ADVISOR_ID,
+      isAdmin: false,
+      emailVerified: false,
+    });
+    await get('0001', unconfirmed).expect(403);
+    expect(storage.linkRequests).toHaveLength(2);
   });
 
   it('answers 403 EMAIL_VERIFICATION_REQUIRED to an account with an unconfirmed e-mail and signs nothing (BR-001-04, BR-005-28)', async () => {
