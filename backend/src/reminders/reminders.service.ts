@@ -126,6 +126,9 @@ export class RemindersService {
    * is inserted, the account's scheduled reminders are counted again, and when they are over the
    * limit the one just inserted is deleted (by its id) and the request is refused; two requests
    * racing for the last place may both back off, which is the safe side.
+   * A failure of the recount or of the back-off itself (a database error) can leave the account one
+   * reminder over the limit until the next create sees it: accepted. A back-off that finds the
+   * reminder gone, or no longer scheduled, still answers REMINDER_LIMIT_REACHED.
    */
   async create(ctx: AccessContext, dto: CreateReminderDto): Promise<PopulatedReminder> {
     const legacy = dto.auctionId !== undefined;
@@ -174,7 +177,13 @@ export class RemindersService {
       });
       // AR-15: count again after the insert; past the limit, take this reminder back.
       if ((await this.reminders.countScheduled(ctx)) > maxPerUser) {
-        await this.reminders.deleteById(ctx, saved._id.toString());
+        try {
+          await this.reminders.deleteById(ctx, saved._id.toString(), STILL_SCHEDULED);
+        } catch (error) {
+          // Already deleted meanwhile, or taken by the delivery job (no longer scheduled): the
+          // request is refused all the same. Anything else is a real failure.
+          if (!(error instanceof DomainError && error.code === 'REMINDER_NOT_FOUND')) throw error;
+        }
         throw limitReached();
       }
       return await this.findPopulatedById(ctx, saved._id.toString());

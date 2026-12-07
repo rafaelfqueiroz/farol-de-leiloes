@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Types } from 'mongoose';
 import { DomainError } from '../common/errors/domain-error.js';
 import { RemindersService } from './reminders.service.js';
+import { STILL_SCHEDULED } from './reminders.repository.js';
 import type { CreateReminderDto } from './dto/create-reminder.dto.js';
 import { testBusinessConfig } from '../../test/support/test-env.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
@@ -104,7 +105,16 @@ describe('RemindersService.create (the per-account limit)', () => {
 
     await expect(service.create(ctx, newShape())).rejects.toEqual(limitReached());
     expect(reminders.create).toHaveBeenCalledTimes(1);
-    expect(reminders.deleteById).toHaveBeenCalledWith(ctx, REMINDER_ID.toString());
+    expect(reminders.deleteById).toHaveBeenCalledWith(ctx, REMINDER_ID.toString(), STILL_SCHEDULED);
+  });
+
+  it('still answers REMINDER_LIMIT_REACHED when the back-off finds the reminder gone or no longer scheduled', async () => {
+    const { service, reminders } = build(aProperty(), LIMIT);
+    reminders.countScheduled.mockResolvedValueOnce(2).mockResolvedValueOnce(4);
+    reminders.deleteById.mockRejectedValue(new DomainError('REMINDER_NOT_FOUND'));
+
+    await expect(service.create(ctx, newShape())).rejects.toEqual(limitReached());
+    expect(reminders.deleteById).toHaveBeenCalledWith(ctx, REMINDER_ID.toString(), STILL_SCHEDULED);
   });
 
   it('keeps the reminder when the recount is exactly at the limit', async () => {
