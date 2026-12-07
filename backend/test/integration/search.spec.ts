@@ -331,32 +331,32 @@ describe('GET /api/auctions: SPEC-005 public search (integration)', () => {
           .expect(201);
         // favorites and reminders take a confirmed e-mail (BR-001-04)
         await users.updateOne({ email }, { $set: { emailVerified: true } });
-        return registered.body.accessToken as string;
+        return {
+          token: registered.body.accessToken as string,
+          id: registered.body.user._id as string,
+        };
       };
-      // Registered while the clock is far ahead (the session must outlive the real clock).
-      setNow(AUTH_TEST_START);
-      const paidToken = await signUp('plano-pago@example.test');
-      await users.updateOne({ email: 'plano-pago@example.test' }, { $set: { role: 'premium' } });
-      const advisorToken = await signUp('assessor-busca@example.test');
-      const advisor = await users.findOne({ email: 'assessor-busca@example.test' }).lean();
-      sources.forAccount(String(advisor?._id), {
-        memberships: [{ officeId: 'office-advisor' }],
-        officePlans: {
-          'office-advisor': { advisorPlanActive: true, readOnly: false, entitlements: [] },
-        },
-      });
-      const selfAdvisedToken = await signUp('autoassessorado-busca@example.test');
-      const selfAdvised = await users
-        .findOne({ email: 'autoassessorado-busca@example.test' })
-        .lean();
-      // a self-advised investor with paid entitlements (SPEC-012)
-      sources.forAccount(String(selfAdvised?._id), {
-        selfAdvised: true,
-        selfAdvisedEntitlements: ['viability_analysis'],
-      });
-      setNow(NOW);
 
       try {
+        // Registered while the clock is far ahead (the session must outlive the real clock).
+        setNow(AUTH_TEST_START);
+        const paid = await signUp('plano-pago@example.test');
+        await users.updateOne({ email: 'plano-pago@example.test' }, { $set: { role: 'premium' } });
+        const advisor = await signUp('assessor-busca@example.test');
+        sources.forAccount(advisor.id, {
+          memberships: [{ officeId: 'office-advisor' }],
+          officePlans: {
+            'office-advisor': { advisorPlanActive: true, readOnly: false, entitlements: [] },
+          },
+        });
+        const selfAdvised = await signUp('autoassessorado-busca@example.test');
+        // a self-advised investor with paid entitlements (SPEC-012)
+        sources.forAccount(selfAdvised.id, {
+          selfAdvised: true,
+          selfAdvisedEntitlements: ['viability_analysis'],
+        });
+        setNow(NOW);
+
         const personasOf = async (token: string) =>
           (
             await request(server())
@@ -366,12 +366,14 @@ describe('GET /api/auctions: SPEC-005 public search (integration)', () => {
           ).body.personas as string[];
         // the premises: the advisor and the self-advised caller really are what they are, or the
         // comparison proves nothing
-        expect(await personasOf(advisorToken)).toContain('advisor');
-        expect(await personasOf(selfAdvisedToken)).toContain('self_advised');
+        expect(await personasOf(advisor.token)).toContain('advisor');
+        expect(await personasOf(selfAdvised.token)).toContain('self_advised');
+        const paidAccount = await users.findOne({ email: 'plano-pago@example.test' }).lean();
+        expect(paidAccount?.role).toBe('premium');
 
         // callers with their own state: a favorite and a reminder on N1 and on another property
-        // (BR-007), through the real routes; the public search must not show any of it
-        for (const token of [paidToken, advisorToken]) {
+        // (BR-007-03, BR-007-13), through the real routes; the public search must not show any of it
+        for (const { token } of [paid, advisor]) {
           for (const code of ['N1', 'N5']) {
             await request(server())
               .post('/api/favorites')
@@ -397,9 +399,9 @@ describe('GET /api/auctions: SPEC-005 public search (integration)', () => {
           request(server()).get(url).set('Authorization', `Bearer ${token}`).expect(200);
         const callers = [
           asVisitor,
-          asAccount(paidToken),
-          asAccount(advisorToken),
-          asAccount(selfAdvisedToken),
+          asAccount(paid.token),
+          asAccount(advisor.token),
+          asAccount(selfAdvised.token),
         ];
         const urls = [
           // same filters, same sort, a non-default page
@@ -414,12 +416,14 @@ describe('GET /api/auctions: SPEC-005 public search (integration)', () => {
         for (const url of urls) {
           const [visitor, ...others] = await Promise.all(callers.map((call) => call(url)));
           expect(visitor?.body, url).not.toEqual({});
+          expect(visitor?.text, url).not.toBe('');
           for (const other of others) expect(other.text, url).toBe(visitor?.text);
         }
         const page = await asVisitor(urls[0] as string);
         expect(page.body.items.length).toBeGreaterThan(0); // not vacuously equal: a real page 2
       } finally {
         sources.reset();
+        setNow(NOW);
       }
     });
 
