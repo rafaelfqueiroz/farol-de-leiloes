@@ -165,7 +165,7 @@ export class AuctionMatriculaDto {
   @ApiProperty({
     type: Boolean,
     description:
-      'A copy exists (a legacy one) but is not served; the page says the matrícula is unavailable, not that Caixa did not publish it (BR-005-21)',
+      'A copy exists (a legacy one) but the API does not link it; the page says the matrícula is unavailable, not that Caixa did not publish it (BR-005-21)',
   })
   withheld: boolean;
 

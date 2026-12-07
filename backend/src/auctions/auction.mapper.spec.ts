@@ -10,7 +10,7 @@ import {
   toStoredPhase,
   toStoredRound,
 } from './auction.mapper.js';
-import { PaymentMethod, PhaseModality } from './schemas/auction.schema.js';
+import { PaymentMethod, PhaseModality, type AuctionFile } from './schemas/auction.schema.js';
 
 const d128 = (value: string) => Types.Decimal128.fromString(value);
 const UPDATED = new Date('2026-01-15T12:00:00.000Z');
@@ -131,7 +131,7 @@ describe('toAuction', () => {
       expect(JSON.stringify(auction)).not.toContain('private/');
     });
 
-    // SPEC-005 BR-005-28, BR-005-21, SC-18: a legacy copy is not served, and is not "not published".
+    // SPEC-005 BR-005-28, BR-005-21, SC-18: a legacy copy is not linked by the API, and is not "not published".
     it.each([
       [
         'a legacy public-bucket copy',
@@ -161,6 +161,21 @@ describe('toAuction', () => {
         available: false,
         withheld: false,
       });
+    });
+
+    // BR-005-21, SC-18: `withheld` needs a real copy or link; an empty or blank record is none.
+    it.each([
+      ['an empty matricula object', {}],
+      ['blank fields', { storageKey: '', publicUrl: '  ', originalUrl: '' }],
+      ['only a mime type', { mimeType: 'application/pdf' }],
+    ])('is neither available nor withheld for %s', (_, matricula) => {
+      const auction = read({
+        code: 'A1',
+        matricula: matricula as AuctionFile,
+        updatedAt: UPDATED,
+      });
+
+      expect(auction.documents.matricula).toMatchObject({ available: false, withheld: false });
     });
 
     it('skips a photo copy that has no public URL', () => {

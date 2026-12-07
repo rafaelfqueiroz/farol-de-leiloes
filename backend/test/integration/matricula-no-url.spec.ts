@@ -1,6 +1,6 @@
-// SPEC-005 BR-005-21, BR-005-28, SC-18, SC-25: no response of any auction-serving endpoint carries a
+// SPEC-005 BR-005-21, BR-005-28, SC-18: no response of any auction-serving endpoint carries a
 // matrícula URL. A legacy copy (copied before the private-bucket rule: a public-bucket URL, or only
-// Caixa's own link) is not served; the property says "withheld", and only a private copy is
+// Caixa's own link) is not linked by the API; the property says "withheld", and only a private copy is
 // "available" (its link is issued per request by `matricula-link`). Real MongoDB (Testcontainers),
 // the app's own setup, invented records on `.test` hosts (TS-27).
 import { getModelToken } from '@nestjs/mongoose';

@@ -51,7 +51,7 @@ export interface Auction {
     edital: { available: boolean; url: string | null; retrievedAt: Date | null };
     /**
      * BR-005-28, SC-18: `available` only for a private copy (linked per request); `withheld` = a
-     * legacy copy exists (public bucket or Caixa's link) but is not served. Never a URL.
+     * legacy copy exists (public bucket or Caixa's link) but the API does not link it. Never a URL.
      */
     matricula: { available: boolean; withheld: boolean; retrievedAt: Date | null };
   };

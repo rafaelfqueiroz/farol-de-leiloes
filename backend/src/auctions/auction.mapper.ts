@@ -112,12 +112,18 @@ export function toAuction(doc: AuctionRecord, now: Date): Auction {
 
   // Compute URLs from file objects (prefer publicUrl, fallback to originalUrl)
   const imageUrl = doc.image?.publicUrl ?? doc.image?.originalUrl ?? null;
-  // BR-004-22, BR-005-28, SC-18, SC-25: a matrícula names people, so no response carries a URL for
-  // it. A private copy is linked per request (AuctionDocumentsService.issueMatriculaLink). Any
-  // other stored reference (a legacy public-bucket copy, or Caixa's own link) is withheld: it is
-  // not served and the page says so (BR-005-21).
+  // BR-004-22, BR-005-28, SC-18: a matrícula names people, so no response carries a URL for it. A
+  // private copy is linked per request (AuctionDocumentsService.issueMatriculaLink). Any other
+  // stored reference (a legacy public-bucket copy, or Caixa's own link) is withheld: the API does
+  // not link it and the page says so (BR-005-21). Withheld needs a real copy or link: an empty
+  // record is none.
   const privateMatricula = isPrivateFileKey(doc.matricula?.storageKey);
-  const withheldMatricula = !privateMatricula && doc.matricula != null;
+  const hasMatriculaReference = [
+    doc.matricula?.storageKey,
+    doc.matricula?.publicUrl,
+    doc.matricula?.originalUrl,
+  ].some((value) => typeof value === 'string' && value.trim() !== '');
+  const withheldMatricula = !privateMatricula && hasMatriculaReference;
   const photoUrls = (doc.photos ?? []).flatMap((photo) =>
     photo.publicUrl === undefined ? [] : [photo.publicUrl],
   );
