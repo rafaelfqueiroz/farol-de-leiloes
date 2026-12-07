@@ -38,9 +38,10 @@
 # previous release cannot run on. `npm run migrate` prints `FAROL_CONTRACT_APPLIED <id>` on a line
 # of its own, right after recording such a migration (backend/src/migrations/contract-marker.ts).
 # `deploy` keeps those ids as lines `<sha> <id>` in /srv/farol/.contract-release; the file is
-# dropped when a deploy of another SHA starts, and kept when the same SHA is deployed again (its
-# migration is applied then and reports nothing). `rollback <previous> <failed>` refuses, exit 3,
-# when that file has a line for <failed>: the response is to fix forward or restore the dump
+# dropped when a deploy starts and the last successful release (.release) has a line in it (the
+# contract release itself succeeded), otherwise kept through any fix-forward deploys.
+# `rollback <previous> <failed>` refuses, exit 3, when that file has a line for any release other
+# than <previous> (a target older than the contract; <previous> being the contract release is fine): the response is to fix forward or restore the dump
 # (docs/runbooks/deploy-and-rollback.md, "Contract releases"). Ids only, no data (SC-15).
 #
 # The files form two sets, each backed up and restored whole: the compose file and Caddyfile, and
@@ -326,9 +327,15 @@ prune_old_images() {
   docker image prune -f >/dev/null || warn "Could not prune dangling image layers"
 }
 
-# forget_other_contract_record <sha>: a record of another release says nothing about this one.
-forget_other_contract_record() {
-  if [[ -f "$CONTRACT_FILE" ]] && ! grep -q -- "^$1 " "$CONTRACT_FILE"; then
+# forget_contract_record_if_released: the record belongs to the database, not to one release. It is
+# dropped only once the last successful release (.release) is one that has a line in it: the contract
+# release itself succeeded and is now the rollback base. Until then it stays, through any number of
+# fix-forward deploys, so none of them can be rolled back to a release older than the contract.
+forget_contract_record_if_released() {
+  local released
+  [[ -f "$CONTRACT_FILE" && -f "$RELEASE_FILE" ]] || return 0
+  released="$(head -n 1 "$RELEASE_FILE")"
+  if is_sha "$released" && grep -q -- "^$released " "$CONTRACT_FILE"; then
     rm -f -- "$CONTRACT_FILE"
   fi
 }
@@ -348,14 +355,16 @@ record_contract_migrations() {
   fi
 }
 
-# refuse_contract_rollback <failed sha>: exit status 3, with what to do, when that release applied
-# a contract migration.
+# refuse_contract_rollback <rollback target>: exit status 3, with what to do, when the record has a
+# line for any release other than the target: the target predates a contract migration, so its code
+# cannot run on the data. A record for the target itself (the contract release) does not refuse.
 refuse_contract_rollback() {
-  local failed="$1" ids
+  local target="$1" shas ids
   [[ -f "$CONTRACT_FILE" ]] || return 0
-  ids="$(grep -- "^$failed " "$CONTRACT_FILE" | cut -d' ' -f2 | paste -sd' ' - || true)"
+  ids="$(grep -v -- "^$target " "$CONTRACT_FILE" | cut -d' ' -f2 | paste -sd' ' - || true)"
   [[ -n "$ids" ]] || return 0
-  error "Contract release $failed applied $ids; automatic rollback refused: the previous release cannot run on this data. fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md (AR-28, DV-33)"
+  shas="$(grep -v -- "^$target " "$CONTRACT_FILE" | cut -d' ' -f1 | sort -u | paste -sd' ' - || true)"
+  error "Contract release $shas applied $ids; automatic rollback refused: $target predates it and cannot run on this data; fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md (AR-28, DV-33)"
   return 3
 }
 
@@ -368,7 +377,7 @@ prepare() {
 }
 
 deploy() {
-  local sha="$1" migrate_output migrate_status
+  local sha="$1" migrate_output migrate_status migrate_statuses
   if ! has_files "$INCOMING_DIR" "${CONFIG_FILES[@]}" "${ENV_FILES[@]}"; then
     error "Missing ${CONFIG_FILES[*]} ${ENV_FILES[*]} in $INCOMING_DIR"
     return 1
@@ -390,12 +399,28 @@ deploy() {
   fi
 
   log "Running the migrations (DV-34)"
-  forget_other_contract_record "$sha"
-  migrate_output="$(mktemp)"
-  migrate_status=0
-  dc --profile migrate run --rm -T migrate | tee "$migrate_output" || migrate_status=$?
+  forget_contract_record_if_released
+  # The capture file lives in the app directory (mode 700), not in TMPDIR: failing to make it must
+  # stop before the migration, never run it uncaptured.
+  if ! migrate_output="$(mktemp "$INCOMING_DIR/migrate.XXXXXX")"; then
+    restore_files
+    error "Could not create the migration output file; the running version is untouched"
+    return 1
+  fi
+  set +e
+  dc --profile migrate run --rm -T migrate | tee "$migrate_output"
+  migrate_statuses=("${PIPESTATUS[@]}")
+  set -e
+  migrate_status="${migrate_statuses[0]}"
   record_contract_migrations "$sha" "$migrate_output"
   rm -f -- "$migrate_output"
+  if ((migrate_statuses[1] != 0)); then
+    # The output may have held a contract report we could not read: assume the worst.
+    printf '%s %s\n' "$sha" "capture-failed" >>"$CONTRACT_FILE"
+    chmod 600 "$CONTRACT_FILE"
+    error "Could not capture the migration output of $sha; treating it as a contract release (AR-28). Check the migrations, then fix forward or restore the dump"
+    return 2
+  fi
   if ((migrate_status != 0)); then
     if [[ -f "$CONTRACT_FILE" ]] && grep -q -- "^$sha " "$CONTRACT_FILE"; then
       # A contract migration ran before the failure: the running version no longer fits the data.
@@ -430,8 +455,8 @@ restore_files() {
 }
 
 rollback() {
-  local sha="$1" failed="$2"
-  refuse_contract_rollback "$failed" || return $?
+  local sha="$1"
+  refuse_contract_rollback "$sha" || return $?
   export RELEASE_SHA="$sha"
   log "Restoring the previous compose file, Caddyfile and env files"
   note_env_changes "$BACKUP_DIR"
@@ -466,7 +491,7 @@ main() {
         error "Usage: release.sh rollback <previous SHA> <failed SHA> (full 40-character commit SHAs)"
         return 1
       fi
-      rollback "$sha" "$previous"
+      rollback "$sha"
       ;;
     prune)
       if ! is_sha "$sha"; then

@@ -135,13 +135,37 @@ describe('deploy/release.sh deploy records a contract release (AR-28, DV-33)', (
     expect(existsSync(recordPath())).toBe(false);
   });
 
-  it('a record of an earlier release is dropped by the next deploy', () => {
+  it('drops a record once the contract release itself is the last successful release', () => {
+    writeFileSync(join(app, '.release'), `${OTHER}\n`);
     writeFileSync(recordPath(), `${OTHER} 0007-old-contract\n`);
     expect(release(['deploy', FAILED]).status).toBe(0);
     expect(existsSync(recordPath())).toBe(false);
   });
 
+  it('keeps a record whose contract release never succeeded, through a fix-forward deploy', () => {
+    writeFileSync(join(app, '.release'), `${PREVIOUS}\n`);
+    writeFileSync(recordPath(), `${OTHER} 0019-x\n`);
+    expect(release(['deploy', FAILED]).status).toBe(0);
+    expect(readRecord()).toBe(`${OTHER} 0019-x\n`);
+  });
+
+  it('fails closed when the migrate output cannot be captured: no mktemp in TMPDIR, still migrates', () => {
+    const run = release(['deploy', FAILED], { TMPDIR: join(work, 'missing') });
+    expect(run.status).toBe(0);
+    expect(run.calls).toMatch(/run --rm -T migrate/);
+  });
+
+  it('a capture (tee) failure exits 2 and records the release as contract, so it is never rolled back', () => {
+    writeFileSync(join(stubDir, 'tee'), '#!/usr/bin/env bash\ncat >/dev/null\nexit 1\n');
+    chmodSync(join(stubDir, 'tee'), 0o755);
+    const run = release(['deploy', FAILED], { STUB_MIGRATE_OUT: 'Migrations done\n' });
+    expect(run.status).toBe(2);
+    expect(readRecord()).toMatch(new RegExp(`^${FAILED} `));
+    expect(release(['rollback', PREVIOUS, FAILED]).status).toBe(3);
+  });
+
   it('deploying the same sha again keeps its record: the migration is applied, so it reports nothing', () => {
+    writeFileSync(join(app, '.release'), `${PREVIOUS}\n`);
     writeFileSync(recordPath(), `${FAILED} 0019-spec-007-contract\n`);
     expect(release(['deploy', FAILED]).status).toBe(0);
     expect(readRecord()).toBe(`${FAILED} 0019-spec-007-contract\n`);
@@ -174,9 +198,26 @@ describe('deploy/release.sh rollback refuses past a contract release (AR-28, DV-
     expect(pulled(run)).toBe(true);
   });
 
-  it('rolls back as before when the record belongs to another release', () => {
-    writeFileSync(recordPath(), `${OTHER} 0007-old-contract\n`);
+  it('refuses a rollback to a release older than the contract after a fix-forward release failed', () => {
+    writeFileSync(join(app, '.release'), `${PREVIOUS}\n`);
+    writeFileSync(recordPath(), `${OTHER} 0019-x\n`);
+    expect(release(['deploy', FAILED]).status).toBe(0);
+    rmSync(join(stubDir, 'calls.log'));
     const run = release(['rollback', PREVIOUS, FAILED]);
+    expect(run.status).toBe(3);
+    expect(run.calls).not.toMatch(/\bpull\b/);
+  });
+
+  it('rolls back to the contract release itself: it knows the contract', () => {
+    writeFileSync(recordPath(), `${PREVIOUS} 0019-x\n`);
+    const run = release(['rollback', PREVIOUS, FAILED]);
+    expect(run.status).toBe(0);
+    expect(pulled(run)).toBe(true);
+  });
+
+  it('rollback X X with a record for X rolls back', () => {
+    writeFileSync(recordPath(), `${FAILED} 0019-x\n`);
+    const run = release(['rollback', FAILED, FAILED]);
     expect(run.status).toBe(0);
     expect(pulled(run)).toBe(true);
   });
