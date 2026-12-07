@@ -4,12 +4,13 @@
 // and `rollback` refuses, with exit code 3, when the failed release has such a record. Run here
 // against a stub `docker` and a temporary app directory: no server, no container, no database.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import {
   chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -33,6 +34,7 @@ printf '%s\\n' "$*" >> "$STUB_DIR/calls.log"
 case "$*" in
   *"run --rm -T migrate"*)
     printf '%s' "\${STUB_MIGRATE_OUT-}"
+    [ -n "\${STUB_MIGRATE_SLEEP-}" ] && sleep "$STUB_MIGRATE_SLEEP"
     exit "\${STUB_MIGRATE_RC:-0}" ;;
   *"ps -a -q backend"*) echo container1; exit 0 ;;
   inspect*) echo healthy; exit 0 ;;
@@ -149,19 +151,44 @@ describe('deploy/release.sh deploy records a contract release (AR-28, DV-33)', (
     expect(readRecord()).toBe(`${OTHER} 0019-x\n${FAILED} known\n`);
   });
 
-  it('fails closed when the migrate output cannot be captured: no mktemp in TMPDIR, still migrates', () => {
-    const run = release(['deploy', FAILED], { TMPDIR: join(work, 'missing') });
-    expect(run.status).toBe(0);
-    expect(run.calls).toMatch(/run --rm -T migrate/);
+  it('writes the record while the output streams: a deploy killed during the migration still refuses a rollback', async () => {
+    const child = spawn('bash', ['-s', '--', 'deploy', FAILED], {
+      detached: true,
+      env: {
+        PATH: `${stubDir}:${process.env.PATH ?? ''}`,
+        HOME: work,
+        STUB_DIR: stubDir,
+        RELEASE_APP_DIR: app,
+        STUB_MIGRATE_OUT: contractMarkerLine('0019-x'),
+        STUB_MIGRATE_SLEEP: '30',
+      },
+      stdio: ['pipe', 'ignore', 'ignore'],
+    });
+    child.stdin.end(readFileSync(RELEASE));
+    const deadline = Date.now() + 15000;
+    while (!existsSync(recordPath()) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    // SIGKILL to the whole group: a dropped SSH session or a step timeout, mid-migration.
+    process.kill(-(child.pid as number), 'SIGKILL');
+    expect(readRecord()).toBe(`${FAILED} 0019-x\n`);
+    rmSync(join(stubDir, 'calls.log'), { force: true });
+    const run = release(['rollback', PREVIOUS, FAILED]);
+    expect(run.status).toBe(3);
+    expect(run.calls).not.toMatch(/\bpull\b/);
+  }, 30000);
+
+  it('a record that cannot be written exits 2: the contract report must not be lost', () => {
+    mkdirSync(recordPath()); // a directory where the record file goes: every append fails
+    const run = release(['deploy', FAILED], { STUB_MIGRATE_OUT: contractMarkerLine('0019-x') });
+    expect(run.status).toBe(2);
   });
 
-  it('a capture (tee) failure exits 2 and records the release as contract, so it is never rolled back', () => {
-    writeFileSync(join(stubDir, 'tee'), '#!/usr/bin/env bash\ncat >/dev/null\nexit 1\n');
-    chmodSync(join(stubDir, 'tee'), 0o755);
-    const run = release(['deploy', FAILED], { STUB_MIGRATE_OUT: 'Migrations done\n' });
-    expect(run.status).toBe(2);
-    expect(readRecord()).toMatch(new RegExp(`^${FAILED} `));
-    expect(release(['rollback', PREVIOUS, FAILED]).status).toBe(3);
+  it('leaves no capture file behind in the app directory', () => {
+    release(['deploy', FAILED], { STUB_MIGRATE_OUT: 'Migrations done\n' });
+    expect(
+      readdirSync(join(app, '.incoming')).filter((name) => name.startsWith('migrate')),
+    ).toEqual([]);
   });
 
   it('deploying the same sha again keeps its record: the migration is applied, so it reports nothing', () => {
@@ -182,6 +209,16 @@ describe('deploy/release.sh rollback refuses past a contract release (AR-28, DV-
     expect(run.output).toMatch(/automatic rollback refused/);
     expect(run.output).toMatch(/fix forward or restore the dump/);
     expect(run.calls).toBe('');
+  });
+
+  it('names the failed release and the pending contract release and ids', () => {
+    writeFileSync(recordPath(), `${OTHER} 0019-x\n${OTHER} known\n`);
+    const run = release(['rollback', PREVIOUS, FAILED]);
+    expect(run.status).toBe(3);
+    expect(run.output).toContain(`Release ${FAILED} failed`);
+    expect(run.output).toContain(OTHER);
+    expect(run.output).toContain('0019-x');
+    expect(run.output).toContain(PREVIOUS);
   });
 
   it('lists every contract migration the release applied', () => {
@@ -268,7 +305,9 @@ describe('the deploy job consults the record (AR-28, DV-33)', () => {
   it('passes the failed sha to release.sh rollback and fails loudly on exit code 3', () => {
     expect(step).toMatch(/rollback "\$PREVIOUS_SHA" "\$RELEASE_SHA"/);
     expect(step).toMatch(/-eq 3/);
-    expect(step).toMatch(/::error::[^\n]*automatic rollback refused/);
+    expect(step).toMatch(
+      /::error::[^\n]*a contract release is pending[^\n]*automatic rollback refused/,
+    );
     expect(step).toMatch(/fix forward or restore the dump/);
   });
 

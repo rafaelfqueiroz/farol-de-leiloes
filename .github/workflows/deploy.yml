@@ -377,7 +377,7 @@ jobs:
           rc=0
           ssh -F "$SSH_CONFIG" farol bash -s -- rollback "$PREVIOUS_SHA" "$RELEASE_SHA" <deploy/release.sh || rc=$?
           if [ "$rc" -eq 3 ]; then
-            echo "::error::Contract release $RELEASE_SHA failed after its contract migration ran; automatic rollback refused (AR-28, DV-33). The site may be down or degraded: fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md"
+            echo "::error::Release $RELEASE_SHA failed while a contract release is pending (its migration ran on the production data); automatic rollback refused (AR-28, DV-33). The site may be down or degraded: fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md"
             exit 1
           fi
           if [ "$rc" -ne 0 ]; then

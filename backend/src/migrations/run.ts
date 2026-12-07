@@ -8,7 +8,7 @@ import { getConnectionToken } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
 import { Clock } from '../common/clock/clock.js';
 import { errorMessage } from '../common/error-message.js';
-import { contractMarkerLine } from './contract-marker.js';
+import { reportContractApplied } from './contract-marker.js';
 import { mongoMigrationLog } from './migration-log.js';
 import { MigrationFailedError, runMigrations } from './migration-runner.js';
 import { MigrationsModule } from './migrations.module.js';
@@ -29,7 +29,7 @@ async function migrate(): Promise<void> {
       mongoMigrationLog(db),
       app.get(Clock),
       new Logger('Migrations'),
-      (id) => process.stdout.write(contractMarkerLine(id)),
+      reportContractApplied,
     );
   } finally {
     await app.close();

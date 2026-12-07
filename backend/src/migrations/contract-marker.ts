@@ -11,3 +11,11 @@ export const CONTRACT_MARKER = 'FAROL_CONTRACT_APPLIED';
 export function contractMarkerLine(migrationId: string): string {
   return `${CONTRACT_MARKER} ${migrationId}\n`;
 }
+
+/**
+ * What `run.ts` hands the runner as `onContractApplied`: the marker line, on stdout (the stream
+ * the deploy job reads), as soon as the migration is recorded.
+ */
+export function reportContractApplied(migrationId: string): void {
+  process.stdout.write(contractMarkerLine(migrationId));
+}
