@@ -69,7 +69,7 @@ const COLLECTED: Partial<AuctionRecord> = {
       url: 'https://files.example.test/edital.pdf',
       retrievedAt: '2026-11-28T12:00:00.000Z',
     },
-    matricula: { available: true, retrievedAt: '2026-11-28T12:00:00.000Z' },
+    matricula: { available: true, withheld: false, retrievedAt: '2026-11-28T12:00:00.000Z' },
   },
 };
 
@@ -238,7 +238,7 @@ describe('AuctionDetail', { timeout: 30_000 }, () => {
     renderPage({
       documents: {
         edital: auctionRecord(COLLECTED).documents.edital,
-        matricula: { available: false, retrievedAt: null },
+        matricula: { available: false, withheld: false, retrievedAt: null },
       },
     });
 
@@ -250,11 +250,28 @@ describe('AuctionDetail', { timeout: 30_000 }, () => {
     expect(within(documents).getByRole('link', { name: /Abrir edital/ })).toBeVisible();
   });
 
+  // BR-005-21, BR-005-28, SC-18: a legacy copy exists but is not served; the page does not claim
+  // Caixa did not publish it, and it offers no button.
+  it('says the matrícula is unavailable for now, not that Caixa did not publish it, when a legacy copy is withheld', () => {
+    renderPage({
+      documents: {
+        edital: auctionRecord(COLLECTED).documents.edital,
+        matricula: { available: false, withheld: true, retrievedAt: null },
+      },
+    });
+
+    const documents = section('Documentos');
+    expect(within(documents).getByText('Matrícula indisponível no momento')).toBeVisible();
+    expect(documents).not.toHaveTextContent('A Caixa não publicou a matrícula');
+    expect(within(documents).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(documents).getByRole('link', { name: /Abrir edital/ })).toBeVisible();
+  });
+
   it('says the edital is not published when details were collected and there is none', () => {
     renderPage({
       documents: {
         edital: { available: false, url: null, retrievedAt: null },
-        matricula: { available: false, retrievedAt: null },
+        matricula: { available: false, withheld: false, retrievedAt: null },
       },
     });
 

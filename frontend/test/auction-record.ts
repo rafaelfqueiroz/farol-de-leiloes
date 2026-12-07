@@ -13,7 +13,6 @@ export function auctionRecord(overrides: Partial<AuctionRecord> = {}): AuctionRe
     detailsUrl: null,
     imageUrl: null,
     photoUrls: [],
-    hasMatricula: false,
     editalUrl: null,
     description: null,
     fulfilled: false,
@@ -30,7 +29,7 @@ export function auctionRecord(overrides: Partial<AuctionRecord> = {}): AuctionRe
     lastSeenAt: null,
     documents: {
       edital: { available: false, url: null, retrievedAt: null },
-      matricula: { available: false, retrievedAt: null },
+      matricula: { available: false, withheld: false, retrievedAt: null },
     },
     updatedAt: '2026-12-01T12:00:00.000Z',
     ...overrides,

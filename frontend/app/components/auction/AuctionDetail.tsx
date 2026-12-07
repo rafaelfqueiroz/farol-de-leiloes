@@ -237,7 +237,11 @@ function DocumentsSection({ auction, pending }: { auction: AuctionRecord; pendin
         {matricula.available ? (
           <MatriculaRow code={auction.code} retrievedAt={matricula.retrievedAt} />
         ) : (
-          <DocumentRow name={t('matricula')} missing={t('matriculaMissing')} />
+          // a legacy copy is kept but not served (SC-18): never "Caixa did not publish it"
+          <DocumentRow
+            name={t('matricula')}
+            missing={matricula.withheld ? t('matriculaWithheld') : t('matriculaMissing')}
+          />
         )}
       </>
     );

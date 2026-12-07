@@ -688,6 +688,7 @@
       "editalMissing": "A Caixa não publicou o edital deste imóvel",
       "matricula": "Matrícula",
       "matriculaMissing": "A Caixa não publicou a matrícula deste imóvel",
+      "matriculaWithheld": "Matrícula indisponível no momento",
       "matriculaGuestHint": "Para abrir a matrícula, entre na sua conta.",
       "matriculaOpen": "Abrir matrícula",
       "matriculaErrors": {
