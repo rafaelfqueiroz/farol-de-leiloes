@@ -83,14 +83,37 @@ describe('reminder write routes throttling (SC-04)', () => {
     await change(server).expect(429);
   });
 
-  it('counts accounts apart: another account behind the same address is not limited', async () => {
-    const server = await boot('development');
-    for (let i = 0; i < REMINDERS_RATE_LIMIT.limit; i += 1) await schedule(server).expect(201);
-    await schedule(server).expect(429);
-    await app?.close();
+  it('counts accounts apart: one app, one address, two accounts', async () => {
+    // One app (one storage, one address): the account is read from a header by the harness.
+    const other = { ...TEST_USER, userId: '64b7f0000000000000000002' };
+    app = await createHttpApp(
+      {
+        imports: [
+          ConfigModule.forRoot({
+            isGlobal: true,
+            ignoreEnvFile: true,
+            validate: () => testEnv({ NODE_ENV: 'development' }),
+          }),
+          RemindersThrottlerModule,
+        ],
+        controllers: [RemindersController],
+        providers: [
+          RemindersAccountThrottlerGuard,
+          { provide: RemindersService, useValue: { create: vi.fn().mockResolvedValue(REMINDER) } },
+        ],
+      },
+      {
+        env: { NODE_ENV: 'development' },
+        userOf: (req) => (req.headers['x-test-account'] === 'other' ? other : TEST_USER),
+      },
+    );
+    const server = app.getHttpServer() as Parameters<typeof request>[0];
+    const as = (account: string) => schedule(server).set('x-test-account', account);
+    for (let i = 0; i < REMINDERS_RATE_LIMIT.limit; i += 1) await as('first').expect(201);
+    await as('first').expect(429);
 
-    const other = await boot('development', { ...TEST_USER, userId: '64b7f0000000000000000002' });
-    await schedule(other).expect(201);
+    await as('other').expect(201);
+    await as('first').expect(429);
   });
 
   it('does not limit the reads or the delete', async () => {
