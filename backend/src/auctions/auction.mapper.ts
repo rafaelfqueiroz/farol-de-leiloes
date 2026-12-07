@@ -112,12 +112,12 @@ export function toAuction(doc: AuctionRecord, now: Date): Auction {
 
   // Compute URLs from file objects (prefer publicUrl, fallback to originalUrl)
   const imageUrl = doc.image?.publicUrl ?? doc.image?.originalUrl ?? null;
-  // BR-004-22, SC-18: a matrícula we copied lives in the private bucket and has no public URL; it is
-  // linked per request (AuctionsService.issueMatriculaLink). A legacy public copy keeps its URL.
+  // BR-004-22, BR-005-28, SC-18, SC-25: a matrícula names people, so no response carries a URL for
+  // it. A private copy is linked per request (AuctionDocumentsService.issueMatriculaLink). Any
+  // other stored reference (a legacy public-bucket copy, or Caixa's own link) is withheld: it is
+  // not served and the page says so (BR-005-21).
   const privateMatricula = isPrivateFileKey(doc.matricula?.storageKey);
-  const matriculaUrl = privateMatricula
-    ? null
-    : (doc.matricula?.publicUrl ?? doc.matricula?.originalUrl ?? null);
+  const withheldMatricula = !privateMatricula && doc.matricula != null;
   const photoUrls = (doc.photos ?? []).flatMap((photo) =>
     photo.publicUrl === undefined ? [] : [photo.publicUrl],
   );
@@ -159,7 +159,8 @@ export function toAuction(doc: AuctionRecord, now: Date): Auction {
         retrievedAt: latestRetrieval(doc.documentVersions, 'EDITAL'),
       },
       matricula: {
-        available: privateMatricula || matriculaUrl !== null,
+        available: privateMatricula,
+        withheld: withheldMatricula,
         retrievedAt: latestRetrieval(doc.documentVersions, 'MATRICULA'),
       },
     },
@@ -169,8 +170,6 @@ export function toAuction(doc: AuctionRecord, now: Date): Auction {
     detailsUrl: doc.detailsUrl ?? null,
     imageUrl,
     photoUrls,
-    matriculaUrl,
-    hasMatricula: privateMatricula || matriculaUrl !== null,
     // BR-004-30: the property's current edital, our copy; null while none was kept.
     editalUrl,
     description: doc.description ?? null,

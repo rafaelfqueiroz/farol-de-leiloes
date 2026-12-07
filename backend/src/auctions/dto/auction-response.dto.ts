@@ -158,9 +158,16 @@ export class AuctionMatriculaDto {
   @ApiProperty({
     type: Boolean,
     description:
-      'A matrícula is available: the platform’s private copy (its download link is issued per request to any signed-in account with a confirmed e-mail) or, for a legacy record, Caixa’s own link',
+      'The platform keeps a private copy of the matrícula; its download link is issued per request (60 s) to any signed-in account with a confirmed e-mail. No response carries a matrícula URL (SC-18)',
   })
   available: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'A copy exists (a legacy one) but is not served; the page says the matrícula is unavailable, not that Caixa did not publish it (BR-005-21)',
+  })
+  withheld: boolean;
 
   @ApiProperty({
     type: String,
@@ -172,6 +179,7 @@ export class AuctionMatriculaDto {
 
   constructor(matricula: Auction['documents']['matricula']) {
     this.available = matricula.available;
+    this.withheld = matricula.withheld;
     this.retrievedAt = matricula.retrievedAt;
   }
 }
@@ -226,20 +234,6 @@ export class AuctionResponseDto {
     description: 'The platform’s own copies of the gallery photos (kept after Caixa removes them)',
   })
   photoUrls: string[];
-
-  @ApiProperty({
-    type: String,
-    nullable: true,
-    description: 'A matrícula link that is not a private copy (legacy); null for a private copy',
-  })
-  matriculaUrl: string | null;
-
-  @ApiProperty({
-    type: Boolean,
-    description:
-      'The platform keeps a copy of the matrícula; its download link is issued per request (60 s)',
-  })
-  hasMatricula: boolean;
 
   @ApiProperty({ type: String, nullable: true })
   editalUrl: string | null;
@@ -356,8 +350,6 @@ export class AuctionResponseDto {
     this.detailsUrl = auction.detailsUrl;
     this.imageUrl = auction.imageUrl;
     this.photoUrls = auction.photoUrls;
-    this.matriculaUrl = auction.matriculaUrl;
-    this.hasMatricula = auction.hasMatricula;
     this.editalUrl = auction.editalUrl;
     this.description = auction.description;
     this.fulfilled = auction.fulfilled;

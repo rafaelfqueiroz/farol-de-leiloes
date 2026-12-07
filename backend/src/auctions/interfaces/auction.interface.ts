@@ -49,7 +49,11 @@ export interface Auction {
   /** BR-005-21, SC-18: what the platform holds of each document; never a private URL or key. */
   documents: {
     edital: { available: boolean; url: string | null; retrievedAt: Date | null };
-    matricula: { available: boolean; retrievedAt: Date | null };
+    /**
+     * BR-005-28, SC-18: `available` only for a private copy (linked per request); `withheld` = a
+     * legacy copy exists (public bucket or Caixa's link) but is not served. Never a URL.
+     */
+    matricula: { available: boolean; withheld: boolean; retrievedAt: Date | null };
   };
   /** BR-004-11: null = unknown, never "unoccupied" by default (BR-004-15). */
   occupancy: Occupancy | null;
@@ -61,14 +65,6 @@ export interface Auction {
   imageUrl: string | null;
   /** BR-004-22: our copies of the gallery, in page order (public catalogue files); empty = none kept. */
   photoUrls: string[];
-  /**
-   * A matrícula we do NOT hold a private copy of (a legacy public one, or none): Caixa's own link
-   * or ours. A private copy has no URL here (SC-18): `hasMatricula` says it exists and the signed
-   * link is issued per request.
-   */
-  matriculaUrl: string | null;
-  /** BR-004-22, SC-18: the platform keeps a private copy of the matrícula, linked per request. */
-  hasMatricula: boolean;
   /** BR-004-30: the CURRENT edital, our public copy; null when none was kept. */
   editalUrl: string | null;
   description: string | null;
