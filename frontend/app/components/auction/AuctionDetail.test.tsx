@@ -250,7 +250,7 @@ describe('AuctionDetail', { timeout: 30_000 }, () => {
     expect(within(documents).getByRole('link', { name: /Abrir edital/ })).toBeVisible();
   });
 
-  // BR-005-21, BR-005-28, SC-18: a legacy copy exists but is not served; the page does not claim
+  // BR-005-21, BR-005-28, SC-18: a legacy copy exists but the API does not link it; the page does not claim
   // Caixa did not publish it, and it offers no button.
   it('says the matrícula is unavailable for now, not that Caixa did not publish it, when a legacy copy is withheld', () => {
     renderPage({
@@ -265,6 +265,22 @@ describe('AuctionDetail', { timeout: 30_000 }, () => {
     expect(documents).not.toHaveTextContent('A Caixa não publicou a matrícula');
     expect(within(documents).queryByRole('button')).not.toBeInTheDocument();
     expect(within(documents).getByRole('link', { name: /Abrir edital/ })).toBeVisible();
+  });
+
+  // BR-005-22: details not collected yet win over a withheld copy; the documents say "not yet
+  // available", never "unavailable for now".
+  it('shows "Ainda não disponível" for the documents, not the withheld text, while details are pending', () => {
+    renderPage({
+      detailsCollectedAt: null,
+      documents: {
+        edital: auctionRecord(COLLECTED).documents.edital,
+        matricula: { available: false, withheld: true, retrievedAt: null },
+      },
+    });
+
+    const documents = section('Documentos');
+    expect(within(documents).getByText('Ainda não disponível')).toBeVisible();
+    expect(documents).not.toHaveTextContent('Matrícula indisponível no momento');
   });
 
   it('says the edital is not published when details were collected and there is none', () => {
