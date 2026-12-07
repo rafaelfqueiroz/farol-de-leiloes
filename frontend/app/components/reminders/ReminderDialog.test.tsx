@@ -293,6 +293,45 @@ describe('ReminderDialog, creating', () => {
     );
   });
 
+  it('says the account is at its limit, with the number, and stays open (REMINDER_LIMIT_REACHED, AR-39)', async () => {
+    const user = userEvent.setup();
+    env.createReminder.mockRejectedValue(
+      new ApiError('REMINDER_LIMIT_REACHED', { limit: 50 }, 409),
+    );
+    renderCreate();
+
+    await user.click(create());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Você atingiu o limite de 50 lembretes agendados. Exclua um lembrete para criar outro.',
+    );
+    expect(create()).toBeEnabled();
+  });
+
+  it('uses the singular when the limit is 1 (ICU plural)', async () => {
+    const user = userEvent.setup();
+    env.createReminder.mockRejectedValue(new ApiError('REMINDER_LIMIT_REACHED', { limit: 1 }, 409));
+    renderCreate();
+
+    await user.click(create());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Você atingiu o limite de 1 lembrete agendado.',
+    );
+  });
+
+  it('says to wait when the throttle answers 429 on create (TOO_MANY_REQUESTS)', async () => {
+    const user = userEvent.setup();
+    env.createReminder.mockRejectedValue(new ApiError('TOO_MANY_REQUESTS', {}, 429));
+    renderCreate();
+
+    await user.click(create());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Muitas solicitações em pouco tempo. Aguarde alguns minutos e tente novamente.',
+    );
+  });
+
   it('puts the API refusal of a past send time under the lead time, where the client check would (the server is the authority)', async () => {
     const user = userEvent.setup();
     env.createReminder.mockRejectedValue(new ApiError('REMINDER_DATE_IN_PAST', {}, 400));
@@ -413,6 +452,20 @@ describe('ReminderDialog, changing the lead time', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent('Esse horário já passou.');
     expect(screen.getByRole('button', { name: 'Salvar' })).toBeDisabled();
+  });
+
+  it('says to wait when the throttle answers 429 on edit (TOO_MANY_REQUESTS)', async () => {
+    const user = userEvent.setup();
+    env.updateReminder.mockRejectedValue(new ApiError('TOO_MANY_REQUESTS', {}, 429));
+    const { onClose } = renderEdit();
+
+    await user.click(screen.getByRole('button', { name: '3 dias' }));
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Muitas solicitações em pouco tempo. Aguarde alguns minutos e tente novamente.',
+    );
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('says it was already sent when the API refuses a reminder that went out meanwhile', async () => {
