@@ -96,8 +96,8 @@ export function formatZipcode(zipcode: string): string {
 
 /**
  * The address line of the property page (BR-005-18): the street and the zip code, which the heading
- * (type, neighbourhood, city/UF) does not carry. Neither known -> unknown ("Ainda não disponível",
- * BR-005-22), never blank. Plain text: the caller renders it as a React text node (SC-17).
+ * (type, neighbourhood, city/UF) does not carry. A part Caixa did not publish is null, and the caller
+ * says so ("não informado", BR-005-22); neither known -> unknown, never blank. Plain text: the caller renders it as a React text node (SC-17).
  */
 export function addressLineOf(
   auction: Pick<AuctionRecord, 'address'>,

@@ -239,7 +239,7 @@ describe('addressLineOf (BR-005-18, BR-005-22)', () => {
     ).toEqual({ kind: 'unknown' });
   });
 
-  it('gives the street and the formatted zip code, or the one that is known', () => {
+  it('gives the street and the formatted zip code, with null for the part Caixa did not publish', () => {
     expect(addressLineOf({ address: { street: 'Rua A, 1', zipcode: '59000000' } })).toEqual({
       kind: 'value',
       street: 'Rua A, 1',

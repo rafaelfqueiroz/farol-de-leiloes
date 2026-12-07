@@ -71,26 +71,40 @@ describe('AuctionDetailHeader', { timeout: 30_000 }, () => {
     );
   });
 
-  it('gives what is known of a partial address', () => {
+  // BR-005-22: a part Caixa did not publish is said so (the BR-005-20 "Não informado" pattern), never
+  // hidden.
+  it('says which part of a partial address Caixa did not publish (BR-005-22)', () => {
     const { rerender } = renderWithProviders(
       <AuctionDetailHeader
         auction={auctionRecord({ address: { city: 'Natal', state: 'RN', zipcode: '59090-000' } })}
       />,
     );
-    expect(screen.getByText(/Endereço:/)).toHaveTextContent('Endereço: CEP 59090-000');
+    expect(screen.getByText(/Endereço:/)).toHaveTextContent(
+      'Endereço: Logradouro não informado · CEP 59090-000',
+    );
 
     rerender(
       <AuctionDetailHeader
         auction={auctionRecord({ address: { city: 'Natal', state: 'RN', street: 'Rua A, 1' } })}
       />,
     );
-    expect(screen.getByText(/Endereço:/)).toHaveTextContent('Endereço: Rua A, 1');
+    expect(screen.getByText(/Endereço:/)).toHaveTextContent(
+      'Endereço: Rua A, 1 · CEP não informado',
+    );
   });
 
-  it('says "Ainda não disponível" when the address is not collected yet, never a blank', () => {
-    renderWithProviders(<AuctionDetailHeader auction={auctionRecord({ address: null })} />);
+  it('says "Endereço não informado" when neither the street nor the zip code is known, never a blank', () => {
+    const { rerender } = renderWithProviders(
+      <AuctionDetailHeader auction={auctionRecord({ address: null })} />,
+    );
+    expect(screen.getByText(/^Endereço não informado$/)).toBeInTheDocument();
 
-    expect(screen.getByText(/Endereço:/)).toHaveTextContent('Endereço: Ainda não disponível');
+    rerender(
+      <AuctionDetailHeader
+        auction={auctionRecord({ address: { city: 'Natal', state: 'RN', street: ' ' } })}
+      />,
+    );
+    expect(screen.getByText(/^Endereço não informado$/)).toBeInTheDocument();
   });
 
   it('shows the street as text and never as markup (SC-17)', () => {
