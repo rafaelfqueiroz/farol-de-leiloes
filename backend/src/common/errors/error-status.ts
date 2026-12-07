@@ -109,6 +109,8 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   JOURNEY_LIMIT_REACHED: HttpStatus.CONFLICT,
 
   SAVED_FILTER_LIMIT_REACHED: HttpStatus.CONFLICT,
+  // SPEC-007: the account already holds the most scheduled reminders it may.
+  REMINDER_LIMIT_REACHED: HttpStatus.CONFLICT,
   SAVED_FILTER_NAME_TAKEN: HttpStatus.CONFLICT,
 
   // SPEC-009 BR-009-08: the requester's own request is closed; its permission can no longer be

@@ -13,6 +13,7 @@ import { AuctionsModule } from '../auctions/auctions.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { EmailModule } from '../email/email.module.js';
 import { CommonModule } from '../common/common.module.js';
+import businessConfig from '../config/business.config.js';
 import schedulerConfig from '../config/scheduler.config.js';
 import { NotificationLogsPersonalData, RemindersPersonalData } from './reminders.personal-data.js';
 import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-registry.module.js';
@@ -24,6 +25,7 @@ import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-re
       { name: NotificationLog.name, schema: NotificationLogSchema },
     ]),
     ConfigModule.forFeature(schedulerConfig),
+    ConfigModule.forFeature(businessConfig), // AR-43: REMINDERS_MAX_PER_USER
     AuctionsModule,
     UsersModule,
     EmailModule,

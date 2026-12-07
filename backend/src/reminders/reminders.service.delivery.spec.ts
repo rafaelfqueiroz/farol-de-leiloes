@@ -2,6 +2,7 @@
 // settle (state with its legacy status, AR-28) and the sync of a property's reminders.
 import { describe, expect, it, vi } from 'vitest';
 import { Types } from 'mongoose';
+import { testBusinessConfig } from '../../test/support/test-env.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { RemindersService, type ClaimOutcome } from './reminders.service.js';
 import { ReminderCancelReason, ReminderState, ReminderStatus } from './schemas/reminder.schema.js';
@@ -33,6 +34,7 @@ function aService(repository: ReturnType<typeof aRepository>, auction?: object |
     {} as Deps[1],
     auctions as unknown as Deps[2],
     new FakeClock(NOW),
+    testBusinessConfig(),
   );
   return { service, auctions };
 }

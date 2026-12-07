@@ -6,6 +6,7 @@ import { Types } from 'mongoose';
 import { DomainError } from '../common/errors/domain-error.js';
 import { RemindersService } from './reminders.service.js';
 import type { CreateReminderDto } from './dto/create-reminder.dto.js';
+import { testBusinessConfig } from '../../test/support/test-env.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { anAccessContext } from '../../test/fakes/fake-access-sources.js';
 import { ReminderChannel, ReminderState, ReminderStatus } from './schemas/reminder.schema.js';
@@ -33,7 +34,7 @@ function aProperty(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function build(property: unknown = aProperty()) {
+function build(property: unknown = aProperty(), settings: Record<string, string> = {}) {
   const populated = { _id: REMINDER_ID };
   const reminders = {
     create: vi.fn().mockResolvedValue({ _id: REMINDER_ID }),
@@ -41,6 +42,8 @@ function build(property: unknown = aProperty()) {
     findById: vi.fn(),
     updateById: vi.fn().mockResolvedValue({}),
     findDueAcrossAccounts: vi.fn().mockResolvedValue([]),
+    countScheduled: vi.fn().mockResolvedValue(0),
+    deleteById: vi.fn().mockResolvedValue(undefined),
   };
   const auctions = { findForReminder: vi.fn().mockResolvedValue(property) };
   const service = new RemindersService(
@@ -48,6 +51,7 @@ function build(property: unknown = aProperty()) {
     {} as Deps[1],
     auctions as unknown as Deps[2],
     new FakeClock(NOW),
+    testBusinessConfig(settings),
   );
   return { service, reminders, auctions, populated };
 }
@@ -59,6 +63,67 @@ const newShape = (overrides: Partial<CreateReminderDto> = {}) =>
     leadMinutes: 1440,
     ...overrides,
   }) as CreateReminderDto;
+
+// SPEC-007: each account holds at most REMINDERS_MAX_PER_USER scheduled reminders (AR-15, AR-43).
+describe('RemindersService.create (the per-account limit)', () => {
+  const LIMIT = { REMINDERS_MAX_PER_USER: '3' };
+  const limitReached = () => new DomainError('REMINDER_LIMIT_REACHED', { limit: 3 });
+
+  it('creates while the account holds fewer than the limit', async () => {
+    const { service, reminders, populated } = build(aProperty(), LIMIT);
+    reminders.countScheduled.mockResolvedValue(2);
+
+    await expect(service.create(ctx, newShape())).resolves.toBe(populated);
+    expect(reminders.create).toHaveBeenCalledTimes(1);
+    expect(reminders.deleteById).not.toHaveBeenCalled();
+  });
+
+  it('refuses, saving nothing, when the account already holds the limit', async () => {
+    const { service, reminders } = build(aProperty(), LIMIT);
+    reminders.countScheduled.mockResolvedValue(3);
+
+    await expect(service.create(ctx, newShape())).rejects.toEqual(limitReached());
+    expect(reminders.create).not.toHaveBeenCalled();
+  });
+
+  it('follows REMINDERS_MAX_PER_USER with no code change', async () => {
+    const { service, reminders } = build(aProperty(), { REMINDERS_MAX_PER_USER: '7' });
+    reminders.countScheduled.mockResolvedValue(6);
+    await expect(service.create(ctx, newShape())).resolves.toBeDefined();
+
+    reminders.countScheduled.mockResolvedValue(7);
+    await expect(service.create(ctx, newShape())).rejects.toEqual(
+      new DomainError('REMINDER_LIMIT_REACHED', { limit: 7 }),
+    );
+  });
+
+  it('AR-15: recounts after the insert and takes back the reminder it just inserted when over the limit', async () => {
+    const { service, reminders } = build(aProperty(), LIMIT);
+    // below the limit on the first look; a concurrent create lands before the recount.
+    reminders.countScheduled.mockResolvedValueOnce(2).mockResolvedValueOnce(4);
+
+    await expect(service.create(ctx, newShape())).rejects.toEqual(limitReached());
+    expect(reminders.create).toHaveBeenCalledTimes(1);
+    expect(reminders.deleteById).toHaveBeenCalledWith(ctx, REMINDER_ID.toString());
+  });
+
+  it('keeps the reminder when the recount is exactly at the limit', async () => {
+    const { service, reminders } = build(aProperty(), LIMIT);
+    reminders.countScheduled.mockResolvedValueOnce(2).mockResolvedValueOnce(3);
+
+    await expect(service.create(ctx, newShape())).resolves.toBeDefined();
+    expect(reminders.deleteById).not.toHaveBeenCalled();
+  });
+
+  it('answers the request’s own refusal before the limit (an invalid request spends nothing)', async () => {
+    const { service, reminders } = build(aProperty(), LIMIT);
+    reminders.countScheduled.mockResolvedValue(3);
+
+    await expect(service.create(ctx, newShape({ leadMinutes: 8 * 1440 }))).rejects.toEqual(
+      new DomainError('REMINDER_DATE_IN_PAST'),
+    );
+  });
+});
 
 describe('RemindersService.create (new shape)', () => {
   it('BR-007-14: stores the round, the lead time and the send time, with the legacy fields in sync (AR-28)', async () => {
