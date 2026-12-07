@@ -21,7 +21,7 @@ const RUNBOOK = join(
 const LIST_HEADING = '### The contract releases (AR-28)';
 
 /** The migration ids the runbook's list of contract releases names, in order. */
-export function listedContractMigrations(markdown: string): string[] {
+function listedContractMigrations(markdown: string): string[] {
   const start = markdown.indexOf(`\n${LIST_HEADING}\n`);
   if (start < 0) throw new Error(`the runbook has no "${LIST_HEADING}" section`);
   const body = markdown.slice(start + LIST_HEADING.length + 2);

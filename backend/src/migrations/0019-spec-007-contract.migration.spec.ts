@@ -301,6 +301,7 @@ function fakeDb(options: {
   updateOne?: Array<{ modifiedCount: number } | Error>;
   indexes?: Record<string, Array<Record<string, unknown>>>;
   missingFilters?: number;
+  createIndexesError?: Error;
 }) {
   const find = vi.fn();
   const sort = vi.fn();
@@ -340,6 +341,7 @@ function fakeDb(options: {
         indexes: vi.fn().mockResolvedValue(options.indexes?.[name] ?? []),
         createIndexes: vi.fn((specs: Array<{ name: string }>) => {
           calls.push(`${name}.create ${specs[0]?.name}`);
+          if (options.createIndexesError) return Promise.reject(options.createIndexesError);
           return Promise.resolve([specs[0]?.name]);
         }),
         dropIndex: vi.fn((indexName: string) => {
@@ -617,6 +619,25 @@ describe('spec007Contract', () => {
     await expect(spec007Contract.up(db)).rejects.toBeInstanceOf(SavedFiltersIncompleteError);
 
     expect(calls.filter((call) => call.startsWith('reminders.'))).toEqual([]);
+  });
+
+  // AR-28, DV-34: the other stop by design, a conflict left for the unique index's build, also
+  // leaves every legacy field and index in place (the runbook's "changed nothing irreversible").
+  it('stops on a failed unique index build before any legacy field or index is removed', async () => {
+    vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const { db, calls } = fakeDb({
+      rows: [scheduled({})],
+      indexes: {
+        reminders: LEGACY_REMINDER_INDEXES.map((name) => ({ name })),
+        savedfilters: [{ name: 'userId_1_name_1' }],
+      },
+      createIndexesError: duplicate(),
+    });
+
+    await expect(spec007Contract.up(db)).rejects.toThrow(/^E11000 building /);
+
+    expect(calls).not.toContain('reminders.updateMany');
+    expect(calls.filter((call) => call.includes('.drop '))).toEqual([]);
   });
 
   it('drops the exact-name index after the reminders are contracted', async () => {
