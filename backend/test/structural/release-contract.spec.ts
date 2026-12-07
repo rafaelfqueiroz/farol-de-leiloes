@@ -102,7 +102,7 @@ describe('deploy/release.sh deploy records a contract release (AR-28, DV-33)', (
       STUB_MIGRATE_OUT: `Applying 0019-x\n${contractMarkerLine('0019-spec-007-contract')}Migrations done\n`,
     });
     expect(run.status).toBe(0);
-    expect(readRecord()).toBe(`${FAILED} 0019-spec-007-contract\n`);
+    expect(readRecord()).toBe(`${FAILED} 0019-spec-007-contract\n${FAILED} known\n`);
   });
 
   it('writes no record for a release whose migrate step reports nothing', () => {
@@ -146,7 +146,7 @@ describe('deploy/release.sh deploy records a contract release (AR-28, DV-33)', (
     writeFileSync(join(app, '.release'), `${PREVIOUS}\n`);
     writeFileSync(recordPath(), `${OTHER} 0019-x\n`);
     expect(release(['deploy', FAILED]).status).toBe(0);
-    expect(readRecord()).toBe(`${OTHER} 0019-x\n`);
+    expect(readRecord()).toBe(`${OTHER} 0019-x\n${FAILED} known\n`);
   });
 
   it('fails closed when the migrate output cannot be captured: no mktemp in TMPDIR, still migrates', () => {
@@ -168,7 +168,7 @@ describe('deploy/release.sh deploy records a contract release (AR-28, DV-33)', (
     writeFileSync(join(app, '.release'), `${PREVIOUS}\n`);
     writeFileSync(recordPath(), `${FAILED} 0019-spec-007-contract\n`);
     expect(release(['deploy', FAILED]).status).toBe(0);
-    expect(readRecord()).toBe(`${FAILED} 0019-spec-007-contract\n`);
+    expect(readRecord()).toBe(`${FAILED} 0019-spec-007-contract\n${FAILED} known\n`);
   });
 });
 
@@ -206,6 +206,38 @@ describe('deploy/release.sh rollback refuses past a contract release (AR-28, DV-
     const run = release(['rollback', PREVIOUS, FAILED]);
     expect(run.status).toBe(3);
     expect(run.calls).not.toMatch(/\bpull\b/);
+  });
+
+  it('a fix-forward release that succeeds becomes a valid rollback base, and the next deploy drops the record', () => {
+    writeFileSync(join(app, '.release'), `${PREVIOUS}\n`);
+    writeFileSync(recordPath(), `${OTHER} 0019-x\n`);
+    const Y = 'd'.repeat(40);
+    const Z = 'e'.repeat(40);
+    expect(release(['deploy', Y]).status).toBe(0);
+    expect(readRecord()).toContain(`${Y} known\n`);
+    expect(readFileSync(join(app, '.release'), 'utf8').trim()).toBe(Y);
+    for (const name of ['caddy', 'frontend', 'backend']) {
+      writeFileSync(join(app, '.incoming', 'env', `${name}.env`), 'X=1\n');
+    }
+    expect(release(['deploy', Z], { STUB_MIGRATE_OUT: '' }).status).toBe(0);
+    expect(existsSync(recordPath())).toBe(false);
+    const run = release(['rollback', Y, Z]);
+    expect(run.status).toBe(0);
+    expect(pulled(run)).toBe(true);
+  });
+
+  it('rolls back to a known release while the record is still there', () => {
+    writeFileSync(recordPath(), `${OTHER} 0019-x\n${PREVIOUS} known\n`);
+    expect(release(['rollback', PREVIOUS, FAILED]).status).toBe(0);
+  });
+
+  it('refuses when the contract release and the fix-forward release both failed (no success)', () => {
+    writeFileSync(join(app, '.release'), `${PREVIOUS}\n`);
+    writeFileSync(recordPath(), `${OTHER} 0019-x\n`);
+    expect(
+      release(['deploy', FAILED], { STUB_MIGRATE_OUT: 'boom\n', STUB_MIGRATE_RC: '1' }).status,
+    ).toBe(1);
+    expect(release(['rollback', PREVIOUS, FAILED]).status).toBe(3);
   });
 
   it('rolls back to the contract release itself: it knows the contract', () => {

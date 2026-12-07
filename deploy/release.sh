@@ -38,10 +38,10 @@
 # previous release cannot run on. `npm run migrate` prints `FAROL_CONTRACT_APPLIED <id>` on a line
 # of its own, right after recording such a migration (backend/src/migrations/contract-marker.ts).
 # `deploy` keeps those ids as lines `<sha> <id>` in /srv/farol/.contract-release; the file is
-# dropped when a deploy starts and the last successful release (.release) has a line in it (the
-# contract release itself succeeded), otherwise kept through any fix-forward deploys.
-# `rollback <previous> <failed>` refuses, exit 3, when that file has a line for any release other
-# than <previous> (a target older than the contract; <previous> being the contract release is fine): the response is to fix forward or restore the dump
+# dropped when a deploy starts and the last successful release (.release) has a line in it,
+# otherwise kept. A successful deploy while the file exists appends `<sha> known`: it ran on
+# contracted data, so it is a valid rollback base. `rollback <previous> <failed>` refuses, exit 3,
+# when the file has lines and none is for <previous> (a target older than the contract): the response is to fix forward or restore the dump
 # (docs/runbooks/deploy-and-rollback.md, "Contract releases"). Ids only, no data (SC-15).
 #
 # The files form two sets, each backed up and restored whole: the compose file and Caddyfile, and
@@ -355,17 +355,25 @@ record_contract_migrations() {
   fi
 }
 
-# refuse_contract_rollback <rollback target>: exit status 3, with what to do, when the record has a
-# line for any release other than the target: the target predates a contract migration, so its code
-# cannot run on the data. A record for the target itself (the contract release) does not refuse.
+# refuse_contract_rollback <rollback target>: exit status 3, with what to do, when a record exists and
+# the target has no line in it: the target predates a contract migration and cannot run on the data.
+# A line for the target (the contract release itself, or a `known` one: a release that deployed
+# healthy after the contract ran) does not refuse.
 refuse_contract_rollback() {
   local target="$1" shas ids
   [[ -f "$CONTRACT_FILE" ]] || return 0
-  ids="$(grep -v -- "^$target " "$CONTRACT_FILE" | cut -d' ' -f2 | paste -sd' ' - || true)"
-  [[ -n "$ids" ]] || return 0
-  shas="$(grep -v -- "^$target " "$CONTRACT_FILE" | cut -d' ' -f1 | sort -u | paste -sd' ' - || true)"
+  ! grep -q -- "^$target " "$CONTRACT_FILE" || return 0
+  ids="$(grep -v -- ' known$' "$CONTRACT_FILE" | cut -d' ' -f2 | sort -u | paste -sd' ' - || true)"
+  shas="$(grep -v -- ' known$' "$CONTRACT_FILE" | cut -d' ' -f1 | sort -u | paste -sd' ' - || true)"
   error "Contract release $shas applied $ids; automatic rollback refused: $target predates it and cannot run on this data; fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md (AR-28, DV-33)"
   return 3
+}
+
+# note_known_release <sha>: a release that deployed and passed its health check while a record
+# exists ran on contracted data, so it is a valid rollback base from now on.
+note_known_release() {
+  [[ -f "$CONTRACT_FILE" ]] || return 0
+  printf '%s known\n' "$1" >>"$CONTRACT_FILE"
 }
 
 prepare() {
@@ -437,6 +445,7 @@ deploy() {
     return 2
   fi
   record_release "$sha"
+  note_known_release "$sha"
   log "Released $sha"
 }
 
