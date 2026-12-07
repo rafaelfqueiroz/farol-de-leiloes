@@ -34,7 +34,8 @@
 // is dropped (the `{ userId, nameKey }` one refuses every duplicate it refused).
 //
 // Deploy order (AR-28): only after the frontend that sends and reads the new shapes only (#270) is
-// live; a rollback past this release needs the restore path (docs/runbooks/deploy-and-rollback.md).
+// live; a rollback past this release needs the restore path (docs/runbooks/deploy-and-rollback.md),
+// and the deploy job refuses its automatic one (`contract: true`, DV-33).
 //
 // Idempotent (AR-29): step 1 visits only rows that still carry a legacy field and writes only a
 // change; step 2 leaves an index that has the new filter alone; steps 3 and 4 select what is still
@@ -402,6 +403,9 @@ export async function contractSavedFilters(db: mongo.Db): Promise<SavedFilterCon
 
 export const spec007Contract: Migration = {
   id: '0019-spec-007-contract',
+  // AR-28, DV-33 (#280): the previous release cannot run on the contracted data, so the deploy job
+  // never rolls back automatically past the release that applied this.
+  contract: true,
   description:
     'reminders: state/sendAt reconciled from the legacy fields, status/scheduledAt/channel and their indexes dropped, unique index without status; saved filters: exact-name index dropped (SPEC-007, AR-28 contract)',
   async up(db) {

@@ -165,9 +165,9 @@ After first provisioning steps 1 to 7. All of it is done by the owner: agents ne
 5. **Run the first deploy:** in Actions, Deploy, Run workflow on `main`, or `gh workflow run deploy.yml --ref main`. Watch it to the end, and check the site and a property page.
 6. **On a server provisioned before [ADR-004](../adr/004-production-configuration-from-github.md),** which still has the hand-filled `/etc/farol/*.env`: once that run has succeeded, remove them as `admin`: `sudo rm /etc/farol/*.env && sudo rmdir /etc/farol`. Until then a rollback may put back a compose file that reads them.
 
-### Contract releases (AR-28)
+### The contract releases (AR-28)
 
-A contract release removes an old shape that an earlier release still read, so it changes how a deploy and a rollback go. Each one is listed here until no release before it can be rolled back to.
+A contract release removes an old shape that an earlier release still read, so it changes how a deploy and a rollback go. Each migration flagged `contract: true` ([Contract releases](#contract-releases-ar-28)) is listed here, with what it changes for a deploy and a rollback; a structural test (`backend/test/structural/contract-migrations.spec.ts`) keeps this list and the flags equal.
 
 - **SPEC-007 contract (migration `0019-spec-007-contract`).** Removes the reminders' `status`, `scheduledAt` and `channel` (and their `{ scheduledAt, status }` and `{ scheduledAt }` indexes), the reminders API's old request shape (`{ auctionId, channel, scheduledAt }` is now a 400), the saved filters' exact-name `{ userId, name }` index, and makes the full favorites list the default ([ARCHITECTURE.md §4](../guidelines/ARCHITECTURE.md#4-ownership-and-isolation)).
   - **Deploy only after** the frontend of #270 (which sends and reads the new shapes only) is live. Take a `mongodump` first (a contract migration cannot be undone by redeploying).
@@ -176,7 +176,7 @@ A contract release removes an old shape that an earlier release still read, so i
   - **Never run 0019 again once the new backend has started** (AR-29). The runner records it as applied, so a normal deploy never does; do not delete its record from the `migrations` collection to force it. A send-in-flight row (below) that the new backend later settles reads `state: SENT, status: PENDING`, and a re-run would reconcile it back to SCHEDULED and send it again.
   - **A send in flight keeps its legacy fields.** A reminder the running release is sending at the moment of the migration (`state: SENDING`) is left with `status`, `scheduledAt` and `channel`, so that release's settle can still mark it SENT (otherwise the new backend would claim it again after its lease and mail it twice, AR-15). The new code ignores those fields; a handful of such rows is expected and harmless.
   - **Rollback past this release is not a redeploy:** the previous backend reads `status` and would show every ended reminder as pending, while its scheduler would find nothing due. Fix forward, or restore the dump taken before the migration ([backup-and-restore.md](backup-and-restore.md)) and then redeploy the previous SHA.
-  - **The deploy job's automatic rollback does exactly that redeploy.** If the release fails after its migration ran (step 8 of [The deploy job](#the-deploy-job-deployyml): "the previous SHA without migrations"), the previous backend comes back on data 0019 already contracted. Do not leave it running: fix forward and deploy again, or restore the dump and redeploy the previous SHA. (Whether the job should refuse to roll back past a contract release is an open owner decision.)
+  - **The deploy job does not roll back automatically past it.** 0019 is flagged `contract: true`, so if the release fails after its migration ran, the rollback step refuses (exit 3, [Contract releases](#contract-releases-ar-28)) and leaves the new release as it is: fix forward and deploy again, or restore the dump and [roll back by hand](#roll-back-dv-33).
 
 ### Roll back (DV-33)
 

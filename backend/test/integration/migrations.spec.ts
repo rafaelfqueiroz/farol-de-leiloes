@@ -320,7 +320,12 @@ describe('Migrations (integration)', () => {
         { userId: USER, name: 'Sem limites', filters: { state: 'SP' } },
       ]);
       const result = await runMigrations(db, MIGRATIONS, mongoMigrationLog(db), new FakeClock(NOW));
-      expect(result).toEqual({ applied: ALL, skipped: [], contractApplied: [] });
+      // AR-28, DV-33: the one contract step among them is reported for the deploy job.
+      expect(result).toEqual({
+        applied: ALL,
+        skipped: [],
+        contractApplied: ['0019-spec-007-contract'],
+      });
       afterFirstRun = await snapshot();
     });
 
