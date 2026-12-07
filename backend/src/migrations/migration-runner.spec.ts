@@ -14,8 +14,12 @@ const NOW = new Date('2026-11-03T12:00:00.000Z');
 // The runner hands the database to each `up` and never touches it itself.
 const DB = { databaseName: 'not-a-real-database' } as unknown as mongo.Db;
 
-function migration(id: string, up: Migration['up'] = async () => undefined): Migration {
-  return { id, description: `does ${id}`, up: vi.fn(up) };
+function migration(
+  id: string,
+  up: Migration['up'] = async () => undefined,
+  contract?: true,
+): Migration {
+  return { id, description: `does ${id}`, up: vi.fn(up), ...(contract ? { contract } : {}) };
 }
 
 function run(migrations: readonly Migration[], log = new FakeMigrationLog()) {
@@ -37,6 +41,7 @@ describe('runMigrations', () => {
     await expect(run([first, second], log)).resolves.toEqual({
       applied: ['0001-first', '0002-second'],
       skipped: [],
+      contractApplied: [],
     });
     expect(order).toEqual(['0001-first', '0002-second']);
     expect([...log.records]).toEqual([
@@ -54,6 +59,7 @@ describe('runMigrations', () => {
     await expect(run([first, second], log)).resolves.toEqual({
       applied: ['0002-second'],
       skipped: ['0001-first'],
+      contractApplied: [],
     });
     expect(first.up).not.toHaveBeenCalled();
     expect(log.records.get('0001-first')).toBe(earlier);
@@ -64,7 +70,11 @@ describe('runMigrations', () => {
     const log = new FakeMigrationLog();
 
     await run([only], log);
-    await expect(run([only], log)).resolves.toEqual({ applied: [], skipped: ['0001-only'] });
+    await expect(run([only], log)).resolves.toEqual({
+      applied: [],
+      skipped: ['0001-only'],
+      contractApplied: [],
+    });
     expect(only.up).toHaveBeenCalledTimes(1);
     expect(log.records.size).toBe(1);
   });
@@ -106,6 +116,7 @@ describe('runMigrations', () => {
     await expect(run([flaky, next], log)).resolves.toEqual({
       applied: ['0001-flaky', '0002-next'],
       skipped: [],
+      contractApplied: [],
     });
   });
 
@@ -116,6 +127,7 @@ describe('runMigrations', () => {
     await expect(run([migration('0001-first')], log)).resolves.toEqual({
       applied: ['0001-first'],
       skipped: [],
+      contractApplied: [],
     });
     expect(warn).toHaveBeenCalledWith(
       'Applied migrations this code does not know (left as they are): 0009-from-a-newer-image',
@@ -177,5 +189,88 @@ describe('assertMigrationOrder', () => {
       '0017-reminders-model',
       '0018-reminders-unique-sending',
     ]);
+  });
+});
+
+// AR-28, DV-33, #280: the deploy job must not roll back past a contract release, so the runner
+// reports each contract migration it applies, as soon as it is recorded.
+describe('runMigrations: contract migrations', () => {
+  function runReporting(migrations: readonly Migration[], log = new FakeMigrationLog()) {
+    const reported: string[] = [];
+    const result = runMigrations(
+      DB,
+      migrations,
+      log,
+      new FakeClock(NOW),
+      new Logger('Test'),
+      (id) => reported.push(id),
+    );
+    return { result, reported };
+  }
+
+  it('reports a contract migration it applied, after recording it', async () => {
+    const log = new FakeMigrationLog();
+    const seen: boolean[] = [];
+    const reported: string[] = [];
+    await runMigrations(
+      DB,
+      [migration('0001-expand'), migration('0002-contract', undefined, true)],
+      log,
+      new FakeClock(NOW),
+      new Logger('Test'),
+      (id) => {
+        seen.push(log.records.has(id));
+        reported.push(id);
+      },
+    );
+    expect(reported).toEqual(['0002-contract']);
+    expect(seen).toEqual([true]);
+  });
+
+  it('does not report a contract migration applied by an earlier run', async () => {
+    const log = new FakeMigrationLog({ '0002-contract': new Date('2026-10-01T00:00:00.000Z') });
+    const { result, reported } = runReporting(
+      [migration('0001-expand'), migration('0002-contract', undefined, true)],
+      log,
+    );
+    await result;
+    expect(reported).toEqual([]);
+  });
+
+  it('does not report a migration that is not a contract step', async () => {
+    const { result, reported } = runReporting([migration('0001-expand'), migration('0002-more')]);
+    await result;
+    expect(reported).toEqual([]);
+  });
+
+  it('still reports a contract migration applied before a later one failed', async () => {
+    const { result, reported } = runReporting([
+      migration('0001-contract', undefined, true),
+      migration('0002-broken', async () => {
+        throw new Error('boom');
+      }),
+    ]);
+    await expect(result).rejects.toBeInstanceOf(MigrationFailedError);
+    expect(reported).toEqual(['0001-contract']);
+  });
+
+  it('does not report a contract migration whose up failed', async () => {
+    const { result, reported } = runReporting([
+      migration(
+        '0001-contract',
+        async () => {
+          throw new Error('boom');
+        },
+        true,
+      ),
+    ]);
+    await expect(result).rejects.toBeInstanceOf(MigrationFailedError);
+    expect(reported).toEqual([]);
+  });
+
+  it('lists the contract ids in the run result too, and none for a plain run', async () => {
+    const { result } = runReporting([migration('0001-contract', undefined, true)]);
+    await expect(result).resolves.toMatchObject({ contractApplied: ['0001-contract'] });
+    await expect(run([migration('0001-plain')])).resolves.toMatchObject({ contractApplied: [] });
   });
 });

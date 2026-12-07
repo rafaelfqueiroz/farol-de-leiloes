@@ -26,6 +26,8 @@ export interface MigrationRun {
   readonly applied: readonly string[];
   /** Ids already recorded before this run, left alone. */
   readonly skipped: readonly string[];
+  /** The ids of `applied` that are contract steps (AR-28), in the order they ran. */
+  readonly contractApplied: readonly string[];
 }
 
 /**
@@ -50,6 +52,10 @@ export function assertMigrationOrder(migrations: readonly Migration[]): void {
  * time (AR-24), only once its `up` resolves. The first failure stops the run: later migrations
  * are not attempted and the failed one stays unrecorded, so the next run retries it (its `up` is
  * idempotent, AR-29).
+ *
+ * `onContractApplied` is called with the id of each contract migration (`Migration.contract`)
+ * right after it is recorded, so the caller learns of it even when a later migration fails and
+ * the run throws: the data is past the point where the previous release can run (AR-28, #280).
  */
 export async function runMigrations(
   db: mongo.Db,
@@ -57,6 +63,7 @@ export async function runMigrations(
   log: MigrationLog,
   clock: Clock,
   logger: Logger = new Logger('Migrations'),
+  onContractApplied: (id: string) => void = () => undefined,
 ): Promise<MigrationRun> {
   assertMigrationOrder(migrations);
   const recorded = await log.appliedIds();
@@ -71,6 +78,7 @@ export async function runMigrations(
 
   const applied: string[] = [];
   const skipped: string[] = [];
+  const contractApplied: string[] = [];
   for (const migration of migrations) {
     if (recorded.has(migration.id)) {
       skipped.push(migration.id);
@@ -84,8 +92,12 @@ export async function runMigrations(
     }
     await log.record(migration.id, clock.now());
     applied.push(migration.id);
+    if (migration.contract) {
+      contractApplied.push(migration.id);
+      onContractApplied(migration.id);
+    }
   }
 
   logger.log(`Migrations done: ${applied.length} applied, ${skipped.length} already applied`);
-  return { applied, skipped };
+  return { applied, skipped, contractApplied };
 }

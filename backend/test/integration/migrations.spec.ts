@@ -110,7 +110,7 @@ describe('Migrations (integration)', () => {
       const before = await snapshot();
       await expect(
         runMigrations(db, ONLY_0001, mongoMigrationLog(db), new FakeClock(NOW)),
-      ).resolves.toEqual({ applied: ['0001-money-decimal128'], skipped: [] });
+      ).resolves.toEqual({ applied: ['0001-money-decimal128'], skipped: [], contractApplied: [] });
       afterFirstRun = await snapshot();
       converted = before.auctions.filter((doc) => doc.code === 'CONVERTED');
     });
@@ -181,7 +181,7 @@ describe('Migrations (integration)', () => {
     it('records the id once, with the clock time; a second run skips it and changes nothing', async () => {
       await expect(
         runMigrations(db, ONLY_0001, mongoMigrationLog(db), new FakeClock(LATER)),
-      ).resolves.toEqual({ applied: [], skipped: ['0001-money-decimal128'] });
+      ).resolves.toEqual({ applied: [], skipped: ['0001-money-decimal128'], contractApplied: [] });
 
       expect(await all(MIGRATIONS_COLLECTION)).toEqual([
         { _id: '0001-money-decimal128', appliedAt: NOW },
@@ -319,7 +319,7 @@ describe('Migrations (integration)', () => {
         { userId: USER, name: 'Sem limites', filters: { state: 'SP' } },
       ]);
       const result = await runMigrations(db, MIGRATIONS, mongoMigrationLog(db), new FakeClock(NOW));
-      expect(result).toEqual({ applied: ALL, skipped: [] });
+      expect(result).toEqual({ applied: ALL, skipped: [], contractApplied: [] });
       afterFirstRun = await snapshot();
     });
 
@@ -359,7 +359,7 @@ describe('Migrations (integration)', () => {
     it('a second run skips all and changes nothing; 0002 alone rewrites 0 documents', async () => {
       await expect(
         runMigrations(db, MIGRATIONS, mongoMigrationLog(db), new FakeClock(LATER)),
-      ).resolves.toEqual({ applied: [], skipped: ALL });
+      ).resolves.toEqual({ applied: [], skipped: ALL, contractApplied: [] });
       expect(await snapshot()).toEqual(afterFirstRun);
 
       await expect(renameSavedFilterPriceBounds(db)).resolves.toEqual({
