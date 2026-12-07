@@ -1,6 +1,7 @@
 // SPEC-004 BR-004-22, SPEC-005 BR-005-28 (D-65), SC-07, SC-15, SC-18, SC-25: `GET
 // /api/auctions/:code/matricula-link` at the HTTP level (Testcontainers MongoDB, the app's own
-// setup and the production guards; only the JWT strategy and the R2 bucket are stand-ins). Any
+// setup and the production guards; only the JWT strategy, the R2 bucket and the SPEC-011/012
+// access sources (FakeAccessSources) are stand-ins). Any
 // signed-in account with a confirmed e-mail, whatever its plan or persona: 403 with an unconfirmed one, 401 without a token, 404 for a property with no
 // private copy, 200 with a 60-second link; the access log holds a bare counter, never who asked, the property nor the link. The per-account limit is in auction-documents-throttle.spec.ts.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -15,6 +16,7 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import request from 'supertest';
 import { configureApp } from '../../src/app.setup.js';
 import { AccessModule } from '../../src/access/access.module.js';
+import { AccessContextFactory } from '../../src/access/access-context.js';
 import { MEMBERSHIP_SOURCE } from '../../src/access/sources/membership.source.js';
 import { OFFICE_PLAN_SOURCE } from '../../src/access/sources/office-plan.source.js';
 import { AccessContextGuard } from '../../src/access/guards/access-context.guard.js';
@@ -56,6 +58,7 @@ describe('GET /api/auctions/:code/matricula-link (integration)', () => {
   const storage = new FakeCopyStorage();
   const properties = new Map<string, { matricula?: { storageKey?: string } }>();
   let app: INestApplication;
+  let accessFactory: AccessContextFactory;
   let adminToken: string;
   let standardToken: string;
   let advisorToken: string;
@@ -90,6 +93,7 @@ describe('GET /api/auctions/:code/matricula-link (integration)', () => {
       .overrideProvider(OFFICE_PLAN_SOURCE)
       .useValue(sources)
       .compile();
+    accessFactory = moduleRef.get(AccessContextFactory);
     app = moduleRef.createNestApplication();
     configureApp(app);
     await app.init();
@@ -144,6 +148,9 @@ describe('GET /api/auctions/:code/matricula-link (integration)', () => {
   });
 
   it('BR-005-05, BR-005-28: a confirmed member of an office with the advisor plan opens the matrícula on the same terms as the free account', async () => {
+    // the premise: the real factory sees this account as an advisor, or the comparison proves nothing
+    const context = await accessFactory.forAccount({ userId: ADVISOR_ID, isAdmin: false });
+    expect(context.hasPersona('advisor')).toBe(true);
     const free = await get('0001', standardToken).expect(200);
     const advisor = await get('0001', advisorToken).expect(200);
 
@@ -160,7 +167,8 @@ describe('GET /api/auctions/:code/matricula-link (integration)', () => {
       isAdmin: false,
       emailVerified: false,
     });
-    await get('0001', unconfirmed).expect(403);
+    const refused = await get('0001', unconfirmed).expect(403);
+    expect(refused.body).toMatchObject({ code: 'EMAIL_VERIFICATION_REQUIRED' });
     expect(storage.linkRequests).toHaveLength(2);
   });
 
