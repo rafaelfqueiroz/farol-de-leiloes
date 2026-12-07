@@ -63,16 +63,28 @@ function uses(file: string, names: Set<string>): string[] {
 const files = sourceFiles(SRC);
 const auctionsDir = join(SRC, 'auctions');
 const inAuctions = files.filter((file) => file.startsWith(auctionsDir));
-const namingTheModel = files.filter(
+// Outside src/auctions/, a file is in scope when it names the model, or reaches the collection with
+// the raw driver (`db.collection('auctions')`, as the migrations do, also through a constant).
+const MODEL_OR_COLLECTION =
+  /\bAuctionEntity\b|AuctionDocument|collection\(\s*(?:['"]auctions['"]|AUCTIONS)\s*\)/;
+const reaching = files.filter(
   (file) =>
     !file.startsWith(auctionsDir) &&
-    /\bAuctionEntity\b|AuctionDocument/.test(readFileSync(file, 'utf8')),
+    /collection\(\s*(?:['"]auctions['"]|AUCTIONS)\s*\)/.test(readFileSync(file, 'utf8')),
+);
+const namingTheModel = files.filter(
+  (file) => !file.startsWith(auctionsDir) && MODEL_OR_COLLECTION.test(readFileSync(file, 'utf8')),
 );
 
 describe('a property record and its files are never deleted (BR-004-17, DL-004-05, BR-005-23, #120)', () => {
   it('scans the places it is meant to scan', () => {
     expect(inAuctions.length).toBeGreaterThan(20);
     expect(namingTheModel.length).toBeGreaterThan(0);
+  });
+
+  it('scans the migrations that reach the auctions collection directly', () => {
+    const scanned = reaching.map((file) => relative(SRC, file));
+    expect(scanned).toContain('migrations/0012-auction-import-model.migration.ts');
   });
 
   it('no file that touches the auction model deletes a record or drops a collection', () => {
@@ -86,8 +98,8 @@ describe('a property record and its files are never deleted (BR-004-17, DL-004-0
     expect(inAuctions.flatMap((file) => uses(file, FILE_DELETE_NAMES))).toEqual([]);
   });
 
-  it('the auction schema has no TTL index', () => {
-    const schema = join(SRC, 'auctions', 'schemas', 'auction.schema.ts');
-    expect(uses(schema, TTL_NAMES)).toEqual([]);
+  it('no file that touches the auction model or collection has a TTL index', () => {
+    const offenders = [...inAuctions, ...namingTheModel].flatMap((file) => uses(file, TTL_NAMES));
+    expect(offenders).toEqual([]);
   });
 });
