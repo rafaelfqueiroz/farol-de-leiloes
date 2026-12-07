@@ -326,6 +326,9 @@ jobs:
       # have replaced it. Exit code 4: a contract migration report may be lost, never roll back
       # (the rollback step reads rc below). release.sh deploy holds a lock that rollback waits for,
       # so a timeout or dropped connection here, which does not stop the script, cannot overlap it.
+      # The lock covers the script and its `docker compose run` client; the migrate container is
+      # checked separately (and a `.migrating` file left by a migrate run of unknown outcome stops
+      # the rollback too), because the client can die while the container goes on.
       - name: Deploy ${{ github.sha }}
         id: deploy
         timeout-minutes: 15

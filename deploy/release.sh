@@ -42,6 +42,13 @@
 # process holding it dies): a timeout or a dropped SSH session does not stop a running deploy, so
 # `deploy` refuses to start when it is held (exit 1) and `rollback` waits for it up to 10 minutes
 # (RELEASE_LOCK_WAIT_SECONDS), then reads the record; if the lock is still held, it refuses (exit 3).
+# The lock covers the script and its `docker compose run` client, not the migrate container, which
+# can outlive a dead client: `deploy` refuses to start (1) and `rollback` refuses (3) while a
+# container of the project's `migrate` service exists or docker cannot say. A durable
+# /srv/farol/.migrating (holding the SHA) is made, umask 077, before the migrate run (if it cannot
+# be, `deploy` exits 1 before any data change) and removed only when the run's output ended with its
+# report kept; `rollback` refuses (3) while it exists, and a later deploy whose own run ends
+# cleanly removes a leftover one. There is no time limit on the migrate run.
 # `deploy` appends each one, as it streams by, as a line `<sha> <id>` to
 # /srv/farol/.contract-release, so a deploy killed mid-migration has left its record. The file is
 # dropped when a deploy starts and the last successful release (.release) has a line in it,
@@ -83,6 +90,9 @@ readonly BACKUP_DIR="$APP_DIR/.previous"
 readonly RELEASED_DIR="$APP_DIR/.released"
 readonly CONTRACT_FILE="$APP_DIR/.contract-release"
 readonly LOCK_FILE="$APP_DIR/.lock"
+# Holds the SHA while its migrate run may still change data: made before the run, removed only when
+# the run's output stream ended with its contract report kept. `rollback` refuses while it exists.
+readonly MIGRATING_FILE="$APP_DIR/.migrating"
 # How long `rollback` waits for a running deploy (seconds). The workflow's rollback step timeout
 # must stay above it. Only the tests set RELEASE_LOCK_WAIT_SECONDS: ssh passes no environment.
 readonly LOCK_WAIT_SECONDS="${RELEASE_LOCK_WAIT_SECONDS:-600}"
@@ -413,13 +423,30 @@ acquire_release_lock() {
   fi
   old_umask="$(umask)"
   umask 077
-  exec 9>>"$LOCK_FILE"
+  if ! { exec 9>>"$LOCK_FILE"; } 2>/dev/null; then
+    umask "$old_umask"
+    error "Cannot open $LOCK_FILE"
+    return 5
+  fi
   umask "$old_umask"
   if ((wait == 0)); then
     flock -n 9
   else
     flock -w "$wait" 9
   fi
+}
+
+# migrate_container_exists: 0 when a container of this compose project's `migrate` service exists
+# (running or not: a one-off that is not removed yet), 1 when none, 2 when docker cannot say. The
+# lock is held by the script and its `docker compose run` client; that client can die (SSH gone, OOM,
+# kill) while the container goes on and may still apply a contract migration, so the container is
+# checked on its own. The compose project is the directory name (no `name:` in the compose file).
+migrate_container_exists() {
+  local ids project
+  project="$(basename "$APP_DIR")"
+  ids="$(docker ps -q --filter "label=com.docker.compose.project=$project" \
+    --filter "label=com.docker.compose.service=migrate")" || return 2
+  [[ -n "$ids" ]]
 }
 
 prepare() {
@@ -432,10 +459,20 @@ prepare() {
 
 deploy() {
   local sha="$1" migrate_status migrate_statuses
-  acquire_release_lock 0 || {
+  local lock_status=0
+  acquire_release_lock 0 || lock_status=$?
+  if ((lock_status == 1)); then
     error "Another release operation is running (deploy or rollback holds $LOCK_FILE); this deploy did not start"
     return 1
-  }
+  elif ((lock_status != 0)); then
+    return 1
+  fi
+  local migrate_found=0
+  migrate_container_exists || migrate_found=$?
+  if ((migrate_found != 1)); then
+    error "A migrate container exists (or docker cannot say); this deploy did not start. Check docker ps, the migrations collection and docs/runbooks/deploy-and-rollback.md"
+    return 1
+  fi
   if ! has_files "$INCOMING_DIR" "${CONFIG_FILES[@]}" "${ENV_FILES[@]}"; then
     error "Missing ${CONFIG_FILES[*]} ${ENV_FILES[*]} in $INCOMING_DIR"
     return 1
@@ -458,12 +495,21 @@ deploy() {
 
   log "Running the migrations (DV-34)"
   forget_contract_record_if_released
+  # Fail closed (AR-28): a durable note that a migrate run may be changing data, made before it.
+  if ! (umask 077 && printf '%s\n' "$sha" >"$MIGRATING_FILE") 2>/dev/null; then
+    restore_files
+    error "Cannot create $MIGRATING_FILE; the migration did not run and the running version is untouched"
+    return 1
+  fi
   # The record is written while the output streams (see stream_migrate_output), so no capture file.
   set +e
   dc --profile migrate run --rm -T migrate | stream_migrate_output "$sha"
   migrate_statuses=("${PIPESTATUS[@]}")
   set -e
   migrate_status="${migrate_statuses[0]}"
+  if ((migrate_statuses[1] == 0)); then
+    rm -f -- "$MIGRATING_FILE" # the run ended and its report was kept
+  fi
   if ((migrate_statuses[1] != 0)); then
     # A contract report may have been lost: assume the worst, and make sure nothing rolls back.
     (umask 077 && printf '%s %s\n' "$sha" "capture-failed" >>"$CONTRACT_FILE") 2>/dev/null || true
@@ -515,6 +561,16 @@ rollback() {
     error "A deploy is still running after ${LOCK_WAIT_SECONDS}s (or the lock cannot be taken); automatic rollback refused: check the server, then fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md (AR-28, DV-33)"
     return 3
   }
+  local migrate_found=0
+  migrate_container_exists || migrate_found=$?
+  if ((migrate_found != 1)); then
+    error "A migrate container exists (or docker cannot say) and may still apply a contract migration; automatic rollback refused: check docker ps and the migrations collection, then fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md (AR-28, DV-33)"
+    return 3
+  fi
+  if [[ -e "$MIGRATING_FILE" ]]; then
+    error "$MIGRATING_FILE exists: a migrate run may have changed data and its outcome is unknown; automatic rollback refused: check the migrations collection, then fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md (AR-28, DV-33)"
+    return 3
+  fi
   refuse_contract_rollback "$sha" "$failed" || return $?
   export RELEASE_SHA="$sha"
   log "Restoring the previous compose file, Caddyfile and env files"

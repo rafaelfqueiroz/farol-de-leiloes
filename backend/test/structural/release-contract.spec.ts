@@ -37,6 +37,10 @@ case "$*" in
     printf '%s' "\${STUB_MIGRATE_OUT-}"
     [ -n "\${STUB_MIGRATE_SLEEP-}" ] && sleep "$STUB_MIGRATE_SLEEP"
     exit "\${STUB_MIGRATE_RC:-0}" ;;
+  "ps -q --filter"*)
+    [ -n "\${STUB_PS_FAIL-}" ] && exit 1
+    printf '%s' "\${STUB_MIGRATE_CONTAINER-}"
+    exit 0 ;;
   *"ps -a -q backend"*) echo container1; exit 0 ;;
   inspect*) echo healthy; exit 0 ;;
 esac
@@ -343,6 +347,97 @@ describe('deploy/release.sh deploy records a contract release (AR-28, DV-33)', (
   });
 });
 
+const sentinelPath = (): string => join(app, '.migrating');
+
+describe('deploy/release.sh and the migrate run (AR-28)', () => {
+  it('rollback refuses (3, nothing touched) while a migrate container exists, even with no record', () => {
+    const run = release(['rollback', PREVIOUS, FAILED], { STUB_MIGRATE_CONTAINER: 'abc123\n' });
+    expect(run.status).toBe(3);
+    expect(run.output).toMatch(/migrate container/i);
+    expect(run.calls).not.toMatch(/\bstop backend\b/);
+    expect(run.calls).not.toMatch(/\bpull\b/);
+  });
+
+  it('rollback refuses (3) when docker cannot say whether a migrate container exists', () => {
+    const run = release(['rollback', PREVIOUS, FAILED], { STUB_PS_FAIL: '1' });
+    expect(run.status).toBe(3);
+    expect(run.calls).not.toMatch(/\bstop backend\b/);
+  });
+
+  it('deploy refuses to start (1) while a migrate container exists, and runs nothing', () => {
+    const run = release(['deploy', FAILED], { STUB_MIGRATE_CONTAINER: 'abc123\n' });
+    expect(run.status).toBe(1);
+    expect(run.output).toMatch(/migrate container/i);
+    expect(run.calls).not.toMatch(/run --rm -T migrate/);
+    expect(run.calls).not.toMatch(/\bpull\b/);
+  });
+
+  it('keeps a sentinel with the sha during the migration, and a deploy killed there leaves it, so a rollback is refused', async () => {
+    const running = start(['deploy', FAILED], { STUB_MIGRATE_SLEEP: '30' });
+    await until(
+      () => existsSync(join(stubDir, 'calls.log')) && countCalls(/run --rm -T migrate/g) > 0,
+    );
+    expect(readFileSync(sentinelPath(), 'utf8')).toBe(`${FAILED}\n`);
+    killGroup(running);
+    await running.done;
+    rmSync(join(stubDir, 'calls.log'), { force: true });
+    const run = release(['rollback', PREVIOUS, FAILED]);
+    expect(run.status).toBe(3);
+    expect(run.output).toMatch(/\.migrating/);
+    expect(run.calls).not.toMatch(/\bpull\b/);
+  }, 30000);
+
+  it('removes the sentinel when the migration ended and its report was kept (success or failure)', () => {
+    expect(release(['deploy', FAILED]).status).toBe(0);
+    expect(existsSync(sentinelPath())).toBe(false);
+    writeFileSync(join(app, '.release'), `${PREVIOUS}\n`);
+    const failing = release(['deploy', FAILED], {
+      STUB_MIGRATE_OUT: 'boom\n',
+      STUB_MIGRATE_RC: '1',
+    });
+    expect(failing.status).toBe(1);
+    expect(existsSync(sentinelPath())).toBe(false);
+  });
+
+  it('keeps the sentinel when the record was lost (exit 4)', () => {
+    mkdirSync(recordPath());
+    expect(
+      release(['deploy', FAILED], { STUB_MIGRATE_OUT: contractMarkerLine('0019-x') }).status,
+    ).toBe(4);
+    expect(readFileSync(sentinelPath(), 'utf8')).toBe(`${FAILED}\n`);
+  });
+
+  it('a later clean deploy clears a leftover sentinel', () => {
+    writeFileSync(sentinelPath(), `${OTHER}\n`);
+    expect(release(['deploy', FAILED]).status).toBe(0);
+    expect(existsSync(sentinelPath())).toBe(false);
+  });
+
+  it('a sentinel that cannot be created stops the deploy (1) before the migration runs', () => {
+    for (const file of ['compose.production.yml', 'Caddyfile'])
+      writeFileSync(join(app, file), 'x\n');
+    mkdirSync(join(app, 'env'));
+    writeFileSync(join(app, '.lock'), '');
+    chmodSync(app, 0o500); // no new file can be created in the app directory
+    try {
+      const run = release(['deploy', FAILED]);
+      expect(run.status).toBe(1);
+      expect(run.output).toMatch(/\.migrating/);
+      expect(run.calls).not.toMatch(/run --rm -T migrate/);
+    } finally {
+      chmodSync(app, 0o700);
+    }
+  });
+
+  it('says so when the lock file cannot be opened', () => {
+    mkdirSync(join(app, '.lock')); // a directory where the lock file goes
+    const run = release(['deploy', FAILED]);
+    expect(run.status).toBe(1);
+    expect(run.output).toMatch(/cannot open .*\.lock/i);
+    expect(run.calls).toBe('');
+  });
+});
+
 describe('deploy/release.sh rollback refuses past a contract release (AR-28, DV-33)', () => {
   it('stops with exit 3, touches nothing and says what to do when the failed release is a contract one', () => {
     writeFileSync(recordPath(), `${FAILED} 0019-spec-007-contract\n`);
@@ -352,7 +447,7 @@ describe('deploy/release.sh rollback refuses past a contract release (AR-28, DV-
     expect(run.output).toContain('0019-spec-007-contract');
     expect(run.output).toMatch(/automatic rollback refused/);
     expect(run.output).toMatch(/fix forward or restore the dump/);
-    expect(run.calls).toBe('');
+    expect(run.calls).not.toMatch(/\b(pull|stop|up)\b/);
   });
 
   it('names the failed release and the pending contract release and ids', () => {
