@@ -33,6 +33,7 @@ const DOCKER_STUB = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$STUB_DIR/calls.log"
 case "$*" in
   *"run --rm -T migrate"*)
+    [ -n "\${STUB_MIGRATE_PRE_SLEEP-}" ] && sleep "$STUB_MIGRATE_PRE_SLEEP"
     printf '%s' "\${STUB_MIGRATE_OUT-}"
     [ -n "\${STUB_MIGRATE_SLEEP-}" ] && sleep "$STUB_MIGRATE_SLEEP"
     exit "\${STUB_MIGRATE_RC:-0}" ;;
@@ -40,6 +41,23 @@ case "$*" in
   inspect*) echo healthy; exit 0 ;;
 esac
 exit 0
+`;
+
+// util-linux `flock` is not on macOS: this shim (perl) plays `flock [-n | -w <seconds>] <fd>` on an
+// inherited descriptor, with the same semantics (an exclusive lock on the open file, gone when
+// the last process holding the descriptor dies). The server uses the real one.
+const FLOCK_SHIM = `#!/usr/bin/env perl
+use Fcntl qw(:flock);
+my ($nb, $wait, $fd) = (0, undef, undef);
+while (@ARGV) { my $x = shift @ARGV; if ($x eq '-n') { $nb = 1 } elsif ($x eq '-w') { $wait = shift @ARGV } else { $fd = $x } }
+open(my $fh, '>>&=', $fd) or exit 1;
+if ($nb) { exit(flock($fh, LOCK_EX | LOCK_NB) ? 0 : 1) }
+my $deadline = time + (defined $wait ? $wait : 1e9);
+while (1) {
+  exit 0 if flock($fh, LOCK_EX | LOCK_NB);
+  exit 1 if time >= $deadline;
+  select(undef, undef, undef, 0.1);
+}
 `;
 
 let work: string;
@@ -55,6 +73,8 @@ beforeEach(() => {
   mkdirSync(stubDir);
   writeFileSync(join(stubDir, 'docker'), DOCKER_STUB);
   chmodSync(join(stubDir, 'docker'), 0o755);
+  writeFileSync(join(stubDir, 'flock'), FLOCK_SHIM);
+  chmodSync(join(stubDir, 'flock'), 0o755);
   for (const file of ['compose.production.yml', 'Caddyfile']) {
     writeFileSync(join(app, '.incoming', file), `${file}\n`);
   }
@@ -93,6 +113,53 @@ function release(args: string[], env: Record<string, string> = {}): Run {
     calls: existsSync(callsPath) ? readFileSync(callsPath, 'utf8') : '',
   };
 }
+
+interface Running {
+  child: ReturnType<typeof spawn>;
+  done: Promise<{ status: number | null; output: string }>;
+}
+
+// An asynchronous run, in its own process group (so a test can kill the whole script).
+function start(args: string[], env: Record<string, string> = {}, closeStdout = false): Running {
+  const child = spawn('bash', ['-s', '--', ...args], {
+    detached: true,
+    env: {
+      PATH: `${stubDir}:${process.env.PATH ?? ''}`,
+      HOME: work,
+      STUB_DIR: stubDir,
+      RELEASE_APP_DIR: app,
+      ...env,
+    },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
+  if (closeStdout) child.stdout?.destroy();
+  else child.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
+  child.stdin?.end(readFileSync(RELEASE));
+  const done = new Promise<{ status: number | null; output: string }>((resolve) =>
+    child.on('close', (status) => resolve({ status, output })),
+  );
+  return { child, done };
+}
+
+const sleepMs = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function until(condition: () => boolean, ms = 15000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!condition() && Date.now() < deadline) await sleepMs(50);
+}
+
+const killGroup = (running: Running): void => {
+  try {
+    process.kill(-(running.child.pid as number), 'SIGKILL');
+  } catch {
+    // already gone
+  }
+};
+
+const countCalls = (pattern: RegExp): number =>
+  (readFileSync(join(stubDir, 'calls.log'), 'utf8').match(pattern) ?? []).length;
 
 const recordPath = (): string => join(app, '.contract-release');
 const readRecord = (): string => readFileSync(recordPath(), 'utf8');
@@ -178,11 +245,88 @@ describe('deploy/release.sh deploy records a contract release (AR-28, DV-33)', (
     expect(run.calls).not.toMatch(/\bpull\b/);
   }, 30000);
 
-  it('a record that cannot be written exits 2: the contract report must not be lost', () => {
+  it('a record that cannot be written exits 4 and keeps migrating; the rollback is then refused too', () => {
     mkdirSync(recordPath()); // a directory where the record file goes: every append fails
-    const run = release(['deploy', FAILED], { STUB_MIGRATE_OUT: contractMarkerLine('0019-x') });
-    expect(run.status).toBe(2);
+    const run = release(['deploy', FAILED], {
+      STUB_MIGRATE_OUT: `${contractMarkerLine('0019-x')}after the marker\n`,
+    });
+    expect(run.status).toBe(4);
+    expect(run.output).toContain('after the marker'); // the loop kept reading and echoing
+    rmSync(join(stubDir, 'calls.log'), { force: true });
+    const rollback = release(['rollback', PREVIOUS, FAILED]);
+    expect(rollback.status).toBe(3);
+    expect(rollback.calls).not.toMatch(/\bpull\b/);
   });
+
+  it('records the marker before echoing it: stdout closed (a dropped SSH session) loses nothing', async () => {
+    const running = start(
+      ['deploy', FAILED],
+      { STUB_MIGRATE_PRE_SLEEP: '1', STUB_MIGRATE_OUT: contractMarkerLine('0019-x') },
+      true,
+    );
+    await running.done;
+    expect(readRecord()).toContain(`${FAILED} 0019-x\n`);
+  }, 30000);
+
+  it('a second deploy refuses to start while one is running (exit 1)', async () => {
+    const first = start(['deploy', FAILED], { STUB_MIGRATE_SLEEP: '4' });
+    await until(
+      () => existsSync(join(stubDir, 'calls.log')) && countCalls(/run --rm -T migrate/g) > 0,
+    );
+    const second = release(['deploy', OTHER]);
+    expect(second.status).toBe(1);
+    expect(second.output).toMatch(/another release operation is running/i);
+    killGroup(first);
+    await first.done;
+  }, 30000);
+
+  it('rollback waits for a running deploy, then refuses (3) when it recorded a contract migration', async () => {
+    const deploy = start(['deploy', FAILED], {
+      STUB_MIGRATE_PRE_SLEEP: '3',
+      STUB_MIGRATE_OUT: contractMarkerLine('0019-x'),
+    });
+    await until(
+      () => existsSync(join(stubDir, 'calls.log')) && countCalls(/run --rm -T migrate/g) > 0,
+    );
+    const rollback = start(['rollback', PREVIOUS, FAILED]);
+    const result = await rollback.done;
+    await deploy.done;
+    expect(result.status).toBe(3);
+    expect(result.output).toMatch(/automatic rollback refused/);
+    expect(countCalls(/\bpull\b/g)).toBe(1); // the deploy's own
+    expect(countCalls(/\bstop backend\b/g)).toBe(1);
+  }, 30000);
+
+  it('rollback waits for a running deploy, then rolls back when it recorded nothing', async () => {
+    // the deploy fails before replacing anything, after the lock was taken
+    const deploy = start(['deploy', FAILED], {
+      STUB_MIGRATE_PRE_SLEEP: '2',
+      STUB_MIGRATE_OUT: 'boom\n',
+      STUB_MIGRATE_RC: '1',
+    });
+    await until(
+      () => existsSync(join(stubDir, 'calls.log')) && countCalls(/run --rm -T migrate/g) > 0,
+    );
+    const rollback = start(['rollback', PREVIOUS, FAILED]);
+    const [d, r] = await Promise.all([deploy.done, rollback.done]);
+    expect(d.status).toBe(1);
+    expect(r.status).toBe(0);
+  }, 30000);
+
+  it('rollback refuses (3) when the lock is still held after its wait bound', async () => {
+    const deploy = start(['deploy', FAILED], { STUB_MIGRATE_SLEEP: '30' });
+    await until(
+      () => existsSync(join(stubDir, 'calls.log')) && countCalls(/run --rm -T migrate/g) > 0,
+    );
+    rmSync(join(stubDir, 'pulls'), { force: true });
+    const rollback = start(['rollback', PREVIOUS, FAILED], { RELEASE_LOCK_WAIT_SECONDS: '1' });
+    const result = await rollback.done;
+    killGroup(deploy);
+    await deploy.done;
+    expect(result.status).toBe(3);
+    expect(result.output).toMatch(/a deploy is still running/i);
+    expect(countCalls(/\bstop backend\b/g)).toBe(0);
+  }, 30000);
 
   it('leaves no capture file behind in the app directory', () => {
     release(['deploy', FAILED], { STUB_MIGRATE_OUT: 'Migrations done\n' });
@@ -309,6 +453,14 @@ describe('the deploy job consults the record (AR-28, DV-33)', () => {
       /::error::[^\n]*a contract release is pending[^\n]*automatic rollback refused/,
     );
     expect(step).toMatch(/fix forward or restore the dump/);
+  });
+
+  it('maps the deploy step exit code 4 (record lost) to no rollback, and allows the lock wait', () => {
+    expect(WORKFLOW).toMatch(/echo "rc=\$rc" >>"\$GITHUB_OUTPUT"/);
+    expect(step).toMatch(/DEPLOY_RC/);
+    expect(step).toMatch(/"\$DEPLOY_RC" -eq 4/);
+    // the wait bound of release.sh (600 s) plus the rollback itself fits the step's timeout
+    expect(Number(/timeout-minutes: (\d+)/.exec(step)?.[1])).toBeGreaterThanOrEqual(25);
   });
 
   it('does not health-check or claim a rollback after a refusal', () => {

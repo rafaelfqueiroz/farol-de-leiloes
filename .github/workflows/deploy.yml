@@ -226,8 +226,9 @@ jobs:
   deploy:
     needs: preflight
     runs-on: ubuntu-latest
-    # Deploy, health check and rollback each have their own bound below.
-    timeout-minutes: 45
+    # Deploy, health check and rollback each have their own bound below; the rollback's includes
+    # the 10 minutes release.sh waits for a deploy that is still running (its lock).
+    timeout-minutes: 55
     environment:
       name: deploy-production
       url: ${{ vars.NEXT_PUBLIC_SITE_URL }}
@@ -322,13 +323,16 @@ jobs:
 
       # Runbook steps 2 to 5 on the server. Exit code 1 means the backend was not touched, so
       # there is nothing to roll back; any other failure (2, a dropped connection, a timeout) may
-      # have replaced it.
+      # have replaced it. Exit code 4: a contract migration report may be lost, never roll back
+      # (the rollback step reads rc below). release.sh deploy holds a lock that rollback waits for,
+      # so a timeout or dropped connection here, which does not stop the script, cannot overlap it.
       - name: Deploy ${{ github.sha }}
         id: deploy
         timeout-minutes: 15
         run: |
           rc=0
           ssh -F "$SSH_CONFIG" farol bash -s -- deploy "$RELEASE_SHA" <deploy/release.sh || rc=$?
+          echo "rc=$rc" >>"$GITHUB_OUTPUT"
           if [ "$rc" -eq 1 ]; then
             echo "replaced=false" >>"$GITHUB_OUTPUT"
           else
@@ -362,10 +366,16 @@ jobs:
         if: >-
           ${{ failure() && (steps.health.outcome == 'failure'
           || (steps.deploy.outcome == 'failure' && steps.deploy.outputs.replaced != 'false')) }}
-        timeout-minutes: 15
+        timeout-minutes: 25
         env:
           PREVIOUS_SHA: ${{ steps.prepare.outputs.previous }}
+          DEPLOY_RC: ${{ steps.deploy.outputs.rc }}
         run: |
+          # The deploy could not record whether a contract migration ran: do not roll back.
+          if [ "$DEPLOY_RC" -eq 4 ] 2>/dev/null; then
+            echo "::error::Release $RELEASE_SHA failed while a contract release may be pending (the record of its migrations was lost); automatic rollback refused (AR-28, DV-33). Fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md"
+            exit 1
+          fi
           if [ -z "$PREVIOUS_SHA" ]; then
             echo "::error::Release $RELEASE_SHA failed and there is no previous release to roll back to; the site may be down"
             exit 1
@@ -377,7 +387,7 @@ jobs:
           rc=0
           ssh -F "$SSH_CONFIG" farol bash -s -- rollback "$PREVIOUS_SHA" "$RELEASE_SHA" <deploy/release.sh || rc=$?
           if [ "$rc" -eq 3 ]; then
-            echo "::error::Release $RELEASE_SHA failed while a contract release is pending (its migration ran on the production data); automatic rollback refused (AR-28, DV-33). The site may be down or degraded: fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md"
+            echo "::error::Release $RELEASE_SHA failed while a contract release is pending (its migration ran on the production data) or its deploy is still running; automatic rollback refused (AR-28, DV-33). The site may be down or degraded: fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md"
             exit 1
           fi
           if [ "$rc" -ne 0 ]; then

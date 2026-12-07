@@ -38,6 +38,10 @@
 # Contract releases (AR-28, DV-33, #280). A migration flagged `contract: true` leaves data the
 # previous release cannot run on. `npm run migrate` prints `FAROL_CONTRACT_APPLIED <id>` on a line
 # of its own, right after recording such a migration (backend/src/migrations/contract-marker.ts).
+# `deploy` and `rollback` share an exclusive lock on /srv/farol/.lock (flock, released when the last
+# process holding it dies): a timeout or a dropped SSH session does not stop a running deploy, so
+# `deploy` refuses to start when it is held (exit 1) and `rollback` waits for it up to 10 minutes
+# (RELEASE_LOCK_WAIT_SECONDS), then reads the record; if the lock is still held, it refuses (exit 3).
 # `deploy` appends each one, as it streams by, as a line `<sha> <id>` to
 # /srv/farol/.contract-release, so a deploy killed mid-migration has left its record. The file is
 # dropped when a deploy starts and the last successful release (.release) has a line in it,
@@ -61,7 +65,9 @@
 # Exit codes: 0 done; 1 failed before the backend was touched, so the running version is
 # untouched and there is nothing to roll back (also a usage error); 2 failed after the backend was
 # replaced, or after a contract migration ran (the data no longer suits the running version); 3
-# (`rollback` only) refused because a contract release is pending. `prune` exits 0 whatever the
+# (`rollback` only) refused because a contract release is pending or a deploy is still running; 4
+# (`deploy` only) the record of the contract migrations could not be written, so the job must not
+# roll back. `prune` exits 0 whatever the
 # cleanup does (a usage error aside, which is 1).
 #
 # Secrets reach the server only as the env files the workflow copies over SSH, never on a command
@@ -76,6 +82,10 @@ readonly INCOMING_DIR="$APP_DIR/.incoming"
 readonly BACKUP_DIR="$APP_DIR/.previous"
 readonly RELEASED_DIR="$APP_DIR/.released"
 readonly CONTRACT_FILE="$APP_DIR/.contract-release"
+readonly LOCK_FILE="$APP_DIR/.lock"
+# How long `rollback` waits for a running deploy (seconds). The workflow's rollback step timeout
+# must stay above it. Only the tests set RELEASE_LOCK_WAIT_SECONDS: ssh passes no environment.
+readonly LOCK_WAIT_SECONDS="${RELEASE_LOCK_WAIT_SECONDS:-600}"
 # What `npm run migrate` prints per contract migration it applied
 # (backend/src/migrations/contract-marker.ts).
 readonly CONTRACT_MARKER=FAROL_CONTRACT_APPLIED
@@ -350,18 +360,22 @@ forget_contract_record_if_released() {
 # stream_migrate_output <sha>: stdin to stdout, line by line, and each exact marker line (a log line
 # that merely contains the marker does not count) with a well-formed id (AR-29) is appended to the
 # record as `<sha> <id>` the moment it arrives, not when the migration ends: a deploy that dies
-# mid-migration (dropped SSH, timeout, kill) has then already left its record. Fails, so the deploy
-# fails closed, when the record cannot be written. Ids only (SC-15).
+# mid-migration (dropped SSH, timeout, kill) has then already left its record, which is written
+# before the line is echoed. Keeps reading and echoing after a failed append, so the migration is not
+# cut off, and returns 4 at the end: the report may be lost, so the deploy must fail closed. Ids only
+# (SC-15).
 readonly CONTRACT_LINE="^$CONTRACT_MARKER ([0-9]{4}-[a-z0-9]+(-[a-z0-9]+)*)\$"
 stream_migrate_output() {
-  local sha="$1" line
+  local sha="$1" line lost=0
   umask 077
+  trap '' PIPE # a closed stdout (dropped SSH) must not stop the reading, the recording or the migration
   while IFS= read -r line || [[ -n "$line" ]]; do
-    printf '%s\n' "$line"
     if [[ "$line" =~ $CONTRACT_LINE ]]; then
-      printf '%s %s\n' "$sha" "${BASH_REMATCH[1]}" >>"$CONTRACT_FILE" || return 1
+      { printf '%s %s\n' "$sha" "${BASH_REMATCH[1]}" >>"$CONTRACT_FILE"; } 2>/dev/null || lost=1
     fi
+    printf '%s\n' "$line" 2>/dev/null || true # after the record: a lost echo must not lose it
   done
+  ((lost == 0)) || return 4
 }
 
 # refuse_contract_rollback <rollback target> <failed release>: exit status 3, with what to do, when
@@ -371,7 +385,7 @@ stream_migrate_output() {
 # became healthy after the contract ran) does not refuse.
 refuse_contract_rollback() {
   local target="$1" failed="$2" shas ids
-  [[ -f "$CONTRACT_FILE" ]] || return 0
+  [[ -e "$CONTRACT_FILE" ]] || return 0 # -e: a record that exists but cannot be read still refuses
   ! grep -q -- "^$target " "$CONTRACT_FILE" || return 0
   ids="$(grep -v -- ' known$' "$CONTRACT_FILE" | cut -d' ' -f2 | sort -u | paste -sd' ' - || true)"
   shas="$(grep -v -- ' known$' "$CONTRACT_FILE" | cut -d' ' -f1 | sort -u | paste -sd' ' - || true)"
@@ -383,8 +397,29 @@ refuse_contract_rollback() {
 # workflow's external health check) while a record exists: it ran on contracted data, so it is a
 # valid rollback base from now on.
 note_known_release() {
-  [[ -f "$CONTRACT_FILE" ]] || return 0
-  printf '%s known\n' "$1" >>"$CONTRACT_FILE"
+  [[ -e "$CONTRACT_FILE" ]] || return 0
+  (umask 077 && printf '%s known\n' "$1" >>"$CONTRACT_FILE") || warn "Could not note $1 as a known release"
+}
+
+# acquire_release_lock <wait seconds>: an exclusive lock, shared by `deploy` and `rollback`, on
+# file descriptor 9 of $LOCK_FILE (mode 600). flock(1) ties it to the open file, so it goes when
+# the last process holding it dies, whatever killed them, and a child (docker) that outlives its
+# parent keeps it. 0 means do not wait. Needs util-linux flock (the server's Ubuntu has it).
+acquire_release_lock() {
+  local wait="$1" old_umask
+  if ! command -v flock >/dev/null; then
+    error "flock (util-linux) is required"
+    return 1
+  fi
+  old_umask="$(umask)"
+  umask 077
+  exec 9>>"$LOCK_FILE"
+  umask "$old_umask"
+  if ((wait == 0)); then
+    flock -n 9
+  else
+    flock -w "$wait" 9
+  fi
 }
 
 prepare() {
@@ -397,6 +432,10 @@ prepare() {
 
 deploy() {
   local sha="$1" migrate_status migrate_statuses
+  acquire_release_lock 0 || {
+    error "Another release operation is running (deploy or rollback holds $LOCK_FILE); this deploy did not start"
+    return 1
+  }
   if ! has_files "$INCOMING_DIR" "${CONFIG_FILES[@]}" "${ENV_FILES[@]}"; then
     error "Missing ${CONFIG_FILES[*]} ${ENV_FILES[*]} in $INCOMING_DIR"
     return 1
@@ -426,10 +465,10 @@ deploy() {
   set -e
   migrate_status="${migrate_statuses[0]}"
   if ((migrate_statuses[1] != 0)); then
-    # A contract report may have been lost: assume the worst.
-    { printf '%s %s\n' "$sha" "capture-failed" >>"$CONTRACT_FILE"; } 2>/dev/null || true
-    error "Could not record the migration output of $sha; treating it as a contract release (AR-28). Check the migrations, then fix forward or restore the dump"
-    return 2
+    # A contract report may have been lost: assume the worst, and make sure nothing rolls back.
+    (umask 077 && printf '%s %s\n' "$sha" "capture-failed" >>"$CONTRACT_FILE") 2>/dev/null || true
+    error "Could not record the migration output of $sha; treating it as a contract release (AR-28). The job must not roll back: check the migrations, then fix forward or restore the dump"
+    return 4
   fi
   if [[ -f "$CONTRACT_FILE" ]] && grep -q -- "^$sha " "$CONTRACT_FILE"; then
     warn "Release $sha applied a contract migration: it can no longer be rolled back automatically (AR-28)"
@@ -470,6 +509,12 @@ restore_files() {
 
 rollback() {
   local sha="$1" failed="$2"
+  # A deploy may still be running (a timeout or a dropped SSH session does not stop it): wait for
+  # it, then read the record it left.
+  acquire_release_lock "$LOCK_WAIT_SECONDS" || {
+    error "A deploy is still running after ${LOCK_WAIT_SECONDS}s (or the lock cannot be taken); automatic rollback refused: check the server, then fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md (AR-28, DV-33)"
+    return 3
+  }
   refuse_contract_rollback "$sha" "$failed" || return $?
   export RELEASE_SHA="$sha"
   log "Restoring the previous compose file, Caddyfile and env files"
