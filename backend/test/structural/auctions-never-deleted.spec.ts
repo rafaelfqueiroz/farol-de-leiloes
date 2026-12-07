@@ -26,10 +26,11 @@ const DELETE_NAMES = new Set([
   'findByIdAndDelete',
   'findOneAndRemove',
   'findByIdAndRemove',
-  'drop',
   'dropCollection',
   'dropDatabase',
 ]);
+// `drop` is a common word: it counts only as a call (`drop(`, `x.drop(`), never as any identifier or string.
+const CALLED_NAMES = new Set(['drop']);
 const FILE_DELETE_NAMES = new Set([
   'deleteFile',
   'deleteObject',
@@ -48,14 +49,35 @@ function sourceFiles(dir: string): string[] {
 }
 
 /** Every identifier of the file whose name is in `names`, as `file:line name`. */
-function uses(file: string, names: Set<string>): string[] {
-  return usesInSource(file, readFileSync(file, 'utf8'), names);
+function uses(file: string, names: Set<string>, calledNames = new Set<string>()): string[] {
+  return usesInSource(file, readFileSync(file, 'utf8'), names, calledNames);
 }
 
-function usesInSource(file: string, source: string, names: Set<string>): string[] {
+/** `name(...)` or `x.name(...)`: the identifier is what is being called. */
+function isCallee(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (ts.isCallExpression(parent)) return parent.expression === node;
+  return (
+    ts.isPropertyAccessExpression(parent) &&
+    parent.name === node &&
+    ts.isCallExpression(parent.parent) &&
+    parent.parent.expression === parent
+  );
+}
+
+function usesInSource(
+  file: string,
+  source: string,
+  names: Set<string>,
+  calledNames = new Set<string>(),
+): string[] {
   const syntax = parse(file, source);
   const found: string[] = [];
   function visit(node: ts.Node): void {
+    if (ts.isIdentifier(node) && calledNames.has(node.text) && isCallee(node)) {
+      const { line } = syntax.getLineAndCharacterOfPosition(node.getStart(syntax));
+      found.push(`${relative(SRC, file)}:${line + 1} ${node.text}()`);
+    }
     if (ts.isIdentifier(node) && names.has(node.text)) {
       const { line } = syntax.getLineAndCharacterOfPosition(node.getStart(syntax));
       found.push(`${relative(SRC, file)}:${line + 1} ${node.text}`);
@@ -99,7 +121,7 @@ describe('a property record and its files are never deleted (BR-004-17, DL-004-0
 
   it('no file that touches the auction model deletes a record or drops a collection', () => {
     const offenders = [...inAuctions, ...namingTheModel].flatMap((file) =>
-      uses(file, DELETE_NAMES),
+      uses(file, DELETE_NAMES, CALLED_NAMES),
     );
     expect(offenders).toEqual([]);
   });
@@ -115,6 +137,17 @@ describe('a property record and its files are never deleted (BR-004-17, DL-004-0
     const source =
       "client.send(new DeleteObjectsCommand({ Bucket: 'b', Delete: { Objects: [] } }));";
     expect(usesInSource(join(SRC, 'fixture.ts'), source, FILE_DELETE_NAMES)).toHaveLength(1);
+  });
+
+  it('the delete check flags `drop` only as a call, not as an identifier or a string', () => {
+    const fixture = join(SRC, 'fixture.ts');
+    expect(
+      usesInSource(fixture, 'const drop = 1; const label = "drop";', DELETE_NAMES, CALLED_NAMES),
+    ).toEqual([]);
+    expect(
+      usesInSource(fixture, "db.collection('auctions').drop();", DELETE_NAMES, CALLED_NAMES),
+    ).toHaveLength(1);
+    expect(usesInSource(fixture, 'drop();', DELETE_NAMES, CALLED_NAMES)).toHaveLength(1);
   });
 
   it('the privacy export worker, which names neither the model nor the collection, is not scanned', () => {
