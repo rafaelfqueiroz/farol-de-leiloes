@@ -2,12 +2,12 @@
 // (favorites, reminders, legal analyses and journeys refer to them); SPEC-005 BR-005-23: the page of
 // an unavailable property stays reachable with its last known data, photos included. Issue #120
 // removed the job that deleted them (AuctionCleanupService), so nothing may bring one back:
-//   1. no file of src/auctions/, and no file that names the auction model or entity anywhere else in
-//      src/, calls or names a delete operation (deleteOne, deleteMany, findOneAndDelete, ... also as
+//   1. no file of src/auctions/, and no file that names the auction model or entity, or reaches the
+//      collection with the raw driver (`db.collection('auctions')`, migrations), calls or names a delete operation (deleteOne, deleteMany, findOneAndDelete, ... also as
 //      a bulkWrite operation key), and none drops a collection;
-//   2. nothing under src/auctions/ deletes a stored file (`deleteFile`): the photos, matrículas and
-//      editais of a property outlive its availability;
-//   3. the auction schema has no TTL index (`expires`, `expireAfterSeconds`), which would delete the
+//   2. none of those files deletes a stored file (`deleteFile`, `deleteObject(s)`): the photos,
+//      matrículas and editais of a property outlive its availability;
+//   3. none of those files has a TTL index (`expires`, `expireAfterSeconds`), which would delete the
 //      record with no code of ours running.
 // A source check of the application's own code (like admin-access-append-only.spec.ts); the data is
 // also protected by BR-004-17's tests in the import itself.
@@ -30,7 +30,13 @@ const DELETE_NAMES = new Set([
   'dropCollection',
   'dropDatabase',
 ]);
-const FILE_DELETE_NAMES = new Set(['deleteFile', 'deleteObject', 'DeleteObjectCommand']);
+const FILE_DELETE_NAMES = new Set([
+  'deleteFile',
+  'deleteObject',
+  'deleteObjects',
+  'DeleteObjectCommand',
+  'DeleteObjectsCommand',
+]);
 const TTL_NAMES = new Set(['expires', 'expireAfterSeconds']);
 
 function sourceFiles(dir: string): string[] {
@@ -43,7 +49,11 @@ function sourceFiles(dir: string): string[] {
 
 /** Every identifier of the file whose name is in `names`, as `file:line name`. */
 function uses(file: string, names: Set<string>): string[] {
-  const syntax = parse(file, readFileSync(file, 'utf8'));
+  return usesInSource(file, readFileSync(file, 'utf8'), names);
+}
+
+function usesInSource(file: string, source: string, names: Set<string>): string[] {
+  const syntax = parse(file, source);
   const found: string[] = [];
   function visit(node: ts.Node): void {
     if (ts.isIdentifier(node) && names.has(node.text)) {
@@ -94,8 +104,22 @@ describe('a property record and its files are never deleted (BR-004-17, DL-004-0
     expect(offenders).toEqual([]);
   });
 
-  it('nothing under src/auctions/ deletes a stored file', () => {
-    expect(inAuctions.flatMap((file) => uses(file, FILE_DELETE_NAMES))).toEqual([]);
+  it('nothing that touches the auction model or collection deletes a stored file', () => {
+    const offenders = [...inAuctions, ...namingTheModel].flatMap((file) =>
+      uses(file, FILE_DELETE_NAMES),
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  it('the file-delete check sees a batch delete', () => {
+    const source =
+      "client.send(new DeleteObjectsCommand({ Bucket: 'b', Delete: { Objects: [] } }));";
+    expect(usesInSource(join(SRC, 'fixture.ts'), source, FILE_DELETE_NAMES)).toHaveLength(1);
+  });
+
+  it('the privacy export worker, which names neither the model nor the collection, is not scanned', () => {
+    const scanned = [...inAuctions, ...namingTheModel].map((file) => relative(SRC, file));
+    expect(scanned).not.toContain('privacy/rights/data-export.worker.ts');
   });
 
   it('no file that touches the auction model or collection has a TTL index', () => {
