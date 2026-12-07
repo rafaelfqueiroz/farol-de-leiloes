@@ -33,6 +33,11 @@
 // without; then the exact-name unique `{ userId: 1, name: 1 }` index 0016 kept for that release
 // is dropped (the `{ userId, nameKey }` one refuses every duplicate it refused).
 //
+// Order of the run (AR-28, DV-34): the saved filters' backfill and check, then reminders steps 1 to
+// 4, then the exact-name index. The stop by design (a filter still incomplete) and a failed index
+// build (step 2) both come before anything the previous release cannot read past, so either leaves
+// it running on data it still reads.
+//
 // Deploy order (AR-28): only after the frontend that sends and reads the new shapes only (#270) is
 // live; a rollback past this release needs the restore path (docs/runbooks/deploy-and-rollback.md),
 // and the deploy job refuses its automatic one (`contract: true`, DV-33).
@@ -389,16 +394,25 @@ export class SavedFiltersIncompleteError extends Error {
   }
 }
 
-export async function contractSavedFilters(db: mongo.Db): Promise<SavedFilterContractCounts> {
-  const savedFilters = db.collection(SAVED_FILTERS);
-  // 0016's own backfill (AR-29: idempotent), for a filter the previous release wrote since.
+/**
+ * 0016's own backfill (AR-29: idempotent), for a filter the previous release wrote since, then the
+ * count that stops the deploy if a filter is still without its key or place. Nothing here is
+ * beyond what the previous release reads, so `up` runs it first (AR-28, DV-34).
+ */
+export async function prepareSavedFilters(
+  db: mongo.Db,
+): Promise<Omit<SavedFilterContractCounts, 'exactNameIndexDropped'>> {
   const backfill = await backfillSavedFilterNames(db);
-  const missing = await savedFilters.countDocuments({
+  const missing = await db.collection(SAVED_FILTERS).countDocuments({
     $or: [{ nameKey: { $exists: false } }, { slot: { $exists: false } }],
   });
   if (missing > 0) throw new SavedFiltersIncompleteError(missing);
-  const exactNameIndexDropped = await dropIndexIfPresent(savedFilters, LEGACY_SAVED_FILTER_INDEX);
-  return { backfilledFilters: backfill.filters, renamed: backfill.renamed, exactNameIndexDropped };
+  return { backfilledFilters: backfill.filters, renamed: backfill.renamed };
+}
+
+/** The exact-name unique index 0016 kept for the previous release; true when it was dropped. */
+export function dropExactNameIndex(db: mongo.Db): Promise<boolean> {
+  return dropIndexIfPresent(db.collection(SAVED_FILTERS), LEGACY_SAVED_FILTER_INDEX);
 }
 
 export const spec007Contract: Migration = {
@@ -409,8 +423,13 @@ export const spec007Contract: Migration = {
   description:
     'reminders: state/sendAt reconciled from the legacy fields, status/scheduledAt/channel and their indexes dropped, unique index without status; saved filters: exact-name index dropped (SPEC-007, AR-28 contract)',
   async up(db) {
+    // AR-28, DV-34: what can stop the deploy by design runs before anything the previous release
+    // cannot read past, so such a stop leaves it running on data it still reads. The saved
+    // filters' check comes first; the reminders' reconcile and index swap come before their unset
+    // (contractReminders); the exact-name index is dropped last.
+    const prepared = await prepareSavedFilters(db);
     const reminders = await contractReminders(db);
-    const savedFilters = await contractSavedFilters(db);
+    const savedFilters = { ...prepared, exactNameIndexDropped: await dropExactNameIndex(db) };
     // Counts only: no reminder, filter, user or property reaches the log (SC-15).
     new Logger('Migrations').log(
       `0019-spec-007-contract ${JSON.stringify({ reminders, savedFilters })}`,

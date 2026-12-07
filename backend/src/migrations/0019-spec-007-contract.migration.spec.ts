@@ -8,9 +8,10 @@ import type { mongo } from 'mongoose';
 import {
   CONTRACTED_UNIQUE_REMINDER_INDEX,
   contractReminders,
-  contractSavedFilters,
+  dropExactNameIndex,
   LEGACY_REMINDER_INDEXES,
   planReconcile,
+  prepareSavedFilters,
   reconcileReminders,
   removeLegacyReminderFields,
   SavedFiltersIncompleteError,
@@ -543,15 +544,11 @@ describe('contractReminders', () => {
   });
 });
 
-describe('contractSavedFilters', () => {
-  it('drops the exact-name index once every filter has its key and place', async () => {
+describe('prepareSavedFilters', () => {
+  it('answers the backfill counts when every filter has its key and place, dropping nothing', async () => {
     const { db, calls } = fakeDb({ indexes: { savedfilters: [{ name: 'userId_1_name_1' }] } });
-    await expect(contractSavedFilters(db)).resolves.toEqual({
-      backfilledFilters: 0,
-      renamed: 0,
-      exactNameIndexDropped: true,
-    });
-    expect(calls).toEqual(['savedfilters.drop userId_1_name_1']);
+    await expect(prepareSavedFilters(db)).resolves.toEqual({ backfilledFilters: 0, renamed: 0 });
+    expect(calls).toEqual([]);
   });
 
   it('stops (the deploy with it) when a filter is still without them, naming a count only (SC-15)', async () => {
@@ -559,15 +556,23 @@ describe('contractSavedFilters', () => {
       indexes: { savedfilters: [{ name: 'userId_1_name_1' }] },
       missingFilters: 2,
     });
-    const error = await contractSavedFilters(db).catch((caught: unknown) => caught);
+    const error = await prepareSavedFilters(db).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(SavedFiltersIncompleteError);
     expect((error as Error).message).toBe('0019: 2 saved filters still without nameKey or slot');
     expect(calls).toEqual([]); // the index stays
   });
+});
+
+describe('dropExactNameIndex', () => {
+  it('drops the exact-name index', async () => {
+    const { db, calls } = fakeDb({ indexes: { savedfilters: [{ name: 'userId_1_name_1' }] } });
+    await expect(dropExactNameIndex(db)).resolves.toBe(true);
+    expect(calls).toEqual(['savedfilters.drop userId_1_name_1']);
+  });
 
   it('an index already gone is nothing to drop', async () => {
     const { db } = fakeDb({});
-    await expect(contractSavedFilters(db)).resolves.toMatchObject({ exactNameIndexDropped: false });
+    await expect(dropExactNameIndex(db)).resolves.toBe(false);
   });
 });
 
@@ -597,5 +602,33 @@ describe('spec007Contract', () => {
       },
       savedFilters: { backfilledFilters: 0, renamed: 0, exactNameIndexDropped: false },
     });
+  });
+
+  // AR-28, DV-34: a failure the migration is designed to stop on must leave the previous release
+  // running on data it still reads, so it comes before any reminder is touched.
+  it('stops on an incomplete saved filter before touching a reminder', async () => {
+    vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const { db, calls } = fakeDb({
+      rows: [scheduled({ status: 'SENT' })],
+      indexes: { reminders: [{ name: LEGACY_REMINDER_INDEXES[0] }] },
+      missingFilters: 1,
+    });
+
+    await expect(spec007Contract.up(db)).rejects.toBeInstanceOf(SavedFiltersIncompleteError);
+
+    expect(calls.filter((call) => call.startsWith('reminders.'))).toEqual([]);
+  });
+
+  it('drops the exact-name index after the reminders are contracted', async () => {
+    vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const { db, calls } = fakeDb({
+      rows: [scheduled({})],
+      indexes: { savedfilters: [{ name: 'userId_1_name_1' }] },
+    });
+
+    await spec007Contract.up(db);
+
+    expect(calls[calls.length - 1]).toBe('savedfilters.drop userId_1_name_1');
+    expect(calls).toContain('reminders.updateMany');
   });
 });
