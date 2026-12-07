@@ -95,17 +95,19 @@ function usesInSource(
 const files = sourceFiles(SRC);
 const auctionsDir = join(SRC, 'auctions');
 const inAuctions = files.filter((file) => file.startsWith(auctionsDir));
-// Outside src/auctions/, a file is in scope when it names the model, or reaches the collection with
-// the raw driver (`db.collection('auctions')`, as the migrations do, also through a constant).
-const MODEL_OR_COLLECTION =
-  /\bAuctionEntity\b|AuctionDocument|collection\(\s*(?:['"]auctions['"]|AUCTIONS)\s*\)/;
+// Outside src/auctions/, a file is in scope when it names the model or entity, or the collection:
+// the string literal 'auctions' (`db.collection('auctions')`, `{ collection: 'auctions' }`) or the
+// AUCTIONS constant, as the migrations do.
+const MODEL_OR_COLLECTION = /\bAuctionEntity\b|AuctionDocument|['"]auctions['"]|\bAUCTIONS\b/;
+const COLLECTION = /['"]auctions['"]|\bAUCTIONS\b/;
+function namesAuctions(source: string): boolean {
+  return MODEL_OR_COLLECTION.test(source);
+}
 const reaching = files.filter(
-  (file) =>
-    !file.startsWith(auctionsDir) &&
-    /collection\(\s*(?:['"]auctions['"]|AUCTIONS)\s*\)/.test(readFileSync(file, 'utf8')),
+  (file) => !file.startsWith(auctionsDir) && COLLECTION.test(readFileSync(file, 'utf8')),
 );
 const namingTheModel = files.filter(
-  (file) => !file.startsWith(auctionsDir) && MODEL_OR_COLLECTION.test(readFileSync(file, 'utf8')),
+  (file) => !file.startsWith(auctionsDir) && namesAuctions(readFileSync(file, 'utf8')),
 );
 
 describe('a property record and its files are never deleted (BR-004-17, DL-004-05, BR-005-23, #120)', () => {
@@ -117,6 +119,8 @@ describe('a property record and its files are never deleted (BR-004-17, DL-004-0
   it('scans the migrations that reach the auctions collection directly', () => {
     const scanned = reaching.map((file) => relative(SRC, file));
     expect(scanned).toContain('migrations/0012-auction-import-model.migration.ts');
+    // a property value, not a collection() argument (BR-004-17)
+    expect(scanned).toContain('migrations/0001-money-decimal128.migration.ts');
   });
 
   it('no file that touches the auction model deletes a record or drops a collection', () => {
@@ -148,6 +152,15 @@ describe('a property record and its files are never deleted (BR-004-17, DL-004-0
       usesInSource(fixture, "db.collection('auctions').drop();", DELETE_NAMES, CALLED_NAMES),
     ).toHaveLength(1);
     expect(usesInSource(fixture, 'drop();', DELETE_NAMES, CALLED_NAMES)).toHaveLength(1);
+  });
+
+  it('a source naming the collection as a property value is in scope and its delete is flagged', () => {
+    const source = "run({ collection: 'auctions', op: (c) => c.deleteMany({}) });";
+    expect(namesAuctions(source)).toBe(true);
+    expect(usesInSource(join(SRC, 'fixture.ts'), source, DELETE_NAMES, CALLED_NAMES)).toHaveLength(
+      1,
+    );
+    expect(namesAuctions('const route = "/leiloes";')).toBe(false);
   });
 
   it('the privacy export worker, which names neither the model nor the collection, is not scanned', () => {
