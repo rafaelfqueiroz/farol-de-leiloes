@@ -371,7 +371,18 @@ jobs:
             exit 1
           fi
           echo "::warning::Release $RELEASE_SHA failed; rolling back to $PREVIOUS_SHA without migrations (DV-33, AR-28)"
-          ssh -F "$SSH_CONFIG" farol bash -s -- rollback "$PREVIOUS_SHA" <deploy/release.sh
+          # release.sh refuses (exit 3, nothing touched) when this release applied a contract
+          # migration: the previous code cannot run on that data (AR-28, #280). The job then stops
+          # here and fails; the site stays on what runs now.
+          rc=0
+          ssh -F "$SSH_CONFIG" farol bash -s -- rollback "$PREVIOUS_SHA" "$RELEASE_SHA" <deploy/release.sh || rc=$?
+          if [ "$rc" -eq 3 ]; then
+            echo "::error::Contract release $RELEASE_SHA failed after its contract migration ran; automatic rollback refused (AR-28, DV-33). The site may be down or degraded: fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md"
+            exit 1
+          fi
+          if [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
           bash deploy/check-health.sh
           echo "::error::Release $RELEASE_SHA failed and was rolled back to $PREVIOUS_SHA. Open an issue with what failed (runbook)"
           exit 1
