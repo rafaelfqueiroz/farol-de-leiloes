@@ -19,8 +19,10 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
+import { RemindersAccountThrottlerGuard } from './reminders-throttler.module.js';
 import { RemindersService } from './reminders.service.js';
 import type { AccessContext } from '../access/access-context.js';
 import { Access } from '../access/decorators/access.decorator.js';
@@ -79,6 +81,8 @@ export class RemindersController {
   }
 
   @Post()
+  @UseGuards(RemindersAccountThrottlerGuard) // SC-04: per account
+  @ApiTooManyRequestsResponse({ description: 'TOO_MANY_REQUESTS', type: ErrorResponseDto })
   @ApiOperation({
     summary: 'Schedule a reminder for a date of an active property',
     description:
@@ -87,7 +91,7 @@ export class RemindersController {
   @ApiCreatedResponse({ type: ReminderResponseDto })
   @ApiConflictResponse({
     description:
-      'REMINDER_DUPLICATE (an identical reminder, scheduled or being sent), AUCTION_NOT_ACTIVE, AUCTION_ALREADY_STARTED',
+      'REMINDER_DUPLICATE (an identical reminder, scheduled or being sent), REMINDER_LIMIT_REACHED (the account already holds the most scheduled reminders it may, REMINDERS_MAX_PER_USER; `context.limit`), AUCTION_NOT_ACTIVE, AUCTION_ALREADY_STARTED',
     type: ErrorResponseDto,
   })
   @ApiUnprocessableEntityResponse({
@@ -103,6 +107,8 @@ export class RemindersController {
   }
 
   @Patch(':id')
+  @UseGuards(RemindersAccountThrottlerGuard) // SC-04: per account
+  @ApiTooManyRequestsResponse({ description: 'TOO_MANY_REQUESTS', type: ErrorResponseDto })
   @ApiOperation({
     summary: 'Change the lead time of a scheduled reminder',
     description:

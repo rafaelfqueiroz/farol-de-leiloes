@@ -241,6 +241,7 @@
     "AUCTION_NOT_ACTIVE": "Este imóvel não está mais disponível, então não é possível criar lembretes para ele.",
     "REMINDER_ROUND_NOT_FOUND": "Essa data não existe mais ou ainda não tem horário definido.",
     "REMINDER_DUPLICATE": "Você já tem um lembrete igual para essa data.",
+    "REMINDER_LIMIT_REACHED": "Você atingiu o limite de {limit, plural, one {# lembrete agendado} other {# lembretes agendados}}. Exclua um lembrete para criar outro.",
     "EMAIL_VERIFICATION_REQUIRED": "Confirme seu e-mail para continuar.",
     "SUPPORT_REQUEST_CLOSED": "Esta solicitação já foi encerrada. Abra uma nova solicitação se precisar de ajuda.",
     "ACCOUNT_STATE_CONFLICT": "A conta não está mais no estado esperado para esta ação. Atualize a página e confira a situação atual.",

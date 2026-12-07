@@ -92,6 +92,7 @@ readonly ENTRIES=(
   "NEIGHBORHOODS_CACHE_TTL      variable  backend  optional"
   "SEARCH_MAX_TIME_MS           variable  backend  optional"
   "SAVED_FILTERS_MAX_PER_USER   variable  backend  optional"
+  "REMINDERS_MAX_PER_USER       variable  backend  optional"
   "SUBSCRIPTION_GRACE_DAYS      variable  backend  optional"
   "REFUND_WINDOW_DAYS           variable  backend  optional"
   "MATRICULA_LINK_RATE_LIMIT    variable  backend  optional"

@@ -127,6 +127,7 @@ describe('validateEnv', () => {
       NEIGHBORHOODS_CACHE_TTL: 600_000,
       SEARCH_MAX_TIME_MS: 5_000,
       SAVED_FILTERS_MAX_PER_USER: 10,
+      REMINDERS_MAX_PER_USER: 50,
       SUBSCRIPTION_GRACE_DAYS: 10,
       REFUND_WINDOW_DAYS: 7,
       MATRICULA_LINK_RATE_LIMIT: 60,
@@ -147,6 +148,7 @@ describe('validateEnv', () => {
   describe('business settings (AR-43)', () => {
     it.each([
       'SAVED_FILTERS_MAX_PER_USER',
+      'REMINDERS_MAX_PER_USER',
       'SUBSCRIPTION_GRACE_DAYS',
       'REFUND_WINDOW_DAYS',
       'MATRICULA_LINK_RATE_LIMIT',
@@ -523,6 +525,7 @@ describe('namespaced configs built from the validated environment', () => {
   it('maps the business settings (AR-43)', () => {
     expect(businessConfigFrom(testEnv())).toEqual({
       savedFilters: { maxPerUser: 10 },
+      reminders: { maxPerUser: 50 },
       subscriptions: { graceDays: 10, refundWindowDays: 7 },
       matriculaLink: {
         rateLimit: 60,
@@ -572,6 +575,7 @@ describe('namespaced configs built from the validated environment', () => {
       ),
     ).toEqual({
       savedFilters: { maxPerUser: 3 },
+      reminders: { maxPerUser: 50 },
       subscriptions: { graceDays: 5, refundWindowDays: 14 },
       matriculaLink: {
         rateLimit: 60,
