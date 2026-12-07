@@ -2,13 +2,16 @@
 // (favorites, reminders, legal analyses and journeys refer to them); SPEC-005 BR-005-23: the page of
 // an unavailable property stays reachable with its last known data, photos included. Issue #120
 // removed the job that deleted them (AuctionCleanupService), so nothing may bring one back:
-//   1. no file of src/auctions/, and no file that names the auction model or entity, or reaches the
-//      collection with the raw driver (`db.collection('auctions')`, migrations), calls or names a delete operation (deleteOne, deleteMany, findOneAndDelete, ... also as
-//      a bulkWrite operation key), and none drops a collection;
-//   2. none of those files deletes a stored file (`deleteFile`, `deleteObject(s)`): the photos,
-//      matrículas and editais of a property outlive its availability;
-//   3. none of those files has a TTL index (`expires`, `expireAfterSeconds`), which would delete the
-//      record with no code of ours running.
+// Three rules, for every file in scope:
+//   1. It calls or names no delete operation (deleteOne, deleteMany, findOneAndDelete, ..., also as a
+//      bulkWrite operation key) and drops no collection (`drop()`, dropCollection, dropDatabase).
+//   2. It deletes no stored file (`deleteFile`, `deleteObject(s)`). The photos, matrículas and
+//      editais of a property outlive its availability.
+//   3. It has no TTL index (`expires`, `expireAfterSeconds`), which would delete the record with no
+//      code of ours running.
+// In scope: every file of src/auctions/, and every other file that names the auction model or
+// entity, or the collection ('auctions' as a string, or the AUCTIONS constant), migrations included.
+// ALLOWED lists files exempt from rule 2 only, each with its reason. Rules 1 and 3 have no exemption.
 // A source check of the application's own code (like admin-access-append-only.spec.ts); the data is
 // also protected by BR-004-17's tests in the import itself.
 import { describe, expect, it } from 'vitest';
@@ -92,6 +95,18 @@ function usesInSource(
   return found;
 }
 
+// Files in scope that may delete a stored file, as `file (relative to src/) -> reason`. The exemption
+// covers only the stored-file check: such a file still may not delete a record or have a TTL index.
+// Nothing needs it today: the privacy export worker, which deletes export files, does not name the
+// model or the collection, so it is not in scope.
+const ALLOWED: Record<string, string> = {};
+
+/** The stored-file deletes of `source`, unless `file` is in `allowed`. */
+function fileDeletes(file: string, source: string, allowed: Record<string, string>): string[] {
+  if (relative(SRC, file) in allowed) return [];
+  return usesInSource(file, source, FILE_DELETE_NAMES);
+}
+
 const files = sourceFiles(SRC);
 const auctionsDir = join(SRC, 'auctions');
 const inAuctions = files.filter((file) => file.startsWith(auctionsDir));
@@ -110,6 +125,8 @@ const namingTheModel = files.filter(
   (file) => !file.startsWith(auctionsDir) && namesAuctions(readFileSync(file, 'utf8')),
 );
 
+const scanned = [...inAuctions, ...namingTheModel];
+
 describe('a property record and its files are never deleted (BR-004-17, DL-004-05, BR-005-23, #120)', () => {
   it('scans the places it is meant to scan', () => {
     expect(inAuctions.length).toBeGreaterThan(20);
@@ -124,17 +141,37 @@ describe('a property record and its files are never deleted (BR-004-17, DL-004-0
   });
 
   it('no file that touches the auction model deletes a record or drops a collection', () => {
-    const offenders = [...inAuctions, ...namingTheModel].flatMap((file) =>
-      uses(file, DELETE_NAMES, CALLED_NAMES),
+    const offenders = scanned.flatMap((file) => uses(file, DELETE_NAMES, CALLED_NAMES));
+    expect(offenders).toEqual([]);
+  });
+
+  it('nothing that touches the auction model or collection deletes a stored file, unless allowed', () => {
+    const offenders = scanned.flatMap((file) =>
+      fileDeletes(file, readFileSync(file, 'utf8'), ALLOWED),
     );
     expect(offenders).toEqual([]);
   });
 
-  it('nothing that touches the auction model or collection deletes a stored file', () => {
-    const offenders = [...inAuctions, ...namingTheModel].flatMap((file) =>
-      uses(file, FILE_DELETE_NAMES),
-    );
-    expect(offenders).toEqual([]);
+  it('an allowed file is exempt only from the stored-file delete, never from the record or TTL checks', () => {
+    const file = join(SRC, 'allowed.ts');
+    const source = 'storage.deleteFile(key); model.deleteMany({}); const x = { expires: 1 };';
+    const allowed = { 'allowed.ts': 'deletes export files only' };
+    expect(fileDeletes(file, source, allowed)).toEqual([]);
+    expect(fileDeletes(file, source, {})).toHaveLength(1);
+    expect(usesInSource(file, source, DELETE_NAMES, CALLED_NAMES)).toHaveLength(1);
+    expect(usesInSource(file, source, TTL_NAMES)).toHaveLength(1);
+  });
+
+  it('every allowed file still exists, is still scanned and still deletes a stored file', () => {
+    const stale = Object.keys(ALLOWED).filter((name) => {
+      const file = join(SRC, name);
+      if (!scanned.includes(file)) return true;
+      return usesInSource(file, readFileSync(file, 'utf8'), FILE_DELETE_NAMES).length === 0;
+    });
+    expect(
+      stale,
+      'remove these entries from ALLOWED: they are gone, out of scope or need no exemption',
+    ).toEqual([]);
   });
 
   it('the file-delete check sees a batch delete', () => {
@@ -163,13 +200,8 @@ describe('a property record and its files are never deleted (BR-004-17, DL-004-0
     expect(namesAuctions('const route = "/leiloes";')).toBe(false);
   });
 
-  it('the privacy export worker, which names neither the model nor the collection, is not scanned', () => {
-    const scanned = [...inAuctions, ...namingTheModel].map((file) => relative(SRC, file));
-    expect(scanned).not.toContain('privacy/rights/data-export.worker.ts');
-  });
-
   it('no file that touches the auction model or collection has a TTL index', () => {
-    const offenders = [...inAuctions, ...namingTheModel].flatMap((file) => uses(file, TTL_NAMES));
+    const offenders = scanned.flatMap((file) => uses(file, TTL_NAMES));
     expect(offenders).toEqual([]);
   });
 });
