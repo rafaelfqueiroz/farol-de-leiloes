@@ -322,7 +322,7 @@ describe('GET /api/auctions: SPEC-005 public search (integration)', () => {
       expect(account.body).toEqual(visitor.body);
     });
 
-    it('BR-005-05, AC-4: a visitor, a paid-tier account and an advisor-office member get byte-identical bodies for the same search, sort and page', async () => {
+    it('BR-005-05, AC-4: a visitor, a paid-tier account, an advisor-office member and a self-advised investor (the first two with favorites and reminders of their own) get byte-identical bodies for the same search, sort and page', async () => {
       const users = harness.moduleRef.get<Model<UserDocument>>(getModelToken(UserEntity.name));
       const signUp = async (email: string) => {
         const registered = await request(server())
