@@ -40,6 +40,10 @@ export const TEST_USER: AuthenticatedUser = {
 export interface HttpAppOptions {
   /** Who JwtAuthGuard lets in; defaults to TEST_USER. */
   user?: AuthenticatedUser;
+  /** Who a request is, when one app serves several accounts (it wins over `user`). */
+  userOf?: (request: {
+    headers: Record<string, string | string[] | undefined>;
+  }) => AuthenticatedUser;
   /** Raw environment overrides, e.g. { NODE_ENV: 'production' }. */
   env?: Record<string, string>;
   /** The SPEC-002 relationships of the user; none by default (fakeAccessSources). */
@@ -48,7 +52,7 @@ export interface HttpAppOptions {
 
 export async function createHttpApp(
   metadata: ModuleMetadata,
-  { user = TEST_USER, env = {}, access = fakeAccessSources() }: HttpAppOptions = {},
+  { user = TEST_USER, userOf, env = {}, access = fakeAccessSources() }: HttpAppOptions = {},
 ): Promise<INestApplication> {
   const reflector = new Reflector();
   const factory = accessContextFactory(access);
@@ -67,8 +71,9 @@ export async function createHttpApp(
             const request = context
               .switchToHttp()
               .getRequest<RequestWithAccess & { user?: AuthenticatedUser }>();
-            request.user = user;
-            request[ACCESS_CONTEXT] = await factory.forAccount(user);
+            const who = userOf ? userOf(request as never) : user;
+            request.user = who;
+            request[ACCESS_CONTEXT] = await factory.forAccount(who);
             return true;
           },
         },

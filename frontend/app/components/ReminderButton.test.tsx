@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe, renderWithProviders as render } from '@/test/render';
 import ReminderButton from '@/app/components/ReminderButton';
+import { ApiError } from '@/lib/api-error';
 
 // #145: the reminder dialog's date field is its own chunk (next/dynamic), fetched when the dialog
 // opens. Loading it once here is the state of a browser that has it: the dialog's tests read the
@@ -216,6 +217,28 @@ describe('ReminderButton dates (AR-23, DS-26)', () => {
       expect(await axe(baseElement)).toHaveNoViolations();
     },
   );
+});
+
+describe('ReminderButton when the account holds the most reminders it may (AR-39)', () => {
+  it('shows the limit message from the catalogue, with the limit, and keeps the dialog open', async () => {
+    env.createReminder.mockRejectedValue(
+      new ApiError('REMINDER_LIMIT_REACHED', { limit: 50 }, 409),
+    );
+    render(
+      <ReminderButton
+        auctionCode="123"
+        auctionTitle="Imóvel de teste"
+        auctionDate="2027-01-01T01:30:00Z"
+      />,
+    );
+    await openReminder();
+    await userEvent.click(screen.getByRole('button', { name: 'Criar Lembrete' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Você atingiu o limite de 50 lembretes agendados. Exclua um lembrete para criar outro.',
+    );
+    expect(screen.getByRole('button', { name: 'Criar Lembrete' })).toBeInTheDocument();
+  });
 });
 
 // SPEC-005 BR-005-02, BR-005-03, BR-005-26: the property page's "Criar lembrete".
