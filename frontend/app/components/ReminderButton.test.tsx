@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ReminderButton from '@/app/components/ReminderButton';
+import { ApiError } from '@/lib/api-error';
 import { axe, renderWithProviders } from '@/test/render';
 import { reminderRecord } from '@/test/reminder-record';
 
@@ -137,5 +138,41 @@ describe('ReminderButton', () => {
     );
 
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+// AR-39: the account's refusals come from the errors catalogue, and the dialog stays open (SPEC-007)
+describe('ReminderButton when the API refuses the creation (AR-39)', () => {
+  async function submit() {
+    const user = userEvent.setup();
+    renderButton();
+    await user.click(screen.getByRole('button', { name: 'Criar lembrete' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Criar lembrete' })).getByRole('button', {
+        name: 'Criar lembrete',
+      }),
+    );
+  }
+
+  it('shows the limit message with the limit and keeps the dialog open (REMINDER_LIMIT_REACHED)', async () => {
+    env.createReminder.mockRejectedValue(
+      new ApiError('REMINDER_LIMIT_REACHED', { limit: 50 }, 409),
+    );
+    await submit();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Você atingiu o limite de 50 lembretes agendados. Exclua um lembrete para criar outro.',
+    );
+    expect(screen.getByRole('dialog', { name: 'Criar lembrete' })).toBeVisible();
+  });
+
+  it('shows the throttling message and keeps the dialog open (429 TOO_MANY_REQUESTS)', async () => {
+    env.createReminder.mockRejectedValue(new ApiError('TOO_MANY_REQUESTS', {}, 429));
+    await submit();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Muitas solicitações em pouco tempo. Aguarde alguns minutos e tente novamente.',
+    );
+    expect(screen.getByRole('dialog', { name: 'Criar lembrete' })).toBeVisible();
   });
 });

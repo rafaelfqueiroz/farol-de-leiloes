@@ -130,6 +130,8 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   AUCTION_NOT_ACTIVE: HttpStatus.CONFLICT,
   REMINDER_ROUND_NOT_FOUND: HttpStatus.UNPROCESSABLE_ENTITY,
   REMINDER_DUPLICATE: HttpStatus.CONFLICT,
+  // SPEC-007: the account already holds the most scheduled reminders it may.
+  REMINDER_LIMIT_REACHED: HttpStatus.CONFLICT,
   EMAIL_VERIFICATION_REQUIRED: HttpStatus.FORBIDDEN,
 
   // BR-003-03: a started window is part of the availability record and stays.
