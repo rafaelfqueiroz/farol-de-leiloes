@@ -2,10 +2,6 @@ import { registerAs } from '@nestjs/config';
 import { validateEnv, type Env } from './env.js';
 import { DEFAULT_SEARCH_MAX_TIME_MS } from './env.schema.js';
 
-export interface SchedulerCleanupConfig {
-  onStartup: boolean;
-}
-
 export interface SchedulerConfig {
   import: SchedulerImportConfig;
   scraper: SchedulerScraperConfig;
@@ -17,7 +13,6 @@ export interface SchedulerConfig {
   dataExport: SchedulerDataExportConfig;
   documentRetention: SchedulerDocumentRetentionConfig;
   supportMail: SchedulerSupportMailConfig;
-  cleanup: SchedulerCleanupConfig;
 }
 
 export interface SchedulerRemindersConfig {
@@ -87,7 +82,6 @@ export function schedulerConfigFrom(env: Env): SchedulerConfig {
     dataExport: { enabled: env.DATA_EXPORT_ENABLED },
     documentRetention: { enabled: env.DOCUMENT_RETENTION_ENABLED },
     supportMail: { enabled: env.SUPPORT_MAIL_JOB_ENABLED },
-    cleanup: { onStartup: env.CLEANUP_ON_STARTUP },
   };
 }
 

@@ -556,6 +556,7 @@
     },
     "roundOn": "{label} · <date></date>",
     "noDate": "Venda direta, sem data",
+    "dateNotAvailable": "Data ainda não disponível",
     "withdrawn": "Não está mais disponível",
     "lastMinimumBid": "Último lance mínimo",
     "lastDate": "Última data: <date></date>",
@@ -652,6 +653,12 @@
     },
     "summary": "Imóvel nº {code} · {modality}",
     "summaryNoModality": "Imóvel nº {code}",
+    "address": {
+      "line": "Endereço: {value}",
+      "zipcode": "CEP {zipcode}",
+      "noStreet": "Logradouro não informado",
+      "zipcodeUnavailable": "CEP ainda não disponível"
+    },
     "offSale": {
       "title": "Este imóvel não está mais à venda",
       "text": "A Caixa retirou o imóvel da venda ou os leilões terminaram. Os dados abaixo são os últimos que coletamos, em <date></date>."
@@ -681,6 +688,7 @@
       "editalMissing": "A Caixa não publicou o edital deste imóvel",
       "matricula": "Matrícula",
       "matriculaMissing": "A Caixa não publicou a matrícula deste imóvel",
+      "matriculaWithheld": "Matrícula indisponível no momento",
       "matriculaGuestHint": "Para abrir a matrícula, entre na sua conta.",
       "matriculaOpen": "Abrir matrícula",
       "matriculaErrors": {

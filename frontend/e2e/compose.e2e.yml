@@ -107,7 +107,6 @@ services:
       DOCUMENT_RETENTION_ENABLED: 'false'
       # SPEC-009: no support-mail worker runs in the stack either (AR-04); the mails are recorded in memory.
       SUPPORT_MAIL_JOB_ENABLED: 'false'
-      CLEANUP_ON_STARTUP: 'false'
     healthcheck:
       test:
         - CMD

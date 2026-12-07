@@ -1,6 +1,6 @@
 // Vitest setup file of every backend project (vitest.config.mts, `setupFiles`): the Nest Logger
 // prints nothing during a test run. Specs that exercise error paths (RemindersScheduler,
-// PaymentsService, AuctionCleanupService...) would otherwise bury real failures and the
+// PaymentsService, the account purge...) would otherwise bury real failures and the
 // pre-push hook output (DV-37) under expected ERROR/WARN lines.
 //
 // Two things print Nest logs, so two things are silenced. Vitest isolates module state per spec

@@ -10,10 +10,6 @@ export interface BusinessConfig {
     /** Saved filters one user may keep (SPEC-007; the per-plan value is open in Q-15). */
     maxPerUser: number;
   };
-  retention: {
-    /** Days an unavailable auction is kept before the cleanup job removes it and its files. */
-    unavailableAuctionDays: number;
-  };
   subscriptions: {
     /** SPEC-012 BR-012-28: days a lapsed office keeps working before it turns read-only. */
     graceDays: number;
@@ -103,7 +99,6 @@ function minutesOfDay(hhmm: string): number {
 export function businessConfigFrom(env: Env): BusinessConfig {
   return {
     savedFilters: { maxPerUser: env.SAVED_FILTERS_MAX_PER_USER },
-    retention: { unavailableAuctionDays: env.UNAVAILABLE_AUCTION_RETENTION_DAYS },
     subscriptions: {
       graceDays: env.SUBSCRIPTION_GRACE_DAYS,
       refundWindowDays: env.REFUND_WINDOW_DAYS,

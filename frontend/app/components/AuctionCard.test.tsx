@@ -121,11 +121,72 @@ describe('AuctionCard', () => {
   it.each([
     ['an open-ended round', { label: 'Venda Direta', date: null }],
     ['no round at all', null],
-  ])('says "Venda direta, sem data" for %s', (_name, currentRound) => {
-    renderCard({ currentRound });
+  ])('says "Venda direta, sem data" for a direct online sale with %s', (_name, currentRound) => {
+    renderCard({
+      currentRound,
+      detailsCollectedAt: '2026-12-01T12:00:00.000Z',
+      phases: [{ modality: 'DIRECT_ONLINE_SALES' }],
+      currentPhase: { modality: 'DIRECT_ONLINE_SALES' },
+    });
 
     expect(screen.getByText('Venda direta, sem data')).toBeVisible();
+    expect(screen.queryByText('Data ainda não disponível')).not.toBeInTheDocument();
     expect(screen.queryByText(/horário de Brasília/)).not.toBeInTheDocument();
+  });
+
+  // BR-005-22: an unknown date is "not yet available", never a claim that the sale has no date
+  it.each([
+    ['an SFI auction with no current round', {}],
+    [
+      'an open bidding with an open-ended round',
+      {
+        currentRound: { label: 'Licitação', date: null },
+        phases: [{ modality: 'OPEN_BIDDING' as const }],
+        currentPhase: { modality: 'OPEN_BIDDING' as const },
+      },
+    ],
+    ['details not yet collected', { detailsCollectedAt: null, currentPhase: null, phases: [] }],
+    [
+      'a direct online sale whose details are not collected yet',
+      {
+        detailsCollectedAt: null,
+        currentPhase: { modality: 'DIRECT_ONLINE_SALES' as const },
+        phases: [{ modality: 'DIRECT_ONLINE_SALES' as const }],
+      },
+    ],
+  ])('says "Data ainda não disponível" for %s', (_name, overrides) => {
+    renderCard({ currentRound: null, ...overrides });
+
+    expect(screen.getByText('Data ainda não disponível')).toBeVisible();
+    expect(screen.queryByText('Venda direta, sem data')).not.toBeInTheDocument();
+  });
+
+  it('shows the last known date, not the no-date label, for a property off sale (BR-005-23)', () => {
+    renderWithProviders(
+      <AuctionCard
+        auction={auctionRecord({ active: false, currentRound: null })}
+        isFavorite
+        onToggleFavorite={vi.fn()}
+        withdrawn
+      />,
+    );
+
+    expect(screen.getByText('Última data não conhecida')).toBeVisible();
+    expect(screen.queryByText('Venda direta, sem data')).not.toBeInTheDocument();
+    expect(screen.queryByText('Data ainda não disponível')).not.toBeInTheDocument();
+  });
+
+  // AR-17: the percent is a decimal string; the badge follows the value as it would be shown
+  it.each([
+    ['-5.00', null],
+    ['0.00', null],
+    ['0.004', null],
+    ['0.10', '0,1% de desconto'],
+  ])('discount %s shows %s', (discountPercent, badge) => {
+    renderCard({ discountPercent });
+
+    if (badge === null) expect(screen.queryByText(/de desconto/)).not.toBeInTheDocument();
+    else expect(screen.getByText(badge)).toBeVisible();
   });
 
   describe('photo', () => {
@@ -171,6 +232,14 @@ describe('AuctionCard', () => {
       expect(link).toHaveAttribute('href', '/auction/1444400000099');
       expect(within(link).queryByRole('button')).not.toBeInTheDocument();
       expect(screen.getAllByRole('link')).toHaveLength(1);
+    });
+  });
+
+  describe('a code that is not numeric', () => {
+    it('is encoded in the property page address', () => {
+      renderCard({ code: 'A/1' });
+
+      expect(screen.getByRole('link')).toHaveAttribute('href', '/auction/A%2F1');
     });
   });
 
