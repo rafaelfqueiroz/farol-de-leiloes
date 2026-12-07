@@ -61,7 +61,7 @@ export interface AuctionDocuments {
   edital: { available: boolean; url: string | null; retrievedAt: string | null };
   /**
    * `available`: a private copy; its link is issued per request, to a signed-in account
-   * (`matricula-link`). `withheld`: a legacy copy exists but is not served (SC-18). The API never
+   * (`matricula-link`). `withheld`: a legacy copy exists but the API does not link it (SC-18). The API never
    * sends a matrícula URL.
    */
   matricula: { available: boolean; withheld: boolean; retrievedAt: string | null };
