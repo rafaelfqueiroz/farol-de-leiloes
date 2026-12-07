@@ -75,7 +75,22 @@ Once [turned on](#turn-on-the-deploy-job), every push to `main` deploys itself a
 5. **Replace the backend (one instance), recreate any container whose env file changed (Caddy included: a reload does not re-read its environment), start frontend and Caddy, reload Caddy's configuration,** and wait up to 5 minutes for the backend's Docker health check. Once it is healthy, the SHA is written to `/srv/farol/.release` and the files to `/srv/farol/.released/`.
 6. **Health check from the runner (AR-48):** `GET <NEXT_PUBLIC_AUCTIONS_API_URL>/api/health` and the site must answer 200, retried for about 2 minutes ([`deploy/check-health.sh`](../../deploy/check-health.sh)).
 7. **Remove old images (best effort):** only after step 6 passed, a separate step runs `release.sh prune <this SHA> <the SHA recorded in step 2>` with its own 10-minute timeout and `continue-on-error`, so a slow cleanup, a killed step or a dropped connection shows as a warning, never fails the job and never triggers step 8 ([below](#old-images-on-the-server)).
-8. **Roll back on failure after step 5** (or a dropped connection during it): the job restores the previous files and env files, redeploys the previous SHA without migrations (AR-28), checks health again, and **fails** with an error naming both SHAs. On the first deploy there is no previous SHA: the job fails and the site may be down; fix the cause and run the job again.
+8. **Roll back on failure after step 5** (or a dropped connection during it), **unless the release applied a contract migration** ([Contract releases](#contract-releases-ar-28)): the job restores the previous files and env files, redeploys the previous SHA without migrations (AR-28), checks health again, and **fails** with an error naming both SHAs. On the first deploy there is no previous SHA: the job fails and the site may be down; fix the cause and run the job again.
+
+### Contract releases (AR-28)
+
+A migration flagged `contract: true` removes or reshapes what the previous release still reads or writes, so that release's code cannot run on the data afterwards, and the migration is recorded as applied and never runs again. The deploy job therefore **never rolls back automatically past it**.
+
+**How the job knows.** `npm run migrate` prints one line, `FAROL_CONTRACT_APPLIED <migration id>`, for each contract migration it applies in that run, right after recording it (an id only, no data; a migration applied by an earlier run prints nothing). `release.sh deploy` keeps those ids as `<sha> <id>` lines in `/srv/farol/.contract-release`, drops the file when a deploy of another SHA starts, and keeps it when the same SHA is deployed again. If the migrate step fails after a contract migration ran, `deploy` exits 2 (not 1), because the running version no longer fits the data, and the job goes on to the rollback step.
+
+**What the job does.** The rollback step calls `release.sh rollback <previous SHA> <failed SHA>`. When the failed SHA has a record, the script touches nothing (the files, the images and the running containers stay as they are), prints `Contract release <sha> applied <ids>; automatic rollback refused` and exits 3, and the step fails the job with an `::error::` annotation, the same way a rollback does today. A failure before the migrate step, or of a release with no contract migration, rolls back exactly as before.
+
+**What to do (by hand).** First look at what runs: `dc ps`, `/api/health`, the backend logs. Then pick one:
+
+1. **Fix forward (preferred).** Fix the cause, merge, and let the job deploy the new commit; the contract migration is applied already, so the new release starts on the migrated data. Running the job again on the same SHA also works when the failure was transient (the record is kept).
+2. **Restore the dump.** If the data itself is wrong: stop the backend, restore the `mongodump` taken before the deploy ([backup-and-restore.md](backup-and-restore.md); it is only safe before new writes you cannot lose), then [roll back by hand](#roll-back-dv-33). Delete `/srv/farol/.contract-release`, and the row of the migration in the `migrations` collection if it must run again.
+
+Either way, write down what failed and when, and open an issue.
 
 ### Old images on the server
 
@@ -140,7 +155,7 @@ After first provisioning steps 1 to 7. All of it is done by the owner: agents ne
 
 ### Roll back (DV-33)
 
-1. Set `RELEASE_SHA` to the previous SHA, put back that release's `compose.production.yml` and `Caddyfile` if they changed (the deploy job keeps them in `.previous/`; otherwise check them out at that SHA), and its env files from `.previous/env/` if they changed (`install -m 600 .previous/env/<name>.env env/`), and repeat the deploy steps 2, 4, 5 and 6. If the Caddyfile changed, also run `dc exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`; if `caddy.env` changed, run `dc up -d --force-recreate caddy` instead. Skip step 3: migrations are forward-only and expand/contract (AR-28), so the previous code runs on the migrated database. A contract step that already removed the old shape cannot be rolled back this way; restore is then the only path ([backup-and-restore.md](backup-and-restore.md)).
+1. Set `RELEASE_SHA` to the previous SHA, put back that release's `compose.production.yml` and `Caddyfile` if they changed (the deploy job keeps them in `.previous/`; otherwise check them out at that SHA), and its env files from `.previous/env/` if they changed (`install -m 600 .previous/env/<name>.env env/`), and repeat the deploy steps 2, 4, 5 and 6. If the Caddyfile changed, also run `dc exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`; if `caddy.env` changed, run `dc up -d --force-recreate caddy` instead. Skip step 3: migrations are forward-only and expand/contract (AR-28), so the previous code runs on the migrated database. A contract step that already removed the old shape cannot be rolled back this way: the job refuses it ([Contract releases](#contract-releases-ar-28)), and fixing forward or restoring the dump are the only paths ([backup-and-restore.md](backup-and-restore.md)).
 2. Write down what failed and when, and open an issue.
 
 ### Without a domain
