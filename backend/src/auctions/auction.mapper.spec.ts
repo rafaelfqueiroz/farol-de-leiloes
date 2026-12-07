@@ -10,7 +10,7 @@ import {
   toStoredPhase,
   toStoredRound,
 } from './auction.mapper.js';
-import { PaymentMethod, PhaseModality } from './schemas/auction.schema.js';
+import { PaymentMethod, PhaseModality, type AuctionFile } from './schemas/auction.schema.js';
 
 const d128 = (value: string) => Types.Decimal128.fromString(value);
 const UPDATED = new Date('2026-01-15T12:00:00.000Z');
@@ -75,8 +75,7 @@ describe('toAuction', () => {
     });
 
     expect(auction.imageUrl).toBe('https://caixa.example.test/f.jpg');
-    expect(auction.matriculaUrl).toBe('https://files.example.test/m.pdf');
-    expect(auction.hasMatricula).toBe(true);
+    expect(auction).not.toHaveProperty('matriculaUrl');
   });
 
   // SPEC-004 BR-004-22, BR-004-30, SC-18: the copies a collection keeps.
@@ -112,7 +111,7 @@ describe('toAuction', () => {
       expect(read({ code: 'A1', updatedAt: UPDATED })).toMatchObject({
         photoUrls: [],
         editalUrl: null,
-        hasMatricula: false,
+        documents: { matricula: { available: false, withheld: false } },
       });
     });
 
@@ -127,8 +126,56 @@ describe('toAuction', () => {
         updatedAt: UPDATED,
       });
 
-      expect(auction.matriculaUrl).toBeNull();
-      expect(auction.hasMatricula).toBe(true);
+      expect(auction.documents.matricula).toMatchObject({ available: true, withheld: false });
+      expect(JSON.stringify(auction)).not.toContain('caixa.gov.br/editais/matricula');
+      expect(JSON.stringify(auction)).not.toContain('private/');
+    });
+
+    // SPEC-005 BR-005-28, BR-005-21, SC-18: a legacy copy is not linked by the API, and is not "not published".
+    it.each([
+      [
+        'a legacy public-bucket copy',
+        {
+          originalUrl: 'https://caixa-origin.test/m.pdf',
+          storageKey: 'documents/A1/m.pdf',
+          publicUrl: 'https://files.legacy.test/m.pdf',
+        },
+      ],
+      ['only Caixa’s own link', { originalUrl: 'https://caixa-origin.test/m.pdf' }],
+    ])('withholds %s: no URL anywhere, not available', (_, file) => {
+      const auction = read({
+        code: 'A1',
+        matricula: { ...file, mimeType: 'application/pdf' },
+        updatedAt: UPDATED,
+      });
+
+      expect(auction.documents.matricula).toMatchObject({ available: false, withheld: true });
+      expect(auction).not.toHaveProperty('matriculaUrl');
+      const text = JSON.stringify(auction);
+      expect(text).not.toContain('files.legacy.test');
+      expect(text).not.toContain('caixa-origin.test');
+    });
+
+    it('is neither available nor withheld for a property with no matrícula stored', () => {
+      expect(read({ code: 'A1', updatedAt: UPDATED }).documents.matricula).toMatchObject({
+        available: false,
+        withheld: false,
+      });
+    });
+
+    // BR-005-21, SC-18: `withheld` needs a real copy or link; an empty or blank record is none.
+    it.each([
+      ['an empty matricula object', {}],
+      ['blank fields', { storageKey: '', publicUrl: '  ', originalUrl: '' }],
+      ['only a mime type', { mimeType: 'application/pdf' }],
+    ])('is neither available nor withheld for %s', (_, matricula) => {
+      const auction = read({
+        code: 'A1',
+        matricula: matricula as AuctionFile,
+        updatedAt: UPDATED,
+      });
+
+      expect(auction.documents.matricula).toMatchObject({ available: false, withheld: false });
     });
 
     it('skips a photo copy that has no public URL', () => {
