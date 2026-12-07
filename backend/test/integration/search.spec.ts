@@ -21,8 +21,14 @@ import request from 'supertest';
 import { brasiliaInstant } from '../../src/auctions/domain/import-schedule.js';
 import { AuctionsModule } from '../../src/auctions/auctions.module.js';
 import { AuctionEntity } from '../../src/auctions/schemas/auction.schema.js';
+import { MEMBERSHIP_SOURCE } from '../../src/access/sources/membership.source.js';
+import { OFFICE_PLAN_SOURCE } from '../../src/access/sources/office-plan.source.js';
+import { SELF_ADVISED_SOURCE } from '../../src/access/sources/self-advised.source.js';
 import { FavoritesModule } from '../../src/favorites/favorites.module.js';
-import { createAuthTestApp, type AuthTestApp } from '../support/auth-test-app.js';
+import { RemindersModule } from '../../src/reminders/reminders.module.js';
+import { UserEntity, type UserDocument } from '../../src/users/schemas/user.schema.js';
+import { FakeAccessSources } from '../fakes/fake-access-sources.js';
+import { AUTH_TEST_START, createAuthTestApp, type AuthTestApp } from '../support/auth-test-app.js';
 import { useTestDatabase } from '../support/test-database.js';
 
 const D = '2026-03-10';
@@ -252,6 +258,7 @@ const CATALOGUE: Seed[] = [
 describe('GET /api/auctions: SPEC-005 public search (integration)', () => {
   const db = useTestDatabase();
   let harness: AuthTestApp;
+  const sources = new FakeAccessSources();
 
   const server = () => harness.app.getHttpServer() as Parameters<typeof request>[0];
   const setNow = (now: Date) => harness.clock.set(now);
@@ -264,11 +271,24 @@ describe('GET /api/auctions: SPEC-005 public search (integration)', () => {
   const sorted = async (query: string) => (await codes(query)).sort();
 
   beforeAll(async () => {
-    harness = await createAuthTestApp(db, [AuctionsModule, FavoritesModule], {
-      IMPORT_ENABLED: 'false',
-      SCRAPER_ENABLED: 'false',
-      REMINDERS_ENABLED: 'false',
-    });
+    harness = await createAuthTestApp(
+      db,
+      [AuctionsModule, FavoritesModule, RemindersModule],
+      {
+        IMPORT_ENABLED: 'false',
+        SCRAPER_ENABLED: 'false',
+        REMINDERS_ENABLED: 'false',
+      },
+      // SPEC-011/012 sources: the spec states which account is a member of an office with the advisor plan.
+      (builder) =>
+        builder
+          .overrideProvider(MEMBERSHIP_SOURCE)
+          .useValue(sources)
+          .overrideProvider(OFFICE_PLAN_SOURCE)
+          .useValue(sources)
+          .overrideProvider(SELF_ADVISED_SOURCE)
+          .useValue(sources),
+    );
     const model = harness.moduleRef.get<Model<unknown>>(getModelToken(AuctionEntity.name));
     await model.collection.insertMany(CATALOGUE.map(toDoc));
   });
@@ -300,6 +320,111 @@ describe('GET /api/auctions: SPEC-005 public search (integration)', () => {
 
       expect(visitor.body.total).toBe(7);
       expect(account.body).toEqual(visitor.body);
+    });
+
+    it('BR-005-05, AC-4: a visitor, a paid-tier account, an advisor-office member and a self-advised investor (the first two with favorites and reminders of their own) get byte-identical bodies for the same search, sort and page', async () => {
+      const users = harness.moduleRef.get<Model<UserDocument>>(getModelToken(UserEntity.name));
+      const signUp = async (email: string) => {
+        const registered = await request(server())
+          .post('/api/auth/register')
+          .send({ email, password: 'correct horse', name: 'Ana Teste', acceptTerms: true })
+          .expect(201);
+        // favorites and reminders take a confirmed e-mail (BR-001-04)
+        await users.updateOne({ email }, { $set: { emailVerified: true } });
+        return {
+          token: registered.body.accessToken as string,
+          id: registered.body.user._id as string,
+        };
+      };
+
+      try {
+        // Registered while the clock is far ahead (the session must outlive the real clock).
+        setNow(AUTH_TEST_START);
+        const paid = await signUp('plano-pago@example.test');
+        await users.updateOne({ email: 'plano-pago@example.test' }, { $set: { role: 'premium' } });
+        const advisor = await signUp('assessor-busca@example.test');
+        sources.forAccount(advisor.id, {
+          memberships: [{ officeId: 'office-advisor' }],
+          officePlans: {
+            'office-advisor': { advisorPlanActive: true, readOnly: false, entitlements: [] },
+          },
+        });
+        const selfAdvised = await signUp('autoassessorado-busca@example.test');
+        // a self-advised investor with paid entitlements (SPEC-012)
+        sources.forAccount(selfAdvised.id, {
+          selfAdvised: true,
+          selfAdvisedEntitlements: ['viability_analysis'],
+        });
+        setNow(NOW);
+
+        const personasOf = async (token: string) =>
+          (
+            await request(server())
+              .get('/api/auth/me')
+              .set('Authorization', `Bearer ${token}`)
+              .expect(200)
+          ).body.personas as string[];
+        // the premises: the advisor and the self-advised caller really are what they are, or the
+        // comparison proves nothing
+        expect(await personasOf(advisor.token)).toContain('advisor');
+        expect(await personasOf(selfAdvised.token)).toContain('self_advised');
+        const paidAccount = await users.findOne({ email: 'plano-pago@example.test' }).lean();
+        expect(paidAccount?.role).toBe('premium');
+
+        // callers with their own state: a favorite and a reminder on N1 and on another property
+        // (BR-007-03, BR-007-13), through the real routes; the public search must not show any of it
+        for (const { token } of [paid, advisor]) {
+          for (const code of ['N1', 'N5']) {
+            await request(server())
+              .post('/api/favorites')
+              .set('Authorization', `Bearer ${token}`)
+              .send({ code })
+              .expect(201);
+          }
+          for (const code of ['N1', 'N3']) {
+            await request(server())
+              .post('/api/reminders')
+              .set('Authorization', `Bearer ${token}`)
+              .send({
+                auctionCode: code,
+                roundLabel: code === 'N1' ? '2º Leilão' : '1º Leilão',
+                leadMinutes: 60,
+              })
+              .expect(201);
+          }
+        }
+
+        const asVisitor = (url: string) => request(server()).get(url).expect(200);
+        const asAccount = (token: string) => (url: string) =>
+          request(server()).get(url).set('Authorization', `Bearer ${token}`).expect(200);
+        const callers = [
+          asVisitor,
+          asAccount(paid.token),
+          asAccount(advisor.token),
+          asAccount(selfAdvised.token),
+        ];
+        const urls = [
+          // same filters, same sort, a non-default page
+          '/api/auctions?state=RN&propertyType=Casa&sort=price_asc&page=2&pageSize=2',
+          '/api/auctions?state=RN&sort=discount_desc&page=3&pageSize=2',
+          '/api/auctions/N1',
+          '/api/auctions/options/cities?state=RN',
+          '/api/auctions/options/property-types?state=RN',
+          '/api/auctions/neighborhoods?state=RN&city=NATAL',
+          '/api/auctions/last-update',
+        ];
+        for (const url of urls) {
+          const [visitor, ...others] = await Promise.all(callers.map((call) => call(url)));
+          expect(visitor?.body, url).not.toEqual({});
+          expect(visitor?.text, url).not.toBe('');
+          for (const other of others) expect(other.text, url).toBe(visitor?.text);
+        }
+        const page = await asVisitor(urls[0] as string);
+        expect(page.body.items.length).toBeGreaterThan(0); // not vacuously equal: a real page 2
+      } finally {
+        sources.reset();
+        setNow(NOW);
+      }
     });
 
     it('AC 3: saving a favorite takes an account: no credentials, no favorite (401)', async () => {
