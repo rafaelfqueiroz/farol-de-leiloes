@@ -6,7 +6,7 @@
 #
 #   ssh <server> bash -s -- prepare        < deploy/release.sh   # prints the SHA to roll back to
 #   ssh <server> bash -s -- deploy <sha>   < deploy/release.sh
-#   ssh <server> bash -s -- rollback <sha> < deploy/release.sh
+#   ssh <server> bash -s -- rollback <previous> <failed> < deploy/release.sh
 #   ssh <server> bash -s -- prune <sha> <previous> < deploy/release.sh
 #
 # prepare   Empties /srv/farol/.incoming, where the workflow then copies this commit's
@@ -23,15 +23,41 @@
 #           /srv/farol/.release, and the files to /srv/farol/.released, only on success. It does not
 #           remove old images: that is `prune`, a separate workflow step, so a slow or dropped
 #           cleanup can never be taken for a failed deploy and roll back a healthy release.
-# rollback  Restores the files, env files included, from /srv/farol/.previous and redeploys the
-#           given (previous) SHA without migrations: they are forward-only and expand/contract
-#           (AR-28, DV-33).
+# rollback  <previous> is the SHA to redeploy, <failed> the release that failed (named in the
+#           refusal). Restores the files, env files included, from /srv/farol/.previous and
+#           redeploys <previous> without migrations: they are forward-only and expand/contract
+#           (AR-28, DV-33). Unless a contract release is pending (see below): then it touches
+#           nothing and exits 3.
 # prune     Removes the app's older images (best effort, see prune_old_images): only <sha>, the
 #           release that runs, and <previous> (optional: the SHA the job recorded as running before
 #           the deploy, the rollback target; empty on the first deploy) stay on the disk. The
 #           workflow runs it after the external health check passed, never after a failure or a
 #           rollback. A rollback always runs `dc pull` from GHCR, so keeping <previous> only makes
 #           that pull fast; it is not what makes a rollback possible.
+#
+# Contract releases (AR-28, DV-33, #280). A migration flagged `contract: true` leaves data the
+# previous release cannot run on. `npm run migrate` prints `FAROL_CONTRACT_APPLIED <id>` on a line
+# of its own, right after recording such a migration (backend/src/migrations/contract-marker.ts).
+# `deploy` and `rollback` share an exclusive lock on /srv/farol/.lock (flock, released when the last
+# process holding it dies): a timeout or a dropped SSH session does not stop a running deploy, so
+# `deploy` refuses to start when it is held (exit 1) and `rollback` waits for it up to 10 minutes
+# (RELEASE_LOCK_WAIT_SECONDS), then reads the record; if the lock is still held, it refuses (exit 3).
+# The lock covers the script and its `docker compose run` client, not the migrate container, which
+# can outlive a dead client: `deploy` refuses to start (1) and `rollback` refuses (3) while a
+# container of the project's `migrate` service exists or docker cannot say. A durable
+# /srv/farol/.migrating (holding the SHA) is made, umask 077, before the migrate run (if it cannot
+# be, `deploy` exits 1 before any data change) and removed only when the run's output ended with its
+# report kept; `rollback` refuses (3) while it exists, and a later deploy whose own run ends
+# cleanly removes a leftover one. There is no time limit on the migrate run.
+# `deploy` appends each one, as it streams by, as a line `<sha> <id>` to
+# /srv/farol/.contract-release, so a deploy killed mid-migration has left its record. The file is
+# dropped when a deploy starts and the last successful release (.release) has a line in it,
+# otherwise kept. A deploy whose backend container became healthy while the file exists appends
+# `<sha> known` (before the workflow's external health check): it ran on contracted data, so it
+# is a valid rollback base. `rollback <previous> <failed>` refuses, exit 3, when the file has lines
+# and none is for <previous> (a target older than the contract). The response is to fix forward or
+# restore the dump (docs/runbooks/deploy-and-rollback.md, "Contract releases"). Ids only, no data
+# (SC-15).
 #
 # The files form two sets, each backed up and restored whole: the compose file and Caddyfile, and
 # the three env files. A server whose last release predates ADR-004 has no env set yet: its first
@@ -45,18 +71,36 @@
 #
 # Exit codes: 0 done; 1 failed before the backend was touched, so the running version is
 # untouched and there is nothing to roll back (also a usage error); 2 failed after the backend was
-# replaced. `prune` exits 0 whatever the cleanup does (a usage error aside, which is 1).
+# replaced, or after a contract migration ran (the data no longer suits the running version); 3
+# (`rollback` only) refused because a contract release is pending or a deploy is still running; 4
+# (`deploy` only) the record of the contract migrations could not be written, so the job must not
+# roll back. `prune` exits 0 whatever the
+# cleanup does (a usage error aside, which is 1).
 #
 # Secrets reach the server only as the env files the workflow copies over SSH, never on a command
 # line. They are kept in directories of mode 700, in files of mode 600 owned by `deploy`, and
 # nothing below prints them (SC-16, DV-35). One backend instance only, never scaled (ADR-002).
 set -euo pipefail
 
-readonly APP_DIR=/srv/farol
+# RELEASE_APP_DIR is for the tests (backend/test/structural/release-contract.spec.ts) only.
+readonly APP_DIR="${RELEASE_APP_DIR:-/srv/farol}"
 readonly RELEASE_FILE="$APP_DIR/.release"
 readonly INCOMING_DIR="$APP_DIR/.incoming"
 readonly BACKUP_DIR="$APP_DIR/.previous"
 readonly RELEASED_DIR="$APP_DIR/.released"
+readonly CONTRACT_FILE="$APP_DIR/.contract-release"
+readonly LOCK_FILE="$APP_DIR/.lock"
+# util-linux flock; only the tests name another command (to play it missing).
+readonly FLOCK="${RELEASE_FLOCK:-flock}"
+# Holds the SHA while its migrate run may still change data: made before the run, removed only when
+# the run's output stream ended with its contract report kept. `rollback` refuses while it exists.
+readonly MIGRATING_FILE="$APP_DIR/.migrating"
+# How long `rollback` waits for a running deploy (seconds). The workflow's rollback step timeout
+# must stay above it. Only the tests set RELEASE_LOCK_WAIT_SECONDS: ssh passes no environment.
+readonly LOCK_WAIT_SECONDS="${RELEASE_LOCK_WAIT_SECONDS:-600}"
+# What `npm run migrate` prints per contract migration it applied
+# (backend/src/migrations/contract-marker.ts).
+readonly CONTRACT_MARKER=FAROL_CONTRACT_APPLIED
 readonly CONFIG_FILES=(compose.production.yml Caddyfile)
 readonly ENV_FILES=(env/caddy.env env/frontend.env env/backend.env)
 # The services whose env file the files being installed change (set by note_env_changes).
@@ -208,7 +252,7 @@ replace_and_wait() {
   fi
   log "Replacing the backend (one instance)"
   dc stop backend || return 1
-  dc up -d --no-deps "${backend_flags[@]}" backend || return 1
+  dc up -d --no-deps "${backend_flags[@]+"${backend_flags[@]}"}" backend || return 1
   for service in frontend caddy; do
     if needs_recreate "$service"; then
       recreate+=("$service")
@@ -311,7 +355,116 @@ prune_old_images() {
   docker image prune -f >/dev/null || warn "Could not prune dangling image layers"
 }
 
+# forget_contract_record_if_released: the record belongs to the database, not to one release. It is
+# dropped only once the last successful release (.release) has a line in it (the contract release
+# itself, or a `known` one): that release is the rollback base and already knows the contract, so
+# every later rollback target will too. Until then it stays, through any number of failed
+# fix-forward deploys, so none of them can be rolled back to a release older than the contract.
+forget_contract_record_if_released() {
+  local released
+  [[ -f "$CONTRACT_FILE" && -f "$RELEASE_FILE" ]] || return 0
+  released="$(head -n 1 "$RELEASE_FILE")"
+  if is_sha "$released" && grep -q -- "^$released " "$CONTRACT_FILE"; then
+    rm -f -- "$CONTRACT_FILE"
+  fi
+}
+
+# stream_migrate_output <sha>: stdin to stdout, line by line, and each exact marker line (a log line
+# that merely contains the marker does not count) with a well-formed id (AR-29) is appended to the
+# record as `<sha> <id>` the moment it arrives, not when the migration ends: a deploy that dies
+# mid-migration (dropped SSH, timeout, kill) has then already left its record, which is written
+# before the line is echoed. Keeps reading and echoing after a failed append, so the migration is not
+# cut off, and returns 4 at the end: the report may be lost, so the deploy must fail closed. Ids only
+# (SC-15).
+readonly CONTRACT_LINE="^$CONTRACT_MARKER ([0-9]{4}-[a-z0-9]+(-[a-z0-9]+)*)\$"
+stream_migrate_output() {
+  local sha="$1" line lost=0
+  umask 077
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" =~ $CONTRACT_LINE ]]; then
+      (printf '%s %s\n' "$sha" "${BASH_REMATCH[1]}" >>"$CONTRACT_FILE") 2>/dev/null || lost=1
+    fi
+    # After the record: a lost echo must not lose it. In a subshell, so that a broken pipe kills
+    # only the subshell (SIGPIPE) and not this loop, and so that bash's stdout buffer, which keeps
+    # a line whose write failed and would flush it into the next redirected file (the record
+    # included), dies with it.
+    (printf '%s\n' "$line") 2>/dev/null || true
+  done
+  ((lost == 0)) || return 4
+}
+
+# refuse_contract_rollback <rollback target> <failed release>: exit status 3, with what to do, when
+# a record exists and the target has no line in it: the target predates a contract migration and
+# cannot run on the data, whichever release failed (the contract release or a fix-forward one). A
+# line for the target (the contract release itself, or a `known` one: a release whose backend
+# became healthy after the contract ran) does not refuse.
+refuse_contract_rollback() {
+  local target="$1" failed="$2" shas ids
+  [[ -e "$CONTRACT_FILE" ]] || return 0 # -e: a record that exists but cannot be read still refuses
+  ! grep -q -- "^$target " "$CONTRACT_FILE" || return 0
+  ids="$(grep -v -- ' known$' "$CONTRACT_FILE" | cut -d' ' -f2 | sort -u | paste -sd' ' - || true)"
+  shas="$(grep -v -- ' known$' "$CONTRACT_FILE" | cut -d' ' -f1 | sort -u | paste -sd' ' - || true)"
+  error "Release $failed failed while a contract release is pending (contract release $shas, migrations $ids); automatic rollback refused, $target cannot run on this data: fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md (AR-28, DV-33)"
+  return 3
+}
+
+# note_known_release <sha>: called once the release's backend container is healthy (before the
+# workflow's external health check) while a record exists: it ran on contracted data, so it is a
+# valid rollback base from now on.
+note_known_release() {
+  [[ -e "$CONTRACT_FILE" ]] || return 0
+  (umask 077 && printf '%s known\n' "$1" >>"$CONTRACT_FILE") || warn "Could not note $1 as a known release"
+}
+
+# acquire_release_lock <wait seconds>: an exclusive lock, shared by `deploy` and `rollback`, on
+# file descriptor 9 of $LOCK_FILE (mode 600). flock(1) ties it to the open file, so it goes when
+# the last process holding it dies, whatever killed them, and a child (docker) that outlives its
+# parent keeps it. 0 means do not wait. Needs util-linux flock (the server's Ubuntu has it).
+acquire_release_lock() {
+  local wait="$1" old_umask
+  if ! command -v "$FLOCK" >/dev/null; then
+    error "flock (util-linux) is required"
+    return 6
+  fi
+  old_umask="$(umask)"
+  umask 077
+  if ! { exec 9>>"$LOCK_FILE"; } 2>/dev/null; then
+    umask "$old_umask"
+    error "Cannot open $LOCK_FILE"
+    return 5
+  fi
+  umask "$old_umask"
+  if ((wait == 0)); then
+    "$FLOCK" -n 9
+  else
+    "$FLOCK" -w "$wait" 9
+  fi
+}
+
+# migrate_container_exists: 0 when a container of this compose project's `migrate` service exists
+# (`ps -a`: also an exited one-off that a killed `compose run --rm` client never removed), 1 when none, 2 when docker cannot say. The
+# lock is held by the script and its `docker compose run` client; that client can die (SSH gone, OOM,
+# kill) while the container goes on and may still apply a contract migration, so the container is
+# checked on its own. The compose project is the directory name (no `name:` in the compose file).
+migrate_container_exists() {
+  local ids project
+  project="$(basename "$APP_DIR")"
+  ids="$(docker ps -aq --filter "label=com.docker.compose.project=$project" \
+    --filter "label=com.docker.compose.service=migrate")" || return 2
+  [[ -n "$ids" ]]
+}
+
 prepare() {
+  # An orphaned deploy or rollback may still be running (its SSH session or step is gone but the
+  # script is not): emptying .incoming under it would pull its files away. Do not wait.
+  local lock_status=0
+  acquire_release_lock 0 || lock_status=$?
+  if ((lock_status == 1)); then
+    error "Another release operation is running (deploy or rollback holds $LOCK_FILE); nothing was prepared"
+    return 1
+  elif ((lock_status != 0)); then
+    return 1
+  fi
   install -d -m 700 "$INCOMING_DIR"
   chmod 700 "$INCOMING_DIR"
   rm -rf -- "${INCOMING_DIR:?}"/*
@@ -320,7 +473,21 @@ prepare() {
 }
 
 deploy() {
-  local sha="$1"
+  local sha="$1" migrate_status migrate_statuses
+  local lock_status=0
+  acquire_release_lock 0 || lock_status=$?
+  if ((lock_status == 1)); then
+    error "Another release operation is running (deploy or rollback holds $LOCK_FILE); this deploy did not start"
+    return 1
+  elif ((lock_status != 0)); then
+    return 1 # the reason was printed (cannot open the lock file, flock missing)
+  fi
+  local migrate_found=0
+  migrate_container_exists || migrate_found=$?
+  if ((migrate_found != 1)); then
+    error "A migrate container exists (or docker cannot say); this deploy did not start. Check docker ps, the migrations collection and docs/runbooks/deploy-and-rollback.md"
+    return 1
+  fi
   if ! has_files "$INCOMING_DIR" "${CONFIG_FILES[@]}" "${ENV_FILES[@]}"; then
     error "Missing ${CONFIG_FILES[*]} ${ENV_FILES[*]} in $INCOMING_DIR"
     return 1
@@ -342,7 +509,44 @@ deploy() {
   fi
 
   log "Running the migrations (DV-34)"
-  if ! dc --profile migrate run --rm -T migrate; then
+  forget_contract_record_if_released
+  # Fail closed (AR-28): a durable note that a migrate run may be changing data, made before it.
+  if ! (umask 077 && printf '%s\n' "$sha" >"$MIGRATING_FILE") 2>/dev/null; then
+    restore_files
+    error "Cannot create $MIGRATING_FILE; the migration did not run and the running version is untouched"
+    return 1
+  fi
+  # The record is written while the output streams (see stream_migrate_output), so no capture file.
+  set +e
+  dc --profile migrate run --rm -T migrate | stream_migrate_output "$sha"
+  migrate_statuses=("${PIPESTATUS[@]}")
+  set -e
+  migrate_status="${migrate_statuses[0]}"
+  # The run ended and its report was kept: remove the note, unless the migrate client died (a
+  # status of 128 or more: its container may still be running or may have been cut off) or a
+  # migrate container is still there. A leftover note is cleared by hand (runbook).
+  if ((migrate_statuses[1] == 0 && migrate_status < 128)); then
+    local container_found=0
+    migrate_container_exists || container_found=$?
+    if ((container_found == 1)); then
+      rm -f -- "$MIGRATING_FILE"
+    fi
+  fi
+  if ((migrate_statuses[1] != 0)); then
+    # A contract report may have been lost: assume the worst, and make sure nothing rolls back.
+    (umask 077 && printf '%s %s\n' "$sha" "capture-failed" >>"$CONTRACT_FILE") 2>/dev/null || true
+    error "Could not record the migration output of $sha; treating it as a contract release (AR-28). The job must not roll back: check the migrations, then fix forward or restore the dump"
+    return 4
+  fi
+  if [[ -f "$CONTRACT_FILE" ]] && grep -q -- "^$sha " "$CONTRACT_FILE"; then
+    warn "Release $sha applied a contract migration: it can no longer be rolled back automatically (AR-28)"
+  fi
+  if ((migrate_status != 0)); then
+    if [[ -f "$CONTRACT_FILE" ]] && grep -q -- "^$sha " "$CONTRACT_FILE"; then
+      # A contract migration ran before the failure: the running version no longer fits the data.
+      error "Migration failed after a contract migration of $sha ran; the job must not roll back (AR-28). Fix forward or restore the dump"
+      return 2
+    fi
     restore_files
     error "Migration failed; the running version is untouched (DV-34). Fix forward or abandon the release"
     return 1
@@ -353,6 +557,7 @@ deploy() {
     return 2
   fi
   record_release "$sha"
+  note_known_release "$sha"
   log "Released $sha"
 }
 
@@ -371,7 +576,29 @@ restore_files() {
 }
 
 rollback() {
-  local sha="$1"
+  local sha="$1" failed="$2"
+  # A deploy may still be running (a timeout or a dropped SSH session does not stop it): wait for
+  # it, then read the record it left.
+  local lock_status=0
+  acquire_release_lock "$LOCK_WAIT_SECONDS" || lock_status=$?
+  if ((lock_status == 1)); then
+    error "A deploy is still running after ${LOCK_WAIT_SECONDS}s; automatic rollback refused: check the server, then fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md (AR-28, DV-33)"
+    return 3
+  elif ((lock_status != 0)); then
+    error "Automatic rollback refused: the release lock could not be taken (see above); fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md (AR-28, DV-33)"
+    return 3
+  fi
+  local migrate_found=0
+  migrate_container_exists || migrate_found=$?
+  if ((migrate_found != 1)); then
+    error "A migrate container exists (or docker cannot say) and may still apply a contract migration; automatic rollback refused: check docker ps and the migrations collection, then fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md (AR-28, DV-33)"
+    return 3
+  fi
+  if [[ -e "$MIGRATING_FILE" ]]; then
+    error "$MIGRATING_FILE exists: a migrate run may have changed data and its outcome is unknown; automatic rollback refused: check the migrations collection, then fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md (AR-28, DV-33)"
+    return 3
+  fi
+  refuse_contract_rollback "$sha" "$failed" || return $?
   export RELEASE_SHA="$sha"
   log "Restoring the previous compose file, Caddyfile and env files"
   note_env_changes "$BACKUP_DIR"
@@ -388,18 +615,29 @@ rollback() {
 }
 
 main() {
-  local command="${1:-}" sha="${2:-}" previous="${3:-}"
+  local command="${1:-}" sha="${2:-}" previous="${3:-}" # for prune and rollback: the second SHA
+  # A stdout or stderr that is closed (not just a broken pipe) would hand its descriptor number to
+  # the first file this script opens, so its output would land in the record. Make it /dev/null.
+  { : >&1; } 2>/dev/null || exec >/dev/null
+  { : >&2; } 2>/dev/null || exec 2>/dev/null
   cd "$APP_DIR"
   case "$command" in
     prepare)
       prepare
       ;;
-    deploy | rollback)
+    deploy)
       if ! is_sha "$sha"; then
-        error "Usage: release.sh $command <full 40-character commit SHA>"
+        error "Usage: release.sh deploy <full 40-character commit SHA>"
         return 1
       fi
-      "$command" "$sha"
+      deploy "$sha"
+      ;;
+    rollback)
+      if ! is_sha "$sha" || ! is_sha "$previous"; then
+        error "Usage: release.sh rollback <previous SHA> <failed SHA> (full 40-character commit SHAs)"
+        return 1
+      fi
+      rollback "$sha" "$previous"
       ;;
     prune)
       if ! is_sha "$sha"; then
@@ -409,7 +647,7 @@ main() {
       prune "$sha" "$previous"
       ;;
     *)
-      error "Usage: release.sh prepare | deploy <sha> | rollback <sha> | prune <sha> [<previous>]"
+      error "Usage: release.sh prepare | deploy <sha> | rollback <previous> <failed> | prune <sha> [<previous>]"
       return 1
       ;;
   esac

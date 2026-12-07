@@ -8,6 +8,7 @@ import { getConnectionToken } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
 import { Clock } from '../common/clock/clock.js';
 import { errorMessage } from '../common/error-message.js';
+import { reportContractApplied } from './contract-marker.js';
 import { mongoMigrationLog } from './migration-log.js';
 import { MigrationFailedError, runMigrations } from './migration-runner.js';
 import { MigrationsModule } from './migrations.module.js';
@@ -19,7 +20,17 @@ async function migrate(): Promise<void> {
     // Mongoose 9 types `connection.db` as possibly undefined (not yet connected).
     const db = app.get<Connection>(getConnectionToken()).db;
     if (!db) throw new Error('MongoDB connection is not established');
-    await runMigrations(db, MIGRATIONS, mongoMigrationLog(db), app.get(Clock));
+    // A contract step (AR-28) puts the data past what the previous release can run on: the deploy
+    // job reads this line to refuse an automatic rollback (DV-33, #280). Written as each one is
+    // recorded, so it is there even if a later migration fails and the run exits 1.
+    await runMigrations(
+      db,
+      MIGRATIONS,
+      mongoMigrationLog(db),
+      app.get(Clock),
+      new Logger('Migrations'),
+      reportContractApplied,
+    );
   } finally {
     await app.close();
   }
