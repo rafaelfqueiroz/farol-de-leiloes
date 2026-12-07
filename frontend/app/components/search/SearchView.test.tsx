@@ -761,24 +761,39 @@ describe('SearchView: visitor and account', () => {
     await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP&sort=price_asc'));
   });
 
+  // TS-31, #278: bare clicks inside act(), no polling, and each element looked up once (a role query
+  // checks every element of the page for visibility). user-event (pointer events, its own async
+  // ticks) and findBy/waitFor cost about 0.65 s here and ran out of time on a loaded CI runner;
+  // every state change below is synchronous, so nothing waits. The reply has no cards: the test
+  // is about the picker, not about rendering them.
   it('shows the placeholder once the filters are changed by hand, so choosing the filter again applies it', async () => {
-    const user = userEvent.setup();
     env.auth = { isAuthenticated: true };
     env.saved.isAuthenticated = true;
     env.saved.savedFilters = [saved({ state: 'SP' }, 'Casas em SP')];
+    searchReply = () => ({ status: 200, body: { items: [], total: 0, page: 1, pageSize: 20 } });
     await open();
+    const click = (element: Element) =>
+      act(async () => {
+        fireEvent.click(element);
+      });
+    const button = picker();
+    const fgts = within(panel()).getByRole('checkbox', { name: 'FGTS' });
+    const choose = async () => {
+      await click(button);
+      await click(screen.getByRole('menuitemradio', { name: /Casas em SP/ }));
+    };
 
-    await choose(user, 'Casas em SP');
-    await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP'));
-    await waitFor(() => expect(picker()).toHaveTextContent('Casas em SP'));
+    await choose();
+    expect(env.pushed.at(-1)).toBe('/search?state=SP');
+    expect(button).toHaveTextContent('Casas em SP');
 
-    await user.click(within(panel()).getByRole('checkbox', { name: 'FGTS' }));
-    await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP&paymentMethods=FGTS'));
-    expect(picker()).toHaveTextContent('Escolha um filtro salvo');
+    await click(fgts);
+    expect(env.pushed.at(-1)).toBe('/search?state=SP&paymentMethods=FGTS');
+    expect(button).toHaveTextContent('Escolha um filtro salvo');
 
-    await choose(user, 'Casas em SP');
-    await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP'));
-    await waitFor(() => expect(picker()).toHaveTextContent('Casas em SP'));
+    await choose();
+    expect(env.pushed.at(-1)).toBe('/search?state=SP');
+    expect(button).toHaveTextContent('Casas em SP');
   });
 
   it('only applies saved filters: no delete here, and a link to manage them (SPEC-007 P3-B)', async () => {
