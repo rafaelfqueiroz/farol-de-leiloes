@@ -42,6 +42,14 @@ describe('/search', () => {
     );
   });
 
+  it('bounds the read with the shared timeout (BR-005-17)', async () => {
+    env.backendFetch.mockResolvedValue(answer({ finishedAt: null }));
+
+    render(await Page());
+
+    expect(env.backendFetch.mock.calls[0]?.[1].signal).toBeInstanceOf(AbortSignal);
+  });
+
   it.each([
     ['before the first update', answer({ finishedAt: null })],
     ['an answer that is not an instant', answer({ finishedAt: 5 })],

@@ -5,6 +5,7 @@ import { RemindersService } from './reminders.service.js';
 import { ReminderState } from './schemas/reminder.schema.js';
 import { NotificationChannel } from './schemas/notification-log.schema.js';
 import { STILL_SCHEDULED } from './reminders.repository.js';
+import { testBusinessConfig } from '../../test/support/test-env.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { anAccessContext } from '../../test/fakes/fake-access-sources.js';
 
@@ -42,6 +43,7 @@ function aService(repository: unknown, parts: { auctions?: object; logs?: unknow
     (parts.logs ?? {}) as Deps[1],
     (parts.auctions ?? {}) as Deps[2],
     new FakeClock(NOW),
+    testBusinessConfig(),
   );
 }
 

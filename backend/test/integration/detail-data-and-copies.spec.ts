@@ -674,8 +674,7 @@ describe('what a collection writes, records and copies (integration)', () => {
         `https://files.example.test/auctions/0001/edital/${sha16(EDITAL_1)}.pdf`,
       );
       // The matrícula has no URL; it has a link issued per request, for 60 seconds.
-      expect(auction.matriculaUrl).toBeNull();
-      expect(auction.hasMatricula).toBe(true);
+      expect(auction.documents.matricula).toMatchObject({ available: true, withheld: false });
       const documents = new AuctionDocumentsService(
         {
           findDocumentByCode: (code: string) => h.kit.auctionModel.findOne({ code }),

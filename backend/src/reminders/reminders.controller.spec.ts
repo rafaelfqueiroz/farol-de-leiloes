@@ -6,6 +6,12 @@ import { Types } from 'mongoose';
 import { RemindersController } from './reminders.controller.js';
 import { RemindersService } from './reminders.service.js';
 import { ReminderState } from './schemas/reminder.schema.js';
+import { ConfigModule } from '@nestjs/config';
+import { testEnv } from '../../test/support/test-env.js';
+import {
+  RemindersAccountThrottlerGuard,
+  RemindersThrottlerModule,
+} from './reminders-throttler.module.js';
 import { createHttpApp } from '../../test/support/http-app.js';
 import { itAnswersPages } from '../../test/support/pagination-contract.js';
 
@@ -48,8 +54,15 @@ describe('RemindersController over HTTP', () => {
 
   beforeAll(async () => {
     app = await createHttpApp({
+      imports: [
+        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, validate: () => testEnv() }),
+        RemindersThrottlerModule, // SC-04: the write routes carry the per-account guard
+      ],
       controllers: [RemindersController],
-      providers: [{ provide: RemindersService, useValue: reminders }],
+      providers: [
+        RemindersAccountThrottlerGuard,
+        { provide: RemindersService, useValue: reminders },
+      ],
     });
   });
 

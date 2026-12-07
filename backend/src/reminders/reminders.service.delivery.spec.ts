@@ -2,6 +2,7 @@
 // settle (the state alone since the AR-28 contract) and the sync of a property's reminders.
 import { describe, expect, it, vi } from 'vitest';
 import { Types } from 'mongoose';
+import { testBusinessConfig } from '../../test/support/test-env.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { RemindersService, type ClaimOutcome } from './reminders.service.js';
 import { ReminderCancelReason, ReminderState } from './schemas/reminder.schema.js';
@@ -33,6 +34,7 @@ function aService(repository: ReturnType<typeof aRepository>, auction?: object |
     {} as Deps[1],
     auctions as unknown as Deps[2],
     new FakeClock(NOW),
+    testBusinessConfig(),
   );
   return { service, auctions };
 }

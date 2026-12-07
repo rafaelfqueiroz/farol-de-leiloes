@@ -38,6 +38,80 @@ beforeEach(() => {
 
 // SPEC-005 frame "Imóvel ativo": identity and actions. BR-005-02: the heart is always offered.
 describe('AuctionDetailHeader', { timeout: 30_000 }, () => {
+  // BR-005-18, BR-005-22: the street and the zip code, under the heading; never blank
+  it('gives the street and the zip code under the heading, formatted NNNNN-NNN', () => {
+    renderWithProviders(
+      <AuctionDetailHeader
+        auction={auctionRecord({
+          address: {
+            street: 'Rua das Flores, 100',
+            neighborhood: 'Ponta Negra',
+            city: 'Natal',
+            state: 'RN',
+            zipcode: '59090000',
+          },
+        })}
+      />,
+    );
+
+    expect(screen.getByText(/Endereço:/)).toHaveTextContent(
+      'Endereço: Rua das Flores, 100 · CEP 59090-000',
+    );
+  });
+
+  // BR-005-22: a part Caixa did not publish is said so (the BR-005-20 "Não informado" pattern), never
+  // hidden.
+  it('says which part of a partial address Caixa did not publish (BR-005-22)', () => {
+    const { rerender } = renderWithProviders(
+      <AuctionDetailHeader
+        auction={auctionRecord({ address: { city: 'Natal', state: 'RN', zipcode: '59090-000' } })}
+      />,
+    );
+    expect(screen.getByText(/Endereço:/)).toHaveTextContent(
+      'Endereço: Logradouro não informado · CEP 59090-000',
+    );
+
+    rerender(
+      <AuctionDetailHeader
+        auction={auctionRecord({ address: { city: 'Natal', state: 'RN', street: 'Rua A, 1' } })}
+      />,
+    );
+    expect(screen.getByText(/Endereço:/)).toHaveTextContent(
+      'Endereço: Rua A, 1 · CEP ainda não disponível',
+    );
+  });
+
+  it('says each part is missing when neither the street nor the zip code is known, never a blank (BR-005-20, BR-005-22)', () => {
+    const { rerender } = renderWithProviders(
+      <AuctionDetailHeader auction={auctionRecord({ address: null })} />,
+    );
+    expect(screen.getByText(/Endereço:/)).toHaveTextContent(
+      'Endereço: Logradouro não informado · CEP ainda não disponível',
+    );
+
+    rerender(
+      <AuctionDetailHeader
+        auction={auctionRecord({ address: { city: 'Natal', state: 'RN', street: ' ' } })}
+      />,
+    );
+    expect(screen.getByText(/Endereço:/)).toHaveTextContent(
+      'Endereço: Logradouro não informado · CEP ainda não disponível',
+    );
+  });
+
+  it('shows the street as text and never as markup (SC-17)', () => {
+    renderWithProviders(
+      <AuctionDetailHeader
+        auction={auctionRecord({
+          address: { street: '<img src=x onerror=alert(1)> Rua A', city: 'Natal', state: 'RN' },
+        })}
+      />,
+    );
+
+    expect(screen.getByText(/Endereço:/)).toHaveTextContent('<img src=x onerror=alert(1)> Rua A');
+    expect(document.querySelector('img[src="x"]')).toBeNull();
+  });
+
   it('names the property by type, neighbourhood and city, over the code and modalidade', () => {
     renderWithProviders(
       <AuctionDetailHeader

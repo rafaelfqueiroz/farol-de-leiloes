@@ -10,7 +10,7 @@ import NextLink from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useFavorites } from '@/app/contexts/FavoritesContext';
 import type { AuctionRecord } from '@/lib/auction';
-import { cardHeading, forSale, modalityOf, reminderDates } from '@/lib/auction-view';
+import { addressLineOf, cardHeading, forSale, modalityOf, reminderDates } from '@/lib/auction-view';
 import ReminderButton from '../ReminderButton';
 import { useAuctionLabels } from './labels';
 import PageHeader from '../patterns/PageHeader';
@@ -22,7 +22,10 @@ export interface AuctionDetailHeaderProps {
 /**
  * DS-17, DS-30 (SPEC-005 frame "Imóvel ativo"): the property page's identity and actions. The
  * heading names the type, neighbourhood and city/UF (`cardHeading`, never an invented type); the
- * line under it gives the code and the modalidade; the way back is a plain link to /search, with
+ * line under it gives the code and the modalidade, and the next one the address (street and CEP,
+ * BR-005-18; a DS-30 deviation: the frame draws none; a missing street reads
+ * "Logradouro não informado", BR-005-20, a missing zip code "CEP ainda não disponível", BR-005-22); the
+ * way back is a plain link to /search, with
  * no parameter read from the address (#130). The favourite is offered to a visitor too: the click
  * goes to the favourites context, which opens the account prompt and saves nothing (BR-005-02,
  * AR-51). "Criar lembrete" is `ReminderButton` (the visitor's click opens the same prompt) and is
@@ -40,6 +43,19 @@ export default function AuctionDetailHeader({ auction }: AuctionDetailHeaderProp
   const heading = place ? `${title}, ${place}` : title;
   const modality = modalityOf(auction);
   const dates = reminderDates(auction);
+  // BR-005-18, BR-005-20, BR-005-22: each part says what is true of it. A missing street is "não
+  // informado" (Caixa published none, BR-005-20); a missing zip code is "ainda não disponível" (the
+  // importer does not collect it yet, BR-005-22). Text nodes only: what Caixa published is never
+  // interpreted as markup (SC-17).
+  const address = addressLineOf(auction);
+  const addressSummary = t('address.line', {
+    value: [
+      address.street ?? t('address.noStreet'),
+      address.zipcode
+        ? t('address.zipcode', { zipcode: address.zipcode })
+        : t('address.zipcodeUnavailable'),
+    ].join(' · '),
+  });
 
   const breadcrumbs = (
     <Breadcrumbs aria-label={t('breadcrumbs.label')}>
@@ -62,9 +78,14 @@ export default function AuctionDetailHeader({ auction }: AuctionDetailHeaderProp
     <PageHeader
       title={heading}
       summary={
-        modality
-          ? t('summary', { code: auction.code, modality: labels.modality(modality) })
-          : t('summaryNoModality', { code: auction.code })
+        <>
+          {modality
+            ? t('summary', { code: auction.code, modality: labels.modality(modality) })
+            : t('summaryNoModality', { code: auction.code })}
+          <Typography component="span" variant="body2" sx={{ display: 'block', mt: 0.5 }}>
+            {addressSummary}
+          </Typography>
+        </>
       }
       breadcrumbs={breadcrumbs}
       actions={

@@ -317,8 +317,6 @@ describe('AuctionsController over HTTP (Express 5 query parsing)', () => {
         detailsUrl: null,
         imageUrl: null,
         photoUrls: [],
-        matriculaUrl: null,
-        hasMatricula: false,
         editalUrl: null,
         description: null,
         fulfilled: false,
@@ -333,7 +331,7 @@ describe('AuctionsController over HTTP (Express 5 query parsing)', () => {
         listSeenAt: null,
         documents: {
           edital: { available: false, url: null, retrievedAt: null },
-          matricula: { available: false, retrievedAt: null },
+          matricula: { available: false, withheld: false, retrievedAt: null },
         },
       };
       const { roundStandings, listSeenAt, ...exposed } = auction;

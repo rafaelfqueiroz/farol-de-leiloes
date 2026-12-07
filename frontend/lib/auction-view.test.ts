@@ -12,6 +12,8 @@ import {
   paymentState,
   propertyTitle,
   reminderDates,
+  addressLineOf,
+  formatZipcode,
   roundStatus,
   safeHttpUrl,
   safeHttpsUrl,
@@ -243,5 +245,43 @@ describe('reminderDates', () => {
 
   it('has nothing when the rounds are unknown', () => {
     expect(reminderDates({ rounds: null })).toEqual([]);
+  });
+});
+
+describe('formatZipcode (BR-005-18)', () => {
+  it('puts the hyphen into eight digits and leaves a stored NNNNN-NNN as it is', () => {
+    expect(formatZipcode('59000000')).toBe('59000-000');
+    expect(formatZipcode('59000-000')).toBe('59000-000');
+    expect(formatZipcode(' 59000000 ')).toBe('59000-000');
+  });
+
+  it('leaves what is not a zip code of eight digits as published, trimmed', () => {
+    expect(formatZipcode('5900')).toBe('5900');
+    expect(formatZipcode('S/N')).toBe('S/N');
+  });
+});
+
+describe('addressLineOf (BR-005-18, BR-005-20, BR-005-22)', () => {
+  it('has a null street and a null zip code without an address, never an "unknown" whole', () => {
+    expect(addressLineOf({ address: null })).toEqual({ street: null, zipcode: null });
+    expect(addressLineOf({ address: {} })).toEqual({ street: null, zipcode: null });
+    expect(
+      addressLineOf({ address: { city: 'Natal', state: 'RN', street: '  ', zipcode: '' } }),
+    ).toEqual({ street: null, zipcode: null });
+  });
+
+  it('gives the street and the formatted zip code, with null for the part that is missing', () => {
+    expect(addressLineOf({ address: { street: 'Rua A, 1', zipcode: '59000000' } })).toEqual({
+      street: 'Rua A, 1',
+      zipcode: '59000-000',
+    });
+    expect(addressLineOf({ address: { street: ' Rua A, 1 ' } })).toEqual({
+      street: 'Rua A, 1',
+      zipcode: null,
+    });
+    expect(addressLineOf({ address: { zipcode: '59000-000' } })).toEqual({
+      street: null,
+      zipcode: '59000-000',
+    });
   });
 });

@@ -9,6 +9,12 @@ import { RemindersController } from './reminders.controller.js';
 import { RemindersService } from './reminders.service.js';
 import { ReminderState } from './schemas/reminder.schema.js';
 import { DomainError } from '../common/errors/domain-error.js';
+import { ConfigModule } from '@nestjs/config';
+import { testEnv } from '../../test/support/test-env.js';
+import {
+  RemindersAccountThrottlerGuard,
+  RemindersThrottlerModule,
+} from './reminders-throttler.module.js';
 import { createHttpApp, TEST_USER } from '../../test/support/http-app.js';
 
 // SPEC-002: the controller hands the service the request's AccessContext, built for the signed-in
@@ -55,8 +61,15 @@ describe('RemindersController over HTTP', () => {
 
   beforeAll(async () => {
     app = await createHttpApp({
+      imports: [
+        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, validate: () => testEnv() }),
+        RemindersThrottlerModule, // SC-04: the write routes carry the per-account guard
+      ],
       controllers: [RemindersController],
-      providers: [{ provide: RemindersService, useValue: reminders }],
+      providers: [
+        RemindersAccountThrottlerGuard,
+        { provide: RemindersService, useValue: reminders },
+      ],
     });
   });
 

@@ -46,11 +46,12 @@ export class FavoritesService {
    * BR-007-03, BR-007-05 (DL-007-09), AR-35: one page of EVERY favorite of the account, whatever
    * its availability. The order covers the whole list, then the page is cut: first the favorites
    * whose property is active now (the one predicate, with the injected clock, as `Auction.active`;
-   * asked of the database through `findActiveCodes`), then the others (withdrawn, inactive or
-   * deleted from the base, #120), each group most recently favorited first (`_id` breaks createdAt
-   * ties). A page never shows an unavailable favorite before an available one; `total` is every
-   * favorite. Only the page's properties are loaded whole; a deleted one keeps its row with its
-   * code, `active: false` and no property.
+   * asked of the database through `findActiveCodes`), then the others (withdrawn, inactive, or a
+   * code the base has no record of: older data, since a property is never deleted, BR-004-17), each
+   * group most recently favorited first (`_id` breaks createdAt ties). A page never shows an
+   * unavailable favorite before an available one; `total` is every favorite. Only the page's
+   * properties are loaded whole; a code with no property keeps its row with its code,
+   * `active: false` and no property.
    */
   async findPage(ctx: AccessContext, page: PageRequest): Promise<Paginated<FavoriteListing>> {
     const rows = await this.favorites.findAddedCodes(ctx);

@@ -261,7 +261,6 @@ export const envSchema = z
     // request is stored and its mails are tried at once whatever this says; with it off a failed
     // mail waits until it is switched on again.
     SUPPORT_MAIL_JOB_ENABLED: flag.default(true),
-    CLEANUP_ON_STARTUP: flag.default(false),
     NEIGHBORHOODS_CACHE_ENABLED: flag.default(false),
     // Milliseconds; 600000 = 10 minutes.
     NEIGHBORHOODS_CACHE_TTL: positiveInt.default(600_000),
@@ -273,8 +272,8 @@ export const envSchema = z
     // defaults are the values the code carried as constants before (#74).
     // How many saved filters one user may keep (SPEC-007; the per-plan number is open, Q-15).
     SAVED_FILTERS_MAX_PER_USER: positiveInt.default(10),
-    // Days an unavailable auction is kept before the cleanup job removes it and its files.
-    UNAVAILABLE_AUCTION_RETENTION_DAYS: positiveInt.default(14),
+    // SPEC-007: how many scheduled reminders one account may hold (AR-15, AR-43).
+    REMINDERS_MAX_PER_USER: positiveInt.default(50),
     // SPEC-012 BR-012-28 (D-47): days an office stays fully working after its subscription lapsed,
     // before it becomes read-only until it pays again.
     SUBSCRIPTION_GRACE_DAYS: positiveInt.default(10),

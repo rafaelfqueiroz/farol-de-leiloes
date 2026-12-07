@@ -37,7 +37,7 @@ const AUCTION: Auction = {
   expenseRules: null,
   documents: {
     edital: { available: false, url: null, retrievedAt: null },
-    matricula: { available: false, retrievedAt: null },
+    matricula: { available: false, withheld: false, retrievedAt: null },
   },
   occupancy: null,
   listSeenAt: null,
@@ -45,8 +45,6 @@ const AUCTION: Auction = {
   detailsUrl: null,
   imageUrl: null,
   photoUrls: [],
-  matriculaUrl: null,
-  hasMatricula: false,
   editalUrl: null,
   description: null,
   fulfilled: true,

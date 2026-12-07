@@ -96,11 +96,11 @@ describe('validateEnv', () => {
   it('reads "false" as false and "true" as true (z.stringbool, not z.coerce.boolean)', () => {
     const env = testEnv({
       IMPORT_ENABLED: 'false',
-      CLEANUP_ON_STARTUP: 'true',
+      NEIGHBORHOODS_CACHE_ENABLED: 'true',
       SMTP_SECURE: 'false',
     });
     expect(env.IMPORT_ENABLED).toBe(false);
-    expect(env.CLEANUP_ON_STARTUP).toBe(true);
+    expect(env.NEIGHBORHOODS_CACHE_ENABLED).toBe(true);
     expect(env.SMTP_SECURE).toBe(false);
   });
 
@@ -123,12 +123,11 @@ describe('validateEnv', () => {
       DATA_EXPORT_ENABLED: true,
       DOCUMENT_RETENTION_ENABLED: true,
       SUPPORT_MAIL_JOB_ENABLED: true,
-      CLEANUP_ON_STARTUP: false,
       NEIGHBORHOODS_CACHE_ENABLED: false,
       NEIGHBORHOODS_CACHE_TTL: 600_000,
       SEARCH_MAX_TIME_MS: 5_000,
       SAVED_FILTERS_MAX_PER_USER: 10,
-      UNAVAILABLE_AUCTION_RETENTION_DAYS: 14,
+      REMINDERS_MAX_PER_USER: 50,
       SUBSCRIPTION_GRACE_DAYS: 10,
       REFUND_WINDOW_DAYS: 7,
       MATRICULA_LINK_RATE_LIMIT: 60,
@@ -149,7 +148,7 @@ describe('validateEnv', () => {
   describe('business settings (AR-43)', () => {
     it.each([
       'SAVED_FILTERS_MAX_PER_USER',
-      'UNAVAILABLE_AUCTION_RETENTION_DAYS',
+      'REMINDERS_MAX_PER_USER',
       'SUBSCRIPTION_GRACE_DAYS',
       'REFUND_WINDOW_DAYS',
       'MATRICULA_LINK_RATE_LIMIT',
@@ -454,7 +453,6 @@ describe('namespaced configs built from the validated environment', () => {
       dataExport: { enabled: true },
       documentRetention: { enabled: true },
       supportMail: { enabled: true },
-      cleanup: { onStartup: false },
     });
     expect(
       schedulerConfigFrom(
@@ -527,7 +525,7 @@ describe('namespaced configs built from the validated environment', () => {
   it('maps the business settings (AR-43)', () => {
     expect(businessConfigFrom(testEnv())).toEqual({
       savedFilters: { maxPerUser: 10 },
-      retention: { unavailableAuctionDays: 14 },
+      reminders: { maxPerUser: 50 },
       subscriptions: { graceDays: 10, refundWindowDays: 7 },
       matriculaLink: {
         rateLimit: 60,
@@ -567,7 +565,6 @@ describe('namespaced configs built from the validated environment', () => {
       businessConfigFrom(
         testEnv({
           SAVED_FILTERS_MAX_PER_USER: '3',
-          UNAVAILABLE_AUCTION_RETENTION_DAYS: '60',
           SUBSCRIPTION_GRACE_DAYS: '5',
           REFUND_WINDOW_DAYS: '14',
           ACCOUNT_PURGE_MAX_DAYS: '40',
@@ -578,7 +575,7 @@ describe('namespaced configs built from the validated environment', () => {
       ),
     ).toEqual({
       savedFilters: { maxPerUser: 3 },
-      retention: { unavailableAuctionDays: 60 },
+      reminders: { maxPerUser: 50 },
       subscriptions: { graceDays: 5, refundWindowDays: 14 },
       matriculaLink: {
         rateLimit: 60,

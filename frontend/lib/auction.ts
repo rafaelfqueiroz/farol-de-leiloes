@@ -59,8 +59,12 @@ export interface AuctionCurrentRound {
 
 export interface AuctionDocuments {
   edital: { available: boolean; url: string | null; retrievedAt: string | null };
-  /** The link is issued per request, to a signed-in account (`matricula-link`). */
-  matricula: { available: boolean; retrievedAt: string | null };
+  /**
+   * `available`: a private copy; its link is issued per request, to a signed-in account
+   * (`matricula-link`). `withheld`: a legacy copy exists but the API does not link it (SC-18). The API never
+   * sends a matrícula URL.
+   */
+  matricula: { available: boolean; withheld: boolean; retrievedAt: string | null };
 }
 
 export interface AuctionRecord {
@@ -76,7 +80,6 @@ export interface AuctionRecord {
   detailsUrl: string | null;
   imageUrl: string | null;
   photoUrls: string[];
-  hasMatricula: boolean;
   editalUrl: string | null;
   description: string | null;
   fulfilled: boolean;

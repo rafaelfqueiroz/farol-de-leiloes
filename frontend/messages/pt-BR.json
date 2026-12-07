@@ -239,6 +239,7 @@
     "AUCTION_NOT_ACTIVE": "Este imóvel não está mais disponível, então não é possível criar lembretes para ele.",
     "REMINDER_ROUND_NOT_FOUND": "Essa data não existe mais ou ainda não tem horário definido.",
     "REMINDER_DUPLICATE": "Você já tem um lembrete igual para essa data.",
+    "REMINDER_LIMIT_REACHED": "Você atingiu o limite de {limit, plural, one {# lembrete agendado} other {# lembretes agendados}}. Exclua um lembrete para criar outro.",
     "EMAIL_VERIFICATION_REQUIRED": "Confirme seu e-mail para continuar.",
     "SUPPORT_REQUEST_CLOSED": "Esta solicitação já foi encerrada. Abra uma nova solicitação se precisar de ajuda.",
     "ACCOUNT_STATE_CONFLICT": "A conta não está mais no estado esperado para esta ação. Atualize a página e confira a situação atual.",
@@ -554,6 +555,7 @@
     },
     "roundOn": "{label} · <date></date>",
     "noDate": "Venda direta, sem data",
+    "dateNotAvailable": "Data ainda não disponível",
     "withdrawn": "Não está mais disponível",
     "lastMinimumBid": "Último lance mínimo",
     "lastDate": "Última data: <date></date>",
@@ -650,6 +652,12 @@
     },
     "summary": "Imóvel nº {code} · {modality}",
     "summaryNoModality": "Imóvel nº {code}",
+    "address": {
+      "line": "Endereço: {value}",
+      "zipcode": "CEP {zipcode}",
+      "noStreet": "Logradouro não informado",
+      "zipcodeUnavailable": "CEP ainda não disponível"
+    },
     "offSale": {
       "title": "Este imóvel não está mais à venda",
       "text": "A Caixa retirou o imóvel da venda ou os leilões terminaram. Os dados abaixo são os últimos que coletamos, em <date></date>."
@@ -679,6 +687,7 @@
       "editalMissing": "A Caixa não publicou o edital deste imóvel",
       "matricula": "Matrícula",
       "matriculaMissing": "A Caixa não publicou a matrícula deste imóvel",
+      "matriculaWithheld": "Matrícula indisponível no momento",
       "matriculaGuestHint": "Para abrir a matrícula, entre na sua conta.",
       "matriculaOpen": "Abrir matrícula",
       "matriculaErrors": {

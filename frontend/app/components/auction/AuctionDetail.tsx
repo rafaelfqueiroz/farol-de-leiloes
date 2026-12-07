@@ -33,6 +33,11 @@ const PAYMENT_METHODS = ['OWN_RESOURCES', 'FGTS', 'FINANCING'] as const;
 
 export interface AuctionDetailProps {
   auction: AuctionRecord;
+  /**
+   * The last successful daily update of the catalogue, an ISO instant (BR-005-17, AC-16); null when
+   * it could not be read: the price card then leaves the line out.
+   */
+  lastUpdate: string | null;
 }
 
 /**
@@ -45,21 +50,21 @@ export interface AuctionDetailProps {
  * property off sale stays reachable, marked as such, with its last data (BR-005-23). The
  * matrícula is a button that issues its own link on the click (`MatriculaRow`, BR-005-28).
  */
-export default function AuctionDetail({ auction }: AuctionDetailProps) {
+export default function AuctionDetail({ auction, lastUpdate }: AuctionDetailProps) {
   const t = useTranslations('auctionDetail');
   const pending = detailsPending(auction);
   const offSale = !forSale(auction);
   const { title, place } = cardHeading(auction);
   const heading = place ? `${title}, ${place}` : title;
-  // off sale: when a daily list last held the property, else when the record last changed
-  const updatedAt = offSale ? (auction.lastSeenAt ?? auction.updatedAt) : auction.updatedAt;
+  // off sale (BR-005-23): when a daily list last held the property, else when the record last changed
+  const lastCollectedAt = auction.lastSeenAt ?? auction.updatedAt;
 
   return (
     // DS-14: the AppShell owns <main>; the page sets no width or padding of its own
     <PageShell width="app">
       {offSale ? (
         <InlineAlert severity="warning" title={t('offSale.title')}>
-          {t.rich('offSale.text', { date: () => <DateText value={updatedAt} /> })}
+          {t.rich('offSale.text', { date: () => <DateText value={lastCollectedAt} /> })}
         </InlineAlert>
       ) : null}
       <AuctionDetailHeader auction={auction} />
@@ -82,7 +87,11 @@ export default function AuctionDetail({ auction }: AuctionDetailProps) {
           <PhotoGallery photos={auction.photoUrls} title={heading} />
         </Box>
         <Box sx={{ gridArea: 'panel', minWidth: 0, position: { lg: 'sticky' }, top: { lg: 16 } }}>
-          <AuctionPricePanel auction={auction} updatedAt={updatedAt} />
+          <AuctionPricePanel
+            auction={auction}
+            lastCollectedAt={lastCollectedAt}
+            lastUpdate={lastUpdate}
+          />
         </Box>
         <Box
           sx={{
@@ -228,7 +237,11 @@ function DocumentsSection({ auction, pending }: { auction: AuctionRecord; pendin
         {matricula.available ? (
           <MatriculaRow code={auction.code} retrievedAt={matricula.retrievedAt} />
         ) : (
-          <DocumentRow name={t('matricula')} missing={t('matriculaMissing')} />
+          // a legacy copy is not linked by the API (SC-18): never "Caixa did not publish it"
+          <DocumentRow
+            name={t('matricula')}
+            missing={matricula.withheld ? t('matriculaWithheld') : t('matriculaMissing')}
+          />
         )}
       </>
     );

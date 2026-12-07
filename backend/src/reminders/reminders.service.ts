@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import type { ConfigType } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { ReminderState } from './schemas/reminder.schema.js';
 import type { NotificationChannel } from './schemas/notification-log.schema.js';
@@ -15,6 +16,7 @@ import { CreateReminderDto } from './dto/create-reminder.dto.js';
 import { UpdateReminderDto } from './dto/update-reminder.dto.js';
 import { PopulatedReminder, type ReminderAuction } from './interfaces/reminder.interface.js';
 import { DomainError } from '../common/errors/domain-error.js';
+import businessConfig from '../config/business.config.js';
 import { Clock } from '../common/clock/clock.js';
 import { isDuplicateKey } from '../common/mongo/duplicate-key.js';
 import { type PageRequest, type Paginated, paginated } from '../common/pagination/paginated.js';
@@ -94,12 +96,23 @@ export class RemindersService {
     private readonly notificationLogs: NotificationLogsRepository,
     private readonly auctionsService: AuctionsService,
     private readonly clock: Clock, // AR-24
+    @Inject(businessConfig.KEY)
+    private readonly config: ConfigType<typeof businessConfig>,
   ) {}
 
   /**
    * BR-007-13..16: a reminder for a date of an active property. An identical SCHEDULED or SENDING
    * reminder is refused by the unique index (AR-15), so a race of two identical requests is one 201
    * and one 409.
+   *
+   * An account holds at most REMINDERS_MAX_PER_USER scheduled reminders (AR-43): the next create is
+   * REMINDER_LIMIT_REACHED. AR-15: the limit is not a count read and then acted on. The reminder
+   * is inserted, the account's scheduled reminders are counted again, and when they are over the
+   * limit the one just inserted is deleted (by its id) and the request is refused; two requests
+   * racing for the last place may both back off, which is the safe side.
+   * A failure of the recount or of the back-off itself (a database error) can leave the account one
+   * reminder over the limit until the next create sees it: accepted. A back-off that finds the
+   * reminder gone, or no longer scheduled, still answers REMINDER_LIMIT_REACHED.
    */
   async create(ctx: AccessContext, dto: CreateReminderDto): Promise<PopulatedReminder> {
     const found = await this.auctionsService.findForReminder(dto.auctionCode);
@@ -114,6 +127,12 @@ export class RemindersService {
         now: this.clock.now(),
       }),
     );
+
+    // AR-43: the limit is a setting (REMINDERS_MAX_PER_USER), not a constant here.
+    const { maxPerUser } = this.config.reminders;
+    const limitReached = () => new DomainError('REMINDER_LIMIT_REACHED', { limit: maxPerUser });
+    // The plain case is answered before anything is written.
+    if ((await this.reminders.countScheduled(ctx)) >= maxPerUser) throw limitReached();
 
     try {
       // BR-002-11: the account comes from the context, never from the request body.
@@ -130,6 +149,17 @@ export class RemindersService {
         attempts: 0,
         description: dto.description,
       });
+      // AR-15: count again after the insert; past the limit, take this reminder back.
+      if ((await this.reminders.countScheduled(ctx)) > maxPerUser) {
+        try {
+          await this.reminders.deleteById(ctx, saved._id.toString(), STILL_SCHEDULED);
+        } catch (error) {
+          // Already deleted meanwhile, or taken by the delivery job (no longer scheduled): the
+          // request is refused all the same. Anything else is a real failure.
+          if (!(error instanceof DomainError && error.code === 'REMINDER_NOT_FOUND')) throw error;
+        }
+        throw limitReached();
+      }
       return await this.findPopulatedById(ctx, saved._id.toString());
     } catch (error) {
       if (isDuplicateKey(error)) throw new DomainError('REMINDER_DUPLICATE'); // AR-37

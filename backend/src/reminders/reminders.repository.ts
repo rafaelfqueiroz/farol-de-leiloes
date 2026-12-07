@@ -67,6 +67,17 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
     this.reminders = model;
   }
 
+  /**
+   * How many reminders the account holds that are still to be sent: SCHEDULED, or SENDING (still
+   * pending until it ends), by `state` alone (AR-28 contract: the legacy `status` a SENDING row may
+   * keep is not read). The count behind the limit (AR-15, AR-43).
+   */
+  countScheduled(ctx: AccessContext): Promise<number> {
+    return this.count(ctx, {
+      state: serverOperators({ $in: [ReminderState.SCHEDULED, ReminderState.SENDING] }),
+    });
+  }
+
   /** AR-35: one page of the account's reminders with their auctions, soonest first. */
   findPopulatedPage(ctx: AccessContext, page: PageRequest): Promise<PopulatedReminder[]> {
     return this.reminders
