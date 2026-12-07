@@ -90,6 +90,8 @@ readonly BACKUP_DIR="$APP_DIR/.previous"
 readonly RELEASED_DIR="$APP_DIR/.released"
 readonly CONTRACT_FILE="$APP_DIR/.contract-release"
 readonly LOCK_FILE="$APP_DIR/.lock"
+# util-linux flock; only the tests name another command (to play it missing).
+readonly FLOCK="${RELEASE_FLOCK:-flock}"
 # Holds the SHA while its migrate run may still change data: made before the run, removed only when
 # the run's output stream ended with its contract report kept. `rollback` refuses while it exists.
 readonly MIGRATING_FILE="$APP_DIR/.migrating"
@@ -378,12 +380,15 @@ readonly CONTRACT_LINE="^$CONTRACT_MARKER ([0-9]{4}-[a-z0-9]+(-[a-z0-9]+)*)\$"
 stream_migrate_output() {
   local sha="$1" line lost=0
   umask 077
-  trap '' PIPE # a closed stdout (dropped SSH) must not stop the reading, the recording or the migration
   while IFS= read -r line || [[ -n "$line" ]]; do
     if [[ "$line" =~ $CONTRACT_LINE ]]; then
-      { printf '%s %s\n' "$sha" "${BASH_REMATCH[1]}" >>"$CONTRACT_FILE"; } 2>/dev/null || lost=1
+      (printf '%s %s\n' "$sha" "${BASH_REMATCH[1]}" >>"$CONTRACT_FILE") 2>/dev/null || lost=1
     fi
-    printf '%s\n' "$line" 2>/dev/null || true # after the record: a lost echo must not lose it
+    # After the record: a lost echo must not lose it. In a subshell, so that a broken pipe kills
+    # only the subshell (SIGPIPE) and not this loop, and so that bash's stdout buffer, which keeps
+    # a line whose write failed and would flush it into the next redirected file (the record
+    # included), dies with it.
+    (printf '%s\n' "$line") 2>/dev/null || true
   done
   ((lost == 0)) || return 4
 }
@@ -417,9 +422,9 @@ note_known_release() {
 # parent keeps it. 0 means do not wait. Needs util-linux flock (the server's Ubuntu has it).
 acquire_release_lock() {
   local wait="$1" old_umask
-  if ! command -v flock >/dev/null; then
+  if ! command -v "$FLOCK" >/dev/null; then
     error "flock (util-linux) is required"
-    return 1
+    return 6
   fi
   old_umask="$(umask)"
   umask 077
@@ -430,26 +435,36 @@ acquire_release_lock() {
   fi
   umask "$old_umask"
   if ((wait == 0)); then
-    flock -n 9
+    "$FLOCK" -n 9
   else
-    flock -w "$wait" 9
+    "$FLOCK" -w "$wait" 9
   fi
 }
 
 # migrate_container_exists: 0 when a container of this compose project's `migrate` service exists
-# (running or not: a one-off that is not removed yet), 1 when none, 2 when docker cannot say. The
+# (`ps -a`: also an exited one-off that a killed `compose run --rm` client never removed), 1 when none, 2 when docker cannot say. The
 # lock is held by the script and its `docker compose run` client; that client can die (SSH gone, OOM,
 # kill) while the container goes on and may still apply a contract migration, so the container is
 # checked on its own. The compose project is the directory name (no `name:` in the compose file).
 migrate_container_exists() {
   local ids project
   project="$(basename "$APP_DIR")"
-  ids="$(docker ps -q --filter "label=com.docker.compose.project=$project" \
+  ids="$(docker ps -aq --filter "label=com.docker.compose.project=$project" \
     --filter "label=com.docker.compose.service=migrate")" || return 2
   [[ -n "$ids" ]]
 }
 
 prepare() {
+  # An orphaned deploy or rollback may still be running (its SSH session or step is gone but the
+  # script is not): emptying .incoming under it would pull its files away. Do not wait.
+  local lock_status=0
+  acquire_release_lock 0 || lock_status=$?
+  if ((lock_status == 1)); then
+    error "Another release operation is running (deploy or rollback holds $LOCK_FILE); nothing was prepared"
+    return 1
+  elif ((lock_status != 0)); then
+    return 1
+  fi
   install -d -m 700 "$INCOMING_DIR"
   chmod 700 "$INCOMING_DIR"
   rm -rf -- "${INCOMING_DIR:?}"/*
@@ -465,7 +480,7 @@ deploy() {
     error "Another release operation is running (deploy or rollback holds $LOCK_FILE); this deploy did not start"
     return 1
   elif ((lock_status != 0)); then
-    return 1
+    return 1 # the reason was printed (cannot open the lock file, flock missing)
   fi
   local migrate_found=0
   migrate_container_exists || migrate_found=$?
@@ -507,8 +522,15 @@ deploy() {
   migrate_statuses=("${PIPESTATUS[@]}")
   set -e
   migrate_status="${migrate_statuses[0]}"
-  if ((migrate_statuses[1] == 0)); then
-    rm -f -- "$MIGRATING_FILE" # the run ended and its report was kept
+  # The run ended and its report was kept: remove the note, unless the migrate client died (a
+  # status of 128 or more: its container may still be running or may have been cut off) or a
+  # migrate container is still there. A leftover note is cleared by hand (runbook).
+  if ((migrate_statuses[1] == 0 && migrate_status < 128)); then
+    local container_found=0
+    migrate_container_exists || container_found=$?
+    if ((container_found == 1)); then
+      rm -f -- "$MIGRATING_FILE"
+    fi
   fi
   if ((migrate_statuses[1] != 0)); then
     # A contract report may have been lost: assume the worst, and make sure nothing rolls back.
@@ -557,10 +579,15 @@ rollback() {
   local sha="$1" failed="$2"
   # A deploy may still be running (a timeout or a dropped SSH session does not stop it): wait for
   # it, then read the record it left.
-  acquire_release_lock "$LOCK_WAIT_SECONDS" || {
-    error "A deploy is still running after ${LOCK_WAIT_SECONDS}s (or the lock cannot be taken); automatic rollback refused: check the server, then fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md (AR-28, DV-33)"
+  local lock_status=0
+  acquire_release_lock "$LOCK_WAIT_SECONDS" || lock_status=$?
+  if ((lock_status == 1)); then
+    error "A deploy is still running after ${LOCK_WAIT_SECONDS}s; automatic rollback refused: check the server, then fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md (AR-28, DV-33)"
     return 3
-  }
+  elif ((lock_status != 0)); then
+    error "Automatic rollback refused: the release lock could not be taken (see above); fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md (AR-28, DV-33)"
+    return 3
+  fi
   local migrate_found=0
   migrate_container_exists || migrate_found=$?
   if ((migrate_found != 1)); then
@@ -589,6 +616,10 @@ rollback() {
 
 main() {
   local command="${1:-}" sha="${2:-}" previous="${3:-}" # for prune and rollback: the second SHA
+  # A stdout or stderr that is closed (not just a broken pipe) would hand its descriptor number to
+  # the first file this script opens, so its output would land in the record. Make it /dev/null.
+  { : >&1; } 2>/dev/null || exec >/dev/null
+  { : >&2; } 2>/dev/null || exec 2>/dev/null
   cd "$APP_DIR"
   case "$command" in
     prepare)

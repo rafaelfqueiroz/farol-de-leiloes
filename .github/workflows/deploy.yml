@@ -13,7 +13,9 @@
 # previous SHA and its files without migrations (DV-33, AR-28), after which the job still fails.
 # The first deploy is a `workflow_dispatch` run on `main`.
 #
-# The workflow-level concurrency group queues runs, so two deploys never overlap.
+# The workflow-level concurrency group queues runs, so two deploys never overlap. It cannot see an
+# orphaned release.sh on the server (a step timeout or a dropped SSH session leaves it running): the
+# server-side lock of release.sh covers that (DV-29).
 #
 # No npm or build cache in a publishing workflow, so a poisoned cache cannot reach an image.
 name: Deploy
@@ -390,7 +392,7 @@ jobs:
           rc=0
           ssh -F "$SSH_CONFIG" farol bash -s -- rollback "$PREVIOUS_SHA" "$RELEASE_SHA" <deploy/release.sh || rc=$?
           if [ "$rc" -eq 3 ]; then
-            echo "::error::Release $RELEASE_SHA failed while a contract release is pending (its migration ran on the production data) or its deploy is still running; automatic rollback refused (AR-28, DV-33). The site may be down or degraded: fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md"
+            echo "::error::Release $RELEASE_SHA failed and automatic rollback refused: see the reason above; fix forward or restore the dump, see docs/runbooks/deploy-and-rollback.md (AR-28, DV-33). The site may be down or degraded"
             exit 1
           fi
           if [ "$rc" -ne 0 ]; then
