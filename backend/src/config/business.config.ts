@@ -10,6 +10,10 @@ export interface BusinessConfig {
     /** Saved filters one user may keep (SPEC-007; the per-plan value is open in Q-15). */
     maxPerUser: number;
   };
+  reminders: {
+    /** SPEC-007: scheduled reminders one account may hold; the next create is refused. */
+    maxPerUser: number;
+  };
   subscriptions: {
     /** SPEC-012 BR-012-28: days a lapsed office keeps working before it turns read-only. */
     graceDays: number;
@@ -99,6 +103,7 @@ function minutesOfDay(hhmm: string): number {
 export function businessConfigFrom(env: Env): BusinessConfig {
   return {
     savedFilters: { maxPerUser: env.SAVED_FILTERS_MAX_PER_USER },
+    reminders: { maxPerUser: env.REMINDERS_MAX_PER_USER },
     subscriptions: {
       graceDays: env.SUBSCRIPTION_GRACE_DAYS,
       refundWindowDays: env.REFUND_WINDOW_DAYS,
