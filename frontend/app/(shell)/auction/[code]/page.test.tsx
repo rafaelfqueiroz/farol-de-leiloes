@@ -4,6 +4,7 @@ import { createTranslator } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuctionRecord } from '@/lib/auction';
 import messages from '@/messages/pt-BR.json';
+import { LAST_UPDATE_TIMEOUT_MS } from '@/lib/last-update-server';
 import { auctionRecord } from '@/test/auction-record';
 import AuctionDetailPage, { generateMetadata } from './page';
 
@@ -40,13 +41,37 @@ function anAuction(overrides: Partial<AuctionRecord> = {}): AuctionRecord {
   });
 }
 
-function backendAnswers(status: number, body: unknown) {
-  fetchMock.mockResolvedValue(new Response(JSON.stringify(body), { status }));
+const LAST_UPDATE = '2026-12-01T10:42:00.000Z';
+
+// The page reads two things from the API: the property and the last daily update (BR-005-17). Each
+// request is answered by its own path, so a test sets one and leaves the other at its default.
+const answers = {
+  auction: () => Promise.resolve(new Response('{}', { status: 200 })),
+  lastUpdate: () => Promise.resolve(new Response('{}', { status: 200 })),
+};
+
+function reply(status: number, body: unknown) {
+  return () => Promise.resolve(new Response(JSON.stringify(body), { status }));
 }
+
+function backendAnswers(status: number, body: unknown) {
+  answers.auction = reply(status, body);
+}
+
+function lastUpdateAnswers(answer: () => Promise<Response>) {
+  answers.lastUpdate = answer;
+}
+
+const lastUpdateCall = () =>
+  fetchMock.mock.calls.find(([url]) => String(url).endsWith('/auctions/last-update'));
 
 beforeEach(() => {
   vi.stubEnv('BACKEND_API_URL', 'http://backend:3000');
   vi.stubGlobal('fetch', fetchMock);
+  answers.lastUpdate = reply(200, { finishedAt: LAST_UPDATE });
+  fetchMock.mockImplementation((url: string | URL) =>
+    String(url).endsWith('/auctions/last-update') ? answers.lastUpdate() : answers.auction(),
+  );
   env.notFound.mockReset();
   env.notFound.mockImplementation(() => {
     throw new Error('NEXT_NOT_FOUND');
@@ -114,6 +139,87 @@ describe('data', () => {
     backendAnswers(500, { code: 'INTERNAL', context: {} });
     await expect(AuctionDetailPage(params(CODE))).rejects.toThrow();
     expect(env.notFound).not.toHaveBeenCalled();
+  });
+});
+
+// BR-005-17, AC-16: the property page states the last successful daily update, read from the same
+// endpoint as the search page, and never lets a failed or slow read break the page.
+describe('last daily update', () => {
+  const detailOf = (page: ReactNode) =>
+    elementsOf(page).find((element) => 'auction' in element.props);
+
+  it('hands the page the instant of the last successful daily update', async () => {
+    backendAnswers(200, anAuction());
+
+    const detail = detailOf(await AuctionDetailPage(params(CODE)));
+
+    expect(detail?.props.lastUpdate).toBe(LAST_UPDATE);
+    expect(String(lastUpdateCall()?.[0])).toBe('http://backend:3000/api/auctions/last-update');
+  });
+
+  it("reads it with the search page's revalidate, a timeout, and the property still no-store (BR-005-23)", async () => {
+    backendAnswers(200, anAuction());
+
+    await AuctionDetailPage(params(CODE));
+
+    expect(lastUpdateCall()?.[1]).toMatchObject({ next: { revalidate: 300 } });
+    expect(lastUpdateCall()?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ cache: 'no-store' });
+  });
+
+  it.each([
+    ['a refusal', reply(500, { code: 'INTERNAL_ERROR', context: {} })],
+    ['before the first update', reply(200, { finishedAt: null })],
+    ['an answer that is not an instant', reply(200, { finishedAt: 5 })],
+  ])('renders the page with no update for %s', async (_name, answer) => {
+    backendAnswers(200, anAuction({ updatedAt: '2026-11-15T10:00:00.000Z' }));
+    lastUpdateAnswers(answer);
+
+    const detail = detailOf(await AuctionDetailPage(params(CODE)));
+
+    // null, never the property's own `updatedAt` standing in for the daily update
+    expect(detail?.props.lastUpdate).toBeNull();
+    expect(reportMock).not.toHaveBeenCalled();
+  });
+
+  it('renders the page with no update when the read times out, without a report (BR-005-17)', async () => {
+    backendAnswers(200, anAuction());
+    lastUpdateAnswers(() =>
+      Promise.reject(new DOMException('The operation timed out.', 'TimeoutError')),
+    );
+
+    const detail = detailOf(await AuctionDetailPage(params(CODE)));
+
+    expect(detail?.props.lastUpdate).toBeNull();
+    expect(reportMock).not.toHaveBeenCalled();
+  });
+
+  it('bounds the read with the shared LAST_UPDATE_TIMEOUT_MS (BR-005-17)', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      backendAnswers(200, anAuction());
+
+      await AuctionDetailPage(params(CODE));
+
+      expect(timeout).toHaveBeenCalledWith(LAST_UPDATE_TIMEOUT_MS);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  it('renders the page with no update when the API cannot be reached', async () => {
+    backendAnswers(200, anAuction());
+    lastUpdateAnswers(() => Promise.reject(new TypeError('fetch failed')));
+
+    const detail = detailOf(await AuctionDetailPage(params(CODE)));
+
+    expect(detail?.props.lastUpdate).toBeNull();
+  });
+
+  it('is still a 404 for an unknown property when the last update is known', async () => {
+    backendAnswers(404, { code: 'AUCTION_NOT_FOUND', context: {} });
+
+    await expect(AuctionDetailPage(params('1444400000099'))).rejects.toThrow('NEXT_NOT_FOUND');
   });
 });
 

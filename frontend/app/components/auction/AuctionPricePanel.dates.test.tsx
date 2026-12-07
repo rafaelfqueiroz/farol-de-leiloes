@@ -15,7 +15,8 @@ describe('AuctionPricePanel dates', () => {
           // 02:30 UTC on the 10th is 23:30 on the 9th in Brasília: a Tokyo or Los Angeles clock differs
           currentRound: { label: '1º Leilão', date: '2026-12-10T02:30:00.000Z' },
         })}
-        updatedAt="2026-12-01T10:42:00.000Z"
+        lastCollectedAt="2026-12-01T10:42:00.000Z"
+        lastUpdate="2026-12-01T10:42:00.000Z"
       />,
     );
 

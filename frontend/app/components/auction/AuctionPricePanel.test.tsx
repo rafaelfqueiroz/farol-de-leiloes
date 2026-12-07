@@ -5,9 +5,14 @@ import { auctionRecord } from '@/test/auction-record';
 import { axe, renderWithProviders } from '@/test/render';
 import AuctionPricePanel from './AuctionPricePanel';
 
-const UPDATED_AT = '2026-12-01T10:42:00.000Z'; // 07:42 in Brasília
+const LAST_UPDATE = '2026-12-01T10:42:00.000Z'; // 07:42 in Brasília
+const LAST_SEEN = '2026-11-03T10:42:00.000Z'; // 07:42 in Brasília
 
-function renderPanel(overrides: Partial<AuctionRecord> = {}, scheme: 'light' | 'dark' = 'light') {
+function renderPanel(
+  overrides: Partial<AuctionRecord> = {},
+  scheme: 'light' | 'dark' = 'light',
+  lastUpdate: string | null = LAST_UPDATE,
+) {
   return renderWithProviders(
     <AuctionPricePanel
       auction={auctionRecord({
@@ -15,7 +20,8 @@ function renderPanel(overrides: Partial<AuctionRecord> = {}, scheme: 'light' | '
         detailsUrl: 'https://venda-imoveis.caixa.gov.br/imovel?hdnimovel=1444400000001',
         ...overrides,
       })}
-      updatedAt={UPDATED_AT}
+      lastCollectedAt={LAST_SEEN}
+      lastUpdate={lastUpdate}
     />,
     { scheme },
   );
@@ -261,7 +267,7 @@ describe('AuctionPricePanel', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
-  it('stamps the update in Brasília time', () => {
+  it('stamps the last successful daily update in Brasília time (BR-005-17, AC-16)', () => {
     renderPanel();
 
     expect(screen.getByText(/Dados atualizados em/)).toHaveTextContent(
@@ -269,8 +275,26 @@ describe('AuctionPricePanel', () => {
     );
   });
 
-  it('words the stamp for a property off sale as the last data collected', () => {
+  it("never stamps the property's own date as the daily update when the last update is unknown (BR-005-17)", () => {
+    renderPanel({ updatedAt: '2026-11-15T10:00:00.000Z' }, 'light', null);
+
+    expect(screen.queryByText(/Dados atualizados em/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/15\/11\/2026/)).not.toBeInTheDocument();
+  });
+
+  it('states the off-sale date and the daily update as two lines (BR-005-23, BR-005-17)', () => {
     renderPanel({ active: false });
+
+    expect(screen.getByText(/Últimos dados coletados em/)).toHaveTextContent(
+      'Últimos dados coletados em 03/11/2026 07:42 (horário de Brasília)',
+    );
+    expect(screen.getByText(/Dados atualizados em/)).toHaveTextContent(
+      'Dados atualizados em 01/12/2026 07:42 (horário de Brasília)',
+    );
+  });
+
+  it('keeps only the off-sale line for a property off sale when the last update is unknown', () => {
+    renderPanel({ active: false }, 'light', null);
 
     expect(screen.getByText(/Últimos dados coletados em/)).toBeVisible();
     expect(screen.queryByText(/Dados atualizados em/)).not.toBeInTheDocument();

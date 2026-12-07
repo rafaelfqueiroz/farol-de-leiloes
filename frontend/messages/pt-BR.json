@@ -653,6 +653,12 @@
     },
     "summary": "Imóvel nº {code} · {modality}",
     "summaryNoModality": "Imóvel nº {code}",
+    "address": {
+      "line": "Endereço: {value}",
+      "zipcode": "CEP {zipcode}",
+      "noStreet": "Logradouro não informado",
+      "zipcodeUnavailable": "CEP ainda não disponível"
+    },
     "offSale": {
       "title": "Este imóvel não está mais à venda",
       "text": "A Caixa retirou o imóvel da venda ou os leilões terminaram. Os dados abaixo são os últimos que coletamos, em <date></date>."
