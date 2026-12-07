@@ -34,6 +34,41 @@ describe('fetchLastUpdatedAt', () => {
     expect(env.backendFetch.mock.calls[0]?.[1].signal).toBeInstanceOf(AbortSignal);
   });
 
+  // SC-04: the read shares Next's data-cache lock with the other page, and that wait comes before the
+  // AbortSignal applies, so the bound has to be a timer around the whole read.
+  it('is null once the timeout passes, even when the read ignores the abort signal', async () => {
+    vi.useFakeTimers();
+    try {
+      env.backendFetch.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            setTimeout(() => resolve(answer({ finishedAt: '2026-12-01T10:42:00.000Z' })), 10_000);
+          }),
+      );
+      const read = fetchLastUpdatedAt('a page', { timeoutMs: 2_000 });
+
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      await expect(read).resolves.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves no timer running when the read wins', async () => {
+    vi.useFakeTimers();
+    try {
+      env.backendFetch.mockResolvedValue(answer({ finishedAt: '2026-12-01T10:42:00.000Z' }));
+
+      await expect(fetchLastUpdatedAt('a page', { timeoutMs: 2_000 })).resolves.toBe(
+        '2026-12-01T10:42:00.000Z',
+      );
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     ['before the first update', answer({ finishedAt: null })],
     ['an answer that is not an instant', answer({ finishedAt: 5 })],

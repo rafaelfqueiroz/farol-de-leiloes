@@ -6,7 +6,7 @@ import AuctionDetail from '@/app/components/auction/AuctionDetail';
 import { isAuctionCode, type AuctionRecord } from '@/lib/auction';
 import { cardHeading, forSale, safeHttpUrl } from '@/lib/auction-view';
 import { backendFetch } from '@/lib/backend';
-import { fetchLastUpdatedAt } from '@/lib/last-update-server';
+import { fetchLastUpdatedAt, LAST_UPDATE_TIMEOUT_MS } from '@/lib/last-update-server';
 import { publicEnv } from '@/lib/env';
 import { formatMoney } from '@/lib/money';
 
@@ -21,10 +21,6 @@ export const dynamic = 'force-dynamic';
 // fail fast to error.tsx rather than hold the render. Precedent: MAINTENANCE_TIMEOUT_MS in
 // lib/maintenance-server.ts.
 export const AUCTION_FETCH_TIMEOUT_MS = 5_000;
-
-// BR-005-17: the last daily update is a secondary line of the price card, so it never holds the page
-// back: a shorter bound than the property's, and a miss only leaves the line out.
-export const LAST_UPDATE_TIMEOUT_MS = 2_000;
 
 class AuctionUnavailableError extends Error {}
 
