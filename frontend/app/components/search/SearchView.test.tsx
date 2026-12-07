@@ -624,6 +624,12 @@ describe('SearchView: empty and error', () => {
   });
 });
 
+/** A bare click inside act(): no pointer events, no polling (TS-31, #278). */
+const click = (element: Element) =>
+  act(async () => {
+    fireEvent.click(element);
+  });
+
 describe('SearchView: visitor and account', () => {
   it('hands the heart to the favourites for the card', async () => {
     const user = userEvent.setup();
@@ -761,24 +767,33 @@ describe('SearchView: visitor and account', () => {
     await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP&sort=price_asc'));
   });
 
+  // TS-31, #278: bare clicks inside act(), elements looked up once, no cards in the reply, timeout not
+  // raised. The picker button and the FGTS checkbox must stay mounted across the clicks; a remount
+  // would make this test fail.
   it('shows the placeholder once the filters are changed by hand, so choosing the filter again applies it', async () => {
-    const user = userEvent.setup();
     env.auth = { isAuthenticated: true };
     env.saved.isAuthenticated = true;
     env.saved.savedFilters = [saved({ state: 'SP' }, 'Casas em SP')];
+    searchReply = () => ({ status: 200, body: { items: [], total: 0, page: 1, pageSize: 20 } });
     await open();
+    const button = picker();
+    const fgts = within(panel()).getByRole('checkbox', { name: 'FGTS' });
+    const applyCasasEmSp = async () => {
+      await click(button);
+      await click(screen.getByRole('menuitemradio', { name: /Casas em SP/ }));
+    };
 
-    await choose(user, 'Casas em SP');
-    await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP'));
-    await waitFor(() => expect(picker()).toHaveTextContent('Casas em SP'));
+    await applyCasasEmSp();
+    expect(env.pushed.at(-1)).toBe('/search?state=SP');
+    expect(button).toHaveTextContent('Casas em SP');
 
-    await user.click(within(panel()).getByRole('checkbox', { name: 'FGTS' }));
-    await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP&paymentMethods=FGTS'));
-    expect(picker()).toHaveTextContent('Escolha um filtro salvo');
+    await click(fgts);
+    expect(env.pushed.at(-1)).toBe('/search?state=SP&paymentMethods=FGTS');
+    expect(button).toHaveTextContent('Escolha um filtro salvo');
 
-    await choose(user, 'Casas em SP');
-    await waitFor(() => expect(env.pushed.at(-1)).toBe('/search?state=SP'));
-    await waitFor(() => expect(picker()).toHaveTextContent('Casas em SP'));
+    await applyCasasEmSp();
+    expect(env.pushed.at(-1)).toBe('/search?state=SP');
+    expect(button).toHaveTextContent('Casas em SP');
   });
 
   it('only applies saved filters: no delete here, and a link to manage them (SPEC-007 P3-B)', async () => {
@@ -887,10 +902,6 @@ describe('SearchView: the phone dialog works on a draft', () => {
   const settle = () => act(() => vi.advanceTimersByTimeAsync(COUNT_DELAY_MS));
   // a pending reply lands (the fake clock's async tick runs every pending promise first)
   const flush = () => act(() => vi.advanceTimersByTimeAsync(0));
-  const click = (element: Element) =>
-    act(async () => {
-      fireEvent.click(element);
-    });
 
   /** The page on the real clock; the dialog, and the count it asks for, on a fake one. */
   async function openDialog(url?: string) {
