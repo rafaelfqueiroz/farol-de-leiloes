@@ -42,7 +42,7 @@ describe('/search', () => {
     );
   });
 
-  it('bounds the read with the shared timeout (SC-04)', async () => {
+  it('bounds the read with the shared timeout (BR-005-17)', async () => {
     env.backendFetch.mockResolvedValue(answer({ finishedAt: null }));
 
     render(await Page());

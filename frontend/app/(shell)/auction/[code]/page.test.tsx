@@ -4,6 +4,7 @@ import { createTranslator } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuctionRecord } from '@/lib/auction';
 import messages from '@/messages/pt-BR.json';
+import { LAST_UPDATE_TIMEOUT_MS } from '@/lib/last-update-server';
 import { auctionRecord } from '@/test/auction-record';
 import AuctionDetailPage, { generateMetadata } from './page';
 
@@ -181,7 +182,7 @@ describe('last daily update', () => {
     expect(reportMock).not.toHaveBeenCalled();
   });
 
-  it('renders the page with no update when the read times out, and reports it', async () => {
+  it('renders the page with no update when the read times out, without a report (BR-005-17)', async () => {
     backendAnswers(200, anAuction());
     lastUpdateAnswers(() =>
       Promise.reject(new DOMException('The operation timed out.', 'TimeoutError')),
@@ -190,9 +191,20 @@ describe('last daily update', () => {
     const detail = detailOf(await AuctionDetailPage(params(CODE)));
 
     expect(detail?.props.lastUpdate).toBeNull();
-    expect(reportMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'TimeoutError' }), {
-      where: 'property page last-update',
-    });
+    expect(reportMock).not.toHaveBeenCalled();
+  });
+
+  it('bounds the read with the shared LAST_UPDATE_TIMEOUT_MS (BR-005-17)', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      backendAnswers(200, anAuction());
+
+      await AuctionDetailPage(params(CODE));
+
+      expect(timeout).toHaveBeenCalledWith(LAST_UPDATE_TIMEOUT_MS);
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   it('renders the page with no update when the API cannot be reached', async () => {

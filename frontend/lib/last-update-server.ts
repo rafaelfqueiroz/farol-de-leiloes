@@ -10,7 +10,7 @@ import { reportClientError } from '@/lib/report-client-error';
 export const LAST_UPDATE_REVALIDATE_S = 300;
 
 /**
- * Bound of the read on both pages (BR-005-17, SC-04): the two pages share one data-cache entry, so
+ * Bound of the read on both pages (BR-005-17): the two pages share one data-cache entry, so
  * neither read may be left unbounded.
  */
 export const LAST_UPDATE_TIMEOUT_MS = 2_000;
@@ -46,6 +46,10 @@ export async function fetchLastUpdatedAt(
     });
     return await Promise.race([read(), timeout]);
   } catch (error: unknown) {
+    // A timeout is silent on both paths, the timer's and the signal's own rejection (BR-005-17).
+    if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+      return null;
+    }
     reportClientError(error, { where });
     return null;
   } finally {

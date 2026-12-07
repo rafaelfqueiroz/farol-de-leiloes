@@ -34,7 +34,7 @@ describe('fetchLastUpdatedAt', () => {
     expect(env.backendFetch.mock.calls[0]?.[1].signal).toBeInstanceOf(AbortSignal);
   });
 
-  // SC-04: the read shares Next's data-cache lock with the other page, and that wait comes before the
+  // BR-005-17: the read shares Next's data-cache lock with the other page, and that wait comes before the
   // AbortSignal applies, so the bound has to be a timer around the whole read.
   it('is null once the timeout passes, even when the read ignores the abort signal', async () => {
     vi.useFakeTimers();
@@ -54,6 +54,18 @@ describe('fetchLastUpdatedAt', () => {
       vi.useRealTimers();
     }
   });
+
+  // A timeout is silent whichever of the two bounds fires first: the timer (null) or the signal's
+  // own rejection (TimeoutError, or AbortError when something else aborts it).
+  it.each(['TimeoutError', 'AbortError'])(
+    'is null, without a report, when the read rejects with a %s',
+    async (name) => {
+      env.backendFetch.mockRejectedValue(new DOMException('', name));
+
+      await expect(fetchLastUpdatedAt('a page', { timeoutMs: 2_000 })).resolves.toBeNull();
+      expect(env.report).not.toHaveBeenCalled();
+    },
+  );
 
   it('leaves no timer running when the read wins', async () => {
     vi.useFakeTimers();
@@ -85,6 +97,14 @@ describe('fetchLastUpdatedAt', () => {
     env.backendFetch.mockRejectedValue(error);
 
     await expect(fetchLastUpdatedAt('a page')).resolves.toBeNull();
+    expect(env.report).toHaveBeenCalledWith(error, { where: 'a page' });
+  });
+
+  it('still reports a failure that is not a timeout, when bounded', async () => {
+    const error = new TypeError('fetch failed');
+    env.backendFetch.mockRejectedValue(error);
+
+    await expect(fetchLastUpdatedAt('a page', { timeoutMs: 2_000 })).resolves.toBeNull();
     expect(env.report).toHaveBeenCalledWith(error, { where: 'a page' });
   });
 });

@@ -65,8 +65,10 @@ test.describe('an active property with every detail known', () => {
     await expect(panel).toContainText('O Farol dos Leilões não faz lances nem pagamentos');
     // BR-005-17, AC-16: the last successful daily update, not the property's own date. The seeded
     // Import Runs (backend/scripts/reference-workload/import-runs.ts): the latest to complete its
-    // update ended on 18/11/2026 at 08:47 Brasília, the 23rd's still being under way: the same
-    // moment the search page shows (search-journey.spec.ts).
+    // update ended on 18/11/2026 at 08:47 Brasília. Two runs are later and do not count: the one
+    // on the 23rd, still under way, and the failed one on the 19th (a later date than the 18th's
+    // successful run), so only a criterion that asks for a completed update gives the 18th. The
+    // same moment the search page shows (search-journey.spec.ts).
     await expect(panel).toContainText(
       'Dados atualizados em 18/11/2026 08:47 (horário de Brasília)',
     );
