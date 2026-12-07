@@ -219,7 +219,6 @@ describe('ReminderButton dates (AR-23, DS-26)', () => {
   );
 });
 
-// SPEC-005 BR-005-02, BR-005-03, BR-005-26: the property page's "Criar lembrete".
 describe('ReminderButton when the account holds the most reminders it may (AR-39)', () => {
   it('shows the limit message from the catalogue, with the limit, and keeps the dialog open', async () => {
     env.createReminder.mockRejectedValue(
@@ -242,6 +241,7 @@ describe('ReminderButton when the account holds the most reminders it may (AR-39
   });
 });
 
+// SPEC-005 BR-005-02, BR-005-03, BR-005-26: the property page's "Criar lembrete".
 describe('ReminderButton on the property page', { timeout: 30_000 }, () => {
   it('is a labelled text button when asked to be, not only the bell', () => {
     render(<ReminderButton variant="button" auctionCode="123" auctionTitle="Imóvel de teste" />);

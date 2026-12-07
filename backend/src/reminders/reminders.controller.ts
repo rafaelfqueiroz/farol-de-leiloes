@@ -19,6 +19,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
 import { RemindersAccountThrottlerGuard } from './reminders-throttler.module.js';
@@ -81,6 +82,7 @@ export class RemindersController {
 
   @Post()
   @UseGuards(RemindersAccountThrottlerGuard) // SC-04: per account
+  @ApiTooManyRequestsResponse({ description: 'TOO_MANY_REQUESTS', type: ErrorResponseDto })
   @ApiOperation({
     summary: 'Schedule a reminder for a date of an active property',
     description:
@@ -106,6 +108,7 @@ export class RemindersController {
 
   @Patch(':id')
   @UseGuards(RemindersAccountThrottlerGuard) // SC-04: per account
+  @ApiTooManyRequestsResponse({ description: 'TOO_MANY_REQUESTS', type: ErrorResponseDto })
   @ApiOperation({
     summary: 'Change the lead time of a scheduled reminder',
     description:
