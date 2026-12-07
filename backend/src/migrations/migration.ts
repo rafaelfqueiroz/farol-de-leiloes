@@ -16,6 +16,13 @@ export interface Migration {
   /** One line for the run log: what the migration changes. */
   readonly description: string;
   /**
+   * `true` on a contract step (AR-28): one that removes or reshapes what the previous release
+   * still reads or writes, so that release's code cannot run on the data afterwards. The deploy
+   * job reads it (see `run.ts`): a release that applied a contract migration is never rolled back
+   * automatically (DV-33, #280). Absent on every expand or index migration.
+   */
+  readonly contract?: true;
+  /**
    * Applies the change through the driver, never through the application's Mongoose models: a
    * migration must keep doing what it did when it was written, whatever the schemas become.
    *

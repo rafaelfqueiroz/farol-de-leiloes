@@ -464,8 +464,13 @@ describe('BR-009-06, BR-009-07: a stored request', () => {
     async (scheme) => {
       sendRequest(scheme);
 
-      const card = await screen.findByRole('region', { name: 'Solicitação enviada' });
-      expect(within(card).getByRole('heading', { name: 'Solicitação enviada' })).toHaveFocus();
+      // by text, not by role: a role query with a name computes styles for the whole page (#167)
+      const heading = await screen.findByText('Solicitação enviada', { selector: 'h2' });
+      // #246: RequestSent focuses its title in an effect, which a loaded runner gets to only after
+      // the title is on screen, so the focus is waited for and not read once
+      await waitFor(() => expect(heading).toHaveFocus());
+      const card = heading.closest('section') as HTMLElement;
+      expect(card).toHaveAccessibleName('Solicitação enviada');
       expect(within(card).getByText('FL-2026-000123')).toBeVisible();
       expect(
         within(card).getByText(
