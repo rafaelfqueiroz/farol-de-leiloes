@@ -6,6 +6,7 @@ import AuctionDetail from '@/app/components/auction/AuctionDetail';
 import { isAuctionCode, type AuctionRecord } from '@/lib/auction';
 import { cardHeading, forSale, safeHttpUrl } from '@/lib/auction-view';
 import { backendFetch } from '@/lib/backend';
+import { fetchLastUpdatedAt, LAST_UPDATE_TIMEOUT_MS } from '@/lib/last-update-server';
 import { publicEnv } from '@/lib/env';
 import { formatMoney } from '@/lib/money';
 
@@ -146,7 +147,14 @@ function generateJsonLd(auction: AuctionRecord) {
 
 export default async function AuctionDetailPage({ params }: PageProps) {
   const { code } = await params;
-  const auction = await loadAuction(code);
+  // in parallel: neither waits for the other; the last update never throws, and a code that is not
+  // a Caixa number (a 404 with no request, SC-10) asks the API for nothing
+  const [auction, lastUpdate] = await Promise.all([
+    loadAuction(code),
+    isAuctionCode(code)
+      ? fetchLastUpdatedAt('property page last-update', { timeoutMs: LAST_UPDATE_TIMEOUT_MS })
+      : null,
+  ]);
   if (!auction) notFound();
 
   return (
@@ -158,7 +166,7 @@ export default async function AuctionDetailPage({ params }: PageProps) {
           __html: JSON.stringify(generateJsonLd(auction)).replace(/</g, '\\u003c'),
         }}
       />
-      <AuctionDetail auction={auction} />
+      <AuctionDetail auction={auction} lastUpdate={lastUpdate} />
     </>
   );
 }
