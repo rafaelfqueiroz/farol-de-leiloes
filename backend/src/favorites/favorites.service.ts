@@ -12,7 +12,7 @@ import {
   paginated,
 } from '../common/pagination/paginated.js';
 
-/** A favorite as the opt-in listing shows it (BR-007-03): the property may no longer exist. */
+/** A favorite as the list shows it (BR-007-03): the property may no longer exist. */
 export interface FavoriteListing {
   code: string;
   /** The property is active now (BR-004-16); false when it is gone. */
@@ -31,27 +31,6 @@ export class FavoritesService {
     private readonly clock: Clock, // AR-24
   ) {}
 
-  /**
-   * AR-35: one page of the account's favorited auctions that are still active, most recently
-   * favorited first (`_id` breaks createdAt ties). Favorites point at auctions by code, so a
-   * re-imported auction (new `_id`) is still found. The active check needs each auction's phases,
-   * so the account's codes are filtered first (light projection) and only the page is loaded whole.
-   */
-  async findPage(ctx: AccessContext, page: PageRequest): Promise<Paginated<Auction>> {
-    const now = this.clock.now(); // AR-24: one instant for the active set and the page's properties
-    const codes = await this.findCodes(ctx);
-    const active = await this.auctionsService.findActiveCodes(codes, now);
-    const { items: pageCodes, total } = pageOfList(
-      codes.filter((code) => active.has(code)),
-      page,
-    );
-    const auctions = new Map(
-      (await this.auctionsService.findByCodes(pageCodes, now)).map((a) => [a.code, a]),
-    );
-    const items = pageCodes.flatMap((code) => auctions.get(code) ?? []);
-    return paginated(items, total, page);
-  }
-
   /** BR-002-02: every code the account favorited, active or not, most recent first; never another's. */
   findCodes(ctx: AccessContext): Promise<string[]> {
     return this.favorites.findCodes(ctx);
@@ -64,19 +43,17 @@ export class FavoritesService {
   }
 
   /**
-   * BR-007-03, BR-007-05 (DL-007-09), AR-28 (expand): one page of EVERY favorite of the account,
-   * whatever its availability. The order covers the whole list, then the page is cut: first the
-   * favorites whose property is active now (the one predicate, with the injected clock, as
-   * `Auction.active`; asked of the database through `findActiveCodes`), then the others
-   * (withdrawn, inactive or deleted from the base, #120), each group most recently favorited first
-   * (`_id` breaks createdAt ties). A page never shows an unavailable favorite before an available
-   * one; `total` is every favorite. Only the page's properties are loaded whole; a deleted one
-   * keeps its row with its code, `active: false` and no property.
+   * BR-007-03, BR-007-05 (DL-007-09), AR-35: one page of EVERY favorite of the account, whatever
+   * its availability. The order covers the whole list, then the page is cut: first the favorites
+   * whose property is active now (the one predicate, with the injected clock, as `Auction.active`;
+   * asked of the database through `findActiveCodes`), then the others (withdrawn, inactive, or a
+   * code the base has no record of: older data, since a property is never deleted, BR-004-17), each
+   * group most recently favorited first (`_id` breaks createdAt ties). A page never shows an
+   * unavailable favorite before an available one; `total` is every favorite. Only the page's
+   * properties are loaded whole; a code with no property keeps its row with its code,
+   * `active: false` and no property.
    */
-  async findPageIncludingUnavailable(
-    ctx: AccessContext,
-    page: PageRequest,
-  ): Promise<Paginated<FavoriteListing>> {
+  async findPage(ctx: AccessContext, page: PageRequest): Promise<Paginated<FavoriteListing>> {
     const rows = await this.favorites.findAddedCodes(ctx);
     // AR-24: one instant for the active set and the page's properties, so an item never reads
     // `active: true` beside a property that is inactive at that same moment.

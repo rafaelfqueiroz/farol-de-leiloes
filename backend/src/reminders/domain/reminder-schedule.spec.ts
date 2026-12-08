@@ -4,9 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   isValidLeadMinutes,
   MAX_LEAD_MINUTES,
-  planFixedTime,
   planLeadChange,
-  planLegacyReminder,
   planReminder,
   sendAtOf,
 } from './reminder-schedule.js';
@@ -136,107 +134,6 @@ describe('planReminder', () => {
   });
 });
 
-describe('planLegacyReminder', () => {
-  const plan = (scheduledAt: string, overrides: Record<string, unknown> = {}) =>
-    planLegacyReminder({
-      property: property(),
-      scheduledAt: at(scheduledAt),
-      now: NOW,
-      ...overrides,
-    });
-
-  it('maps a time to the earliest round at or after it, with the lead that lands on it', () => {
-    // 01/03 13:00Z is 1 day before the 1º Leilão (02/03).
-    expect(plan('2027-03-01T13:00:00.000Z')).toEqual({
-      ok: true,
-      roundLabel: '1º Leilão',
-      dateAt: FIRST,
-      leadMinutes: 1440,
-      sendAt: at('2027-03-01T13:00:00.000Z'),
-    });
-    // 03/03 is after the 1st round, so it is the 2nd: 6 days before 09/03.
-    expect(plan('2027-03-03T13:00:00.000Z')).toMatchObject({
-      roundLabel: '2º Leilão',
-      leadMinutes: 6 * 1440,
-    });
-  });
-
-  it('a time exactly at a round is that round with a lead of zero', () => {
-    expect(plan('2027-03-02T13:00:00.000Z')).toMatchObject({
-      roundLabel: '1º Leilão',
-      leadMinutes: 0,
-      sendAt: FIRST,
-    });
-  });
-
-  it('rounds the lead down to whole minutes: the send time is at most a minute after the time asked', () => {
-    // 30 seconds past 12:59 -> 29.5 minutes before 13:00 -> lead 29, send 12:31:00... computed:
-    // date 13:00:00 - scheduledAt 12:30:30 = 29.5 min -> 29 min -> sendAt 12:31:00
-    expect(plan('2027-03-02T12:30:30.000Z')).toMatchObject({
-      leadMinutes: 29,
-      sendAt: at('2027-03-02T12:31:00.000Z'),
-    });
-  });
-
-  it('works whatever the order the rounds are stored in', () => {
-    const reversed = property({
-      rounds: [
-        { label: '2º Leilão', date: SECOND },
-        { label: '1º Leilão', date: FIRST },
-      ],
-    });
-    expect(plan('2027-03-01T13:00:00.000Z', { property: reversed })).toMatchObject({
-      roundLabel: '1º Leilão',
-    });
-  });
-
-  it('ignores an open-ended round (no date to count back from)', () => {
-    const mixed = property({
-      rounds: [
-        { label: 'Venda Direta', date: null },
-        { label: '1º Leilão', date: FIRST },
-      ],
-    });
-    expect(plan('2027-03-01T13:00:00.000Z', { property: mixed })).toMatchObject({
-      roundLabel: '1º Leilão',
-    });
-  });
-
-  it('keeps the old refusals', () => {
-    expect(plan('2027-02-20T12:00:00.000Z')).toEqual({ ok: false, code: 'REMINDER_DATE_IN_PAST' });
-    expect(plan('2027-03-09T13:00:01.000Z')).toEqual({
-      ok: false,
-      code: 'REMINDER_AFTER_AUCTION_START',
-    });
-    expect(plan('2027-03-01T13:00:00.000Z', { property: property({ rounds: [] }) })).toEqual({
-      ok: false,
-      code: 'AUCTION_START_DATE_MISSING',
-    });
-    expect(
-      plan('2027-03-01T13:00:00.000Z', {
-        property: property({ rounds: [{ label: 'Venda Direta', date: null }] }),
-      }),
-    ).toEqual({ ok: false, code: 'AUCTION_START_DATE_MISSING' });
-  });
-
-  it('an inactive property takes none, as on the new shape', () => {
-    expect(plan('2027-03-01T13:00:00.000Z', { property: property({ available: false }) })).toEqual({
-      ok: false,
-      code: 'AUCTION_NOT_ACTIVE',
-    });
-  });
-
-  it('refuses a lead longer than a year and a day', () => {
-    const far = property({
-      rounds: [{ label: '1º Leilão', date: at('2029-03-01T13:00:00.000Z') }],
-    });
-    expect(plan('2027-03-01T13:00:00.000Z', { property: far })).toEqual({
-      ok: false,
-      code: 'VALIDATION_FAILED',
-    });
-  });
-});
-
 describe('planLeadChange', () => {
   it('BR-007-20: recomputes the send time from the stored date', () => {
     expect(planLeadChange({ dateAt: SECOND, leadMinutes: 60, now: NOW })).toEqual({
@@ -254,39 +151,5 @@ describe('planLeadChange', () => {
       ok: false,
       code: 'VALIDATION_FAILED',
     });
-  });
-});
-
-describe('planFixedTime', () => {
-  it('a fixed-time legacy reminder takes the time when it is ahead, and refuses one that is not', () => {
-    expect(planFixedTime({ property: property(), scheduledAt: SECOND, now: NOW })).toEqual({
-      ok: true,
-      sendAt: SECOND,
-    });
-    expect(planFixedTime({ property: property(), scheduledAt: NOW, now: NOW })).toEqual({
-      ok: false,
-      code: 'REMINDER_DATE_IN_PAST',
-    });
-  });
-
-  it('BR-007-13: refuses a property that is not active', () => {
-    expect(
-      planFixedTime({ property: property({ available: false }), scheduledAt: SECOND, now: NOW }),
-    ).toEqual({ ok: false, code: 'AUCTION_NOT_ACTIVE' });
-  });
-
-  it('BR-007-15: refuses a time more than the longest lead time (366 days) from now', () => {
-    const limit = new Date(NOW.getTime() + 366 * 24 * 60 * 60_000);
-    expect(planFixedTime({ property: property(), scheduledAt: limit, now: NOW })).toEqual({
-      ok: true,
-      sendAt: limit,
-    });
-    expect(
-      planFixedTime({
-        property: property(),
-        scheduledAt: new Date(limit.getTime() + 1),
-        now: NOW,
-      }),
-    ).toEqual({ ok: false, code: 'VALIDATION_FAILED' });
   });
 });

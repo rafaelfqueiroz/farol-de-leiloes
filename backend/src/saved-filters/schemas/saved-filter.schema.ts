@@ -37,20 +37,19 @@ export class SavedFilterEntity extends Document {
   name!: string;
 
   /**
-   * BR-007-09: the name trimmed and lower-cased in pt-BR; unique per user. Optional only because
-   * a filter written before migration 0016 (or by the previous release) has none; every filter the
-   * service writes has one.
+   * BR-007-09: the name trimmed and lower-cased in pt-BR; unique per user. Required since the
+   * AR-28 contract (migration 0019 verified that every filter has one).
    */
-  @Prop({ type: String })
-  nameKey?: string;
+  @Prop({ required: true, type: String })
+  nameKey!: string;
 
   /**
    * AR-15: which of the user's 1..max places this filter holds. The unique `{ userId, slot }`
    * index IS the limit (see SavedFiltersService.create); deleting the filter frees the place.
-   * Optional for the same reason as `nameKey`.
+   * Required for the same reason as `nameKey`.
    */
-  @Prop({ type: Number })
-  slot?: number;
+  @Prop({ required: true, type: Number })
+  slot!: number;
 
   @Prop({ type: Object, required: true })
   filters!: StoredFilterData;
@@ -71,13 +70,11 @@ markIsolation(SavedFilterSchema, {
     "SPEC-002 BR-002-02: the account's own saved searches, scoped by userId (SavedFiltersRepository); no office sees them (DL-002-08)",
 });
 
-// AR-28 expand: the exact-name index stays until a contract step drops it (the previous release
-// relies on it, and it is stricter nowhere: a duplicate by nameKey is always refused by the index
-// below). BR-007-09 / BR-007-11: unique per user on the trimmed, lower-cased name. AR-15: unique
-// per user on the slot. Both are PARTIAL (on the field existing), so a filter written without them
-// (the previous release, during a rollback) never collides with another such filter.
+// BR-007-09 / BR-007-11: unique per user on the trimmed, lower-cased name. AR-15: unique per user
+// on the slot. Both are PARTIAL (on the field existing), as 0016 built them; every filter has both
+// since the AR-28 contract, which also dropped the old exact `{ userId, name }` index (0019): the
+// nameKey index refuses every duplicate it refused.
 // 0016-saved-filter-names builds the same indexes (AR-29); saved-filters-indexes.spec.ts holds them equal.
-SavedFilterSchema.index({ userId: 1, name: 1 }, { unique: true });
 SavedFilterSchema.index(
   { userId: 1, nameKey: 1 },
   { unique: true, partialFilterExpression: { nameKey: { $exists: true } } },

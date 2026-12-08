@@ -18,8 +18,8 @@ export interface ReminderEmailPayload {
   /** The property's page on the site (BR-007-21). */
   propertyUrl: string;
   description: string | null;
-  /** The instant the reminder was scheduled for; shown in Brasília time when there is no date. */
-  scheduledAt: Date;
+  /** The reminder's send time; shown in Brasília time when there is no date (a fixed-time one). */
+  sendAt: Date;
 }
 
 export const getAuctionReminderEmailTemplate = (payload: ReminderEmailPayload): string => {
@@ -34,7 +34,7 @@ export const getAuctionReminderEmailTemplate = (payload: ReminderEmailPayload): 
   // BR-007-21: the round and its date, not the send time; a fixed-time reminder has only its time.
   const dateLine = payload.round
     ? `<strong>${escapeHtml(payload.round.label)}:</strong> ${formatBrasiliaDateTimeMarked(payload.round.dateAt)}`
-    : `<strong>Lembrete para:</strong> ${formatBrasiliaDateTimeMarked(payload.scheduledAt)}`;
+    : `<strong>Lembrete para:</strong> ${formatBrasiliaDateTimeMarked(payload.sendAt)}`;
 
   const descriptionSection = payload.description
     ? `<div class="note">

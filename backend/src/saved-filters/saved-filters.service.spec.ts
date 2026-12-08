@@ -131,10 +131,7 @@ describe('SavedFiltersService.create names and places (BR-007-09, AR-15)', () =>
     expect(create).toHaveBeenLastCalledWith(ctx, expect.objectContaining({ slot: 2 }));
   });
 
-  it.each([
-    ['the nameKey index', { userId: 1, nameKey: 1 }],
-    ['the exact-name index', { userId: 1, name: 1 }],
-  ])(
+  it.each([['the nameKey index', { userId: 1, nameKey: 1 }]])(
     'answers SAVED_FILTER_NAME_TAKEN, never a 500, when %s refuses the insert',
     async (_n, key) => {
       const { service } = build([[]], [duplicate(key)]);

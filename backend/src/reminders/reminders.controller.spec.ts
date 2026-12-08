@@ -5,7 +5,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { RemindersController } from './reminders.controller.js';
 import { RemindersService } from './reminders.service.js';
-import { ReminderChannel, ReminderState, ReminderStatus } from './schemas/reminder.schema.js';
+import { ReminderState } from './schemas/reminder.schema.js';
 import { ConfigModule } from '@nestjs/config';
 import { testEnv } from '../../test/support/test-env.js';
 import {
@@ -18,14 +18,16 @@ import { itAnswersPages } from '../../test/support/pagination-contract.js';
 const REMINDER_ID = new Types.ObjectId('64b7f00000000000000000bb');
 const AUCTION_ID = new Types.ObjectId('64b7f00000000000000000cc');
 
-// The populated reminder as the service returns it, with a field the response must not carry.
+// The populated reminder as the service returns it, with fields the response must not carry: the
+// legacy ones a row written by the expand release during the 0019 migrate window still holds
+// (AR-28 contract), and internal ones.
 const REMINDER = {
   _id: REMINDER_ID,
   userId: new Types.ObjectId('64b7f0000000000000000001'),
-  channel: ReminderChannel.EMAIL,
+  channel: 'EMAIL',
   scheduledAt: new Date('2026-02-01T09:00:00.000Z'),
   description: undefined,
-  status: ReminderStatus.PENDING,
+  status: 'PENDING',
   auctionCode: '1444400000001',
   roundLabel: '2º Leilão',
   dateAt: new Date('2026-02-02T09:00:00.000Z'),
@@ -85,10 +87,7 @@ describe('RemindersController over HTTP', () => {
         state: 'SCHEDULED',
         cancelReason: null,
         sentAt: null,
-        channel: 'EMAIL',
-        scheduledAt: '2026-02-01T09:00:00.000Z',
         description: null,
-        status: 'PENDING',
         createdAt: '2026-01-15T12:00:00.000Z',
         auction: {
           _id: AUCTION_ID.toString(),

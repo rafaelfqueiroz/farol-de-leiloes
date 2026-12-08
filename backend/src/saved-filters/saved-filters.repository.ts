@@ -15,10 +15,10 @@ export interface SavedFilterRecord {
   _id: Types.ObjectId;
   userId: Types.ObjectId;
   name: string;
-  /** Absent on a filter written before migration 0016 (BR-007-09). */
-  nameKey?: string;
-  /** Absent on a filter written before migration 0016 (AR-15). */
-  slot?: number;
+  /** BR-007-09: every filter has one since the AR-28 contract (migration 0019). */
+  nameKey: string;
+  /** AR-15: every filter holds one since the AR-28 contract (migration 0019). */
+  slot: number;
   filters: StoredFilterData;
   createdAt: Date;
 }
@@ -54,7 +54,7 @@ export class SavedFiltersRepository extends AccountScopedRepository<SavedFilterR
     return this.deleteAllOfAccountByJob(accountId);
   }
 
-  /** AR-15: the places the account's filters hold (a filter without one holds none). */
+  /** AR-15: the places the account's filters hold. */
   async findHeldSlots(ctx: AccessContext): Promise<number[]> {
     const held = await this.find(
       ctx,

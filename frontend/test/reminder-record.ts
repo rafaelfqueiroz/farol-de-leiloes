@@ -3,7 +3,7 @@ import type { Reminder } from '@/app/contexts/RemindersContext';
 /**
  * A reminder as the API's `ReminderResponseDto` answers it (SPEC-007): the 2º Leilão of a property
  * on 09/03/2027 10:00 in Brasília, 1 day before, still scheduled. Override what a test is about.
- * The legacy `channel`, `scheduledAt` and `status` it still sends (AR-28) are not part of the type.
+ * The legacy `channel`, `scheduledAt` and `status` are gone from it (AR-28 contract).
  */
 export function reminderRecord(overrides: Partial<Reminder> = {}): Reminder {
   return {

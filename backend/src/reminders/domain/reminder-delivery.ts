@@ -25,11 +25,11 @@ export const FIXED_TIME_DEADLINE_MINUTES = 24 * 60;
 
 /** What the decision reads of a stored reminder. */
 export interface ReminderFacts {
-  /** Null (or absent): a fixed-time legacy reminder, tied to no round (migration 0017). */
+  /** Null (or absent): a fixed-time reminder, tied to no round (migrations 0017 and 0019). */
   roundLabel?: string | null;
   dateAt?: Date | null;
   leadMinutes?: number | null;
-  /** The send time as stored (the legacy `scheduledAt` for a row with no `sendAt`). */
+  /** The send time as stored. */
   sendAt: Date;
 }
 
@@ -86,7 +86,7 @@ export function decideReminder(input: {
     return { action: 'FAIL', code: 'DATE_PASSED' };
   }
   if (reminder.dateAt?.getTime() === current.getTime()) {
-    // The date is the stored one: the stored send time stands (the previous release may have moved it, AR-28).
+    // The date is the stored one: the stored send time stands.
     return { action: 'KEEP', due: reminder.sendAt.getTime() <= now.getTime() };
   }
   const sendAt = sendAtOf(current, reminder.leadMinutes as number);

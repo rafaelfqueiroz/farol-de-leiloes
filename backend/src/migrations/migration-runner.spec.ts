@@ -188,6 +188,7 @@ describe('assertMigrationOrder', () => {
       '0016-saved-filter-names',
       '0017-reminders-model',
       '0018-reminders-unique-sending',
+      '0019-spec-007-contract',
     ]);
   });
 });

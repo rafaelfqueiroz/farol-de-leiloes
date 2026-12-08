@@ -205,7 +205,8 @@ describe('support access grants through the API (SPEC-002 BR-002-23..BR-002-27)'
     ids['x-filter'] = (filter.body as { _id: string })._id;
     const reminder = await asX
       .post('/api/reminders')
-      .send({ auctionId: AUCTION_CODE, channel: 'EMAIL', scheduledAt: '2099-01-20T12:00:00.000Z' })
+      // 2099-02-01 13:00Z minus 12 days and 60 minutes: 2099-01-20 12:00Z (BR-007-14)
+      .send({ auctionCode: AUCTION_CODE, roundLabel: '1º Leilão', leadMinutes: 12 * 1440 + 60 })
       .expect(201);
     ids['x-reminder'] = (reminder.body as { _id: string })._id;
   });

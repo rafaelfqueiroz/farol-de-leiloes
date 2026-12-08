@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
-import { parseISO } from 'date-fns';
-import { ReminderChannel, ReminderState } from './schemas/reminder.schema.js';
+import { ReminderState } from './schemas/reminder.schema.js';
+import type { NotificationChannel } from './schemas/notification-log.schema.js';
 import type { AccessContext } from '../access/access-context.js';
 import {
   RemindersRepository,
@@ -18,7 +18,6 @@ import { PopulatedReminder, type ReminderAuction } from './interfaces/reminder.i
 import { DomainError } from '../common/errors/domain-error.js';
 import businessConfig from '../config/business.config.js';
 import { Clock } from '../common/clock/clock.js';
-import { inBrasilia } from '../common/clock/brasilia-time.js';
 import { isDuplicateKey } from '../common/mongo/duplicate-key.js';
 import { type PageRequest, type Paginated, paginated } from '../common/pagination/paginated.js';
 import {
@@ -31,14 +30,11 @@ import {
 } from './domain/reminder-delivery.js';
 import {
   MINUTE_MS,
-  planFixedTime,
   planLeadChange,
-  planLegacyReminder,
   planReminder,
-  type ReminderPlan,
   type ReminderRefusal,
 } from './domain/reminder-schedule.js';
-import { legacyStatusOf, ReminderCancelReason, stateOfStored } from './domain/reminder-state.js';
+import { ReminderCancelReason } from './domain/reminder-state.js';
 
 /** How a delivery ends its claim (#157, BR-008-32); `move`: the date it found moved (BR-007-18). */
 export type ClaimOutcome =
@@ -59,27 +55,15 @@ export interface SyncCounts {
   failed: number;
 }
 
-/** AR-28: a state with the legacy status the previous release reads, always written together. */
-function ended(state: ReminderState): {
-  state: ReminderState;
-  status: ReturnType<typeof legacyStatusOf>;
-} {
-  return { state, status: legacyStatusOf(state) };
-}
-
 /** What the delivery decisions read of a reminder: a record, or one populated with its auction. */
-type ReminderTimes = Pick<
-  ReminderRecord,
-  'roundLabel' | 'dateAt' | 'leadMinutes' | 'sendAt' | 'scheduledAt'
->;
+type ReminderTimes = Pick<ReminderRecord, 'roundLabel' | 'dateAt' | 'leadMinutes' | 'sendAt'>;
 
 function factsOf(reminder: ReminderTimes): ReminderFacts {
   return {
     roundLabel: reminder.roundLabel,
     dateAt: reminder.dateAt,
     leadMinutes: reminder.leadMinutes,
-    // AR-28: the legacy time wins (the previous release moves only `scheduledAt`, and a row it wrote has no sendAt).
-    sendAt: reminder.scheduledAt,
+    sendAt: reminder.sendAt,
   };
 }
 
@@ -102,9 +86,9 @@ function propertyFactsOf(
 // ones, and deliver each reminder to its own account (BR-002-29).
 //
 // SPEC-007: a reminder is for a date of a property (a round) with a lead time (BR-007-13..16).
-// AR-28: `state` is the model; `status`, `scheduledAt` and `channel` are written in sync with it
-// for the previous release, and a request in the previous shape (auctionId, scheduledAt, channel)
-// is still accepted and mapped to the new one.
+// `state` and `sendAt` are the model; the previous release's shape (`status`, `scheduledAt`,
+// `channel`, and the `{ auctionId, scheduledAt }` requests) is gone since the AR-28 contract
+// (migration 0019).
 @Injectable()
 export class RemindersService {
   constructor(
@@ -117,9 +101,9 @@ export class RemindersService {
   ) {}
 
   /**
-   * BR-007-13..16: a reminder for a date of an active property. The legacy shape (`auctionId`) is
-   * mapped to the earliest round at or after `scheduledAt`. An identical SCHEDULED reminder is
-   * refused by the unique index (AR-15), so a race of two identical requests is one 201 and one 409.
+   * BR-007-13..16: a reminder for a date of an active property. An identical SCHEDULED or SENDING
+   * reminder is refused by the unique index (AR-15), so a race of two identical requests is one 201
+   * and one 409.
    *
    * An account holds at most REMINDERS_MAX_PER_USER scheduled reminders (AR-43): the next create is
    * REMINDER_LIMIT_REACHED. AR-15: the limit is not a count read and then acted on. The reminder
@@ -131,24 +115,18 @@ export class RemindersService {
    * reminder gone, or no longer scheduled, still answers REMINDER_LIMIT_REACHED.
    */
   async create(ctx: AccessContext, dto: CreateReminderDto): Promise<PopulatedReminder> {
-    const legacy = dto.auctionId !== undefined;
-    const found = await this.auctionsService.findForReminder(
-      (legacy ? dto.auctionId : dto.auctionCode) ?? '',
-    );
+    const found = await this.auctionsService.findForReminder(dto.auctionCode);
     if (!found) {
       throw new DomainError('AUCTION_NOT_FOUND');
     }
-    const now = this.clock.now();
-    const property = { available: found.auction.available, rounds: found.auction.rounds };
-    const plan = legacy
-      ? planLegacyReminder({ property, scheduledAt: this.parseScheduledAt(dto.scheduledAt), now })
-      : planReminder({
-          property,
-          roundLabel: dto.roundLabel ?? '',
-          leadMinutes: dto.leadMinutes ?? Number.NaN,
-          now,
-        });
-    const accepted = this.accepted(plan);
+    const accepted = this.accepted(
+      planReminder({
+        property: { available: found.auction.available, rounds: found.auction.rounds },
+        roundLabel: dto.roundLabel,
+        leadMinutes: dto.leadMinutes,
+        now: this.clock.now(),
+      }),
+    );
 
     // AR-43: the limit is a setting (REMINDERS_MAX_PER_USER), not a constant here.
     const { maxPerUser } = this.config.reminders;
@@ -170,10 +148,6 @@ export class RemindersService {
         sentAt: null,
         attempts: 0,
         description: dto.description,
-        // LEGACY (AR-28), in sync with the above for the previous release.
-        channel: ReminderChannel.EMAIL,
-        scheduledAt: accepted.sendAt,
-        status: legacyStatusOf(ReminderState.SCHEDULED),
       });
       // AR-15: count again after the insert; past the limit, take this reminder back.
       if ((await this.reminders.countScheduled(ctx)) > maxPerUser) {
@@ -198,13 +172,7 @@ export class RemindersService {
     return plan;
   }
 
-  // An ISO string from the DTO: an offset, when given, says which instant it is; without one it is
-  // Brasília wall-clock time (AR-23), never the server's own zone. Not rounded (BR-007-14).
-  private parseScheduledAt(scheduledAt: string | undefined): Date {
-    return new Date(parseISO(scheduledAt ?? '', { in: inBrasilia }).getTime());
-  }
-
-  /** AR-35: one page of the account's reminders, soonest first (`_id` breaks scheduledAt ties). */
+  /** AR-35: one page of the account's reminders, soonest first (`_id` breaks sendAt ties). */
   async findPageByUser(
     ctx: AccessContext,
     page: PageRequest,
@@ -223,8 +191,7 @@ export class RemindersService {
 
   /**
    * BR-007-20: while SCHEDULED, the lead time (and the description) change; the send time is
-   * recomputed and must stay in the future. The legacy shape's `scheduledAt` is mapped as on create
-   * (`channel` is ignored). Anything else is read-only: REMINDER_ALREADY_SENT.
+   * recomputed and must stay in the future. Anything else is read-only: REMINDER_ALREADY_SENT.
    */
   async update(
     ctx: AccessContext,
@@ -233,7 +200,7 @@ export class RemindersService {
   ): Promise<PopulatedReminder> {
     let reminder = await this.scheduledReminder(ctx, reminderId);
     for (let attempt = 0; ; attempt++) {
-      const { changes, derivedFromDate } = await this.plannedChanges(reminder, dto);
+      const { changes, derivedFromDate } = this.plannedChanges(reminder, dto);
       if (Object.keys(changes).length === 0) break;
       try {
         // One conditional write: still the account's and still scheduled (a reminder the scheduler
@@ -266,29 +233,18 @@ export class RemindersService {
   }
 
   /** The changes a request makes to `reminder` as read; `derivedFromDate` when they follow from its date or round. */
-  private async plannedChanges(
+  private plannedChanges(
     reminder: ReminderRecord,
     dto: UpdateReminderDto,
-  ): Promise<{
-    changes: Partial<
-      Pick<
-        ReminderRecord,
-        'roundLabel' | 'dateAt' | 'leadMinutes' | 'sendAt' | 'scheduledAt' | 'description'
-      >
-    >;
+  ): {
+    changes: Partial<Pick<ReminderRecord, 'leadMinutes' | 'sendAt' | 'description'>>;
     derivedFromDate: boolean;
-  }> {
-    const changes: Partial<
-      Pick<
-        ReminderRecord,
-        'roundLabel' | 'dateAt' | 'leadMinutes' | 'sendAt' | 'scheduledAt' | 'description'
-      >
-    > = {};
+  } {
+    const changes: Partial<Pick<ReminderRecord, 'leadMinutes' | 'sendAt' | 'description'>> = {};
     let derivedFromDate = false;
 
     if (dto.leadMinutes !== undefined) {
-      // Covers a fixed-time reminder, and a row the previous release wrote after 0017 (no dateAt
-      // until the contract reconcile): neither can take a lead time, so it answers 422 (AR-28).
+      // A fixed-time reminder has no date to count back from: 422.
       if (!reminder.dateAt) throw new DomainError('REMINDER_ROUND_NOT_FOUND');
       const planned = this.accepted(
         planLeadChange({
@@ -299,13 +255,6 @@ export class RemindersService {
       );
       changes.leadMinutes = dto.leadMinutes;
       changes.sendAt = planned.sendAt;
-      changes.scheduledAt = planned.sendAt;
-      derivedFromDate = true;
-    } else if (dto.scheduledAt !== undefined) {
-      Object.assign(
-        changes,
-        await this.legacyTimeChange(reminder, this.parseScheduledAt(dto.scheduledAt)),
-      );
       derivedFromDate = true;
     }
 
@@ -313,53 +262,6 @@ export class RemindersService {
       changes.description = dto.description;
     }
     return { changes, derivedFromDate };
-  }
-
-  // LEGACY (AR-28): the time the deployed UI asks for. A reminder tied to a round is mapped as on
-  // create (the round may change); a fixed-time one just takes the time.
-  private async legacyTimeChange(
-    reminder: ReminderRecord,
-    scheduledAt: Date,
-  ): Promise<
-    Pick<ReminderRecord, 'roundLabel' | 'dateAt' | 'leadMinutes' | 'sendAt' | 'scheduledAt'>
-  > {
-    const now = this.clock.now();
-    const found = await this.auctionsService.findForReminder(
-      reminder.auctionCode ?? reminder.auction.toString(),
-    );
-    if (!found) throw new DomainError('AUCTION_NOT_FOUND');
-    if (reminder.roundLabel === null || reminder.roundLabel === undefined) {
-      // BR-007-13, BR-007-15: a fixed-time one is bound like any other: an active property and a
-      // time within the longest lead time.
-      const planned = this.accepted(
-        planFixedTime({
-          property: { available: found.auction.available, rounds: found.auction.rounds },
-          scheduledAt,
-          now,
-        }),
-      );
-      return {
-        roundLabel: null,
-        dateAt: null,
-        leadMinutes: null,
-        sendAt: planned.sendAt,
-        scheduledAt: planned.sendAt,
-      };
-    }
-    const planned = this.accepted<ReminderPlan>(
-      planLegacyReminder({
-        property: { available: found.auction.available, rounds: found.auction.rounds },
-        scheduledAt,
-        now,
-      }),
-    );
-    return {
-      roundLabel: planned.roundLabel,
-      dateAt: planned.dateAt,
-      leadMinutes: planned.leadMinutes,
-      sendAt: planned.sendAt,
-      scheduledAt: planned.sendAt,
-    };
   }
 
   // Re-reads a reminder of the account with its auction. Gone in between → 404 (DV-03).
@@ -383,7 +285,7 @@ export class RemindersService {
     if (!reminder) {
       throw new DomainError('REMINDER_NOT_FOUND');
     }
-    if (stateOfStored(reminder) !== ReminderState.SCHEDULED) {
+    if (reminder.state !== ReminderState.SCHEDULED) {
       throw new DomainError('REMINDER_ALREADY_SENT');
     }
     return reminder;
@@ -431,7 +333,7 @@ export class RemindersService {
   /**
    * Scheduler (AR-12, #157): ends the claim the reminder was read with, in ONE write conditional on
    * still holding it (a claim that expired and was taken over writes nothing). Answers whether it
-   * was applied. The state is always written with its legacy status (AR-28).
+   * was applied.
    */
   async settleClaim(
     reminder: Pick<ReminderRecord, '_id' | 'claimToken'>,
@@ -440,29 +342,25 @@ export class RemindersService {
     const now = this.clock.now();
     const move =
       'move' in outcome && outcome.move
-        ? {
-            dateAt: outcome.move.dateAt,
-            sendAt: outcome.move.sendAt,
-            scheduledAt: outcome.move.sendAt, // LEGACY (AR-28): equal to sendAt
-          }
+        ? { dateAt: outcome.move.dateAt, sendAt: outcome.move.sendAt }
         : {};
     let changes: ReminderSettlement;
     let attemptCounts = true;
     switch (outcome.kind) {
       case 'SENT':
-        changes = { ...ended(ReminderState.SENT), sentAt: now, ...move };
+        changes = { state: ReminderState.SENT, sentAt: now, ...move };
         break;
       case 'CANCELLED':
-        changes = { ...ended(ReminderState.CANCELLED), cancelReason: outcome.reason };
+        changes = { state: ReminderState.CANCELLED, cancelReason: outcome.reason };
         attemptCounts = false; // nothing was sent
         break;
       case 'FAILED':
-        changes = ended(ReminderState.FAILED);
+        changes = { state: ReminderState.FAILED };
         attemptCounts = outcome.afterSend;
         break;
       case 'RELEASE':
         changes = {
-          ...ended(ReminderState.SCHEDULED),
+          state: ReminderState.SCHEDULED,
           ...move,
           ...(outcome.nextAttemptAt ? { nextAttemptAt: outcome.nextAttemptAt } : {}),
         };
@@ -504,17 +402,13 @@ export class RemindersService {
         let changes: ReminderSettlement | null = null;
         let kind: keyof SyncCounts | null = null;
         if (decision.action === 'MOVE') {
-          changes = {
-            dateAt: decision.dateAt,
-            sendAt: decision.sendAt,
-            scheduledAt: decision.sendAt,
-          };
+          changes = { dateAt: decision.dateAt, sendAt: decision.sendAt };
           kind = 'moved';
         } else if (decision.action === 'CANCEL') {
-          changes = { ...ended(ReminderState.CANCELLED), cancelReason: decision.reason };
+          changes = { state: ReminderState.CANCELLED, cancelReason: decision.reason };
           kind = 'cancelled';
         } else if (decision.action === 'FAIL') {
-          changes = ended(ReminderState.FAILED);
+          changes = { state: ReminderState.FAILED };
           kind = 'failed';
         }
         if (changes && kind) {
@@ -553,7 +447,7 @@ export class RemindersService {
   async logNotification(
     reminderId: string,
     userId: string,
-    channel: ReminderChannel,
+    channel: NotificationChannel,
     recipient: string,
     success: boolean,
     errorMessage?: string,

@@ -87,9 +87,6 @@ describe('reminder delivery and date sync (integration)', () => {
       cancelReason: null,
       sentAt: null,
       attempts: 0,
-      channel: 'EMAIL',
-      scheduledAt: options.sendAt,
-      status: 'PENDING',
       createdAt: new Date(),
       updatedAt: new Date(),
       ...options.extra,
@@ -155,11 +152,14 @@ describe('reminder delivery and date sync (integration)', () => {
       expect(mailsTo(ana)).toHaveLength(1);
       expect(await stored(id)).toMatchObject({
         state: 'SENT',
-        status: 'SENT',
         attempts: 1,
         claimToken: null,
         leaseUntil: null,
       });
+      // AR-28 contract: nothing writes the previous release's fields back
+      for (const legacy of ['status', 'scheduledAt', 'channel']) {
+        expect(await stored(id)).not.toHaveProperty(legacy);
+      }
     });
 
     it('a PATCH or DELETE while the reminder is claimed is refused, and the send is not undone', async () => {
@@ -227,7 +227,7 @@ describe('reminder delivery and date sync (integration)', () => {
       await run();
 
       expect(mailsTo(dina)).toHaveLength(1);
-      expect(await stored(dead)).toMatchObject({ state: 'SENT', status: 'SENT', attempts: 2 });
+      expect(await stored(dead)).toMatchObject({ state: 'SENT', attempts: 2 });
       expect(mailsTo(edu)).toEqual([]);
       expect(await stored(live)).toMatchObject({ state: 'SENDING', claimToken: 'live-sender' });
     });
@@ -243,19 +243,16 @@ describe('reminder delivery and date sync (integration)', () => {
       await run();
       expect(await stored(id)).toMatchObject({
         state: 'SCHEDULED',
-        status: 'PENDING',
         attempts: 1,
       });
       await run();
       expect(await stored(id)).toMatchObject({
         state: 'SCHEDULED',
-        status: 'PENDING',
         attempts: 2,
       });
       await run();
       expect(await stored(id)).toMatchObject({
         state: 'FAILED',
-        status: 'CANCELLED',
         attempts: 3,
         claimToken: null,
       });
@@ -289,7 +286,7 @@ describe('reminder delivery and date sync (integration)', () => {
       await run();
 
       expect(mailsTo(hana)).toEqual([]);
-      expect(await stored(id)).toMatchObject({ state: 'CANCELLED', status: 'CANCELLED' });
+      expect(await stored(id)).toMatchObject({ state: 'CANCELLED' });
     });
 
     it('BR-009-17: a reactivation that lands right after the claim cancels the due reminder; nothing is sent late', async () => {
@@ -310,7 +307,7 @@ describe('reminder delivery and date sync (integration)', () => {
       await run();
 
       expect(mailsTo(kai)).toEqual([]);
-      expect(await stored(id)).toMatchObject({ state: 'CANCELLED', status: 'CANCELLED' });
+      expect(await stored(id)).toMatchObject({ state: 'CANCELLED' });
     });
 
     it('AR-15: a claimed reminder holds its place; released after a temporary failure it ends SCHEDULED, never cancelled', async () => {
@@ -337,7 +334,6 @@ describe('reminder delivery and date sync (integration)', () => {
       expect(attempts).toEqual([409]);
       expect(await stored(id)).toMatchObject({
         state: 'SCHEDULED',
-        status: 'PENDING',
         claimToken: null,
         leaseUntil: null,
       });
@@ -356,7 +352,6 @@ describe('reminder delivery and date sync (integration)', () => {
       expect(mailsTo(ivo)).toEqual([]);
       expect(await stored(id)).toMatchObject({
         state: 'SCHEDULED',
-        status: 'PENDING',
         attempts: 0, // nothing was sent: no attempt used
         nextAttemptAt: new Date(AUTH_TEST_START.getTime() + 60 * MIN),
       });
@@ -395,7 +390,7 @@ describe('reminder delivery and date sync (integration)', () => {
       await run();
 
       expect(mailsTo(jade)).toEqual([]);
-      expect(await stored(id)).toMatchObject({ state: 'FAILED', status: 'CANCELLED' });
+      expect(await stored(id)).toMatchObject({ state: 'FAILED' });
     });
 
     it('P3-3: a confirmed owner behind 50 deferred unconfirmed reminders is still served', async () => {
@@ -430,7 +425,6 @@ describe('reminder delivery and date sync (integration)', () => {
       expect(mailsTo(nina)).toEqual([]);
       expect(await stored(id)).toMatchObject({
         state: 'CANCELLED',
-        status: 'CANCELLED',
         cancelReason: 'PROPERTY_UNAVAILABLE',
       });
     });
@@ -455,10 +449,9 @@ describe('reminder delivery and date sync (integration)', () => {
 
       expect(mailsTo(pia)).toEqual([]);
       const row = await stored(id);
-      expect(row).toMatchObject({ state: 'SCHEDULED', status: 'PENDING', attempts: 0 });
+      expect(row).toMatchObject({ state: 'SCHEDULED', attempts: 0 });
       expect(row?.dateAt).toEqual(MAR_16);
       expect(row?.sendAt).toEqual(iso('2099-03-15T13:00:00.000Z')); // 15/03 10h00 Brasília
-      expect(row?.scheduledAt).toEqual(row?.sendAt);
     });
 
     it('a date moved so the send time is past but the date is ahead is sent now, for the new date', async () => {
@@ -490,7 +483,7 @@ describe('reminder delivery and date sync (integration)', () => {
       await run();
 
       expect(mailsTo(sol)).toEqual([]);
-      expect(await stored(id)).toMatchObject({ state: 'FAILED', status: 'CANCELLED' });
+      expect(await stored(id)).toMatchObject({ state: 'FAILED' });
     });
 
     it('a fixed-time legacy reminder (no round) is sent while the property is active', async () => {
@@ -525,10 +518,9 @@ describe('reminder delivery and date sync (integration)', () => {
       await emitDailyUpdate([{ code, type: 'NEW_DATE' }]);
 
       const row = await stored(id);
-      expect(row).toMatchObject({ state: 'SCHEDULED', status: 'PENDING' });
+      expect(row).toMatchObject({ state: 'SCHEDULED' });
       expect(row?.dateAt).toEqual(MAR_16);
       expect(row?.sendAt).toEqual(iso('2099-03-15T13:00:00.000Z'));
-      expect(row?.scheduledAt).toEqual(iso('2099-03-15T13:00:00.000Z'));
     });
 
     it('a lead-time edit made after the sync read the reminder is kept: sendAt stays dateAt - leadMinutes', async () => {
@@ -554,7 +546,6 @@ describe('reminder delivery and date sync (integration)', () => {
       const row = await stored(id);
       expect(row?.leadMinutes).toBe(120);
       expect(row?.sendAt).toEqual(new Date((row?.dateAt as Date).getTime() - 120 * MIN));
-      expect(row?.scheduledAt).toEqual(row?.sendAt);
     });
 
     it('the sync is idempotent: a second signal for the same changes writes nothing', async () => {
@@ -606,7 +597,6 @@ describe('reminder delivery and date sync (integration)', () => {
 
       expect(await stored(id)).toMatchObject({
         state: 'CANCELLED',
-        status: 'CANCELLED',
         cancelReason: 'PROPERTY_UNAVAILABLE',
       });
       setNow(iso('2099-03-08T14:00:00.000Z'));
@@ -650,7 +640,7 @@ describe('reminder delivery and date sync (integration)', () => {
       const sent = await seed(zeca, code, {
         leadMinutes: 60,
         sendAt: iso('2099-03-09T12:00:00.000Z'),
-        extra: { state: 'SENT', status: 'SENT' },
+        extra: { state: 'SENT' },
       });
       const untouched = await seed(zeca, other, { sendAt: iso('2099-03-08T13:00:00.000Z') });
       await auctions.updateMany({}, { $set: { available: false } });

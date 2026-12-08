@@ -74,8 +74,6 @@ export const ERROR_CODES = [
   // Reminders
   'REMINDER_ALREADY_SENT',
   'REMINDER_DATE_IN_PAST',
-  'REMINDER_AFTER_AUCTION_START',
-  'AUCTION_START_DATE_MISSING',
   'AUCTION_ALREADY_STARTED',
   // SPEC-007 BR-007-13, BR-007-16: a reminder needs an active property and a dated round; an identical scheduled one is refused
   'AUCTION_NOT_ACTIVE',

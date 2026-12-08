@@ -14,7 +14,7 @@ const payload = (overrides: Partial<ReminderEmailPayload> = {}): ReminderEmailPa
   round: { label: '2º Leilão', dateAt: new Date('2026-02-01T02:30:00.000Z') },
   propertyUrl: 'https://example.test/auction/A-1',
   description: 'Dar o lance antes do meio-dia',
-  scheduledAt: new Date('2026-01-31T13:00:00.000Z'), // 31/01/2026 10h00 Brasília
+  sendAt: new Date('2026-01-31T13:00:00.000Z'), // 31/01/2026 10h00 Brasília
   ...overrides,
 });
 
