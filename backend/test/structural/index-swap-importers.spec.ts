@@ -35,13 +35,16 @@ export function indexSwapImports(file: string, source: string): string[] {
 }
 
 describe('only migrations reach the index-swap helpers (BR-002-27, AR-30)', () => {
+  // Parsing every file of src/ takes seconds on a loaded CI runner: done once, at collection (as
+  // the other whole-tree structural specs do), so no test timeout counts it.
+  const files = (readdirSync(SRC, { recursive: true }) as string[])
+    .filter((file) => file.endsWith('.ts'))
+    .map((file) => file.split(sep).join('/'));
+  const offenders = files.flatMap((file) =>
+    indexSwapImports(file, readFileSync(join(SRC, file), 'utf8')),
+  );
+
   it('no file of src/ but a migration names the module', () => {
-    const files = (readdirSync(SRC, { recursive: true }) as string[])
-      .filter((file) => file.endsWith('.ts'))
-      .map((file) => file.split(sep).join('/'));
-    const offenders = files.flatMap((file) =>
-      indexSwapImports(file, readFileSync(join(SRC, file), 'utf8')),
-    );
     expect(offenders).toEqual([]);
     // the allowlist is not stale: the helper and its migrations exist
     expect(files).toContain('migrations/index-swap.ts');
