@@ -274,10 +274,10 @@ describe('SPEC-010 closing the account (BR-010-13, BR-010-14)', () => {
       expect(sentTo).toContain(bia.email);
       expect(sentTo).not.toContain(ana.email);
       const reminders = app.collection('reminders');
-      // The closure cancelled it (status CANCELLED, which the due query never selects); the row stays
+      // The closure cancelled it (state CANCELLED, which the due query never selects); the row stays
       // for the purge to delete.
-      expect(await reminders.countDocuments({ userId: oid(ana.id), status: 'CANCELLED' })).toBe(1);
-      expect(await reminders.countDocuments({ userId: oid(ana.id), status: 'PENDING' })).toBe(0);
+      expect(await reminders.countDocuments({ userId: oid(ana.id), state: 'CANCELLED' })).toBe(1);
+      expect(await reminders.countDocuments({ userId: oid(ana.id), state: 'SCHEDULED' })).toBe(0);
     });
 
     it('the closure effects ran once: the hook, the queued export cancelled, the links revoked', async () => {
@@ -508,9 +508,11 @@ describe('SPEC-010 closing the account (BR-010-13, BR-010-14)', () => {
         Array.from({ length: count }, (_, n) => ({
           userId: oid(userId),
           auction: oid('64b7f00000000000000bee01'),
-          channel: 'EMAIL',
-          scheduledAt: new Date(due.getTime() + n),
-          status: 'PENDING',
+          roundLabel: null,
+          dateAt: null,
+          leadMinutes: null,
+          sendAt: new Date(due.getTime() + n),
+          state: 'SCHEDULED',
           description: 'backlog',
         })),
       );
@@ -527,10 +529,10 @@ describe('SPEC-010 closing the account (BR-010-13, BR-010-14)', () => {
       app.harness.clock.set(start);
 
       const reminders = app.collection('reminders');
-      expect(await reminders.countDocuments({ userId: oid(closing.id), status: 'PENDING' })).toBe(
+      expect(await reminders.countDocuments({ userId: oid(closing.id), state: 'SCHEDULED' })).toBe(
         0,
       );
-      expect(await reminders.countDocuments({ userId: oid(closing.id), status: 'CANCELLED' })).toBe(
+      expect(await reminders.countDocuments({ userId: oid(closing.id), state: 'CANCELLED' })).toBe(
         PAGE + 10 + 1,
       ); // the backlog and the seeded one: kept for the purge to delete
       const sentTo = app.harness.mailbox.reminderEmails.map((sent) => sent.email);
@@ -549,7 +551,7 @@ describe('SPEC-010 closing the account (BR-010-13, BR-010-14)', () => {
       await app.scheduler.processReminders(); // the oldest page: all of the closed account's
       const afterFirst = await app
         .collection('reminders')
-        .countDocuments({ userId: oid(stranded.id), status: 'PENDING' });
+        .countDocuments({ userId: oid(stranded.id), state: 'SCHEDULED' });
       await app.scheduler.processReminders(); // the rest of the backlog, then the active account's
       app.harness.clock.set(start);
 
@@ -557,7 +559,7 @@ describe('SPEC-010 closing the account (BR-010-13, BR-010-14)', () => {
       expect(
         await app
           .collection('reminders')
-          .countDocuments({ userId: oid(stranded.id), status: 'PENDING' }),
+          .countDocuments({ userId: oid(stranded.id), state: 'SCHEDULED' }),
       ).toBe(0);
       const sentTo = app.harness.mailbox.reminderEmails.map((sent) => sent.email);
       expect(sentTo).toContain(active.email);

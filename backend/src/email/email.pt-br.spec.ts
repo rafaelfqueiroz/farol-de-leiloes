@@ -274,7 +274,7 @@ const WIRE: [string, (service: EmailService) => Promise<void>, string, string[],
         auctionState: null,
         round: null,
         description: null,
-        scheduledAt: new Date('2026-12-15T13:00:00Z'),
+        sendAt: new Date('2026-12-15T13:00:00Z'),
       }),
     'Lembrete: leilão A-1 - Farol dos Leilões',
     ['text/html'],
@@ -326,7 +326,7 @@ describe('the reminder email property link (BR-007-21)', () => {
         auctionState: null,
         round: null,
         description: null,
-        scheduledAt: new Date('2026-12-15T13:00:00Z'),
+        sendAt: new Date('2026-12-15T13:00:00Z'),
       }),
     );
     const html = textParts(raw)

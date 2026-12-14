@@ -277,7 +277,7 @@ describe('Migrations (integration)', () => {
     });
   });
 
-  describe('0001 to 0018 through the runner (#81)', () => {
+  describe('0001 to 0019 through the runner (#81)', () => {
     const ALL = [
       '0001-money-decimal128',
       '0002-saved-filter-price-bounds',
@@ -297,6 +297,7 @@ describe('Migrations (integration)', () => {
       '0016-saved-filter-names',
       '0017-reminders-model',
       '0018-reminders-unique-sending',
+      '0019-spec-007-contract',
     ];
     let afterFirstRun: Awaited<ReturnType<typeof snapshot>>;
 
@@ -319,7 +320,12 @@ describe('Migrations (integration)', () => {
         { userId: USER, name: 'Sem limites', filters: { state: 'SP' } },
       ]);
       const result = await runMigrations(db, MIGRATIONS, mongoMigrationLog(db), new FakeClock(NOW));
-      expect(result).toEqual({ applied: ALL, skipped: [], contractApplied: [] });
+      // AR-28, DV-33: the one contract step among them is reported for the deploy job.
+      expect(result).toEqual({
+        applied: ALL,
+        skipped: [],
+        contractApplied: ['0019-spec-007-contract'],
+      });
       afterFirstRun = await snapshot();
     });
 

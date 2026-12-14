@@ -1,11 +1,11 @@
 // SPEC-007 BR-007-18, BR-007-19 / #157: the service's side of delivery and date sync. The claim, the
-// settle (state with its legacy status, AR-28) and the sync of a property's reminders.
+// settle (the state alone since the AR-28 contract) and the sync of a property's reminders.
 import { describe, expect, it, vi } from 'vitest';
 import { Types } from 'mongoose';
 import { testBusinessConfig } from '../../test/support/test-env.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { RemindersService, type ClaimOutcome } from './reminders.service.js';
-import { ReminderCancelReason, ReminderState, ReminderStatus } from './schemas/reminder.schema.js';
+import { ReminderCancelReason, ReminderState } from './schemas/reminder.schema.js';
 
 type Deps = ConstructorParameters<typeof RemindersService>;
 
@@ -46,7 +46,6 @@ const reminder = (overrides: Record<string, unknown> = {}) => ({
   dateAt: MAR_09,
   leadMinutes: 1440,
   sendAt: new Date('2099-03-08T13:00:00.000Z'),
-  scheduledAt: new Date('2099-03-08T13:00:00.000Z'),
   ...overrides,
 });
 
@@ -83,7 +82,7 @@ describe('RemindersService.claimDue (#157)', () => {
   });
 });
 
-describe('RemindersService.settleClaim (AR-28: a state is always written with its legacy status)', () => {
+describe('RemindersService.settleClaim (AR-28 contract: the state alone, no legacy status)', () => {
   const settle = async (outcome: ClaimOutcome) => {
     const repository = aRepository();
     const { service } = aService(repository);
@@ -93,25 +92,23 @@ describe('RemindersService.settleClaim (AR-28: a state is always written with it
   };
   const move = { dateAt: MAR_16, sendAt: new Date('2099-03-15T13:00:00.000Z') };
 
-  it('SENT: state and status together, sentAt from the clock, the attempt kept', async () => {
+  it('SENT: the state, sentAt from the clock, the attempt kept', async () => {
     expect(await settle({ kind: 'SENT' })).toEqual({
       applied: true,
       id: ID.toString(),
       token: 'token-1',
-      changes: { state: ReminderState.SENT, status: ReminderStatus.SENT, sentAt: NOW },
+      changes: { state: ReminderState.SENT, sentAt: NOW },
       delta: 0,
     });
   });
 
-  it('SENT with a moved date saves the new date and send time (legacy scheduledAt equal)', async () => {
+  it('SENT with a moved date saves the new date and send time', async () => {
     const { changes } = await settle({ kind: 'SENT', move });
     expect(changes).toEqual({
       state: ReminderState.SENT,
-      status: ReminderStatus.SENT,
       sentAt: NOW,
       dateAt: MAR_16,
       sendAt: move.sendAt,
-      scheduledAt: move.sendAt,
     });
   });
 
@@ -119,11 +116,7 @@ describe('RemindersService.settleClaim (AR-28: a state is always written with it
     'CANCELLED (%s): nothing was sent, so the attempt is given back',
     async (reason) => {
       const { changes, delta } = await settle({ kind: 'CANCELLED', reason });
-      expect(changes).toEqual({
-        state: ReminderState.CANCELLED,
-        status: ReminderStatus.CANCELLED,
-        cancelReason: reason,
-      });
+      expect(changes).toEqual({ state: ReminderState.CANCELLED, cancelReason: reason });
       expect(delta).toBe(-1);
     },
   );
@@ -131,32 +124,23 @@ describe('RemindersService.settleClaim (AR-28: a state is always written with it
   it.each([
     [true, 0],
     [false, -1],
-  ])(
-    'FAILED after a send %s: attempt delta %s; the legacy status says over',
-    async (afterSend, delta) => {
-      const result = await settle({ kind: 'FAILED', afterSend });
-      expect(result.changes).toEqual({
-        state: ReminderState.FAILED,
-        status: ReminderStatus.CANCELLED,
-      });
-      expect(result.delta).toBe(delta);
-    },
-  );
+  ])('FAILED after a send %s: attempt delta %s', async (afterSend, delta) => {
+    const result = await settle({ kind: 'FAILED', afterSend });
+    expect(result.changes).toEqual({ state: ReminderState.FAILED });
+    expect(result.delta).toBe(delta);
+  });
 
-  it('RELEASE: back to SCHEDULED and PENDING, with a deferral and a moved date when given', async () => {
+  it('RELEASE: back to SCHEDULED, with a deferral and a moved date when given', async () => {
     const nextAttemptAt = new Date('2099-03-01T13:00:00.000Z');
     expect((await settle({ kind: 'RELEASE', afterSend: true })).changes).toEqual({
       state: ReminderState.SCHEDULED,
-      status: ReminderStatus.PENDING,
     });
     const deferred = await settle({ kind: 'RELEASE', afterSend: false, nextAttemptAt, move });
     expect(deferred.changes).toEqual({
       state: ReminderState.SCHEDULED,
-      status: ReminderStatus.PENDING,
       nextAttemptAt,
       dateAt: MAR_16,
       sendAt: move.sendAt,
-      scheduledAt: move.sendAt,
     });
     expect(deferred.delta).toBe(-1);
   });
@@ -196,9 +180,12 @@ describe('RemindersService.settleClaim (AR-28: a state is always written with it
 });
 
 describe('RemindersService.decide', () => {
-  it('reads the legacy send time (the previous release moves only scheduledAt, AR-28) and the stored property', () => {
+  it('reads the stored send time and the stored property; a legacy scheduledAt left on a row is not read', () => {
     const { service } = aService(aRepository());
-    const moved = reminder({ scheduledAt: new Date('2099-03-01T12:00:00.000Z') });
+    const moved = reminder({
+      sendAt: new Date('2099-03-01T12:00:00.000Z'),
+      scheduledAt: new Date('2099-03-20T12:00:00.000Z'),
+    });
 
     expect(
       service.decide(
@@ -254,11 +241,7 @@ describe('RemindersService.syncPropertyDates (BR-007-18, BR-007-19)', () => {
 
     expect(repository.updateScheduledAcrossAccounts).toHaveBeenCalledWith(
       expect.objectContaining({ _id: ID, dateAt: MAR_09, leadMinutes: 1440 }),
-      {
-        dateAt: MAR_16,
-        sendAt: new Date('2099-03-15T13:00:00.000Z'),
-        scheduledAt: new Date('2099-03-15T13:00:00.000Z'),
-      },
+      { dateAt: MAR_16, sendAt: new Date('2099-03-15T13:00:00.000Z') },
     );
   });
 
@@ -271,7 +254,6 @@ describe('RemindersService.syncPropertyDates (BR-007-18, BR-007-19)', () => {
     });
     expect(gone.updateScheduledAcrossAccounts.mock.calls[0]?.[1]).toEqual({
       state: ReminderState.CANCELLED,
-      status: ReminderStatus.CANCELLED,
       cancelReason: ReminderCancelReason.PROPERTY_UNAVAILABLE,
     });
 
@@ -283,7 +265,6 @@ describe('RemindersService.syncPropertyDates (BR-007-18, BR-007-19)', () => {
     expect(await service.syncPropertyDates('A1')).toEqual({ moved: 0, cancelled: 0, failed: 1 });
     expect(past.updateScheduledAcrossAccounts.mock.calls[0]?.[1]).toEqual({
       state: ReminderState.FAILED,
-      status: ReminderStatus.CANCELLED,
     });
   });
 

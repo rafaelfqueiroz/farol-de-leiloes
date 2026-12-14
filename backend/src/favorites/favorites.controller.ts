@@ -11,8 +11,6 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import {
-  ApiExtraModels,
-  getSchemaPath,
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
@@ -33,10 +31,7 @@ import { ConfirmedEmailGuard } from '../auth/guards/confirmed-email.guard.js';
 import { AuctionResponseDto } from '../auctions/dto/auction-response.dto.js';
 import { ApiErrorResponses } from '../common/errors/api-error-responses.decorator.js';
 import { ErrorResponseDto } from '../common/errors/error-response.dto.js';
-import {
-  ApiPaginatedResponse,
-  PaginatedResponseDto,
-} from '../common/pagination/api-paginated-response.decorator.js';
+import { ApiPaginatedResponse } from '../common/pagination/api-paginated-response.decorator.js';
 import { mapPage, type Paginated } from '../common/pagination/paginated.js';
 
 @ApiTags('favorites')
@@ -48,55 +43,26 @@ import { mapPage, type Paginated } from '../common/pagination/paginated.js';
 export class FavoritesController {
   constructor(private readonly favoritesService: FavoritesService) {}
 
-  // AR-28 expand: without the flag the answer is today's (active properties only, as auctions);
-  // with it, every favorite with its `active` flag. A later contract step flips the default.
   @Get()
   @ApiOperation({
     summary: 'The signed-in user favorites (paginated, AR-35)',
     description:
-      'Default: the favorited properties that are active, as auctions. With ' +
-      'includeUnavailable=true: every favorite, as { code, active, addedAt, auction } (BR-007-03); ' +
-      'the active properties first, then the withdrawn, inactive or deleted ones, each group most ' +
-      'recently added first, ordered over the whole list before it is paged (BR-007-05); auction ' +
-      'is null for a property that no longer exists.',
+      'BR-007-03, BR-007-05: every favorite, as { code, active, addedAt, auction }: the active ' +
+      'properties first, then the withdrawn, inactive or deleted ones, each group most recently ' +
+      'added first, ordered over the whole list before it is paged; auction is null for a ' +
+      'property that no longer exists. includeUnavailable is deprecated and ignored (AR-28).',
   })
-  @ApiPaginatedResponse(AuctionResponseDto)
-  @ApiExtraModels(FavoriteListingResponseDto)
-  @ApiOkResponse({
-    description:
-      'A page of AuctionResponseDto, or of FavoriteListingResponseDto with includeUnavailable=true',
-    schema: {
-      allOf: [
-        { $ref: getSchemaPath(PaginatedResponseDto) },
-        {
-          type: 'object',
-          required: ['items'],
-          properties: {
-            items: {
-              type: 'array',
-              items: {
-                oneOf: [
-                  { $ref: getSchemaPath(AuctionResponseDto) },
-                  { $ref: getSchemaPath(FavoriteListingResponseDto) },
-                ],
-              },
-            },
-          },
-        },
-      ],
-    },
-  })
+  @ApiPaginatedResponse(FavoriteListingResponseDto)
   async findAll(
     @Access() access: AccessContext,
     @Query() query: ListFavoritesQueryDto,
-  ): Promise<Paginated<AuctionResponseDto | FavoriteListingResponseDto>> {
-    const { includeUnavailable, ...pageRequest } = query;
-    if (includeUnavailable) {
-      const page = await this.favoritesService.findPageIncludingUnavailable(access, pageRequest);
-      return mapPage(page, (listing) => new FavoriteListingResponseDto(listing));
-    }
-    const page = await this.favoritesService.findPage(access, pageRequest);
-    return mapPage(page, (auction) => new AuctionResponseDto(auction));
+  ): Promise<Paginated<FavoriteListingResponseDto>> {
+    // AR-28 contract: the deprecated flag changes nothing; only the page reaches the service.
+    const page = await this.favoritesService.findPage(access, {
+      page: query.page,
+      pageSize: query.pageSize,
+    });
+    return mapPage(page, (listing) => new FavoriteListingResponseDto(listing));
   }
 
   // BR-001-04: like the rest of this controller, 403 EMAIL_VERIFICATION_REQUIRED while the email is

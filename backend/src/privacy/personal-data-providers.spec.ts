@@ -100,19 +100,38 @@ describe('favorites, saved filters, reminders and delivery logs', () => {
     expect(items[1]?.filters).not.toHaveProperty('sort');
   });
 
-  it('reminders: the auction code (null when the auction is gone), the channel and the note', async () => {
+  it('reminders: exactly the reminder’s own fields, none of the legacy ones (SPEC-007 AR-28 contract)', async () => {
+    const SEND_AT = new Date('2099-02-07T13:00:00.000Z');
+    const DATE_AT = new Date('2099-02-08T13:00:00.000Z');
     const repo = {
       findAllForExport: async () => ({
         items: [
           {
+            auctionCode: 'A1',
             auction: { code: 'A1' },
-            channel: 'EMAIL',
-            scheduledAt: AT,
+            roundLabel: '2º Leilão',
+            dateAt: DATE_AT,
+            leadMinutes: 1440,
+            sendAt: SEND_AT,
+            state: 'SCHEDULED',
             description: 'n',
+            createdAt: AT,
+            // left on a row the expand release wrote during the 0019 window: never exported
+            channel: 'EMAIL',
+            scheduledAt: SEND_AT,
             status: 'PENDING',
+          },
+          // a fixed-time reminder whose auction is gone (0017), sent
+          {
+            auction: null,
+            roundLabel: null,
+            dateAt: null,
+            leadMinutes: null,
+            sendAt: SEND_AT,
+            state: 'SENT',
+            sentAt: SEND_AT,
             createdAt: AT,
           },
-          { auction: null, channel: 'SMS', scheduledAt: AT, status: 'SENT', createdAt: AT },
         ],
         total: 2,
       }),
@@ -122,9 +141,31 @@ describe('favorites, saved filters, reminders and delivery logs', () => {
 
     const { items } = (await provider.collect(ctx)) as { items: Record<string, unknown>[] };
 
-    expect(items.map((i) => [i['auctionCode'], i['description']])).toEqual([
-      ['A1', 'n'],
-      [null, null],
+    expect(items).toEqual([
+      {
+        auctionCode: 'A1',
+        roundLabel: '2º Leilão',
+        dateAt: DATE_AT,
+        leadMinutes: 1440,
+        sendAt: SEND_AT,
+        state: 'SCHEDULED',
+        cancelReason: null,
+        sentAt: null,
+        description: 'n',
+        createdAt: AT,
+      },
+      {
+        auctionCode: null,
+        roundLabel: null,
+        dateAt: null,
+        leadMinutes: null,
+        sendAt: SEND_AT,
+        state: 'SENT',
+        cancelReason: null,
+        sentAt: SEND_AT,
+        description: null,
+        createdAt: AT,
+      },
     ]);
     expect(await provider.purge(ID)).toEqual({ deleted: 2 });
   });

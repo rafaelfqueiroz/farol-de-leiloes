@@ -12,13 +12,7 @@ import { isObjectIdString } from '../access/owner-filter.js';
 import { serverOperators } from '../common/mongo/query-safety.js';
 import { skipOf, type PageRequest } from '../common/pagination/paginated.js';
 import type { PopulatedReminder, ReminderAuction } from './interfaces/reminder.interface.js';
-import {
-  ReminderCancelReason,
-  ReminderChannel,
-  ReminderEntity,
-  ReminderState,
-  ReminderStatus,
-} from './schemas/reminder.schema.js';
+import { ReminderCancelReason, ReminderEntity, ReminderState } from './schemas/reminder.schema.js';
 
 /** A reminder of the export: its auction reduced to the code. */
 export type ExportedReminder = Omit<ReminderRecord, 'auction'> & {
@@ -30,18 +24,16 @@ export interface ReminderRecord {
   _id: Types.ObjectId;
   userId: Types.ObjectId;
   auction: Types.ObjectId;
-  channel: ReminderChannel;
-  scheduledAt: Date;
   description?: string;
-  status: ReminderStatus;
   createdAt: Date;
-  // SPEC-007 BR-007-17. Absent on a row the previous release wrote after the migration (AR-28).
+  // SPEC-007 BR-007-17. `auctionCode` is absent only on a fixed-time reminder whose auction was
+  // already gone when a migration resolved it (0017, 0019).
   auctionCode?: string;
   roundLabel?: string | null;
   dateAt?: Date | null;
   leadMinutes?: number | null;
-  sendAt?: Date;
-  state?: ReminderState;
+  sendAt: Date;
+  state: ReminderState;
   cancelReason?: ReminderCancelReason | null;
   sentAt?: Date | null;
   attempts?: number;
@@ -51,40 +43,20 @@ export interface ReminderRecord {
   nextAttemptAt?: Date | null;
 }
 
-/** What a settled claim, or a date sync, writes (the state always with its legacy status, AR-28). */
+/** What a settled claim, or a date sync, writes. */
 export type ReminderSettlement = Partial<
-  Pick<
-    ReminderRecord,
-    | 'state'
-    | 'status'
-    | 'sentAt'
-    | 'cancelReason'
-    | 'dateAt'
-    | 'sendAt'
-    | 'scheduledAt'
-    | 'nextAttemptAt'
-  >
+  Pick<ReminderRecord, 'state' | 'sentAt' | 'cancelReason' | 'dateAt' | 'sendAt' | 'nextAttemptAt'>
 >;
 
 /**
- * The condition of "still scheduled" on a write (BR-007-20): the legacy status is PENDING (which
- * the previous release also reads) and no delivery holds it (SENDING). A row without `state` (the
- * previous release's) is scheduled too. The one condition every change and delete of a request
- * carries, so a reminder the scheduler took in between is not touched.
+ * The condition of "still scheduled" on a write (BR-007-20): SCHEDULED, so not held by a delivery
+ * (SENDING) nor ended. The one condition every change and delete of a request carries, so a
+ * reminder the scheduler took in between is not touched.
  */
-export const STILL_SCHEDULED = {
-  status: { $eq: ReminderStatus.PENDING },
-  state: serverOperators({ $ne: ReminderState.SENDING }),
-};
+export const STILL_SCHEDULED = { state: { $eq: ReminderState.SCHEDULED } };
 
-/** AR-28: the state and its legacy status, always written together. */
-function endedAs(
-  state: ReminderState.CANCELLED | ReminderState.SENT,
-  sentAt?: Date,
-): Pick<ReminderRecord, 'state' | 'status'> & { sentAt?: Date } {
-  const status = state === ReminderState.SENT ? ReminderStatus.SENT : ReminderStatus.CANCELLED;
-  return sentAt === undefined ? { state, status } : { state, status, sentAt };
-}
+/** Not ended yet: scheduled, or held by a delivery (whose settle then finds it cancelled). */
+const NOT_ENDED = serverOperators({ $in: [ReminderState.SCHEDULED, ReminderState.SENDING] });
 
 @Injectable()
 export class RemindersRepository extends AccountScopedRepository<ReminderRecord> {
@@ -97,13 +69,12 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
 
   /**
    * How many reminders the account holds that are still to be sent: SCHEDULED, or SENDING (still
-   * pending until it ends), by the legacy status too (AR-28: a row the previous release finished
-   * does not count, and one it wrote, with no `state`, does). The count behind the limit (AR-15).
+   * pending until it ends), by `state` alone (AR-28 contract: the legacy `status` a SENDING row may
+   * keep is not read). The count behind the limit (AR-15, AR-43).
    */
   countScheduled(ctx: AccessContext): Promise<number> {
     return this.count(ctx, {
-      status: { $eq: ReminderStatus.PENDING },
-      state: serverOperators({ $in: [ReminderState.SCHEDULED, ReminderState.SENDING, null] }),
+      state: serverOperators({ $in: [ReminderState.SCHEDULED, ReminderState.SENDING] }),
     });
   }
 
@@ -112,7 +83,7 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
     return this.reminders
       .find(this.ownedBy(ctx))
       .populate<{ auction: ReminderAuction }>('auction')
-      .sort({ scheduledAt: 1, _id: 1 })
+      .sort({ sendAt: 1, _id: 1 })
       .skip(skipOf(page))
       .limit(page.pageSize)
       .exec();
@@ -139,7 +110,7 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
       this.reminders
         .find(this.ownedBy(ctx))
         .populate<{ auction: { code?: string } | null }>('auction', 'code')
-        .sort({ scheduledAt: 1, _id: 1 })
+        .sort({ sendAt: 1, _id: 1 })
         .skip(skip)
         .limit(take)
         .lean()
@@ -168,17 +139,16 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
 
   /**
    * AR-12 / BR-002-29: CROSS-ACCOUNT, for the reminders scheduler only: the reminders due at `now`,
-   * each delivered to its own account. Due is the legacy `status: PENDING` and `scheduledAt <= now`
-   * (AR-28: until the contract reconcile the due query stays on the fields the previous release
-   * writes), not deferred (`nextAttemptAt`), and not held by a live claim.
+   * each delivered to its own account. Due is SCHEDULED (or SENDING under a claim whose lease ran
+   * out) with `sendAt <= now` (the `{ state, sendAt }` index serves it), and not deferred
+   * (`nextAttemptAt`).
    */
   findDueAcrossAccounts(now: Date, limit: number): Promise<PopulatedReminder[]> {
     return (
       this.reminders
         .find(this.dueFilter(now))
-        // Oldest due first (the index on scheduledAt serves it): a backlog is worked off in order and
-        // no reminder waits behind newer ones.
-        .sort({ scheduledAt: 1, _id: 1 })
+        // Oldest due first: a backlog is worked off in order and no reminder waits behind newer ones.
+        .sort({ sendAt: 1, _id: 1 })
         .populate<{ auction: ReminderAuction }>('auction')
         .limit(limit)
         .exec()
@@ -187,15 +157,15 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
 
   private dueFilter(now: Date) {
     return {
-      status: ReminderStatus.PENDING,
-      scheduledAt: serverOperators({ $lte: now }),
+      state: NOT_ENDED,
+      sendAt: serverOperators({ $lte: now }),
       $and: [
         // Absent, null or past: a deferred reminder (unconfirmed owner) waits for its time.
         { nextAttemptAt: serverOperators({ $not: { $gt: now } }) },
         // Free, or held by a claim whose lease ran out (a sender that died, #157).
         {
           $or: [
-            { state: serverOperators({ $ne: ReminderState.SENDING }) },
+            { state: { $eq: ReminderState.SCHEDULED } },
             { leaseUntil: serverOperators({ $lte: now }) },
           ],
         },
@@ -248,9 +218,8 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
       .updateOne(
         {
           _id: { $eq: reminderId },
+          // A cancellation in between (a closure, a reactivation) ended it: its word stands.
           state: ReminderState.SENDING,
-          // AR-28: the previous release cancels by the legacy status alone; its word stands.
-          status: ReminderStatus.PENDING,
           claimToken: { $eq: token },
         },
         {
@@ -271,7 +240,6 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
       .distinct('auctionCode', {
         auctionCode: serverOperators({ $in: [...codes] }),
         state: ReminderState.SCHEDULED,
-        status: ReminderStatus.PENDING,
       })
       .exec()) as string[];
   }
@@ -286,7 +254,6 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
       {
         auctionCode: { $eq: code },
         state: { $eq: ReminderState.SCHEDULED },
-        status: { $eq: ReminderStatus.PENDING },
         ...(afterId === null ? {} : { _id: serverOperators({ $gt: afterId }) }),
       },
       { sort: { _id: 1 }, limit },
@@ -296,11 +263,11 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
   /**
    * AR-12 / BR-007-18: CROSS-ACCOUNT, for the date sync only: applies `changes` to a reminder that is
    * still SCHEDULED and still as it was READ: the same date, lead time and send time (a delivery or
-   * an edit in between wins, so `sendAt` keeps equalling `dateAt - leadMinutes`, AR-28). Answers
-   * whether it was applied.
+   * an edit in between wins, so `sendAt` keeps equalling `dateAt - leadMinutes`). Answers whether
+   * it was applied.
    */
   async updateScheduledAcrossAccounts(
-    read: Pick<ReminderRecord, '_id' | 'dateAt' | 'leadMinutes' | 'scheduledAt'>,
+    read: Pick<ReminderRecord, '_id' | 'dateAt' | 'leadMinutes' | 'sendAt'>,
     changes: ReminderSettlement,
   ): Promise<boolean> {
     const result = await this.reminders
@@ -308,10 +275,9 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
         {
           _id: { $eq: read._id.toString() },
           state: ReminderState.SCHEDULED,
-          status: ReminderStatus.PENDING,
           dateAt: { $eq: read.dateAt ?? null },
           leadMinutes: { $eq: read.leadMinutes ?? null },
-          scheduledAt: { $eq: read.scheduledAt },
+          sendAt: { $eq: read.sendAt },
         },
         { $set: changes },
       )
@@ -320,20 +286,21 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
   }
 
   /**
-   * AR-12 / SPEC-010 BR-010-14: JOB ONLY (closure and purge). Cancels every PENDING reminder of one
-   * closed account so the due query never selects it again; rows stay for the purge to delete.
-   * Idempotent. Answers how many it cancelled.
+   * AR-12 / SPEC-010 BR-010-14: JOB ONLY (closure and purge). Cancels every reminder of one closed
+   * account that has not ended (SCHEDULED, or SENDING: that delivery's settle then writes nothing)
+   * so the due query never selects it again; rows stay for the purge to delete. Idempotent. Answers
+   * how many it cancelled.
    */
   cancelPendingOfAccountByJob(accountId: string): Promise<number> {
     return this.updateAcrossAccountsForJob(
-      { userId: { $eq: accountId }, status: { $eq: ReminderStatus.PENDING } },
-      endedAs(ReminderState.CANCELLED),
+      { userId: { $eq: accountId }, state: NOT_ENDED },
+      { state: ReminderState.CANCELLED },
     );
   }
 
   /**
    * AR-12 / SPEC-009 BR-009-17: JOB-LIKE (the account administration's reactivation). Cancels the
-   * PENDING reminders of one account whose time has already come (`scheduledAt <= now`), so none that
+   * not-ended reminders of one account whose time has already come (`sendAt <= now`), so none that
    * fell due while the account was deactivated is sent late once it is active again; reminders of the
    * future stay. Idempotent. Answers how many it cancelled.
    */
@@ -341,10 +308,10 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
     return this.updateAcrossAccountsForJob(
       {
         userId: { $eq: accountId },
-        status: { $eq: ReminderStatus.PENDING },
-        scheduledAt: serverOperators({ $lte: now }),
+        state: NOT_ENDED,
+        sendAt: serverOperators({ $lte: now }),
       },
-      endedAs(ReminderState.CANCELLED),
+      { state: ReminderState.CANCELLED },
     );
   }
 }

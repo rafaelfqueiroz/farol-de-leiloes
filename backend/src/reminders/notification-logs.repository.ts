@@ -6,15 +6,14 @@ import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
 import { AccountScopedRepository } from '../access/account-scoped.repository.js';
 import type { AccessContext } from '../access/access-context.js';
-import type { ReminderChannel } from './schemas/reminder.schema.js';
-import { NotificationLog } from './schemas/notification-log.schema.js';
+import { NotificationLog, type NotificationChannel } from './schemas/notification-log.schema.js';
 
 /** One delivery attempt of a reminder, as stored. */
 export interface NotificationLogRecord {
   _id: Types.ObjectId;
   userId: Types.ObjectId;
   reminderId: Types.ObjectId;
-  channel: ReminderChannel;
+  channel: NotificationChannel;
   recipient: string;
   success: boolean;
   errorMessage?: string;
@@ -24,7 +23,7 @@ export interface NotificationLogRecord {
 /** What the scheduler records for one attempt. */
 export interface DeliveryAttempt {
   reminderId: string;
-  channel: ReminderChannel;
+  channel: NotificationChannel;
   recipient: string;
   success: boolean;
   errorMessage?: string;

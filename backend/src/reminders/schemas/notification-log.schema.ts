@@ -1,7 +1,16 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
-import { ReminderChannel } from './reminder.schema.js';
 import { markIsolation } from '../../access/isolation-mark.js';
+
+/**
+ * How a delivery attempt went out: this log's own field, not the reminder's (whose channel is gone,
+ * DL-007-05). Every attempt now is EMAIL; older logs keep the SMS or WhatsApp they recorded.
+ */
+export enum NotificationChannel {
+  EMAIL = 'EMAIL',
+  SMS = 'SMS',
+  WHATSAPP = 'WHATSAPP',
+}
 
 @Schema({ collection: 'notificationlogs', timestamps: { createdAt: true, updatedAt: false } })
 export class NotificationLog {
@@ -21,8 +30,8 @@ export class NotificationLog {
   })
   userId!: Types.ObjectId;
 
-  @Prop({ required: true, type: String, enum: ReminderChannel })
-  channel!: ReminderChannel;
+  @Prop({ required: true, type: String, enum: NotificationChannel })
+  channel!: NotificationChannel;
 
   @Prop({ required: true })
   recipient!: string;

@@ -1,17 +1,8 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsEnum,
-  IsOptional,
-  IsDateString,
-  IsInt,
-  Max,
-  MaxLength,
-  Min,
-  IsString,
-} from 'class-validator';
-import { ReminderChannel } from '../schemas/reminder.schema.js';
+import { IsOptional, IsInt, Max, MaxLength, Min, IsString } from 'class-validator';
 import { MAX_LEAD_MINUTES } from '../domain/reminder-schedule.js';
 
+/** BR-007-20: what a scheduled reminder may change. The legacy `scheduledAt` and `channel` are gone (AR-28). */
 export class UpdateReminderDto {
   @ApiPropertyOptional({
     type: Number,
@@ -24,26 +15,6 @@ export class UpdateReminderDto {
   @Min(0)
   @Max(MAX_LEAD_MINUTES)
   leadMinutes?: number;
-
-  @ApiPropertyOptional({
-    enum: ReminderChannel,
-    enumName: 'ReminderChannel',
-    deprecated: true,
-    description: 'LEGACY: ignored, delivery follows the e-mail (DL-007-05)',
-  })
-  @IsOptional()
-  @IsEnum(ReminderChannel)
-  channel?: ReminderChannel;
-
-  @ApiPropertyOptional({
-    type: String,
-    format: 'date-time',
-    deprecated: true,
-    description: 'LEGACY: the send time wanted; ignored when `leadMinutes` is given',
-  })
-  @IsOptional()
-  @IsDateString()
-  scheduledAt?: string;
 
   @ApiPropertyOptional({ type: String, maxLength: 500 })
   @IsOptional()

@@ -36,11 +36,7 @@ import { createOpenApiDocument } from '../../src/openapi.js';
 import { RemindersModule } from '../../src/reminders/reminders.module.js';
 import { RemindersScheduler } from '../../src/reminders/reminders.scheduler.js';
 import { RemindersService } from '../../src/reminders/reminders.service.js';
-import {
-  ReminderChannel,
-  ReminderEntity,
-  ReminderStatus,
-} from '../../src/reminders/schemas/reminder.schema.js';
+import { ReminderEntity, ReminderState } from '../../src/reminders/schemas/reminder.schema.js';
 import { SavedFiltersModule } from '../../src/saved-filters/saved-filters.module.js';
 import { SubscriptionEntity } from '../../src/subscriptions/schemas/subscription.schema.js';
 import { SupportModule } from '../../src/support/support.module.js';
@@ -618,10 +614,12 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
       await reminders.collection.insertOne({
         userId: new Types.ObjectId(target.id),
         auction,
-        channel: ReminderChannel.EMAIL,
-        scheduledAt: new Date('2099-02-01T12:00:00.000Z'),
+        roundLabel: null,
+        dateAt: null,
+        leadMinutes: null,
+        sendAt: new Date('2099-02-01T12:00:00.000Z'),
         description: 'MARCADOR-LEMBRETE',
-        status: ReminderStatus.PENDING,
+        state: ReminderState.SCHEDULED,
       });
       await moduleRef
         .get<Model<SubscriptionEntity>>(getModelToken(SubscriptionEntity.name), { strict: false })
@@ -1071,8 +1069,8 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
 
       expect(res.body).toEqual({ code: 'ACCOUNT_STATE_CONFLICT', context: {} });
       expect(await stored(target.id)).toEqual(before);
-      expect((await reminders.findById(reminder).lean().exec())?.status).toBe(
-        ReminderStatus.PENDING,
+      expect((await reminders.findById(reminder).lean().exec())?.state).toBe(
+        ReminderState.SCHEDULED,
       );
     });
 
@@ -1246,8 +1244,8 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
       expect(
         harness.mailbox.reminderEmails.filter((m) => m.email === target.email.toLowerCase()),
       ).toEqual([]);
-      expect((await reminders.findById(reminder).lean().exec())?.status).toBe(
-        ReminderStatus.CANCELLED,
+      expect((await reminders.findById(reminder).lean().exec())?.state).toBe(
+        ReminderState.CANCELLED,
       );
     });
 
@@ -1262,11 +1260,11 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
       await reactivate(boss, target.id).expect(200);
       await scheduler().processReminders();
 
-      expect((await reminders.findById(fellDue).lean().exec())?.status).toBe(
-        ReminderStatus.CANCELLED,
+      expect((await reminders.findById(fellDue).lean().exec())?.state).toBe(
+        ReminderState.CANCELLED,
       );
-      expect((await reminders.findById(stillToCome).lean().exec())?.status).toBe(
-        ReminderStatus.PENDING,
+      expect((await reminders.findById(stillToCome).lean().exec())?.state).toBe(
+        ReminderState.SCHEDULED,
       );
       expect(
         harness.mailbox.reminderEmails.filter((m) => m.email === target.email.toLowerCase()),
@@ -1275,9 +1273,7 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
       harness.clock.advance(5 * DAY);
       await scheduler().processReminders();
 
-      expect((await reminders.findById(stillToCome).lean().exec())?.status).toBe(
-        ReminderStatus.SENT,
-      );
+      expect((await reminders.findById(stillToCome).lean().exec())?.state).toBe(ReminderState.SENT);
       expect(
         harness.mailbox.reminderEmails.filter((m) => m.email === target.email.toLowerCase()),
       ).toHaveLength(1);
@@ -1293,10 +1289,10 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
 
       await reactivate(boss, target.id).expect(200);
 
-      expect((await reminders.findById(exactly).lean().exec())?.status).toBe(
-        ReminderStatus.CANCELLED,
+      expect((await reminders.findById(exactly).lean().exec())?.state).toBe(
+        ReminderState.CANCELLED,
       );
-      expect((await reminders.findById(later).lean().exec())?.status).toBe(ReminderStatus.PENDING);
+      expect((await reminders.findById(later).lean().exec())?.state).toBe(ReminderState.SCHEDULED);
     });
 
     it('BR-009-17: the reminders of other accounts are untouched by a reactivation', async () => {
@@ -1308,7 +1304,7 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
 
       await reactivate(boss, target.id).expect(200);
 
-      expect((await reminders.findById(theirs).lean().exec())?.status).toBe(ReminderStatus.PENDING);
+      expect((await reminders.findById(theirs).lean().exec())?.state).toBe(ReminderState.SCHEDULED);
     });
 
     it('a failure to cancel the due reminders BEFORE the status flips stops the reactivation: the account stays deactivated and can be reactivated again', async () => {
@@ -1515,7 +1511,7 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
     const scheduler = () => harness.moduleRef.get(RemindersScheduler);
     const mailsTo = (account: Account) =>
       harness.mailbox.reminderEmails.filter((mail) => mail.email === account.email);
-    const statusOf = async (id: string) => (await reminders.findById(id).lean().exec())?.status;
+    const statusOf = async (id: string) => (await reminders.findById(id).lean().exec())?.state;
     const grantsCollection = () => connection.db?.collection('supportAccessGrants');
 
     /** Holds the NEXT history append inside its transaction until `release()`. */
@@ -1625,7 +1621,7 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
 
       expect(mailsTo(earlier)).toHaveLength(1);
       expect(mailsTo(target)).toEqual([]);
-      expect(await statusOf(late)).toBe(ReminderStatus.CANCELLED);
+      expect(await statusOf(late)).toBe(ReminderState.CANCELLED);
     });
 
     it.each([
@@ -1638,9 +1634,9 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
         'rescheduled by its owner to the future',
         (id: string) =>
           reminders
-            .updateOne({ _id: id }, { $set: { scheduledAt: new Date('2099-12-01T12:00:00Z') } })
+            .updateOne({ _id: id }, { $set: { sendAt: new Date('2099-12-01T12:00:00Z') } })
             .then(() => undefined),
-        ReminderStatus.PENDING,
+        ReminderState.SCHEDULED,
       ],
     ])(
       'P2: a reminder %s after the batch was loaded is not sent from the stale copy',
@@ -1670,16 +1666,13 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
       const reminder = await seedReminder(target.id, -DAY);
       const send = harness.mailbox.sendReminderEmail.bind(harness.mailbox);
       vi.spyOn(harness.mailbox, 'sendReminderEmail').mockImplementationOnce(async (...args) => {
-        await reminders.updateOne(
-          { _id: reminder },
-          { $set: { status: ReminderStatus.CANCELLED } },
-        );
+        await reminders.updateOne({ _id: reminder }, { $set: { state: ReminderState.CANCELLED } });
         return send(...args);
       });
 
       await scheduler().processReminders();
 
-      expect(await statusOf(reminder)).toBe(ReminderStatus.CANCELLED);
+      expect(await statusOf(reminder)).toBe(ReminderState.CANCELLED);
     });
 
     async function permittedRequest(label: string) {
@@ -1796,16 +1789,20 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
   /** A pending reminder of the account, due `fromNowMs` after the fake clock (negative: already due). */
   async function seedReminder(userId: string, fromNowMs: number): Promise<string> {
     // The property is a real, available one: delivery re-reads it and cancels a reminder whose
-    // property is gone (SPEC-007 BR-007-19). No rounds: a fixed-time legacy reminder.
+    // property is gone (SPEC-007 BR-007-19). No rounds: a fixed-time reminder.
+    const code = `ADM${new Types.ObjectId().toHexString()}`;
     const property = await reminders.db
       .collection('auctions')
-      .insertOne({ code: `ADM${new Types.ObjectId().toHexString()}`, available: true, rounds: [] });
+      .insertOne({ code, available: true, rounds: [] });
     const row = await reminders.collection.insertOne({
       userId: new Types.ObjectId(userId),
       auction: property.insertedId,
-      channel: ReminderChannel.EMAIL,
-      scheduledAt: new Date(harness.clock.now().getTime() + fromNowMs),
-      status: ReminderStatus.PENDING,
+      auctionCode: code,
+      roundLabel: null,
+      dateAt: null,
+      leadMinutes: null,
+      sendAt: new Date(harness.clock.now().getTime() + fromNowMs),
+      state: ReminderState.SCHEDULED,
       createdAt: harness.clock.now(),
       updatedAt: harness.clock.now(),
     });

@@ -80,10 +80,16 @@ const NAME_ALLOWED = [
 ];
 /**
  * `dropIndex` is allowed in the migrations that must replace an index whose keys stay and whose
- * options change (MongoDB has no in-place change of a partial filter). Reminders only (0018,
- * DL-007-10); the two protected collections are not named there (NAME_ALLOWED stays as it is).
+ * options change (MongoDB has no in-place change of a partial filter), or drop an index of a
+ * contracted shape (AR-28): 0018 (DL-007-10) and the shared helper later migrations call
+ * (`index-swap.ts`, 0019 on: the SPEC-007 contract). The two protected collections are named in
+ * neither (NAME_ALLOWED stays as it is), and index-swap-importers.spec.ts keeps every file but a
+ * migration from importing the helper, so the allowance cannot be borrowed from elsewhere in src/.
  */
-const DROP_INDEX_ALLOWED = ['migrations/0018-reminders-unique-sending.migration.ts'];
+const DROP_INDEX_ALLOWED = [
+  'migrations/0018-reminders-unique-sending.migration.ts',
+  'migrations/index-swap.ts',
+];
 /** Aggregation stages that write a collection, refused everywhere in src/ (5). */
 const WRITING_STAGES = ['$merge', '$out'];
 /** Driver calls that destroy or move a collection or its indexes, refused everywhere (5). */

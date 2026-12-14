@@ -121,31 +121,38 @@ describe('FavoritesService (integration)', () => {
     await moduleRef.close();
   });
 
+  // AR-28 contract: the list is every favorite (the expand's opt-in listing), active first.
   describe('findPage', () => {
-    it("pages the user's active favorites, most recently favorited first", async () => {
+    it("pages every one of the user's favorites, the active ones first, each group newest first", async () => {
       const page = await service.findPage(ctxA, { page: 1, pageSize: 20 });
 
-      // A's favorites, newest first: A4 (unavailable), A3 (closed), A2, A1 -> active: A2, A1.
-      expect(page).toMatchObject({ total: 2, page: 1, pageSize: 20 });
-      expect(page.items.map((item) => item.code)).toEqual(['A2', 'A1']);
+      // A's favorites, newest first: A4 (unavailable), A3 (closed), A2, A1 -> active first: A2, A1,
+      // then A4, A3.
+      expect(page).toMatchObject({ total: 4, page: 1, pageSize: 20 });
+      expect(page.items.map((item) => [item.code, item.active])).toEqual([
+        ['A2', true],
+        ['A1', true],
+        ['A4-unavailable', false],
+        ['A3-closed', false],
+      ]);
     });
 
     it('cuts pages without repeating or skipping, with the total of every page', async () => {
       const first = await service.findPage(ctxA, { page: 1, pageSize: 1 });
       const second = await service.findPage(ctxA, { page: 2, pageSize: 1 });
-      const third = await service.findPage(ctxA, { page: 3, pageSize: 1 });
+      const fifth = await service.findPage(ctxA, { page: 5, pageSize: 1 });
 
       expect(first.items.map((item) => item.code)).toEqual(['A2']);
       expect(second.items.map((item) => item.code)).toEqual(['A1']);
-      expect(third.items).toEqual([]);
-      expect([first.total, second.total, third.total]).toEqual([2, 2, 2]);
+      expect(fifth.items).toEqual([]);
+      expect([first.total, second.total, fifth.total]).toEqual([4, 4, 4]);
     });
 
     it("AR-12: never includes another user's favorites, nor counts them", async () => {
       const page = await service.findPage(ctxB, { page: 1, pageSize: 20 });
 
       expect(page.total).toBe(2);
-      expect(page.items.map((item) => item.code)).toEqual(['A1', 'B1']);
+      expect(page.items.map((item) => item.code).sort()).toEqual(['A1', 'B1']);
     });
   });
 
@@ -222,7 +229,7 @@ describe('FavoritesService (integration)', () => {
     });
   });
 
-  describe('findPageIncludingUnavailable (AR-28, BR-007-03)', () => {
+  describe('findPage: every kind of favorite (BR-007-03, BR-007-05)', () => {
     it('lists every favorite: the active ones first, then withdrawn, past and deleted ones, each newest first (BR-007-05)', async () => {
       const userId = new Types.ObjectId();
       const ctx = await anAccessContext(userId.toHexString());
@@ -242,7 +249,7 @@ describe('FavoritesService (integration)', () => {
         { userId, auctionCode: 'A3-closed', auction: await byCode('A3-closed'), createdAt: at(4) },
       ]);
 
-      const page = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 20 });
+      const page = await service.findPage(ctx, { page: 1, pageSize: 20 });
 
       expect(page.total).toBe(4);
       // A1 is the only active one; the rest are newest first: A3-closed (every round date passed
@@ -254,16 +261,13 @@ describe('FavoritesService (integration)', () => {
         ['GHOST', false, true],
       ]);
       expect(page.items.map((item) => item.addedAt)).toEqual([at(1), at(4), at(3), at(2)]);
-      // the default listing still drops everything that is not active
-      const active = await service.findPage(ctx, { page: 1, pageSize: 20 });
-      expect(active.items.map((item) => item.code)).toEqual(['A1']);
     });
 
     it('pages after that order without repeating or skipping, and AR-12: never another account', async () => {
       const ctx = await anAccessContext(USER_A.toHexString());
 
-      const first = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 3 });
-      const second = await service.findPageIncludingUnavailable(ctx, { page: 2, pageSize: 3 });
+      const first = await service.findPage(ctx, { page: 1, pageSize: 3 });
+      const second = await service.findPage(ctx, { page: 2, pageSize: 3 });
 
       expect([first.total, second.total]).toEqual([4, 4]);
       // A's favorites, newest first: A4 (withdrawn), A3 (closed), A2, A1 -> active first: A2, A1,

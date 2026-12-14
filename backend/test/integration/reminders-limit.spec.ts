@@ -115,9 +115,10 @@ describe('reminders: the per-account limit (integration)', () => {
     expect(await heldBy(dani)).toBe(LIMIT - 1 + created.length);
   });
 
-  // AR-28, TS-24: what counts as scheduled is read from rows as the previous release or a delivery
-  // left them, seeded directly (not through create).
-  describe('what counts as scheduled (AR-28)', () => {
+  // AR-28 contract, TS-24: what counts as scheduled is the `state` alone, read from rows as a
+  // delivery or 0019 left them, seeded directly (not through create). A SENDING row may still carry
+  // the legacy `status` 0019 leaves it (AR-15); no other legacy field is read.
+  describe('what counts as scheduled (AR-28 contract)', () => {
     const SENDAT = new Date('2099-03-01T13:00:00.000Z');
     const seed = (who: TestAccount, fields: Record<string, unknown>) =>
       reminders.collection.insertOne({
@@ -128,21 +129,22 @@ describe('reminders: the per-account limit (integration)', () => {
         dateAt: null,
         leadMinutes: null,
         sendAt: SENDAT,
-        scheduledAt: SENDAT,
-        channel: 'EMAIL',
         createdAt: new Date(),
         updatedAt: new Date(),
         ...fields,
       } as never);
     const twoScheduled = async (who: TestAccount) => {
-      await seed(who, { state: 'SCHEDULED', status: 'PENDING' });
-      await seed(who, { state: 'SCHEDULED', status: 'PENDING' });
+      await seed(who, { state: 'SCHEDULED' });
+      await seed(who, { state: 'SCHEDULED' });
     };
 
     it.each([
-      ['a row with no state (the previous release)', { status: 'PENDING' }],
-      ['a row with a null state', { state: null, status: 'PENDING' }],
-      ['one being sent', { state: 'SENDING', status: 'PENDING' }],
+      ['a scheduled one', { state: 'SCHEDULED' }],
+      ['one being sent', { state: 'SENDING' }],
+      [
+        'one being sent that keeps its legacy fields',
+        { state: 'SENDING', status: 'PENDING', scheduledAt: SENDAT },
+      ],
     ])('%s counts: the next create is refused', async (_name, row) => {
       const [who] = (await app.signUpAll('legacy-a')) as [TestAccount];
       await twoScheduled(who);
@@ -152,9 +154,10 @@ describe('reminders: the per-account limit (integration)', () => {
     });
 
     it.each([
-      ['a failed one', { state: 'FAILED', status: 'CANCELLED' }],
-      ['a cancelled one', { state: 'CANCELLED', status: 'CANCELLED' }],
-      ['a sent one', { state: 'SENT', status: 'SENT' }],
+      ['a failed one', { state: 'FAILED' }],
+      ['a cancelled one', { state: 'CANCELLED' }],
+      ['a sent one', { state: 'SENT' }],
+      ['a sent one with a stale legacy status', { state: 'SENT', status: 'PENDING' }],
     ])('%s does not count: the next create is accepted', async (_name, row) => {
       const [who] = (await app.signUpAll('legacy-b')) as [TestAccount];
       await twoScheduled(who);

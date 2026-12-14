@@ -116,31 +116,14 @@ describe('saved filters (integration)', () => {
 
       expect((await rowsOf(ctx)).map((row) => row.name).sort()).toEqual(['B', 'C']);
     });
-
-    it('an account that already had filters (before migration 0016) is held to its real count', async () => {
-      const ctx = await newAccount();
-      // as the previous release wrote them: no nameKey, no slot
-      await model.collection.insertMany(
-        ['Antigo 1', 'Antigo 2'].map((name) => ({
-          userId: new Types.ObjectId(ctx.accountId),
-          name,
-          filters: {},
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        })),
-      );
-
-      await expect(service.create(ctx, 'Novo', {})).rejects.toMatchObject({
-        code: 'SAVED_FILTER_LIMIT_REACHED',
-      });
-    });
   });
 
-  describe('the limit when filters hold no place in 1..max (AR-15)', () => {
-    const seed = (ctx: { accountId: string }, rows: { name: string; slot?: number }[]) =>
+  describe('the limit when a filter holds a place outside 1..max (AR-15)', () => {
+    const seed = (ctx: { accountId: string }, rows: { name: string; slot: number }[]) =>
       model.collection.insertMany(
         rows.map((row) => ({
           userId: new Types.ObjectId(ctx.accountId),
+          nameKey: row.name.toLowerCase(),
           ...row,
           filters: {},
           createdAt: new Date(),
@@ -155,16 +138,6 @@ describe('saved filters (integration)', () => {
           a.status === 'rejected' &&
           (a.reason as { code?: string }).code === 'SAVED_FILTER_LIMIT_REACHED',
       );
-
-    it('a filter written by the previous release (no place) does not let racing creates pass the limit', async () => {
-      const ctx = await newAccount();
-      await seed(ctx, [{ name: 'Antigo' }]); // one of LIMIT = 2, and no place held
-
-      const answers = await raceThree(ctx);
-
-      expect(await rowsOf(ctx)).toSatisfy((rows: unknown[]) => rows.length <= LIMIT);
-      expect(limitRefusals(answers).length).toBeGreaterThanOrEqual(2);
-    });
 
     it('a filter holding a place above a lowered limit does not let racing creates pass it', async () => {
       const ctx = await newAccount();

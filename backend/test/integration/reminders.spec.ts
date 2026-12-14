@@ -36,10 +36,9 @@ interface ReminderBody {
   state: string;
   cancelReason: string | null;
   sentAt: string | null;
-  channel: string;
-  scheduledAt: string;
-  status: string;
 }
+
+const LEGACY = ['channel', 'scheduledAt', 'status'];
 
 describe('reminders (integration)', () => {
   const db = useTestDatabase();
@@ -110,18 +109,14 @@ describe('reminders (integration)', () => {
         state: 'SCHEDULED',
         cancelReason: null,
         sentAt: null,
-        // AR-28: the legacy fields, in sync, for the previous release
-        channel: 'EMAIL',
-        scheduledAt: '2099-02-07T13:00:00.000Z',
-        status: 'PENDING',
       });
       const row = await stored((created.body as ReminderBody)._id);
-      expect(row).toMatchObject({
-        state: 'SCHEDULED',
-        status: 'PENDING',
-        channel: 'EMAIL',
-        attempts: 0,
-      });
+      expect(row).toMatchObject({ state: 'SCHEDULED', attempts: 0 });
+      // AR-28 contract: neither the answer nor the row carries the previous release's fields
+      for (const legacy of LEGACY) {
+        expect(created.body).not.toHaveProperty(legacy);
+        expect(row).not.toHaveProperty(legacy);
+      }
     });
 
     it('AC: a lead of zero is the date itself, and no rounding to 15 minutes happens', async () => {
@@ -212,64 +207,36 @@ describe('reminders (integration)', () => {
     });
   });
 
-  // AR-28: what the deployed ReminderButton and RemindersPage send.
-  describe('the legacy request shape (AR-28)', () => {
-    it('maps auctionId + scheduledAt to the round and lead time; the channel is ignored', async () => {
+  // AR-28 contract: the previous request shape is refused, never half-applied.
+  describe('the previous request shape (AR-28 contract)', () => {
+    it('POST { auctionId, channel, scheduledAt } is a 400 and creates nothing', async () => {
       const [kai] = (await app.signUpAll('kai')) as [TestAccount];
 
-      const created = await post(kai, {
+      const refused = await post(kai, {
         auctionId: CODE,
         channel: 'EMAIL',
         scheduledAt: '2099-02-07T13:00:00.000Z',
         description: 'visitar',
-      }).expect(201);
+      }).expect(400);
 
-      expect(created.body).toMatchObject({
-        auctionCode: CODE,
-        roundLabel: '2º Leilão',
-        leadMinutes: DAY,
-        sendAt: '2099-02-07T13:00:00.000Z',
-        scheduledAt: '2099-02-07T13:00:00.000Z',
-        state: 'SCHEDULED',
-        status: 'PENDING',
-        description: 'visitar',
-        auction: { code: CODE },
-      });
+      expect(refused.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+      expect(await reminders.countDocuments({ userId: await userId(kai) })).toBe(0);
     });
 
-    it('#170, #222: an SMS or WhatsApp reminder is no longer refused for a free account without a phone; it is e-mail', async () => {
+    it('a legacy field beside the new shape is a 400 too', async () => {
       const [lia] = (await app.signUpAll('lia')) as [TestAccount];
 
-      // different times: the same one twice would be a duplicate (BR-007-16)
-      for (const [channel, scheduledAt] of [
-        ['SMS', '2099-01-31T13:00:00.000Z'],
-        ['WHATSAPP', '2099-01-30T13:00:00.000Z'],
+      for (const extra of [
+        { channel: 'SMS' },
+        { scheduledAt: '2099-02-07T13:00:00.000Z' },
+        { auctionId: CODE },
       ]) {
-        const created = await post(lia, { auctionId: CODE, channel, scheduledAt }).expect(201);
-        expect((created.body as ReminderBody).channel).toBe('EMAIL');
+        await post(lia, { ...newShape(DAY), ...extra }).expect(400);
       }
+      expect(await reminders.countDocuments({ userId: await userId(lia) })).toBe(0);
     });
 
-    it('keeps the old refusals with their codes', async () => {
-      const [mel] = (await app.signUpAll('mel')) as [TestAccount];
-      const legacy = (scheduledAt: string, auctionId = CODE) => ({
-        auctionId,
-        channel: 'EMAIL',
-        scheduledAt,
-      });
-
-      expect((await post(mel, legacy('2099-01-15T12:00:00.000Z')).expect(400)).body).toMatchObject({
-        code: 'REMINDER_DATE_IN_PAST',
-      });
-      expect((await post(mel, legacy('2099-02-09T13:00:00.000Z')).expect(400)).body).toMatchObject({
-        code: 'REMINDER_AFTER_AUCTION_START',
-      });
-      expect(
-        (await post(mel, legacy('2099-02-07T13:00:00.000Z', 'NOPE')).expect(404)).body,
-      ).toMatchObject({ code: 'AUCTION_NOT_FOUND' });
-    });
-
-    it('lists the reminders by send time with the fields the deployed UI reads', async () => {
+    it('BR-007-22: lists the reminders by send time, with no legacy field', async () => {
       const [noa] = (await app.signUpAll('noa')) as [TestAccount];
       await post(noa, newShape(0, '2º Leilão')).expect(201); // 08/02 13:00Z
       await post(noa, newShape(0, '1º Leilão')).expect(201); // 01/02 13:00Z
@@ -280,13 +247,9 @@ describe('reminders (integration)', () => {
       };
 
       expect(list.total).toBe(2);
-      expect(list.items.map((item) => item.sendAt)).toEqual([FIRST, SECOND]); // BR-007-22
-      expect(list.items[0]).toMatchObject({
-        channel: 'EMAIL',
-        scheduledAt: FIRST,
-        status: 'PENDING',
-        auction: { code: CODE },
-      });
+      expect(list.items.map((item) => item.sendAt)).toEqual([FIRST, SECOND]);
+      expect(list.items[0]).toMatchObject({ auction: { code: CODE } });
+      for (const legacy of LEGACY) expect(list.items[0]).not.toHaveProperty(legacy);
     });
   });
 
@@ -305,12 +268,11 @@ describe('reminders (integration)', () => {
       expect(changed.body).toMatchObject({
         leadMinutes: 60,
         sendAt: '2099-02-08T12:00:00.000Z',
-        scheduledAt: '2099-02-08T12:00:00.000Z', // AR-28: in sync
         state: 'SCHEDULED',
       });
       expect(await stored(id)).toMatchObject({
         leadMinutes: 60,
-        scheduledAt: new Date('2099-02-08T12:00:00.000Z'),
+        sendAt: new Date('2099-02-08T12:00:00.000Z'),
       });
     });
 
@@ -358,33 +320,28 @@ describe('reminders (integration)', () => {
       expect(await read(uma, other._id)).toMatchObject({ leadMinutes: 60 });
     });
 
-    it('PATCH with the legacy scheduledAt moves the send time (the channel is ignored)', async () => {
+    it('PATCH with the legacy scheduledAt or channel is a 400 and changes nothing (AR-28 contract)', async () => {
       const [quin] = (await app.signUpAll('quin')) as [TestAccount];
       const created = (await post(quin, newShape(DAY)).expect(201)).body as ReminderBody;
+      const before = await stored(created._id);
 
-      const changed = await app
-        .as(quin)
-        .patch(`/api/reminders/${created._id}`)
-        .send({ channel: 'SMS', scheduledAt: '2099-02-06T13:00:00.000Z' })
-        .expect(200);
-
-      expect(changed.body).toMatchObject({
-        leadMinutes: 2 * DAY,
-        sendAt: '2099-02-06T13:00:00.000Z',
-        channel: 'EMAIL',
-      });
+      for (const body of [{ scheduledAt: '2099-02-06T13:00:00.000Z' }, { channel: 'SMS' }]) {
+        const refused = await app
+          .as(quin)
+          .patch(`/api/reminders/${created._id}`)
+          .send(body)
+          .expect(400);
+        expect(refused.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+      }
+      expect(await stored(created._id)).toEqual(before);
     });
 
-    it.each([
-      ['SENT', 'SENT'],
-      ['FAILED', 'CANCELLED'],
-      ['CANCELLED', 'CANCELLED'],
-    ])(
+    it.each(['SENT', 'FAILED', 'CANCELLED'])(
       'a %s reminder is read-only: PATCH and DELETE are 409 and change nothing',
-      async (state, status) => {
+      async (state) => {
         const [rui] = (await app.signUpAll(`rui-${state.toLowerCase()}`)) as [TestAccount];
         const id = ((await post(rui, newShape(DAY)).expect(201)).body as ReminderBody)._id;
-        await reminders.updateOne({ _id: id }, { $set: { state, status } });
+        await reminders.updateOne({ _id: id }, { $set: { state } });
         const before = await stored(id);
 
         const patched = await app
@@ -401,29 +358,17 @@ describe('reminders (integration)', () => {
       },
     );
 
-    it('AR-28: a row the previous release marked SENT after the migration is read-only and frees its place', async () => {
+    it('AR-28 contract: an ended state frees its place in the unique index, whatever a legacy status says', async () => {
       const [ana] = (await app.signUpAll('ana')) as [TestAccount];
       const id = ((await post(ana, newShape(DAY)).expect(201)).body as ReminderBody)._id;
-      // The previous release's scheduler writes only the legacy fields: `state` stays SCHEDULED.
-      await reminders.updateOne({ _id: id }, { $set: { status: 'SENT' } });
+      // a legacy status left on the row is not read: the state alone decides
+      await reminders.collection.updateOne(
+        { _id: new Types.ObjectId(id) },
+        { $set: { state: 'SENT', status: 'PENDING' } },
+      );
 
       expect((await read(ana, id)).state).toBe('SENT');
-      const deleted = await app.as(ana).delete(`/api/reminders/${id}`).expect(409);
-      expect(deleted.body).toEqual({ code: 'REMINDER_ALREADY_SENT', context: {} });
-      // AR-15: the unique index only holds PENDING ones, so the same reminder can be made again.
       await post(ana, newShape(DAY)).expect(201);
-    });
-
-    it('AR-28: a send time the previous release moved wins over the stored sendAt', async () => {
-      const [bia] = (await app.signUpAll('bia')) as [TestAccount];
-      const id = ((await post(bia, newShape(DAY)).expect(201)).body as ReminderBody)._id;
-      const moved = new Date('2099-02-06T13:00:00.000Z');
-      await reminders.updateOne({ _id: id }, { $set: { scheduledAt: moved } });
-
-      expect(await read(bia, id)).toMatchObject({
-        sendAt: moved.toISOString(),
-        scheduledAt: moved.toISOString(),
-      });
     });
 
     it('DELETE removes a scheduled reminder', async () => {
@@ -436,8 +381,8 @@ describe('reminders (integration)', () => {
     });
   });
 
-  describe('delivery by the current scheduler (AR-28)', () => {
-    it('sends a due scheduled reminder by e-mail and writes state SENT, status SENT and sentAt together', async () => {
+  describe('delivery by the current scheduler', () => {
+    it('sends a due scheduled reminder by e-mail and writes state SENT and sentAt, no legacy field', async () => {
       const [tom] = (await app.signUpAll('tom')) as [TestAccount];
       const id = (
         (await post(tom, newShape(10 * DAY, '1º Leilão')).expect(201)).body as ReminderBody
@@ -452,25 +397,31 @@ describe('reminders (integration)', () => {
       );
       // read from the database: the clock moved past the access token's life
       const after = await stored(id);
-      expect(after).toMatchObject({ state: 'SENT', status: 'SENT', channel: 'EMAIL' });
+      expect(after).toMatchObject({ state: 'SENT' });
+      for (const legacy of LEGACY) expect(after).not.toHaveProperty(legacy);
       expect(after?.sentAt).toEqual(app.harness.clock.now());
     });
 
-    it('a legacy SMS row (the previous release) is delivered by e-mail too', async () => {
+    it('a row with a legacy PENDING status but an ended state is not due (the state alone decides)', async () => {
       const [uli] = (await app.signUpAll('uli')) as [TestAccount];
       const row = await reminders.collection.insertOne({
         userId: await userId(uli),
         auction: (await auctions.findOne({ code: CODE }).lean())?._id,
-        channel: 'SMS',
-        scheduledAt: new Date(app.harness.clock.now().getTime() - 60_000),
+        auctionCode: CODE,
+        roundLabel: null,
+        dateAt: null,
+        leadMinutes: null,
+        sendAt: new Date(app.harness.clock.now().getTime() - 60_000),
+        state: 'CANCELLED',
         status: 'PENDING',
+        scheduledAt: new Date(app.harness.clock.now().getTime() - 60_000),
       } as never);
       const before = app.harness.mailbox.reminderEmails.length;
 
       await app.harness.moduleRef.get(RemindersScheduler).processReminders();
 
-      expect(app.harness.mailbox.reminderEmails.length).toBe(before + 1);
-      expect(await stored(String(row.insertedId))).toMatchObject({ status: 'SENT', state: 'SENT' });
+      expect(app.harness.mailbox.reminderEmails.length).toBe(before);
+      expect(await stored(String(row.insertedId))).toMatchObject({ state: 'CANCELLED' });
     });
   });
 

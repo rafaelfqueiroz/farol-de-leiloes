@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { spyOnLogger } from '../../test/support/logger-spy.js';
 import { RemindersScheduler, REMINDERS_JOB } from './reminders.scheduler.js';
-import { ReminderCancelReason, ReminderChannel } from './schemas/reminder.schema.js';
+import { ReminderCancelReason } from './schemas/reminder.schema.js';
+import { NotificationChannel } from './schemas/notification-log.schema.js';
 import type { PopulatedReminder } from './interfaces/reminder.interface.js';
 import { RunMode } from '../common/job-execution.js';
 import { currentLogContext } from '../common/observability/log-context.js';
@@ -20,9 +21,8 @@ function aReminder(overrides: Record<string, unknown> = {}): PopulatedReminder {
   return {
     _id: 'reminder-1',
     userId: 'user-1',
-    channel: ReminderChannel.EMAIL,
     description: 'Bid before noon',
-    scheduledAt: new Date('2026-01-26T13:00:00.000Z'),
+    sendAt: new Date('2026-01-26T13:00:00.000Z'),
     roundLabel: '2º Leilão',
     dateAt: new Date('2026-01-27T13:00:00.000Z'),
     attempts: 1,
@@ -145,14 +145,14 @@ describe('RemindersScheduler.processReminders', () => {
   });
 
   it.each(['closed', 'deactivated'])(
-    'BR-010-14, BR-009-15, BR-009-17: a due reminder of a %s account is CANCELLED when found: nothing is sent, whatever the channel',
+    'BR-010-14, BR-009-15, BR-009-17: a due reminder of a %s account is CANCELLED when found: nothing is sent, fixed-time or not',
     async (status) => {
       const { scheduler, remindersService, usersService, emailService } = build();
       usersService.findByIdFull.mockResolvedValue({ ...USER, status });
       remindersService.getDueReminders.mockResolvedValue([
-        aReminder({ _id: 'r1', channel: ReminderChannel.EMAIL }),
-        aReminder({ _id: 'r2', channel: ReminderChannel.SMS }),
-        aReminder({ _id: 'r3', channel: ReminderChannel.WHATSAPP }),
+        aReminder({ _id: 'r1' }),
+        aReminder({ _id: 'r2', roundLabel: null, dateAt: null }),
+        aReminder({ _id: 'r3' }),
       ]);
 
       await scheduler.processReminders();
@@ -275,12 +275,12 @@ describe('RemindersScheduler delivery', () => {
       auctionState: 'SP',
       round: { label: '2º Leilão', dateAt: new Date('2026-01-27T13:00:00.000Z') },
       description: 'Bid before noon',
-      scheduledAt: new Date('2026-01-26T13:00:00.000Z'),
+      sendAt: new Date('2026-01-26T13:00:00.000Z'),
     });
     expect(remindersService.logNotification).toHaveBeenCalledWith(
       'reminder-1',
       'user-1',
-      ReminderChannel.EMAIL,
+      NotificationChannel.EMAIL,
       'fulana.ficticia@example.test',
       true,
       undefined,
@@ -322,7 +322,7 @@ describe('RemindersScheduler delivery', () => {
       auctionState: null,
       round: null,
       description: null,
-      scheduledAt: new Date('2026-01-26T13:00:00.000Z'),
+      sendAt: new Date('2026-01-26T13:00:00.000Z'),
     });
   });
 
@@ -365,28 +365,6 @@ describe('RemindersScheduler delivery', () => {
 
     expect(settled(remindersService)).toEqual([{ kind: 'RELEASE', afterSend: true }]);
   });
-
-  // SPEC-007 DL-007-05: the per-reminder channel is gone; a legacy SMS or WhatsApp row is
-  // delivered by e-mail, and logged as an e-mail.
-  it.each([ReminderChannel.SMS, ReminderChannel.WHATSAPP])(
-    'delivers a legacy %s reminder by e-mail',
-    async (channel) => {
-      const { remindersService, emailService, deliver } = build();
-
-      await deliver(aReminder({ channel }));
-
-      expect(emailService.sendReminderEmail).toHaveBeenCalledTimes(1);
-      expect(remindersService.logNotification).toHaveBeenCalledWith(
-        'reminder-1',
-        'user-1',
-        ReminderChannel.EMAIL,
-        'fulana.ficticia@example.test',
-        true,
-        undefined,
-      );
-      expect(settled(remindersService)).toEqual([{ kind: 'SENT', move: undefined }]);
-    },
-  );
 
   it.each([ReminderCancelReason.PROPERTY_UNAVAILABLE, ReminderCancelReason.DATE_REMOVED])(
     'BR-007-19: a reminder whose property decision is CANCEL (%s) is cancelled with the reason, nothing is sent',

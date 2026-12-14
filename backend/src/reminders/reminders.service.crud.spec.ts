@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { Types } from 'mongoose';
 import { DomainError } from '../common/errors/domain-error.js';
 import { RemindersService } from './reminders.service.js';
-import { ReminderChannel, ReminderState, ReminderStatus } from './schemas/reminder.schema.js';
-import { legacyStatusOf } from './domain/reminder-state.js';
+import { ReminderState } from './schemas/reminder.schema.js';
+import { NotificationChannel } from './schemas/notification-log.schema.js';
 import { STILL_SCHEDULED } from './reminders.repository.js';
 import { testBusinessConfig } from '../../test/support/test-env.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
@@ -91,9 +91,7 @@ describe('RemindersService.update', () => {
   function aScheduled(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     return {
       _id: REMINDER_ID,
-      status: ReminderStatus.PENDING,
       state: ReminderState.SCHEDULED,
-      channel: ReminderChannel.EMAIL,
       auction: { toString: () => AUCTION_ID.toHexString() },
       auctionCode: 'A1',
       roundLabel: '2º Leilão',
@@ -113,9 +111,7 @@ describe('RemindersService.update', () => {
   it.each([ReminderState.SENT, ReminderState.FAILED, ReminderState.CANCELLED])(
     'BR-007-20: refuses to change a %s reminder, writing nothing',
     async (state) => {
-      const { service, repository } = anUpdatable(
-        aScheduled({ state, status: legacyStatusOf(state) }),
-      );
+      const { service, repository } = anUpdatable(aScheduled({ state }));
       await expect(service.update(ctx, 'r1', { leadMinutes: 60 })).rejects.toEqual(
         new DomainError('REMINDER_ALREADY_SENT'),
       );
@@ -130,15 +126,16 @@ describe('RemindersService.update', () => {
     );
   });
 
-  it('reads a row the previous release wrote (no state) from its status', async () => {
-    const { service, repository } = anUpdatable(aScheduled({ state: undefined }));
-    await service.update(ctx, 'r1', { description: 'x' });
-    expect(repository.updateById).toHaveBeenCalledTimes(1);
-
-    const sent = anUpdatable(aScheduled({ state: undefined, status: ReminderStatus.SENT }));
+  it('AR-28 contract: the state alone says it is scheduled; a legacy status left on a row is not read', async () => {
+    const sent = anUpdatable(aScheduled({ state: ReminderState.SENT, status: 'PENDING' }));
     await expect(sent.service.update(ctx, 'r1', { description: 'x' })).rejects.toEqual(
       new DomainError('REMINDER_ALREADY_SENT'),
     );
+    expect(sent.repository.updateById).not.toHaveBeenCalled();
+  });
+
+  it('the condition of every change is the state SCHEDULED, nothing of the legacy status', () => {
+    expect(STILL_SCHEDULED).toEqual({ state: { $eq: ReminderState.SCHEDULED } });
   });
 
   it('BR-007-14: a new lead time recomputes the send time, as one conditional write', async () => {
@@ -146,12 +143,12 @@ describe('RemindersService.update', () => {
 
     await expect(service.update(ctx, 'r1', { leadMinutes: 60 })).resolves.toBe(reread);
 
-    // 20/01 13:00Z minus 1 hour; `scheduledAt` (legacy) moves with it.
+    // 20/01 13:00Z minus 1 hour; no legacy `scheduledAt` is written any more (AR-28 contract).
     const sendAt = new Date('2026-01-20T12:00:00.000Z');
     expect(repository.updateById).toHaveBeenCalledWith(
       ctx,
       'r1',
-      { leadMinutes: 60, sendAt, scheduledAt: sendAt },
+      { leadMinutes: 60, sendAt },
       expect.objectContaining(STILL_SCHEDULED),
     );
   });
@@ -169,27 +166,6 @@ describe('RemindersService.update', () => {
         dateAt: { $eq: DATE_AT },
         roundLabel: { $eq: '2º Leilão' },
       }),
-    );
-  });
-
-  it('AR-15: a fixed-time reminder is pinned on its null date and round (null-safe)', async () => {
-    const fixed = aScheduled({ roundLabel: undefined, dateAt: undefined, leadMinutes: undefined });
-    const { service, repository } = anUpdatable(fixed, {
-      auctions: {
-        findForReminder: vi.fn().mockResolvedValue({
-          id: AUCTION_ID,
-          auction: { code: 'A1', available: true, rounds: [] },
-        }),
-      },
-    });
-
-    await service.update(ctx, 'r1', { scheduledAt: '2026-01-16T12:00:00.000Z' });
-
-    expect(repository.updateById).toHaveBeenCalledWith(
-      ctx,
-      'r1',
-      expect.anything(),
-      expect.objectContaining({ dateAt: { $eq: null }, roundLabel: { $eq: null } }),
     );
   });
 
@@ -221,7 +197,7 @@ describe('RemindersService.update', () => {
     expect(repository.updateById).toHaveBeenLastCalledWith(
       ctx,
       'r1',
-      { leadMinutes: 60, sendAt, scheduledAt: sendAt },
+      { leadMinutes: 60, sendAt },
       expect.objectContaining({ dateAt: { $eq: moved } }),
     );
   });
@@ -237,9 +213,7 @@ describe('RemindersService.update', () => {
     const ended = anUpdatable(aScheduled());
     ended.repository.findById
       .mockResolvedValueOnce(aScheduled())
-      .mockResolvedValueOnce(
-        aScheduled({ state: ReminderState.SENT, status: ReminderStatus.SENT }),
-      );
+      .mockResolvedValueOnce(aScheduled({ state: ReminderState.SENT }));
     ended.repository.updateById.mockRejectedValue(new DomainError('REMINDER_NOT_FOUND'));
     await expect(ended.service.update(ctx, 'r1', { leadMinutes: 60 })).rejects.toEqual(
       new DomainError('REMINDER_ALREADY_SENT'),
@@ -262,16 +236,6 @@ describe('RemindersService.update', () => {
     );
   });
 
-  it('AR-28: a row the previous release wrote after 0017 (no state, no dateAt) cannot take a lead time: 422 REMINDER_ROUND_NOT_FOUND, writing nothing', async () => {
-    const { service, repository } = anUpdatable(
-      aScheduled({ state: undefined, roundLabel: undefined, dateAt: undefined }),
-    );
-    await expect(service.update(ctx, 'r1', { leadMinutes: 60 })).rejects.toEqual(
-      new DomainError('REMINDER_ROUND_NOT_FOUND'),
-    );
-    expect(repository.updateById).not.toHaveBeenCalled();
-  });
-
   it('AR-37: a lead time that makes the reminder identical to another is REMINDER_DUPLICATE', async () => {
     const { service, repository } = anUpdatable(aScheduled());
     repository.updateById.mockRejectedValue(Object.assign(new Error('E11000'), { code: 11000 }));
@@ -283,12 +247,10 @@ describe('RemindersService.update', () => {
     await expect(service.update(ctx, 'r1', { leadMinutes: 60 })).rejects.toThrow('connection lost');
   });
 
-  it('changes the description (including clearing it) and saves once; `channel` is ignored', async () => {
+  it('changes the description (including clearing it) and saves once', async () => {
     const { service, repository, reread } = anUpdatable(aScheduled({ description: 'old' }));
 
-    await expect(
-      service.update(ctx, 'r1', { description: '', channel: ReminderChannel.SMS }),
-    ).resolves.toBe(reread);
+    await expect(service.update(ctx, 'r1', { description: '' })).resolves.toBe(reread);
 
     expect(repository.updateById).toHaveBeenCalledTimes(1);
     expect(repository.updateById).toHaveBeenCalledWith(
@@ -304,130 +266,6 @@ describe('RemindersService.update', () => {
     await expect(service.update(ctx, 'r1', {})).resolves.toBe(reread);
     expect(repository.updateById).not.toHaveBeenCalled();
   });
-
-  describe('legacy `scheduledAt` (AR-28)', () => {
-    const property = (rounds: unknown[]) => ({
-      findForReminder: vi.fn().mockResolvedValue({
-        id: AUCTION_ID,
-        auction: { code: 'A1', available: true, rounds },
-      }),
-    });
-    const rounds = [{ label: '2º Leilão', date: DATE_AT }];
-
-    it('maps the time to a round and a lead time as on create', async () => {
-      const auctions = property(rounds);
-      const { service, repository } = anUpdatable(aScheduled(), { auctions });
-
-      await service.update(ctx, 'r1', { scheduledAt: '2026-01-19T13:00:00.000Z' });
-
-      const sendAt = new Date('2026-01-19T13:00:00.000Z');
-      expect(repository.updateById).toHaveBeenCalledWith(
-        ctx,
-        'r1',
-        {
-          roundLabel: '2º Leilão',
-          dateAt: DATE_AT,
-          leadMinutes: 1440,
-          sendAt,
-          scheduledAt: sendAt,
-        },
-        expect.objectContaining(STILL_SCHEDULED),
-      );
-      expect(auctions.findForReminder).toHaveBeenCalledWith('A1');
-    });
-
-    it('finds a row without auctionCode by its auction id', async () => {
-      const auctions = property(rounds);
-      const { service } = anUpdatable(aScheduled({ auctionCode: undefined }), { auctions });
-
-      await service.update(ctx, 'r1', { scheduledAt: '2026-01-19T13:00:00.000Z' });
-
-      expect(auctions.findForReminder).toHaveBeenCalledWith(AUCTION_ID.toHexString());
-    });
-
-    it('refuses to reschedule when the auction was removed', async () => {
-      const auctions = { findForReminder: vi.fn().mockResolvedValue(null) };
-      const { service } = anUpdatable(aScheduled(), { auctions });
-
-      await expect(
-        service.update(ctx, 'r1', { scheduledAt: '2026-01-19T13:00:00.000Z' }),
-      ).rejects.toEqual(new DomainError('AUCTION_NOT_FOUND'));
-    });
-
-    it('refuses a time after every round', async () => {
-      const { service } = anUpdatable(aScheduled(), { auctions: property(rounds) });
-
-      await expect(
-        service.update(ctx, 'r1', { scheduledAt: '2026-01-21T13:00:00.000Z' }),
-      ).rejects.toEqual(new DomainError('REMINDER_AFTER_AUCTION_START'));
-    });
-
-    describe('a fixed-time reminder (no round)', () => {
-      const fixed = () => aScheduled({ roundLabel: null, dateAt: null, leadMinutes: null });
-      const patch = (scheduledAt: string, auctions: object = property(rounds)) => {
-        const built = anUpdatable(fixed(), { auctions });
-        return { ...built, run: () => built.service.update(ctx, 'r1', { scheduledAt }) };
-      };
-
-      it('just takes the time, which must be ahead', async () => {
-        const { run, repository } = patch('2026-01-16T12:00:00.000Z');
-
-        await run();
-
-        const sendAt = new Date('2026-01-16T12:00:00.000Z');
-        expect(repository.updateById).toHaveBeenCalledWith(
-          ctx,
-          'r1',
-          { roundLabel: null, dateAt: null, leadMinutes: null, sendAt, scheduledAt: sendAt },
-          expect.objectContaining(STILL_SCHEDULED),
-        );
-        await expect(patch('2026-01-15T12:00:00.000Z').run()).rejects.toEqual(
-          new DomainError('REMINDER_DATE_IN_PAST'),
-        );
-      });
-
-      it('BR-007-13: is refused for a property that is no longer active, writing nothing', async () => {
-        const auctions = {
-          findForReminder: vi.fn().mockResolvedValue({
-            id: AUCTION_ID,
-            auction: { code: 'A1', available: false, rounds },
-          }),
-        };
-        const { run, repository } = patch('2026-01-16T12:00:00.000Z', auctions);
-
-        await expect(run()).rejects.toEqual(new DomainError('AUCTION_NOT_ACTIVE'));
-        expect(repository.updateById).not.toHaveBeenCalled();
-        expect(auctions.findForReminder).toHaveBeenCalledWith('A1');
-      });
-
-      it('BR-007-13: is refused when the property is gone', async () => {
-        const { run } = patch('2026-01-16T12:00:00.000Z', {
-          findForReminder: vi.fn().mockResolvedValue(null),
-        });
-        await expect(run()).rejects.toEqual(new DomainError('AUCTION_NOT_FOUND'));
-      });
-
-      it('BR-007-15: is refused beyond the longest lead time (a year and a day) from now', async () => {
-        const { run, repository } = patch('2028-01-15T12:00:00.000Z');
-
-        await expect(run()).rejects.toEqual(new DomainError('VALIDATION_FAILED'));
-        expect(repository.updateById).not.toHaveBeenCalled();
-      });
-    });
-
-    it('the lead time wins when both are sent', async () => {
-      const { service, repository } = anUpdatable(aScheduled());
-
-      await service.update(ctx, 'r1', { leadMinutes: 0, scheduledAt: '2026-01-16T12:00:00.000Z' });
-
-      expect(repository.updateById).toHaveBeenCalledWith(
-        ctx,
-        'r1',
-        { leadMinutes: 0, sendAt: DATE_AT, scheduledAt: DATE_AT },
-        expect.objectContaining(STILL_SCHEDULED),
-      );
-    });
-  });
 });
 
 describe('RemindersService.delete', () => {
@@ -437,10 +275,7 @@ describe('RemindersService.delete', () => {
   }
 
   it('deletes a scheduled reminder of the caller, only while it is still scheduled', async () => {
-    const { service, repository } = aDeletable({
-      status: ReminderStatus.PENDING,
-      state: ReminderState.SCHEDULED,
-    });
+    const { service, repository } = aDeletable({ state: ReminderState.SCHEDULED });
 
     await service.delete(ctx, 'r1');
 
@@ -455,10 +290,7 @@ describe('RemindersService.delete', () => {
   });
 
   it('BR-007-20: keeps a reminder that was already sent', async () => {
-    const { service, repository } = aDeletable({
-      status: ReminderStatus.SENT,
-      state: ReminderState.SENT,
-    });
+    const { service, repository } = aDeletable({ state: ReminderState.SENT });
     await expect(service.delete(ctx, 'r1')).rejects.toEqual(
       new DomainError('REMINDER_ALREADY_SENT'),
     );
@@ -473,7 +305,7 @@ describe('RemindersService delivery bookkeeping', () => {
     await aService(aRepository(), { logs }).logNotification(
       REMINDER_ID.toHexString(),
       USER_ID,
-      ReminderChannel.SMS,
+      NotificationChannel.SMS,
       '+5500000000000',
       false,
       '21211',
@@ -481,7 +313,7 @@ describe('RemindersService delivery bookkeeping', () => {
 
     expect(logs.recordDeliveryByJob).toHaveBeenCalledWith(USER_ID, {
       reminderId: REMINDER_ID.toHexString(),
-      channel: ReminderChannel.SMS,
+      channel: NotificationChannel.SMS,
       recipient: '+5500000000000',
       success: false,
       errorMessage: '21211',

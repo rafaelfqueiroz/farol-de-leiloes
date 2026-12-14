@@ -70,10 +70,18 @@ const AUCTION_JSON = {
   updatedAt: '2026-01-15T12:00:00.000Z',
 };
 
+// SPEC-007 BR-007-03, BR-007-05: one favorite of the listing, and as the JSON carries it.
+const LISTING = { code: AUCTION.code, active: true, addedAt: AUCTION.updatedAt, auction: AUCTION };
+const LISTING_JSON = {
+  code: AUCTION.code,
+  active: true,
+  addedAt: '2026-01-15T12:00:00.000Z',
+  auction: AUCTION_JSON,
+};
+
 describe('FavoritesController over HTTP', () => {
   const favorites = {
     findPage: vi.fn(),
-    findPageIncludingUnavailable: vi.fn(),
     findCodes: vi.fn(),
     create: vi.fn(),
     remove: vi.fn(),
@@ -91,14 +99,15 @@ describe('FavoritesController over HTTP', () => {
     await app.close();
   });
 
+  // AR-28 contract: the full listing is the default; the opt-in flag is a deprecated no-op.
   describe('GET /api/favorites', () => {
     itAnswersPages({
       app: () => app,
       path: '/api/favorites',
       method: favorites.findPage,
       pageArg: 1,
-      item: AUCTION,
-      expectedItem: AUCTION_JSON,
+      item: LISTING,
+      expectedItem: LISTING_JSON,
     });
 
     it("AR-12: pages the signed-in user's favorites only", async () => {
@@ -108,13 +117,11 @@ describe('FavoritesController over HTTP', () => {
 
       expect(favorites.findPage).toHaveBeenCalledWith(AS_TEST_USER, { page: 1, pageSize: 20 });
     });
-  });
 
-  describe('GET /api/favorites?includeUnavailable=true (AR-28 expand)', () => {
-    it('answers every favorite with its active flag, a deleted property as auction null', async () => {
-      favorites.findPageIncludingUnavailable.mockResolvedValue({
+    it('BR-007-03: answers every favorite with its active flag, a deleted property as auction null', async () => {
+      favorites.findPage.mockResolvedValue({
         items: [
-          { code: AUCTION.code, active: true, addedAt: AUCTION.updatedAt, auction: AUCTION },
+          LISTING,
           { code: 'DELETED', active: false, addedAt: AUCTION.updatedAt, auction: null },
         ],
         total: 2,
@@ -122,38 +129,33 @@ describe('FavoritesController over HTTP', () => {
         pageSize: 20,
       });
 
-      const response = await request(app.getHttpServer())
-        .get('/api/favorites?includeUnavailable=true')
-        .expect(200);
+      const response = await request(app.getHttpServer()).get('/api/favorites').expect(200);
 
       expect(response.body).toEqual({
         items: [
-          {
-            code: AUCTION.code,
-            active: true,
-            addedAt: '2026-01-15T12:00:00.000Z',
-            auction: AUCTION_JSON,
-          },
+          LISTING_JSON,
           { code: 'DELETED', active: false, addedAt: '2026-01-15T12:00:00.000Z', auction: null },
         ],
         total: 2,
         page: 1,
         pageSize: 20,
       });
-      expect(favorites.findPageIncludingUnavailable).toHaveBeenCalledWith(AS_TEST_USER, {
-        page: 1,
-        pageSize: 20,
-      });
     });
 
-    it('keeps the default answer when the flag is false or absent', async () => {
-      favorites.findPage.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 });
-      favorites.findPageIncludingUnavailable.mockClear();
+    it.each(['true', 'false'])(
+      'AR-28: includeUnavailable=%s is still accepted, ignored: the same listing, never a 400',
+      async (flag) => {
+        favorites.findPage.mockClear();
+        favorites.findPage.mockResolvedValue({ items: [LISTING], total: 1, page: 2, pageSize: 5 });
 
-      await request(app.getHttpServer()).get('/api/favorites?includeUnavailable=false').expect(200);
+        const response = await request(app.getHttpServer())
+          .get(`/api/favorites?includeUnavailable=${flag}&page=2&pageSize=5`)
+          .expect(200);
 
-      expect(favorites.findPageIncludingUnavailable).not.toHaveBeenCalled();
-    });
+        expect(response.body).toEqual({ items: [LISTING_JSON], total: 1, page: 2, pageSize: 5 });
+        expect(favorites.findPage).toHaveBeenCalledWith(AS_TEST_USER, { page: 2, pageSize: 5 });
+      },
+    );
 
     it('refuses a flag that is not true or false', async () => {
       await request(app.getHttpServer()).get('/api/favorites?includeUnavailable=1').expect(400);

@@ -64,7 +64,9 @@ describe('FavoritesService.findPage (AR-24)', () => {
     const ticks = [DEFAULT_FAKE_NOW, new Date('2026-01-15T12:00:00.500Z')];
     const clock = { now: vi.fn(() => ticks.shift() ?? new Date('2030-01-01T00:00:00.000Z')) };
     const { favorites, auctions } = build();
-    favorites.findCodes.mockResolvedValue(['A1']);
+    favorites.findAddedCodes.mockResolvedValue([
+      { auctionCode: 'A1', createdAt: DEFAULT_FAKE_NOW },
+    ]);
     auctions.findActiveCodes.mockResolvedValue(new Set(['A1']));
     const service = new FavoritesService(
       favorites as unknown as ServiceDeps[0],
@@ -80,7 +82,8 @@ describe('FavoritesService.findPage (AR-24)', () => {
   });
 });
 
-describe('FavoritesService.findPageIncludingUnavailable (AR-28, BR-007-05, DL-007-09)', () => {
+// AR-28 contract: the full listing is THE list (what the opt-in flag answered during the expand).
+describe('FavoritesService.findPage: every favorite (BR-007-03, BR-007-05, DL-007-09)', () => {
   const at = (minute: number) => new Date(Date.UTC(2026, 0, 15, 12, minute));
   // Added newest to oldest: F1 withdrawn, F2 active, F3 deleted from the base, F4 active, F5 inactive.
   const stored = [
@@ -116,7 +119,7 @@ describe('FavoritesService.findPageIncludingUnavailable (AR-28, BR-007-05, DL-00
   it('orders the whole list: active first, then the rest, each newest first; the total counts all', async () => {
     const { service, favorites, auctions } = scenario();
 
-    const page = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 20 });
+    const page = await service.findPage(ctx, { page: 1, pageSize: 20 });
 
     expect(page).toMatchObject({ total: 5, page: 1, pageSize: 20 });
     expect(summary(page)).toEqual([
@@ -143,7 +146,7 @@ describe('FavoritesService.findPageIncludingUnavailable (AR-28, BR-007-05, DL-00
       clock as unknown as ServiceDeps[2],
     );
 
-    await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 20 });
+    await service.findPage(ctx, { page: 1, pageSize: 20 });
 
     expect(clock.now).toHaveBeenCalledTimes(1);
     expect(auctions.findActiveCodes).toHaveBeenCalledWith(expect.any(Array), expect.any(Date));
@@ -156,7 +159,7 @@ describe('FavoritesService.findPageIncludingUnavailable (AR-28, BR-007-05, DL-00
   it('keeps each favorite’s own createdAt as addedAt', async () => {
     const { service } = scenario();
 
-    const page = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 20 });
+    const page = await service.findPage(ctx, { page: 1, pageSize: 20 });
 
     expect(page.items.map((item) => item.addedAt)).toEqual([at(4), at(2), at(5), at(3), at(1)]);
   });
@@ -164,7 +167,7 @@ describe('FavoritesService.findPageIncludingUnavailable (AR-28, BR-007-05, DL-00
   it('answers a page past the end with no items and the total of every favorite', async () => {
     const { service } = scenario();
 
-    const page = await service.findPageIncludingUnavailable(ctx, { page: 4, pageSize: 2 });
+    const page = await service.findPage(ctx, { page: 4, pageSize: 2 });
 
     expect(page).toEqual({ items: [], total: 5, page: 4, pageSize: 2 });
   });
@@ -172,9 +175,9 @@ describe('FavoritesService.findPageIncludingUnavailable (AR-28, BR-007-05, DL-00
   it('pages after that order: [F2, F4], then [F1, F3], then [F5], total 5 each time', async () => {
     const { service, auctions } = scenario();
 
-    const first = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 2 });
-    const second = await service.findPageIncludingUnavailable(ctx, { page: 2, pageSize: 2 });
-    const third = await service.findPageIncludingUnavailable(ctx, { page: 3, pageSize: 2 });
+    const first = await service.findPage(ctx, { page: 1, pageSize: 2 });
+    const second = await service.findPage(ctx, { page: 2, pageSize: 2 });
+    const third = await service.findPage(ctx, { page: 3, pageSize: 2 });
 
     expect([first, second, third].map((p) => p.items.map((i) => i.code))).toEqual([
       ['F2', 'F4'],
@@ -189,7 +192,7 @@ describe('FavoritesService.findPageIncludingUnavailable (AR-28, BR-007-05, DL-00
   it('a page may straddle the two groups: size 3 gives [F2, F4, F1]', async () => {
     const { service } = scenario();
 
-    const page = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 3 });
+    const page = await service.findPage(ctx, { page: 1, pageSize: 3 });
 
     expect(summary(page)).toEqual([
       ['F2', true, false],
@@ -201,7 +204,7 @@ describe('FavoritesService.findPageIncludingUnavailable (AR-28, BR-007-05, DL-00
   it('answers an empty page with total 0 and asks the auctions nothing', async () => {
     const { service, auctions } = scenario([]);
 
-    const page = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 20 });
+    const page = await service.findPage(ctx, { page: 1, pageSize: 20 });
 
     expect(page).toEqual({ items: [], total: 0, page: 1, pageSize: 20 });
     expect(auctions.findByCodes).toHaveBeenCalledWith([], DEFAULT_FAKE_NOW);
@@ -211,7 +214,7 @@ describe('FavoritesService.findPageIncludingUnavailable (AR-28, BR-007-05, DL-00
     const { service, auctions } = scenario();
     auctions.findByCodes = vi.fn().mockResolvedValue([]);
 
-    const page = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 1 });
+    const page = await service.findPage(ctx, { page: 1, pageSize: 1 });
 
     expect(summary(page)).toEqual([['F2', false, true]]);
   });
@@ -225,7 +228,7 @@ describe('FavoritesService.findPageIncludingUnavailable (AR-28, BR-007-05, DL-00
     ];
     const { service } = scenario(tie);
 
-    const page = await service.findPageIncludingUnavailable(ctx, { page: 1, pageSize: 20 });
+    const page = await service.findPage(ctx, { page: 1, pageSize: 20 });
 
     expect(page.items.map((item) => item.code)).toEqual(['F4', 'F2', 'F5', 'F1']);
   });

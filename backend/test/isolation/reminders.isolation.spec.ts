@@ -26,14 +26,13 @@ import { isolationSpecFor } from './support/isolation-spec.js';
 const AUCTION_CODE = 'ISOL0001';
 // The harness clock starts on 2099-01-15 (AUTH_TEST_START); the 1st round is after it.
 const FIRST_ROUND = '2099-02-01T13:00:00.000Z';
-const SCHEDULED_AT = '2099-01-20T12:00:00.000Z'; // the legacy shape's time
 const LEAD_MINUTES = 12 * 24 * 60; // 12 days: 2099-01-20T13:00Z
 const DAY = 24 * 60 * 60 * 1000;
 
 interface ReminderBody {
   _id: string;
   description?: string;
-  status: string;
+  state: string;
   leadMinutes: number | null;
   sendAt: string;
 }
@@ -110,10 +109,6 @@ isolationSpecFor('ReminderEntity', () => {
         as.patch(`/api/reminders/${bReminder}`).send({ leadMinutes: 60 }),
         as.patch(`/api/reminders/${RANDOM_ID}`).send({ leadMinutes: 60 }),
       ],
-      [
-        as.patch(`/api/reminders/${bReminder}`).send({ scheduledAt: SCHEDULED_AT, channel: 'SMS' }),
-        as.patch(`/api/reminders/${RANDOM_ID}`).send({ scheduledAt: SCHEDULED_AT, channel: 'SMS' }),
-      ],
       [as.delete(`/api/reminders/${bReminder}`), as.delete(`/api/reminders/${RANDOM_ID}`)],
     ] as const) {
       const [foreignAnswer, missingAnswer] = [await answerOf(foreign), await answerOf(missing)];
@@ -135,13 +130,9 @@ isolationSpecFor('ReminderEntity', () => {
     const as = app.as(a);
     const refused = await as
       .post('/api/reminders')
-      .send({ auctionId: AUCTION_CODE, channel: 'EMAIL', scheduledAt: SCHEDULED_AT, userId: b.id })
-      .expect(400);
-    expect(refused.body).toMatchObject({ code: 'VALIDATION_FAILED' });
-    await as
-      .post('/api/reminders')
       .send({ auctionCode: AUCTION_CODE, roundLabel: '1º Leilão', leadMinutes: 60, userId: b.id })
       .expect(400);
+    expect(refused.body).toMatchObject({ code: 'VALIDATION_FAILED' });
     await as.patch(`/api/reminders/${aReminder}`).send({ userId: b.id }).expect(400);
     await as.get(`/api/reminders?userId=${b.id}`).expect(400);
     const viaHeader = await as.get('/api/reminders').set('X-User-Id', b.id).expect(200);
@@ -181,10 +172,10 @@ isolationSpecFor('ReminderEntity', () => {
       );
       // Each account sees its own reminder sent, and still nothing of the other's.
       expect((await listOf(a)).items).toEqual([
-        expect.objectContaining({ _id: aReminder, status: 'SENT', state: 'SENT' }),
+        expect.objectContaining({ _id: aReminder, state: 'SENT' }),
       ]);
       expect((await listOf(b)).items).toEqual([
-        expect.objectContaining({ _id: bReminder, status: 'SENT', state: 'SENT' }),
+        expect.objectContaining({ _id: bReminder, state: 'SENT' }),
       ]);
     });
   });

@@ -1,12 +1,6 @@
 // AR-36: a reminder leaves the API through these classes, each field copied explicitly.
 import { ApiProperty } from '@nestjs/swagger';
-import {
-  ReminderCancelReason,
-  ReminderChannel,
-  ReminderState,
-  ReminderStatus,
-} from '../schemas/reminder.schema.js';
-import { stateOfStored } from '../domain/reminder-state.js';
+import { ReminderCancelReason, ReminderState } from '../schemas/reminder.schema.js';
 import { PopulatedReminder, ReminderAuction } from '../interfaces/reminder.interface.js';
 
 /** The auction a reminder is about; empty values when the auction no longer exists. */
@@ -60,7 +54,11 @@ export class ReminderResponseDto {
   @ApiProperty({ type: Number, nullable: true, description: 'Minutes before the date' })
   leadMinutes: number | null;
 
-  @ApiProperty({ type: String, format: 'date-time', description: 'The date minus the lead time' })
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    description: "The date minus the lead time; a fixed-time reminder's own time",
+  })
   sendAt: Date;
 
   @ApiProperty({ enum: ReminderState, enumName: 'ReminderState' })
@@ -72,32 +70,8 @@ export class ReminderResponseDto {
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   sentAt: Date | null;
 
-  @ApiProperty({
-    enum: ReminderChannel,
-    enumName: 'ReminderChannel',
-    deprecated: true,
-    description: 'LEGACY (AR-28): delivery is by e-mail; dropped by a later contract step',
-  })
-  channel: ReminderChannel;
-
-  @ApiProperty({
-    type: String,
-    format: 'date-time',
-    deprecated: true,
-    description: 'LEGACY (AR-28): equal to `sendAt`',
-  })
-  scheduledAt: Date;
-
   @ApiProperty({ type: String, nullable: true })
   description: string | null;
-
-  @ApiProperty({
-    enum: ReminderStatus,
-    enumName: 'ReminderStatus',
-    deprecated: true,
-    description: 'LEGACY (AR-28): derived from `state`',
-  })
-  status: ReminderStatus;
 
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt: Date;
@@ -112,16 +86,11 @@ export class ReminderResponseDto {
     this.roundLabel = reminder.roundLabel ?? null;
     this.dateAt = reminder.dateAt ?? null;
     this.leadMinutes = reminder.leadMinutes ?? null;
-    // AR-28: the previous release writes only `scheduledAt` (and `status`), so `scheduledAt` is the
-    // send time and the legacy writer's last word wins until the contract step.
-    this.sendAt = reminder.scheduledAt;
-    this.state = stateOfStored(reminder);
+    this.sendAt = reminder.sendAt;
+    this.state = reminder.state;
     this.cancelReason = reminder.cancelReason ?? null;
     this.sentAt = reminder.sentAt ?? null;
-    this.channel = reminder.channel;
-    this.scheduledAt = reminder.scheduledAt;
     this.description = reminder.description ?? null;
-    this.status = reminder.status;
     this.createdAt = reminder.createdAt;
     this.auction = new ReminderAuctionDto(auction);
   }

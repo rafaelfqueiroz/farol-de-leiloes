@@ -26,7 +26,10 @@ import { reportClientError } from '@/lib/report-client-error';
 // AR-35: the favourites list is paginated; this is how many cards one page shows.
 const PAGE_SIZE = 20;
 
-/** `GET /api/favorites?includeUnavailable=true` (SPEC-007 BR-007-05): one favourite of the list. */
+/**
+ * `GET /api/favorites` (SPEC-007 BR-007-05): one favourite of the list. The `includeUnavailable=true`
+ * it still sends is a no-op since the AR-28 contract, kept so this page works against either release.
+ */
 interface FavoriteItem {
   code: string;
   /** The property is on sale now; false = withdrawn, or gone from the base (`auction` null). */

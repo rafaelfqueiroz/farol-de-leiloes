@@ -88,16 +88,18 @@ isolationSpecFor('FavoriteEntity', () => {
     expect(page.items.map((item) => item.code).sort()).toEqual(['ONLYA001', 'SHARED01']);
   });
 
-  it('BR-002-02 / TS-15: includeUnavailable lists A’s favorites only, never B’s unavailable one', async () => {
-    const page = await pageOf(a, '?includeUnavailable=true');
-
-    expect(page.items.map((item) => item.code).sort()).toEqual(['ONLYA001', 'SHARED01']);
-    expect(page.total).toBe(2);
-    expect((await pageOf(b, '?includeUnavailable=true')).items.map((i) => i.code).sort()).toEqual([
+  it('BR-002-02 / TS-15: the full list (unavailable included) is A’s favorites only, never B’s unavailable one', async () => {
+    expect((await pageOf(b)).items.map((i) => i.code).sort()).toEqual([
       'GONEB001',
       'ONLYB001',
       'SHARED01',
     ]);
+    // AR-28 contract: the deprecated flag is a no-op, and scopes the same way
+    for (const query of ['', '?includeUnavailable=true', '?includeUnavailable=false']) {
+      const page = await pageOf(a, query);
+      expect(page.items.map((item) => item.code).sort()).toEqual(['ONLYA001', 'SHARED01']);
+      expect(page.total).toBe(2);
+    }
   });
 
   it('DL-002-08: an advisor of B’s office sees none of B’s favorites', async () => {

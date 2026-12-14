@@ -6,8 +6,8 @@ import messages from '@/messages/pt-BR.json';
 
 // SPEC-007 DL-007-05, issue #251: a reminder is delivered by e-mail, by the notification
 // preferences, so nothing in the frontend chooses a channel or sends one to /api/reminders; and
-// (AR-28) nothing sends the legacy shape (`auctionId`, `scheduledAt`) the API still accepts for the
-// release before this one.
+// (AR-28) nothing sends the legacy shape (`auctionId`, `scheduledAt`), which the API refuses with
+// 400 since the contract step.
 const ROOT = resolve(import.meta.dirname, '../..');
 
 function sources(dir: string): string[] {

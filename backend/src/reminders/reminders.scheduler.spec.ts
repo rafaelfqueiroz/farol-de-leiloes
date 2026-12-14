@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { expectNoneLogged, spyOnLogger } from '../../test/support/logger-spy.js';
 import { RemindersScheduler } from './reminders.scheduler.js';
-import { ReminderChannel } from './schemas/reminder.schema.js';
 import { PopulatedReminder } from './interfaces/reminder.interface.js';
 
 type SchedulerDeps = ConstructorParameters<typeof RemindersScheduler>;
@@ -53,7 +52,6 @@ describe('RemindersScheduler.processReminder', () => {
     const reminder = {
       _id: 'reminder-1',
       userId: 'user-1',
-      channel: ReminderChannel.EMAIL,
       auction: null,
     } as unknown as PopulatedReminder;
 

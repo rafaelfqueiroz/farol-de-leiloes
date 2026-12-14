@@ -5,7 +5,7 @@ import { UsersService } from '../users/users.service.js';
 import { EmailService } from '../email/email.service.js';
 import { JobExecutionService } from '../common/services/job-execution.service.js';
 import { RunMode } from '../common/job-execution.js';
-import { ReminderChannel } from './schemas/reminder.schema.js';
+import { NotificationChannel } from './schemas/notification-log.schema.js';
 import { PopulatedReminder } from './interfaces/reminder.interface.js';
 import type { ReminderEmailInput } from '../email/email.service.js';
 import { afterFailedSend } from './domain/reminder-delivery.js';
@@ -73,11 +73,11 @@ export class RemindersScheduler implements OnModuleInit {
   /**
    * One reminder of the due batch (#157). The batch is only a list of candidates. The OWNER is read
    * first, from the batch row's `userId` (it never changes), and only then is the reminder CLAIMED in
-   * one conditional write (SENDING, a lease, a token): so an account found active here has already
-   * had its due reminders cancelled by a reactivation (BR-009-17), and the claim's `status PENDING`
-   * condition refuses a reminder that was cancelled before. Only what was claimed is sent, so two
-   * overlapping runs send once and a reminder deleted, edited or cancelled since the batch was read is
-   * simply not claimed. A claim that is not settled (the process died) expires with its lease and the
+   * one conditional write (SENDING, a lease, a token), on the due query's own condition: SCHEDULED,
+   * or SENDING under a lease that has passed, with `sendAt` at or before now and not deferred
+   * (`nextAttemptAt`). So an account found active here has already had its due reminders cancelled
+   * by a reactivation (BR-009-17), and a reminder cancelled, deleted, re-timed or claimed by another
+   * run since the batch was read is simply not claimed; two overlapping runs send once. A claim that is not settled (the process died) expires with its lease and the
    * reminder is retried. Everything after the claim reads current data (TS-18).
    */
   private async processReminder(due: Pick<PopulatedReminder, '_id' | 'userId'>): Promise<void> {
@@ -184,8 +184,7 @@ export class RemindersScheduler implements OnModuleInit {
       return;
     }
 
-    // SPEC-007 DL-007-05: delivery is by e-mail; the per-reminder channel is gone, so a legacy
-    // SMS or WhatsApp row is delivered by e-mail too.
+    // SPEC-007 DL-007-05: delivery is by e-mail; the per-reminder channel is gone.
     const result = await this.sendEmailReminder(user, claimed, move?.dateAt);
 
     // The outcome is settled FIRST and the attempt logged after, on its own: a notification log that
@@ -195,7 +194,7 @@ export class RemindersScheduler implements OnModuleInit {
       const settled = await this.settle(claimed, { kind: 'SENT', move });
       this.logger.log(
         settled
-          ? `Reminder ${id} sent successfully via ${ReminderChannel.EMAIL}`
+          ? `Reminder ${id} sent successfully via ${NotificationChannel.EMAIL}`
           : `Reminder ${id} sent, but its claim was lost before it was marked`,
       );
     } else {
@@ -215,7 +214,7 @@ export class RemindersScheduler implements OnModuleInit {
       await this.remindersService.logNotification(
         id,
         String(user._id),
-        ReminderChannel.EMAIL,
+        NotificationChannel.EMAIL,
         user.email,
         result.success,
         result.errorMessage,
@@ -265,7 +264,7 @@ export class RemindersScheduler implements OnModuleInit {
         auctionState: auction?.address?.state ?? null,
         round,
         description: reminder.description ?? null,
-        scheduledAt: reminder.scheduledAt,
+        sendAt: reminder.sendAt,
       };
 
       await this.emailService.sendReminderEmail(user.email, payload);

@@ -100,8 +100,20 @@ describe('SPEC-010 data access and portability (BR-010-08..11)', () => {
           createdAt: expect.any(String),
         },
       ]);
-      expect(data.reminders.items).toMatchObject([
-        { auctionCode: 'RIGHTS001', channel: 'EMAIL', description: 'ana-lembrete', status: 'SENT' },
+      // SPEC-007 AR-28 contract: the reminder's own fields, none of the legacy channel/scheduledAt/status.
+      expect(data.reminders.items).toEqual([
+        {
+          auctionCode: 'RIGHTS001',
+          roundLabel: '1º Leilão',
+          dateAt: '2099-12-31T13:00:00.000Z',
+          leadMinutes: expect.any(Number),
+          sendAt: expect.any(String),
+          state: 'SENT',
+          cancelReason: null,
+          sentAt: expect.any(String),
+          description: 'ana-lembrete',
+          createdAt: expect.any(String),
+        },
       ]);
       expect(data.notificationLogs.items).toMatchObject([
         { channel: 'EMAIL', recipient: ana.email, success: true },

@@ -81,7 +81,8 @@ const WRITABLE: OfficePlanState = {
 };
 const AUCTION_CODE = 'LOGS0001';
 const AUCTION_START = '2099-02-01T13:00:00.000Z'; // after the harness clock's 2099-01-15
-const SCHEDULED_AT = '2099-01-20T12:00:00.000Z';
+// SPEC-007 BR-007-14: 2099-02-01 13:00Z minus 12 days and 60 minutes is 2099-01-20 12:00Z.
+const LEAD_MINUTES = 12 * 1440 + 60;
 
 const MARKERS = {
   accountName: 'MKR-ACCOUNT-NAME-QX7',
@@ -311,17 +312,16 @@ describe('BR-002-28 / SC-15: no client or personal data in logs or error answers
 
       // A reminder with a note, one refused with the same note, and the scheduler delivering it.
       const reminder = {
-        auctionId: AUCTION_CODE,
-        channel: 'EMAIL',
-        scheduledAt: SCHEDULED_AT,
+        auctionCode: AUCTION_CODE,
+        roundLabel: '1º Leilão',
+        leadMinutes: LEAD_MINUTES,
         description: MARKERS.reminderNote,
       };
       await call(as.post('/api/reminders').send(reminder));
-      await call(
-        as.post('/api/reminders').send({ ...reminder, scheduledAt: '2000-01-01T00:00:00Z' }),
-      );
+      // (a send time already past: REMINDER_DATE_IN_PAST)
+      await call(as.post('/api/reminders').send({ ...reminder, leadMinutes: 30 * 1440 }));
       // (an identical scheduled reminder: refused as a duplicate, SPEC-007 BR-007-16)
-      await call(as.post('/api/reminders').send({ ...reminder, channel: 'SMS' }));
+      await call(as.post('/api/reminders').send(reminder));
 
       // An owned record, read and refused, then read by the admin under a support grant.
       const created = await call(as.post('/api/probes').send({ name: MARKERS.probeName }));

@@ -74,43 +74,6 @@ export function planReminder(input: {
   return { ok: true, roundLabel, dateAt, leadMinutes, sendAt };
 }
 
-/**
- * LEGACY shape (AR-28): the deployed UI asks for a time, not a round and a lead. The time is
- * mapped to the earliest round whose date is at or after it, with the lead time that lands on it
- * (whole minutes, rounded down: the send time is at most a minute after the time asked). Refused as
- * the old rules did: no round dates (AUCTION_START_DATE_MISSING), a time not in the future
- * (REMINDER_DATE_IN_PAST), a time after every round (REMINDER_AFTER_AUCTION_START).
- */
-export function planLegacyReminder(input: {
-  property: ReminderProperty;
-  scheduledAt: Date;
-  now: Date;
-}): ReminderPlan | ReminderRefusal {
-  const { property, scheduledAt, now } = input;
-  const refused = inactivity(property, now);
-  if (refused) return refused;
-  const dated = property.rounds.flatMap((round) =>
-    round.date === null ? [] : [{ label: round.label, date: round.date }],
-  );
-  if (dated.length === 0) return { ok: false, code: 'AUCTION_START_DATE_MISSING' };
-  if (scheduledAt.getTime() <= now.getTime()) return { ok: false, code: 'REMINDER_DATE_IN_PAST' };
-  let earliest: { label: string; date: Date } | null = null;
-  for (const round of dated) {
-    if (round.date.getTime() < scheduledAt.getTime()) continue;
-    if (earliest === null || round.date.getTime() < earliest.date.getTime()) earliest = round;
-  }
-  if (earliest === null) return { ok: false, code: 'REMINDER_AFTER_AUCTION_START' };
-  const leadMinutes = Math.floor((earliest.date.getTime() - scheduledAt.getTime()) / MINUTE_MS);
-  if (!isValidLeadMinutes(leadMinutes)) return { ok: false, code: 'VALIDATION_FAILED' };
-  return {
-    ok: true,
-    roundLabel: earliest.label,
-    dateAt: earliest.date,
-    leadMinutes,
-    sendAt: sendAtOf(earliest.date, leadMinutes),
-  };
-}
-
 /** BR-007-20: the lead time of a scheduled reminder changes; its send time must stay ahead. */
 export function planLeadChange(input: {
   dateAt: Date;
@@ -122,24 +85,4 @@ export function planLeadChange(input: {
   const sendAt = sendAtOf(dateAt, leadMinutes);
   if (sendAt.getTime() <= now.getTime()) return { ok: false, code: 'REMINDER_DATE_IN_PAST' };
   return { ok: true, sendAt };
-}
-
-/**
- * A legacy reminder tied to no round (rounds not collected): the time itself, in the future and no
- * further than the longest lead time (BR-007-15), for a property that is still active (BR-007-13).
- */
-export function planFixedTime(input: {
-  property: ReminderProperty;
-  scheduledAt: Date;
-  now: Date;
-}): { ok: true; sendAt: Date } | ReminderRefusal {
-  const refusal = inactivity(input.property, input.now);
-  if (refusal) return refusal;
-  if (input.scheduledAt.getTime() <= input.now.getTime()) {
-    return { ok: false, code: 'REMINDER_DATE_IN_PAST' };
-  }
-  if (input.scheduledAt.getTime() - input.now.getTime() > MAX_LEAD_MINUTES * MINUTE_MS) {
-    return { ok: false, code: 'VALIDATION_FAILED' };
-  }
-  return { ok: true, sendAt: input.scheduledAt };
 }

@@ -57,7 +57,7 @@ export class RemindersController {
   @Get()
   @ApiOperation({
     summary: 'The signed-in user reminders, by send time (paginated, AR-35)',
-    description: 'BR-007-22. `channel`, `scheduledAt` and `status` are legacy fields (AR-28).',
+    description: 'BR-007-22: soonest send time first.',
   })
   @ApiPaginatedResponse(ReminderResponseDto)
   async findAll(
@@ -86,7 +86,7 @@ export class RemindersController {
   @ApiOperation({
     summary: 'Schedule a reminder for a date of an active property',
     description:
-      'BR-007-13..16: `{ auctionCode, roundLabel, leadMinutes }`. The legacy shape `{ auctionId, channel, scheduledAt }` is still accepted (AR-28): the time is mapped to the earliest round at or after it, `channel` is ignored.',
+      'BR-007-13..16: `{ auctionCode, roundLabel, leadMinutes, description? }`. The previous shape `{ auctionId, channel, scheduledAt }` is refused with 400 since the AR-28 contract.',
   })
   @ApiCreatedResponse({ type: ReminderResponseDto })
   @ApiConflictResponse({
@@ -95,7 +95,7 @@ export class RemindersController {
     type: ErrorResponseDto,
   })
   @ApiUnprocessableEntityResponse({
-    description: 'REMINDER_ROUND_NOT_FOUND, AUCTION_START_DATE_MISSING',
+    description: 'REMINDER_ROUND_NOT_FOUND, REMINDER_DATE_IN_PAST',
     type: ErrorResponseDto,
   })
   async create(
@@ -112,7 +112,7 @@ export class RemindersController {
   @ApiOperation({
     summary: 'Change the lead time of a scheduled reminder',
     description:
-      'BR-007-20. The legacy `scheduledAt` is still accepted (AR-28); `channel` is ignored.',
+      'BR-007-20: `{ leadMinutes?, description? }`. The legacy `scheduledAt` and `channel` are refused with 400 since the AR-28 contract.',
   })
   @ApiOkResponse({ type: ReminderResponseDto })
   @ApiNotFoundResponse(NOT_FOUND)
