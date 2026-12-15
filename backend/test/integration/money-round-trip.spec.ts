@@ -32,6 +32,11 @@ import { CouponEntity, CouponSchema } from '../../src/coupons/schemas/coupon.sch
 import { PaymentGateway } from '../../src/payments/payment-gateway.js';
 import { SavedFiltersService } from '../../src/saved-filters/saved-filters.service.js';
 import { SavedFiltersRepository } from '../../src/saved-filters/saved-filters.repository.js';
+import { SavedFilterAlertsRepository } from '../../src/saved-filters/saved-filter-alerts.repository.js';
+import {
+  SavedFilterAlertEntity,
+  SavedFilterAlertSchema,
+} from '../../src/saved-filters/schemas/saved-filter-alert.schema.js';
 import { anAccessContext } from '../fakes/fake-access-sources.js';
 import {
   SavedFilterEntity,
@@ -76,6 +81,7 @@ describe('Money round trip through MongoDB (integration)', () => {
           { name: PropertyChangeEntity.name, schema: PropertyChangeSchema },
           { name: CouponEntity.name, schema: CouponSchema },
           { name: SavedFilterEntity.name, schema: SavedFilterSchema },
+          { name: SavedFilterAlertEntity.name, schema: SavedFilterAlertSchema },
         ]),
       ],
       providers: [
@@ -83,6 +89,7 @@ describe('Money round trip through MongoDB (integration)', () => {
         CouponsService,
         SavedFiltersService,
         SavedFiltersRepository,
+        SavedFilterAlertsRepository,
         { provide: Clock, useValue: clock },
         { provide: PaymentGateway, useValue: new FakePaymentGateway() },
         { provide: CACHE_MANAGER, useValue: {} },

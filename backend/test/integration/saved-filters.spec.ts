@@ -11,8 +11,22 @@ import { Types } from 'mongoose';
 import request from 'supertest';
 import { applyMongooseDefaults } from '../../src/common/mongo/query-safety.js';
 import businessConfig from '../../src/config/business.config.js';
+import { AuctionsService } from '../../src/auctions/auctions.service.js';
+import { Clock } from '../../src/common/clock/clock.js';
+import { FakeClock } from '../fakes/fake-clock.js';
+import { ConfigModule } from '@nestjs/config';
+import { testEnv } from '../support/test-env.js';
+import {
+  SavedFiltersAccountThrottlerGuard,
+  SavedFiltersThrottlerModule,
+} from '../../src/saved-filters/saved-filters-throttler.module.js';
 import { SavedFiltersController } from '../../src/saved-filters/saved-filters.controller.js';
 import { SavedFiltersRepository } from '../../src/saved-filters/saved-filters.repository.js';
+import { SavedFilterAlertsRepository } from '../../src/saved-filters/saved-filter-alerts.repository.js';
+import {
+  SavedFilterAlertEntity,
+  SavedFilterAlertSchema,
+} from '../../src/saved-filters/schemas/saved-filter-alert.schema.js';
 import { SavedFiltersService } from '../../src/saved-filters/saved-filters.service.js';
 import {
   SavedFilterEntity,
@@ -40,12 +54,26 @@ describe('saved filters (integration)', () => {
     app = await createHttpApp({
       imports: [
         MongooseModule.forRoot(db.uri),
-        MongooseModule.forFeature([{ name: SavedFilterEntity.name, schema: SavedFilterSchema }]),
+        ConfigModule.forRoot({
+          isGlobal: true,
+          ignoreEnvFile: true,
+          validate: () => testEnv({ NODE_ENV: 'test' }),
+        }),
+        SavedFiltersThrottlerModule, // SC-04: guards the alert switch route of the controller
+        MongooseModule.forFeature([
+          { name: SavedFilterEntity.name, schema: SavedFilterSchema },
+          { name: SavedFilterAlertEntity.name, schema: SavedFilterAlertSchema },
+        ]),
       ],
       controllers: [SavedFiltersController],
       providers: [
         SavedFiltersService,
         SavedFiltersRepository,
+        SavedFilterAlertsRepository,
+        SavedFiltersAccountThrottlerGuard,
+        // SPEC-008: the alert switch needs the search and the clock; this spec never turns one on
+        { provide: AuctionsService, useValue: {} },
+        { provide: Clock, useValue: new FakeClock() },
         {
           provide: businessConfig.KEY,
           useValue: testBusinessConfig({ SAVED_FILTERS_MAX_PER_USER: String(LIMIT) }),

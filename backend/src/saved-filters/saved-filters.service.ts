@@ -1,7 +1,17 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { InjectConnection } from '@nestjs/mongoose';
+import type { Connection } from 'mongoose';
 import type { ConfigType } from '@nestjs/config';
 import type { AccessContext } from '../access/access-context.js';
-import { fromStoredFilterData, toStoredFilterData } from './saved-filters.mapper.js';
+import {
+  fromStoredAlerts,
+  fromStoredFilterData,
+  toStoredFilterData,
+} from './saved-filters.mapper.js';
+import { toSearchQuery } from './saved-filter-query.js';
+import { SavedFilterAlertsRepository } from './saved-filter-alerts.repository.js';
+import { AuctionsService, type QueryFilters } from '../auctions/auctions.service.js'; // AR-09: through the module's export
+import { Clock } from '../common/clock/clock.js'; // AR-24
 import { SavedFiltersRepository, type SavedFilterRecord } from './saved-filters.repository.js';
 import { FilterData, SavedFilter } from './interfaces/saved-filter.interface.js';
 import businessConfig from '../config/business.config.js';
@@ -30,6 +40,12 @@ export class SavedFiltersService {
     private readonly savedFilters: SavedFiltersRepository,
     @Inject(businessConfig.KEY)
     private readonly config: ConfigType<typeof businessConfig>,
+    // SPEC-008: the alert baselines (the account's own data too), the search's own matching read,
+    // and the connection the activation and the delete run their transaction on (ADR-006).
+    private readonly alerts: SavedFilterAlertsRepository,
+    private readonly auctions: AuctionsService,
+    @InjectConnection() private readonly connection: Connection,
+    private readonly clock: Clock,
   ) {}
 
   /**
@@ -100,7 +116,9 @@ export class SavedFiltersService {
         // above a limit lowered since holds no place in it, so count again after the insert: past
         // the limit, take this one back. Two racers may both back off; that is the safe side.
         if ((await this.savedFilters.count(ctx)) > maxPerUser) {
-          await this.savedFilters.deleteById(ctx, saved._id.toString());
+          // The same transactional end as delete(): an alert baseline written in between goes too
+          // (BR-008-14, ADR-006).
+          await this.delete(ctx, saved._id.toString());
           throw limitReached();
         }
         return this.toSavedFilter(saved);
@@ -135,10 +153,94 @@ export class SavedFiltersService {
     return stored;
   }
 
-  /** SAVED_FILTER_NOT_FOUND alike for another account's, a missing and a malformed id (AR-14). */
+  /**
+   * BR-007-11, BR-008-14: deletes the filter AND ends its alerts, in one transaction (ADR-006), so a
+   * filter can never be gone with its baseline left, nor the baseline gone with the filter left.
+   * SAVED_FILTER_NOT_FOUND alike for another account's, a missing and a malformed id (AR-14).
+   */
   async delete(ctx: AccessContext, id: string): Promise<boolean> {
-    await this.savedFilters.deleteById(ctx, id);
+    await this.connection.transaction(async (session) => {
+      await this.savedFilters.deleteByIdInSession(ctx, id, session);
+      await this.alerts.deleteOfFilter(ctx, id, session);
+    });
     return true;
+  }
+
+  /**
+   * SPEC-008 BR-008-14: turns the alerts of one of the account's filters on or off. Idempotent: a
+   * switch already in the state asked changes nothing (turning on again never re-baselines, off
+   * again writes nothing). Another account's, a missing and a malformed id are
+   * SAVED_FILTER_NOT_FOUND (AR-14); a read-only context (a support grant's view) is FORBIDDEN,
+   * as for every write of the module (BR-002-25).
+   */
+  async setAlerts(ctx: AccessContext, id: string, enabled: boolean): Promise<SavedFilter> {
+    if (ctx.readOnly) throw new DomainError('FORBIDDEN');
+    const current = await this.savedFilters.findById(ctx, id);
+    if (!current) throw new DomainError('SAVED_FILTER_NOT_FOUND');
+    if (fromStoredAlerts(current).alertsEnabled === enabled) return this.toSavedFilter(current);
+    return this.toSavedFilter(
+      enabled ? await this.turnAlertsOn(ctx, current) : await this.turnAlertsOff(ctx, current),
+    );
+  }
+
+  /**
+   * BR-008-15, DL-008-05: the properties matching the filter now are recorded as already known.
+   *
+   *   1. the slow part first, OUTSIDE the transaction: the criteria go through `toSearchQuery` (the
+   *      only way from a saved filter to a query, AR-33) and the search's own filter reads the codes
+   *      of the active properties that match (AuctionsService.findMatchingCodes, bounded by
+   *      SEARCH_MAX_TIME_MS). Stored criteria the search itself would refuse are VALIDATION_FAILED
+   *      naming the fields (SC-10): alerts stay off and nothing is written, the narrowest answer
+   *      consistent with the rest of the module; baselining "nothing" would report every property
+   *      as new, which is exactly what DL-008-05 forbids.
+   *   2. ONE short transaction: a conditional flip of `alertsEnabled` (it matches only a filter
+   *      whose alerts are not on) and the upsert of the baseline. A crash can never leave alerts on
+   *      without a baseline, and of two requests racing the flip lets one through, so there is one
+   *      baseline; the other (write conflict, retried by the driver, or a flip that matches nothing)
+   *      answers the filter as the winner left it. The callback uses the session only (the driver
+   *      may re-run it, ADR-006).
+   */
+  private async turnAlertsOn(
+    ctx: AccessContext,
+    current: SavedFilterRecord,
+  ): Promise<SavedFilterRecord> {
+    const id = current._id.toString();
+    const query = await toSearchQuery(fromStoredFilterData(current.filters));
+    // The criteria of the search, never its paging (every match is baselined, not a page).
+    const criteria = Object.fromEntries(
+      Object.entries(query).filter(([name]) => name !== 'page' && name !== 'pageSize'),
+    ) as QueryFilters;
+    // BR-008-15: the instant is taken BEFORE the read, so it is never later than the data it
+    // describes (a property imported during the read is then reported as new, never lost).
+    const at = this.clock.now(); // AR-24
+    const codes = await this.auctions.findMatchingCodes(criteria);
+    const flipped = await this.connection.transaction(async (session) => {
+      const on = await this.savedFilters.turnAlertsOn(ctx, id, at, session);
+      if (on) await this.alerts.replaceBaseline(ctx, id, at, codes, session);
+      return on;
+    });
+    return flipped ?? (await this.asLeftByTheWinner(ctx, id));
+  }
+
+  /** BR-008-14: flips off and ends the baseline together; the filter as stored after. */
+  private async turnAlertsOff(
+    ctx: AccessContext,
+    current: SavedFilterRecord,
+  ): Promise<SavedFilterRecord> {
+    const id = current._id.toString();
+    const flipped = await this.connection.transaction(async (session) => {
+      const off = await this.savedFilters.turnAlertsOff(ctx, id, session);
+      if (off) await this.alerts.deleteOfFilter(ctx, id, session);
+      return off;
+    });
+    return flipped ?? (await this.asLeftByTheWinner(ctx, id));
+  }
+
+  /** The flip matched nothing: a racing request got there first, or the filter is gone (AR-14). */
+  private async asLeftByTheWinner(ctx: AccessContext, id: string): Promise<SavedFilterRecord> {
+    const found = await this.savedFilters.findById(ctx, id);
+    if (!found) throw new DomainError('SAVED_FILTER_NOT_FOUND');
+    return found;
   }
 
   private toSavedFilter(doc: SavedFilterRecord): SavedFilter {
@@ -147,6 +249,7 @@ export class SavedFiltersService {
       name: doc.name,
       filters: fromStoredFilterData(doc.filters),
       createdAt: doc.createdAt,
+      ...fromStoredAlerts(doc),
     };
   }
 }

@@ -36,7 +36,9 @@ import { adminAccessIndexes } from '../../src/migrations/0005-admin-access-index
 import { RemindersModule } from '../../src/reminders/reminders.module.js';
 import { RemindersRepository } from '../../src/reminders/reminders.repository.js';
 import { SavedFiltersModule } from '../../src/saved-filters/saved-filters.module.js';
+import { SavedFilterAlertsRepository } from '../../src/saved-filters/saved-filter-alerts.repository.js';
 import { SavedFiltersRepository } from '../../src/saved-filters/saved-filters.repository.js';
+import { SavedFiltersService } from '../../src/saved-filters/saved-filters.service.js';
 import { DAY, MINUTE } from '../fakes/fake-clock.js';
 import { grantViewOf } from '../support/grant-view.js';
 import { spyOnLogger } from '../support/logger-spy.js';
@@ -329,6 +331,10 @@ describe('support access grants through the API (SPEC-002 BR-002-23..BR-002-27)'
     await expect(
       moduleRef.get(RemindersRepository).updateById(view, idOf('x-reminder'), { description: 'x' }),
     ).rejects.toEqual(forbidden);
+    // SPEC-008 BR-008-14: nor may the alert switch of X's filter be turned by the view.
+    await expect(
+      moduleRef.get(SavedFiltersService).setAlerts(view, idOf('x-filter'), true),
+    ).rejects.toEqual(forbidden);
 
     expect(await namesUnderGrant(admin, grantId)).toEqual(X_VIEW);
     const kept = await app
@@ -346,6 +352,7 @@ describe('support access grants through the API (SPEC-002 BR-002-23..BR-002-27)'
     const favorites = moduleRef.get(FavoritesRepository);
     const filters = moduleRef.get(SavedFiltersRepository);
     const reminders = moduleRef.get(RemindersRepository);
+    const alerts = moduleRef.get(SavedFilterAlertsRepository);
     const page = { page: 1, pageSize: 10 };
     const never = (): never => {
       throw new Error('nothing is read, so nothing is described');
@@ -362,6 +369,8 @@ describe('support access grants through the API (SPEC-002 BR-002-23..BR-002-27)'
         reads.readOne(read, (g) => filters.findById(g, idOf('x-filter')), never),
         'SAVED_FILTER_NOT_FOUND',
       ],
+      // SPEC-008: the alert baseline of X's own filter is X's own data too
+      [reads.readOne(read, (g) => alerts.findOfFilter(g, idOf('x-filter')), never), 'NOT_FOUND'],
       [
         reads.readMany(read, (g) => reminders.findPopulatedPage(g, page), never),
         'REMINDER_NOT_FOUND',

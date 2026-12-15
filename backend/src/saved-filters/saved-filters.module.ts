@@ -5,6 +5,18 @@ import businessConfig from '../config/business.config.js';
 import { SavedFiltersController } from './saved-filters.controller.js';
 import { SavedFiltersRepository } from './saved-filters.repository.js';
 import { SavedFiltersService } from './saved-filters.service.js';
+import { SavedFilterAlertsRepository } from './saved-filter-alerts.repository.js';
+import {
+  SavedFilterAlertEntity,
+  SavedFilterAlertSchema,
+} from './schemas/saved-filter-alert.schema.js';
+import { SavedFilterAlertsPersonalData } from './saved-filter-alerts.personal-data.js';
+import { AuctionsModule } from '../auctions/auctions.module.js';
+import { CommonModule } from '../common/common.module.js';
+import {
+  SavedFiltersAccountThrottlerGuard,
+  SavedFiltersThrottlerModule,
+} from './saved-filters-throttler.module.js';
 import { SavedFilterEntity, SavedFilterSchema } from './schemas/saved-filter.schema.js';
 import { SavedFiltersPersonalData } from './saved-filters.personal-data.js';
 import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-registry.module.js';
@@ -12,10 +24,23 @@ import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-re
 @Module({
   imports: [
     ConfigModule.forFeature(businessConfig),
-    MongooseModule.forFeature([{ name: SavedFilterEntity.name, schema: SavedFilterSchema }]),
+    MongooseModule.forFeature([
+      { name: SavedFilterEntity.name, schema: SavedFilterSchema },
+      { name: SavedFilterAlertEntity.name, schema: SavedFilterAlertSchema },
+    ]),
+    AuctionsModule, // AR-09: the search's own matching read (BR-008-15), through its export
+    CommonModule, // the injected Clock (AR-24)
+    SavedFiltersThrottlerModule, // SC-04: a per-account limit on the alert switch
     PersonalDataRegistryModule, // SPEC-010: registered for export and purge
   ],
   controllers: [SavedFiltersController],
-  providers: [SavedFiltersService, SavedFiltersRepository, SavedFiltersPersonalData],
+  providers: [
+    SavedFiltersService,
+    SavedFiltersRepository,
+    SavedFilterAlertsRepository,
+    SavedFiltersAccountThrottlerGuard,
+    SavedFiltersPersonalData,
+    SavedFilterAlertsPersonalData,
+  ],
 })
 export class SavedFiltersModule {}

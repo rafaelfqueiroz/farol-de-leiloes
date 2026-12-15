@@ -7,7 +7,11 @@ import { Decimal } from '../common/money/money.js';
 import { PaymentMethod } from '../auctions/domain/detail-data.js';
 import { AuctionSort } from '../auctions/domain/search.js';
 import type { FilterData } from './interfaces/saved-filter.interface.js';
-import { fromStoredFilterData, toStoredFilterData } from './saved-filters.mapper.js';
+import {
+  fromStoredAlerts,
+  fromStoredFilterData,
+  toStoredFilterData,
+} from './saved-filters.mapper.js';
 
 const EVERY: FilterData = {
   state: 'SP',
@@ -113,5 +117,40 @@ describe('saved filter mapper', () => {
     expect(() => fromStoredFilterData({ minPrice: 100 } as never)).toThrow(TypeError);
     expect(() => fromStoredFilterData({ maxPrice: '5' } as never)).toThrow(TypeError);
     expect(() => fromStoredFilterData({ minDiscount: { $gt: 0 } } as never)).toThrow(TypeError);
+  });
+});
+
+describe('the alert switch of a stored saved filter (SPEC-008 BR-008-14, AR-28 expand)', () => {
+  const at = new Date('2026-03-10T12:00:00.000Z');
+
+  it('BR-008-14: a document written before SPEC-008 reads as off, with no instant', () => {
+    expect(fromStoredAlerts({})).toEqual({ alertsEnabled: false, alertsEnabledAt: null });
+  });
+
+  it('reads a stored true with its instant', () => {
+    expect(fromStoredAlerts({ alertsEnabled: true, alertsEnabledAt: at })).toEqual({
+      alertsEnabled: true,
+      alertsEnabledAt: at,
+    });
+  });
+
+  it('reads a stored true with no (or a malformed) instant as on with a null instant', () => {
+    expect(fromStoredAlerts({ alertsEnabled: true })).toEqual({
+      alertsEnabled: true,
+      alertsEnabledAt: null,
+    });
+    expect(fromStoredAlerts({ alertsEnabled: true, alertsEnabledAt: 'yesterday' })).toEqual({
+      alertsEnabled: true,
+      alertsEnabledAt: null,
+    });
+  });
+
+  it('only a stored true turns alerts on (SC-10: a text or an object does not), and off hides the instant', () => {
+    for (const value of ['true', 1, {}, null, false]) {
+      expect(fromStoredAlerts({ alertsEnabled: value, alertsEnabledAt: at })).toEqual({
+        alertsEnabled: false,
+        alertsEnabledAt: null,
+      });
+    }
   });
 });

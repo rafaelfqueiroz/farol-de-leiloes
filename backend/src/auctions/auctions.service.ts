@@ -8,7 +8,7 @@ import { AuctionEntity, AuctionDocument } from './schemas/auction.schema.js';
 import { Auction, AuctionRecord } from './interfaces/auction.interface.js';
 import { toAuction } from './auction.mapper.js';
 import { activeAuctionFilter } from './utils/auction-filters.js';
-import { buildSearch, type QueryFilters } from './utils/auction-search.js';
+import { buildSearch, filterStages, type QueryFilters } from './utils/auction-search.js';
 import schedulerConfig, {
   DEFAULT_SEARCH_MAX_TIME_MS,
   SchedulerConfig,
@@ -150,6 +150,28 @@ export class AuctionsService {
         .exec(),
     );
     return new Set(docs.map((doc) => doc.code));
+  }
+
+  /**
+   * SPEC-008 BR-008-15, DL-008-05: the codes of every ACTIVE property (BR-004-16) matching
+   * `filters` at the clock's now (AR-24), for the baseline of a saved filter's alerts. It is the
+   * search's own filter (`filterStages`, so the same set the search returns, never a second
+   * implementation), projecting the code only: no sort, no page, no whole document. Bounded in time
+   * like the search (AR-35: SEARCH_BUSY when it runs out). The filters must have been validated
+   * through the search's query DTO (AR-34; a saved filter goes through `toSearchQuery`), because
+   * aggregation stages are not sanitized by Mongoose (SC-10). The codes are not logged (SC-15).
+   */
+  async findMatchingCodes(filters: QueryFilters): Promise<string[]> {
+    const stages = [
+      ...filterStages(filters, this.clock.now(), false),
+      { $project: { _id: 0, code: 1 } },
+    ];
+    const rows = await this.withinTime(() =>
+      this.auctionRepository
+        .aggregate<{ code?: unknown }>(stages, { maxTimeMS: this.maxTimeMs })
+        .exec(),
+    );
+    return rows.flatMap((row) => (typeof row.code === 'string' ? [row.code] : []));
   }
 
   async findDocumentByCode(code: string): Promise<AuctionDocument | null> {
