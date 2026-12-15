@@ -2,19 +2,16 @@
 
 import Button from '@mui/material/Button';
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import ShellBanner from '@/app/components/patterns/ShellBanner';
 import { useAuth } from '@/app/contexts/AuthContext';
-import { ApiError, useApiErrorMessage } from '@/lib/api-error';
 import { reportClientError } from '@/lib/report-client-error';
-
-type Resend = { name: 'idle' | 'sending' | 'sent' } | { name: 'failed'; message: string };
+import { useResendVerification } from './use-resend-verification';
 
 function UnconfirmedNotice({ email }: { email: string }) {
   const t = useTranslations('account.emailBanner');
-  const apiErrorMessage = useApiErrorMessage();
-  const { resendVerificationEmail, refreshUser, checkVerificationStatus } = useAuth();
-  const [resend, setResend] = useState<Resend>({ name: 'idle' });
+  const { checkVerificationStatus } = useAuth();
+  const { resend, sendLink } = useResendVerification();
 
   // BR-001-04: the person confirms from the e-mail in another tab and comes back to this one:
   // ask again when it is shown or focused, so the warning goes without a reload. The latest
@@ -40,21 +37,6 @@ function UnconfirmedNotice({ email }: { email: string }) {
       document.removeEventListener('visibilitychange', recheck);
     };
   }, []);
-
-  const sendLink = async () => {
-    setResend({ name: 'sending' });
-    try {
-      await resendVerificationEmail();
-      setResend({ name: 'sent' });
-    } catch (error: unknown) {
-      if (error instanceof ApiError && error.code === 'EMAIL_ALREADY_VERIFIED') {
-        // confirmed meanwhile (another tab, the link itself): the banner goes away with the flag
-        await refreshUser();
-        return;
-      }
-      setResend({ name: 'failed', message: apiErrorMessage(error) });
-    }
-  };
 
   // frame 5.3: once sent, the notice turns informative and the action goes, so links are not
   // requested in a row
