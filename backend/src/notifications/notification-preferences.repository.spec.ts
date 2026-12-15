@@ -74,10 +74,7 @@ describe('NotificationPreferencesRepository.upsertMany', () => {
     const { repository, transaction } = build(vi.fn());
 
     await expect(
-      repository.upsertMany(
-        Object.assign(Object.create(ctx) as typeof ctx, { readOnly: true }),
-        writes,
-      ),
+      repository.upsertMany({ accountId: ctx.accountId, readOnly: true } as never, writes),
     ).rejects.toThrow();
 
     expect(transaction).not.toHaveBeenCalled();
