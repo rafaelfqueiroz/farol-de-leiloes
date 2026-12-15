@@ -4,24 +4,17 @@ import { ThrottlerGuard, ThrottlerModule, type ThrottlerModuleOptions } from '@n
 import type { AppConfigService } from '../config/env.js';
 
 /**
- * SC-04 / SPEC-008: a per-ACCOUNT limit on the alert switch of a saved filter, the one route of the
- * module that reads the catalogue (to baseline the properties already matching, BR-008-15). The key
- * is the account, not the address. 60 a minute is far above a person's use.
- */
-/**
  * SC-04 / SPEC-008 BR-008-15: the alert switch alone has a much lower per-account limit, 10 a
  * minute, because each "on" reads the whole catalogue (`findMatchingCodes`, no limit) and writes a
  * baseline of up to about 1 MB; toggling on and off in a loop would otherwise cost that 60 times a
- * minute. A person switches alerts a few times a day. It replaces the module default on that route.
+ * minute. A person switches alerts a few times a day. It is the module's default throttler, so the one route behind the guard needs no override.
  */
 export const SAVED_FILTER_ALERTS_RATE_LIMIT = { limit: 10, ttl: 60 * 1000 } as const;
-
-export const SAVED_FILTERS_RATE_LIMIT = { limit: 60, ttl: 60 * 1000 } as const;
 
 export function savedFiltersThrottlerOptions(config: AppConfigService): ThrottlerModuleOptions {
   const isTest = config.get('NODE_ENV', { infer: true }) === 'test';
   return {
-    throttlers: [{ name: 'default', ...SAVED_FILTERS_RATE_LIMIT }],
+    throttlers: [{ name: 'default', ...SAVED_FILTER_ALERTS_RATE_LIMIT }],
     // Specs call the routes far past a person's rate; the limit has its own spec that runs with
     // another NODE_ENV.
     skipIf: () => isTest,

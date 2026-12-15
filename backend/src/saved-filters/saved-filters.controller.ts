@@ -1,4 +1,3 @@
-import { Throttle } from '@nestjs/throttler';
 import {
   Controller,
   UseGuards,
@@ -31,10 +30,7 @@ import { ApiConfirmedEmail } from '../auth/decorators/api-confirmed-email.decora
 import { ConfirmedEmailGuard } from '../auth/guards/confirmed-email.guard.js';
 import { SavedFilterResponseDto } from './dto/saved-filter-response.dto.js';
 import { SetSavedFilterAlertsDto } from './dto/set-saved-filter-alerts.dto.js';
-import {
-  SAVED_FILTER_ALERTS_RATE_LIMIT,
-  SavedFiltersAccountThrottlerGuard,
-} from './saved-filters-throttler.module.js';
+import { SavedFiltersAccountThrottlerGuard } from './saved-filters-throttler.module.js';
 import { RenameSavedFilterDto } from './dto/rename-saved-filter.dto.js';
 import { CreateSavedFilterDto } from './dto/create-saved-filter.dto.js';
 import { ApiErrorResponses } from '../common/errors/api-error-responses.decorator.js';
@@ -110,8 +106,7 @@ export class SavedFiltersController {
   }
 
   @Patch(':id/alerts')
-  @UseGuards(SavedFiltersAccountThrottlerGuard) // SC-04: per account
-  @Throttle({ default: SAVED_FILTER_ALERTS_RATE_LIMIT }) // SC-04: 10 a minute, it reads the catalogue
+  @UseGuards(SavedFiltersAccountThrottlerGuard) // SC-04: per account, 10 a minute (the guard module's default)
   @ApiOperation({
     summary: 'Turn the alerts of a saved filter on or off (SPEC-008 BR-008-14, BR-008-15)',
     description:
