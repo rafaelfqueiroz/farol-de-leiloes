@@ -4,6 +4,7 @@
 // by a projection of the code alone (no sort, no page), bounded in time like the search. That the
 // stages select what the search returns, over a real catalogue, is
 // test/integration/saved-filter-alerts.spec.ts.
+import { Decimal128 } from 'mongodb';
 import { describe, expect, it, vi } from 'vitest';
 import { AuctionsService } from './auctions.service.js';
 import { DomainError } from '../common/errors/domain-error.js';
@@ -49,6 +50,23 @@ describe('AuctionsService.findMatchingCodes (BR-008-15)', () => {
       [...filterStages(FILTERS, NOW, false), { $project: { _id: 0, code: 1 } }],
       { maxTimeMS: 5000 },
     );
+  });
+
+  it('a minimum discount adds the computed fields, then a $match on _discount, then the code projection (BR-005-10)', async () => {
+    const { service, repo } = build([]);
+
+    await service.findMatchingCodes({ minDiscount: new Decimal('30') });
+
+    const [stages] = repo.aggregate.mock.calls[0] as [Record<string, unknown>[]];
+    const addsDiscount = stages.findIndex(
+      (stage) => '$addFields' in stage && '_discount' in (stage['$addFields'] as object),
+    );
+    expect(addsDiscount).toBeGreaterThan(0);
+    expect(stages[stages.length - 2]).toEqual({
+      $match: { _discount: { $gte: Decimal128.fromString('30') } },
+    });
+    expect(stages[stages.length - 1]).toEqual({ $project: { _id: 0, code: 1 } });
+    expect(addsDiscount).toBeLessThan(stages.length - 2);
   });
 
   it('has no sort, skip or limit stage: every match, not a page', async () => {
