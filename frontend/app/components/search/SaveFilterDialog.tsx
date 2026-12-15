@@ -80,12 +80,6 @@ export default function SaveFilterDialog({
   const alertsId = useId();
   const alertsHelpId = useId();
 
-  // SC-02: the account may sign out (or its session end) while the dialog is open; nothing can be
-  // saved then, so the dialog goes away
-  useEffect(() => {
-    if (open && !isAuthenticated) onClose();
-  }, [open, isAuthenticated, onClose]);
-
   // DS-21: at the limit the name field is off, so the way out ("Gerenciar filtros") takes the focus
   // the field would have had. A stable callback: it runs once, when the link mounts.
   const focusOnMount = useCallback((element: HTMLAnchorElement | null) => element?.focus(), []);
@@ -97,6 +91,19 @@ export default function SaveFilterDialog({
     setAlerts(false);
     setPendingAlerts(null);
   };
+
+  // SC-02: the account may sign out (or its session end) while the dialog is open; nothing can be
+  // saved then, so the dialog goes away, and with it what belonged to that account (a saved filter
+  // waiting for its alerts, the ticked box): the next account opens a clean dialog. Done while
+  // rendering, on the change itself, as React advises for state that follows a prop.
+  const [wasAuthenticated, setWasAuthenticated] = useState(isAuthenticated);
+  if (wasAuthenticated !== isAuthenticated) {
+    setWasAuthenticated(isAuthenticated);
+    reset();
+  }
+  useEffect(() => {
+    if (open && !isAuthenticated) onClose();
+  }, [open, isAuthenticated, onClose]);
 
   const close = () => {
     if (saving) return;
