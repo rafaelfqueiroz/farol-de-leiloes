@@ -1,3 +1,4 @@
+import { Throttle } from '@nestjs/throttler';
 import {
   Controller,
   UseGuards,
@@ -20,6 +21,7 @@ import {
   ApiNotFoundResponse,
   ApiOperation,
   ApiTags,
+  ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
 import { SavedFiltersService } from './saved-filters.service.js';
 import type { AccessContext } from '../access/access-context.js';
@@ -29,7 +31,10 @@ import { ApiConfirmedEmail } from '../auth/decorators/api-confirmed-email.decora
 import { ConfirmedEmailGuard } from '../auth/guards/confirmed-email.guard.js';
 import { SavedFilterResponseDto } from './dto/saved-filter-response.dto.js';
 import { SetSavedFilterAlertsDto } from './dto/set-saved-filter-alerts.dto.js';
-import { SavedFiltersAccountThrottlerGuard } from './saved-filters-throttler.module.js';
+import {
+  SAVED_FILTER_ALERTS_RATE_LIMIT,
+  SavedFiltersAccountThrottlerGuard,
+} from './saved-filters-throttler.module.js';
 import { RenameSavedFilterDto } from './dto/rename-saved-filter.dto.js';
 import { CreateSavedFilterDto } from './dto/create-saved-filter.dto.js';
 import { ApiErrorResponses } from '../common/errors/api-error-responses.decorator.js';
@@ -106,6 +111,7 @@ export class SavedFiltersController {
 
   @Patch(':id/alerts')
   @UseGuards(SavedFiltersAccountThrottlerGuard) // SC-04: per account
+  @Throttle({ default: SAVED_FILTER_ALERTS_RATE_LIMIT }) // SC-04: 10 a minute, it reads the catalogue
   @ApiOperation({
     summary: 'Turn the alerts of a saved filter on or off (SPEC-008 BR-008-14, BR-008-15)',
     description:
@@ -116,6 +122,10 @@ export class SavedFiltersController {
   @ApiOkResponse({ type: SavedFilterResponseDto })
   @ApiNotFoundResponse({
     description: 'SAVED_FILTER_NOT_FOUND (also for another account’s id, AR-14)',
+    type: ErrorResponseDto,
+  })
+  @ApiTooManyRequestsResponse({
+    description: 'TOO_MANY_REQUESTS: more than 10 alert switches a minute for one account (SC-04)',
     type: ErrorResponseDto,
   })
   @ApiBadRequestResponse({
