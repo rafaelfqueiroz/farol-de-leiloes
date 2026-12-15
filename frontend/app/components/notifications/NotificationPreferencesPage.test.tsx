@@ -382,6 +382,48 @@ describe('NotificationPreferencesPage: saving a switch (BR-008-02)', () => {
     expect(screen.getByRole('switch', { name: SWITCHES.changes })).not.toBeChecked();
     expect(screen.getByRole('switch', { name: SWITCHES.reminders })).not.toBeChecked();
   });
+
+  it('never lets the older answer of one save undo another switch whose answer came first (security review, P3)', async () => {
+    serve();
+    const releases: ((response: Response) => void)[] = [];
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url !== URL) throw new Error(`unexpected call ${url}`);
+      if ((init?.method ?? 'GET') === 'GET') return answer(PREFERENCES);
+      return new Promise<Response>((resolve) => releases.push(resolve));
+    });
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('switch', { name: SWITCHES.newProperties }));
+    await user.click(screen.getByRole('switch', { name: SWITCHES.reminders }));
+    expect(releases).toHaveLength(2);
+
+    // the second save is answered first, with both off; the first answer was made before it and
+    // still has the reminders on
+    await act(async () =>
+      releases[1]?.(
+        answer(
+          withEvent(
+            withEvent(PREFERENCES, 'SAVED_FILTER_NEW_PROPERTIES', false),
+            'PROPERTY_DATE_REMINDER',
+            false,
+          ),
+        ),
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: SWITCHES.reminders })).toBeEnabled(),
+    );
+    await act(async () =>
+      releases[0]?.(answer(withEvent(PREFERENCES, 'SAVED_FILTER_NEW_PROPERTIES', false))),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeEnabled(),
+    );
+    expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: SWITCHES.reminders })).not.toBeChecked();
+  });
 });
 
 describe('NotificationPreferencesPage: a save that fails', () => {
