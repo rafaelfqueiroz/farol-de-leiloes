@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api-error';
@@ -10,6 +10,7 @@ import SaveFilterDialog from './SaveFilterDialog';
 const env = vi.hoisted(() => ({
   saved: {
     isAuthenticated: true,
+    accountKey: 'a' as string | null,
     saveFilter: vi.fn(),
     setFilterAlerts: vi.fn(),
     savedFilters: [] as unknown[],
@@ -33,6 +34,7 @@ vi.mock('@/lib/report-client-error', () => ({ reportClientError: vi.fn() }));
 
 beforeEach(() => {
   env.saved.isAuthenticated = true;
+  env.saved.accountKey = 'a';
   env.saved.saveFilter = vi.fn();
   env.saved.setFilterAlerts = vi.fn();
   env.saved.savedFilters = [];
@@ -267,6 +269,131 @@ describe('SaveFilterDialog', () => {
       expect(screen.getByRole('checkbox', { name: BOX })).toBeDisabled();
     });
 
+    describe('answers that belong to a previous account (the save dialog ignores them)', () => {
+      type Deferred<T> = {
+        promise: Promise<T>;
+        resolve: (v: T) => void;
+        reject: (e: unknown) => void;
+      };
+      function deferred<T>(): Deferred<T> {
+        let resolve!: (v: T) => void;
+        let reject!: (e: unknown) => void;
+        const promise = new Promise<T>((done, fail) => {
+          resolve = done;
+          reject = fail;
+        });
+        return { promise, resolve, reject };
+      }
+
+      /** Account A submits with the box ticked, signs out, and account B signs in and types. */
+      async function accountChangesDuring(stage: 'saving' | 'alerts') {
+        const user = userEvent.setup();
+        const saving = deferred<unknown>();
+        const alerting = deferred<unknown>();
+        env.saved.saveFilter.mockReturnValue(
+          stage === 'saving' ? saving.promise : Promise.resolve(SAVED),
+        );
+        env.saved.setFilterAlerts.mockReturnValue(alerting.promise);
+        const onSaved = vi.fn();
+        const onClose = vi.fn();
+        const view = render(<Dialog onSaved={onSaved} onClose={onClose} />);
+        await fillAndSave(user, true);
+        await waitFor(() =>
+          expect(
+            stage === 'saving' ? env.saved.saveFilter : env.saved.setFilterAlerts,
+          ).toHaveBeenCalled(),
+        );
+
+        env.saved.isAuthenticated = false;
+        view.rerender(<Dialog onSaved={onSaved} onClose={onClose} />);
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+        env.saved.isAuthenticated = true;
+        env.saved.accountKey = 'b';
+        view.rerender(<Dialog onSaved={onSaved} onClose={onClose} />);
+        await user.type(screen.getByLabelText('Nome do filtro'), 'Outro');
+        return { saving, alerting, onSaved, onClose };
+      }
+
+      function expectUntouched(onSaved: () => void, onClose: ReturnType<typeof vi.fn>) {
+        expect(onSaved).not.toHaveBeenCalled();
+        // only the sign-out closed it: the new account's open dialog is neither closed nor wiped
+        expect(onClose).toHaveBeenCalledTimes(1);
+        const dialog = screen.getByRole('dialog', { name: 'Salvar filtro' });
+        expect(within(dialog).getByLabelText('Nome do filtro')).toHaveValue('Outro');
+        expect(within(dialog).queryByText(/salvo\./)).not.toBeInTheDocument();
+        expect(
+          within(dialog).queryByRole('button', { name: 'Tentar de novo' }),
+        ).not.toBeInTheDocument();
+        expect(within(dialog).getByRole('button', { name: 'Salvar' })).toBeEnabled();
+      }
+
+      it.each([
+        ['an answer of null', (d: Deferred<unknown>) => d.resolve(null)],
+        ['a failure', (d: Deferred<unknown>) => d.reject(new ApiError('INTERNAL_ERROR', {}, 500))],
+        ['the filter', (d: Deferred<unknown>) => d.resolve({ ...SAVED, alertsEnabled: true })],
+      ])('ignores %s of the alerts request that account A started', async (_name, settle) => {
+        const { alerting, onSaved, onClose } = await accountChangesDuring('alerts');
+
+        await act(async () => {
+          settle(alerting);
+          await alerting.promise.catch(() => undefined);
+        });
+
+        expectUntouched(onSaved, onClose);
+      });
+
+      it.each([
+        ['the filter', (d: Deferred<unknown>) => d.resolve(SAVED)],
+        ['null', (d: Deferred<unknown>) => d.resolve(null)],
+        [
+          'a refusal',
+          (d: Deferred<unknown>) => d.reject(new ApiError('SAVED_FILTER_NAME_TAKEN', {}, 409)),
+        ],
+      ])(
+        'ignores %s answered to the save that account A started, and turns no alerts on',
+        async (_name, settle) => {
+          const { saving, onSaved, onClose } = await accountChangesDuring('saving');
+
+          await act(async () => {
+            settle(saving);
+            await saving.promise.catch(() => undefined);
+          });
+
+          expectUntouched(onSaved, onClose);
+          expect(env.saved.setFilterAlerts).not.toHaveBeenCalled();
+          expect(screen.queryByText(/Já existe um filtro/)).not.toBeInTheDocument();
+          expect(screen.queryByRole('link', { name: 'Entrar' })).not.toBeInTheDocument();
+        },
+      );
+
+      it('ignores the retry that account A started', async () => {
+        const user = userEvent.setup();
+        env.saved.saveFilter.mockResolvedValue(SAVED);
+        env.saved.setFilterAlerts.mockRejectedValueOnce(new ApiError('INTERNAL_ERROR', {}, 500));
+        const retrying = deferred<unknown>();
+        const onSaved = vi.fn();
+        const onClose = vi.fn();
+        const view = render(<Dialog onSaved={onSaved} onClose={onClose} />);
+        await fillAndSave(user, true);
+        env.saved.setFilterAlerts.mockReturnValueOnce(retrying.promise);
+        await user.click(await screen.findByRole('button', { name: 'Tentar de novo' }));
+
+        env.saved.isAuthenticated = false;
+        view.rerender(<Dialog onSaved={onSaved} onClose={onClose} />);
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+        env.saved.isAuthenticated = true;
+        env.saved.accountKey = 'b';
+        view.rerender(<Dialog onSaved={onSaved} onClose={onClose} />);
+        await user.type(screen.getByLabelText('Nome do filtro'), 'Outro');
+        await act(async () => {
+          retrying.resolve({ ...SAVED, alertsEnabled: true });
+          await retrying.promise;
+        });
+
+        expectUntouched(onSaved, onClose);
+      });
+    });
+
     describe('when the alerts could not be turned on after the filter was saved', () => {
       async function failedOnce(error: unknown = new ApiError('INTERNAL_ERROR', {}, 500)) {
         const user = userEvent.setup();
@@ -390,6 +517,20 @@ describe('SaveFilterDialog', () => {
           within(fresh).queryByRole('button', { name: 'Tentar de novo' }),
         ).not.toBeInTheDocument();
         // closing by the account change is not a save: nothing is reported
+        expect(onSaved).not.toHaveBeenCalled();
+      });
+
+      it('also starts clean when another account takes over with no sign-out in between', async () => {
+        const { dialog, view, onSaved, onClose } = await failedOnce();
+        expect(await within(dialog).findByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+
+        env.saved.accountKey = 'b';
+        view.rerender(<Dialog onSaved={onSaved} onClose={onClose} />);
+
+        await waitFor(() => expect(onClose).toHaveBeenCalled());
+        const fresh = screen.getByRole('dialog', { name: 'Salvar filtro' });
+        expect(within(fresh).getByLabelText('Nome do filtro')).toHaveValue('');
+        expect(within(fresh).queryByText(/salvo\./)).not.toBeInTheDocument();
         expect(onSaved).not.toHaveBeenCalled();
       });
 
