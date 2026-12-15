@@ -60,6 +60,7 @@ import {
   DELETE as deleteSavedFilter,
   PATCH as renameSavedFilter,
 } from './saved-filters/[id]/route';
+import { PATCH as setSavedFilterAlerts } from './saved-filters/[id]/alerts/route';
 import { POST as createSavedFilter } from './saved-filters/route';
 import { POST as sendSupport } from './support/route';
 import { GET as supportContact } from './support/contact/route';
@@ -205,6 +206,8 @@ const routes: RouteCase[] = [
   // SPEC-007 BR-007-11: rename
   signedInRoute('PATCH', '/api/saved-filters/f1', renameSavedFilter, { id: 'f1' }),
   signedInRoute('DELETE', '/api/saved-filters/f1', deleteSavedFilter, { id: 'f1' }),
+  // SPEC-008 BR-008-14: the alert switch of one saved filter
+  signedInRoute('PATCH', '/api/saved-filters/f1/alerts', setSavedFilterAlerts, { id: 'f1' }),
   signedInRoute('POST', '/api/support', sendSupport),
   // SPEC-009: the support address is public; everything else needs a session
   publicRoute('GET', '/api/support/contact', supportContact),
@@ -476,6 +479,13 @@ describe('dynamic segments', () => {
       'DELETE',
       '../x',
       '/saved-filters/..%2Fx',
+    ],
+    [
+      'PATCH /api/saved-filters/[id]/alerts',
+      setSavedFilterAlerts,
+      'PATCH',
+      '../x',
+      '/saved-filters/..%2Fx/alerts',
     ],
   ] as const)(
     '%s encodes the segment so it cannot reshape the backend path',

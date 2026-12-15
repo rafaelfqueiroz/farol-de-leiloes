@@ -11,6 +11,7 @@ const env = vi.hoisted(() => ({
   saved: {
     isAuthenticated: true,
     saveFilter: vi.fn(),
+    setFilterAlerts: vi.fn(),
     savedFilters: [] as unknown[],
     limit: null as number | null,
   },
@@ -33,11 +34,18 @@ vi.mock('@/lib/report-client-error', () => ({ reportClientError: vi.fn() }));
 beforeEach(() => {
   env.saved.isAuthenticated = true;
   env.saved.saveFilter = vi.fn();
+  env.saved.setFilterAlerts = vi.fn();
   env.saved.savedFilters = [];
   env.saved.limit = null;
 });
 
-function Dialog({ onSaved, onClose }: { onSaved: (name: string) => void; onClose: () => void }) {
+function Dialog({
+  onSaved,
+  onClose,
+}: {
+  onSaved: (name: string, alertsOn: boolean) => void;
+  onClose: () => void;
+}) {
   return <SaveFilterDialog open search={EMPTY_SEARCH} onClose={onClose} onSaved={onSaved} />;
 }
 
@@ -53,8 +61,8 @@ describe('SaveFilterDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
-    // the toast names the filter (frame s5)
-    expect(onSaved).toHaveBeenCalledWith('Natal');
+    // the toast names the filter (frame s5); no alerts were asked for
+    expect(onSaved).toHaveBeenCalledWith('Natal', false);
     expect(onClose).toHaveBeenCalled();
   });
 
@@ -161,5 +169,207 @@ describe('SaveFilterDialog', () => {
     view.rerender(<Dialog onSaved={vi.fn()} onClose={onClose} />);
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  // SPEC-008 BR-008-14 (frame "Salvar filtro", choice 5A): offer the alerts when saving
+  describe('"Avisar sobre novidades deste filtro" (5A)', () => {
+    const BOX = 'Avisar sobre novidades deste filtro';
+    const SAVED = { _id: 'new-id', name: 'Natal' };
+
+    async function fillAndSave(user: ReturnType<typeof userEvent.setup>, tick: boolean) {
+      await user.type(screen.getByLabelText('Nome do filtro'), 'Natal');
+      if (tick) await user.click(screen.getByRole('checkbox', { name: BOX }));
+      await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    }
+
+    it('is unchecked when the dialog opens, and says what ticking it does and does not do (BR-008-14)', () => {
+      render(<Dialog onSaved={vi.fn()} onClose={vi.fn()} />);
+
+      const box = screen.getByRole('checkbox', { name: BOX });
+      expect(box).not.toBeChecked();
+      expect(box).toHaveAccessibleDescription(
+        'Você recebe os imóveis novos no resumo diário. Os que já aparecem na busca agora não contam como novos.',
+      );
+    });
+
+    it('saves without touching the alerts when it is left unchecked', async () => {
+      const user = userEvent.setup();
+      env.saved.saveFilter.mockResolvedValue(SAVED);
+      const onSaved = vi.fn();
+      render(<Dialog onSaved={onSaved} onClose={vi.fn()} />);
+
+      await fillAndSave(user, false);
+
+      await waitFor(() => expect(onSaved).toHaveBeenCalledWith('Natal', false));
+      expect(env.saved.setFilterAlerts).not.toHaveBeenCalled();
+    });
+
+    it('creates the filter, then turns its alerts on with the new id, and reports both', async () => {
+      const user = userEvent.setup();
+      env.saved.saveFilter.mockResolvedValue(SAVED);
+      env.saved.setFilterAlerts.mockResolvedValue({ ...SAVED, alertsEnabled: true });
+      const onSaved = vi.fn();
+      const onClose = vi.fn();
+      render(<Dialog onSaved={onSaved} onClose={onClose} />);
+
+      await fillAndSave(user, true);
+
+      await waitFor(() => expect(onSaved).toHaveBeenCalledWith('Natal', true));
+      expect(env.saved.setFilterAlerts).toHaveBeenCalledWith('new-id', true);
+      expect(env.saved.saveFilter.mock.invocationCallOrder[0]).toBeLessThan(
+        env.saved.setFilterAlerts.mock.invocationCallOrder[0] as number,
+      );
+      expect(onClose).toHaveBeenCalled();
+    });
+
+    it('does not turn alerts on for a filter that was not created, and keeps the box as it was', async () => {
+      const user = userEvent.setup();
+      env.saved.saveFilter.mockRejectedValue(new ApiError('SAVED_FILTER_NAME_TAKEN', {}, 409));
+      render(<Dialog onSaved={vi.fn()} onClose={vi.fn()} />);
+
+      await fillAndSave(user, true);
+
+      expect(await screen.findByText(/Já existe um filtro com este nome/)).toBeVisible();
+      expect(env.saved.setFilterAlerts).not.toHaveBeenCalled();
+      expect(screen.getByRole('checkbox', { name: BOX })).toBeChecked();
+    });
+
+    it('does not turn alerts on when nobody is signed in any more (nothing was saved)', async () => {
+      const user = userEvent.setup();
+      env.saved.saveFilter.mockResolvedValue(null);
+      const onSaved = vi.fn();
+      render(<Dialog onSaved={onSaved} onClose={vi.fn()} />);
+
+      await fillAndSave(user, true);
+
+      expect(await screen.findByRole('link', { name: 'Entrar' })).toBeInTheDocument();
+      expect(env.saved.setFilterAlerts).not.toHaveBeenCalled();
+      expect(onSaved).not.toHaveBeenCalled();
+    });
+
+    it('is off with the rest of the form at the limit', () => {
+      env.saved.limit = 1;
+      env.saved.savedFilters = [{ _id: 'a' }];
+      render(<Dialog onSaved={vi.fn()} onClose={vi.fn()} />);
+
+      expect(screen.getByRole('checkbox', { name: BOX })).toBeDisabled();
+    });
+
+    describe('when the alerts could not be turned on after the filter was saved', () => {
+      async function failedOnce(error: unknown = new ApiError('INTERNAL_ERROR', {}, 500)) {
+        const user = userEvent.setup();
+        env.saved.saveFilter.mockResolvedValue(SAVED);
+        env.saved.setFilterAlerts.mockRejectedValueOnce(error);
+        const onSaved = vi.fn();
+        const onClose = vi.fn();
+        const view = render(<Dialog onSaved={onSaved} onClose={onClose} />);
+        await fillAndSave(user, true);
+        const dialog = await screen.findByRole('dialog', { name: 'Salvar filtro' });
+        return { user, dialog, onSaved, onClose, view };
+      }
+
+      it('keeps the filter, says it was saved and that the alerts failed, and offers to try again', async () => {
+        const { dialog, onSaved, onClose } = await failedOnce();
+
+        expect(await within(dialog).findByText('Filtro “Natal” salvo.')).toBeVisible();
+        expect(within(dialog).getByRole('alert')).toHaveTextContent(
+          'Não foi possível ligar os alertas. Tente de novo.',
+        );
+        expect(within(dialog).getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+        // the name field is gone: there is nothing left to save a second time
+        expect(within(dialog).queryByLabelText('Nome do filtro')).not.toBeInTheDocument();
+        expect(onClose).not.toHaveBeenCalled();
+        expect(onSaved).not.toHaveBeenCalled();
+      });
+
+      it('"Tentar de novo" repeats only the alert request, never the creation, and finishes as a save with alerts', async () => {
+        const { user, dialog, onSaved, onClose } = await failedOnce();
+        env.saved.setFilterAlerts.mockResolvedValueOnce({ ...SAVED, alertsEnabled: true });
+
+        await user.click(await within(dialog).findByRole('button', { name: 'Tentar de novo' }));
+
+        await waitFor(() => expect(onSaved).toHaveBeenCalledWith('Natal', true));
+        expect(env.saved.saveFilter).toHaveBeenCalledTimes(1);
+        expect(env.saved.setFilterAlerts).toHaveBeenCalledTimes(2);
+        expect(env.saved.setFilterAlerts).toHaveBeenLastCalledWith('new-id', true);
+        expect(onClose).toHaveBeenCalled();
+      });
+
+      it('shows the failure again, still without a second filter, when the retry fails too', async () => {
+        const { user, dialog, onSaved } = await failedOnce();
+        env.saved.setFilterAlerts.mockRejectedValueOnce(new Error('Failed to fetch'));
+
+        await user.click(await within(dialog).findByRole('button', { name: 'Tentar de novo' }));
+
+        await waitFor(() => expect(env.saved.setFilterAlerts).toHaveBeenCalledTimes(2));
+        expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+          'Não foi possível ligar os alertas. Tente de novo.',
+        );
+        expect(within(dialog).getByRole('button', { name: 'Tentar de novo' })).toBeEnabled();
+        expect(env.saved.saveFilter).toHaveBeenCalledTimes(1);
+        expect(onSaved).not.toHaveBeenCalled();
+      });
+
+      it('"Fechar" leaves the filter saved without alerts and says "Filtro salvo" through onSaved', async () => {
+        const { user, dialog, onSaved, onClose } = await failedOnce();
+
+        await user.click(await within(dialog).findByRole('button', { name: 'Fechar' }));
+
+        expect(onClose).toHaveBeenCalled();
+        expect(onSaved).toHaveBeenCalledWith('Natal', false);
+        expect(env.saved.saveFilter).toHaveBeenCalledTimes(1);
+      });
+
+      it('closing with Escape counts as closing it (the filter is saved)', async () => {
+        const { user, onSaved, onClose } = await failedOnce();
+
+        await user.keyboard('{Escape}');
+
+        await waitFor(() => expect(onClose).toHaveBeenCalled());
+        expect(onSaved).toHaveBeenCalledWith('Natal', false);
+      });
+
+      it('moves focus to "Tentar de novo", since the field it was on is gone (DS-21)', async () => {
+        const { dialog } = await failedOnce();
+
+        await waitFor(() =>
+          expect(within(dialog).getByRole('button', { name: 'Tentar de novo' })).toHaveFocus(),
+        );
+      });
+
+      it('says to wait on 429 and still lets the person try again', async () => {
+        const { dialog } = await failedOnce(new ApiError('TOO_MANY_REQUESTS', {}, 429));
+
+        expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+          'Você mexeu nos alertas muitas vezes. Tente de novo em instantes.',
+        );
+        expect(within(dialog).getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+      });
+
+      it('explains a filter the search refuses and offers no retry that would be refused again', async () => {
+        const { dialog } = await failedOnce(new ApiError('VALIDATION_FAILED', {}, 400));
+
+        expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+          'Este filtro tem valores que a busca não aceita mais. Salve o filtro de novo pela busca para ligar os alertas.',
+        );
+        expect(
+          within(dialog).queryByRole('button', { name: 'Tentar de novo' }),
+        ).not.toBeInTheDocument();
+        expect(within(dialog).getByRole('button', { name: 'Fechar' })).toBeVisible();
+      });
+
+      it('stays on the saved screen when the list now reaches the limit', async () => {
+        const { dialog, view, onSaved, onClose } = await failedOnce();
+        expect(await within(dialog).findByText('Filtro “Natal” salvo.')).toBeVisible();
+
+        // saving the filter filled the account's last place
+        env.saved.limit = 1;
+        env.saved.savedFilters = [{ _id: 'new-id' }];
+        view.rerender(<Dialog onSaved={onSaved} onClose={onClose} />);
+
+        expect(within(dialog).getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+        expect(within(dialog).queryByText(/Você chegou ao limite/)).not.toBeInTheDocument();
+      });
+    });
   });
 });
