@@ -175,17 +175,15 @@ export default function NotificationPreferencesPage() {
       if (!response.ok) throw await readApiError(response);
       const answer = preferencesSchema.safeParse(await response.json());
       if (answer.success) {
-        // another switch may still be under way: its optimistic position is newer than this answer
-        const others = new Set(inFlight.current);
-        others.delete(eventType);
-        setPreferences((current) =>
-          answer.data.preferences.map((item) => {
-            const newer = others.has(item.eventType)
-              ? current.find((entry) => entry.eventType === item.eventType)
-              : undefined;
-            return newer ?? item;
-          }),
-        );
+        // only this event's item is taken from the answer: the list in it was made at the moment
+        // of this save, so an older answer must never overwrite a switch changed (or answered)
+        // since. The list read on load stays the source of every other event.
+        const saved = answer.data.preferences.find((item) => item.eventType === eventType);
+        if (saved) {
+          setPreferences((current) =>
+            current.map((item) => (item.eventType === eventType ? saved : item)),
+          );
+        }
       }
       setToast(t('saved'));
     } catch (error: unknown) {
