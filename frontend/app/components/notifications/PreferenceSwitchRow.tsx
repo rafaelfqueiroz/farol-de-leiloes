@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { useId, type ReactNode, type Ref } from 'react';
 import InlineAlert from '@/app/components/patterns/InlineAlert';
 
-export interface PreferenceSwitchRowProps {
+interface PreferenceSwitchRowProps {
   label: string;
   description: string;
   /** Where the choice behind the notice is made, when it is somewhere else ("Ir para Filtros salvos"). */

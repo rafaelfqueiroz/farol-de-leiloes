@@ -33,7 +33,7 @@ export const optional = (
 });
 
 /** BR-008-13: the three account events, in the order the API lists them. */
-export const ACCOUNT_EVENTS = [
+export const ACCOUNT_FIXTURES = [
   account('EMAIL_CONFIRMATION'),
   account('PASSWORD_RECOVERY'),
   account('ADVISOR_INVITATION'),
@@ -41,7 +41,7 @@ export const ACCOUNT_EVENTS = [
 
 /** What an investor gets: the three optional events of the frame, all on by default (BR-008-04). */
 export const PREFERENCES: PreferenceFixture[] = [
-  ...ACCOUNT_EVENTS,
+  ...ACCOUNT_FIXTURES,
   optional('SAVED_FILTER_NEW_PROPERTIES', 'DIGEST'),
   optional('FOLLOWED_PROPERTY_CHANGE', 'DIGEST'),
   optional('PROPERTY_DATE_REMINDER', 'INDIVIDUAL'),

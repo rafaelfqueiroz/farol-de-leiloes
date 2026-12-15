@@ -8,7 +8,7 @@ export const NOTIFICATIONS_API = {
   preferences: '/api/notifications/preferences',
 } as const;
 
-export const preferenceSchema = z.object({
+const preferenceSchema = z.object({
   eventType: z.string(),
   /** BR-008-07: an account notice is shown, never changeable. */
   locked: z.boolean(),
@@ -28,8 +28,7 @@ export const CHANNEL = 'EMAIL';
  */
 export const PROPERTY_EVENTS = ['SAVED_FILTER_NEW_PROPERTIES', 'FOLLOWED_PROPERTY_CHANGE'] as const;
 export const REMINDER_EVENTS = ['PROPERTY_DATE_REMINDER'] as const;
-export const SWITCH_EVENTS = [...PROPERTY_EVENTS, ...REMINDER_EVENTS] as const;
-export type SwitchEvent = (typeof SWITCH_EVENTS)[number];
+export type SwitchEvent = (typeof PROPERTY_EVENTS | typeof REMINDER_EVENTS)[number];
 
 /** BR-008-07, BR-008-08: the account notices, in the order of the event table. */
 export const ACCOUNT_EVENTS = [
@@ -37,7 +36,6 @@ export const ACCOUNT_EVENTS = [
   'PASSWORD_RECOVERY',
   'ADVISOR_INVITATION',
 ] as const;
-export type AccountEvent = (typeof ACCOUNT_EVENTS)[number];
 
 /** Whether the e-mail channel of a preference is on (BR-008-04: on unless the account turned it off). */
 export function isEmailOn(preference: Preference): boolean {
