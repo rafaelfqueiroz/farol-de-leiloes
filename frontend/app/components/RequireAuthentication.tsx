@@ -13,17 +13,23 @@ interface RequireAuthenticationProps {
 
 export default function RequireAuthentication({ children }: RequireAuthenticationProps) {
   const router = useRouter();
-  const { loading, isAuthenticated } = useAuth();
+  const { loading, isAuthenticated, signedOutByChoice } = useAuth();
 
   useEffect(() => {
     if (!loading && !isAuthenticated) {
       // SPEC-008 #8: sign-in returns to the page asked for. The address is read here, in the
       // effect, which runs in the browser only: `useSearchParams` would put a Suspense boundary
       // around every signed-in page for a value this guard needs once. `withNext` keeps only a
-      // same-site path (SC-10); anything else is the plain login.
-      router.push(withNext('/login', window.location.pathname + window.location.search));
+      // same-site path (SC-10); anything else is the plain login. A person who chose to sign out
+      // (the consent dialogs' "Sair da conta") gets the plain login too: whoever signs in next,
+      // maybe someone else on this machine, is not sent to the page that was open.
+      router.push(
+        signedOutByChoice
+          ? '/login'
+          : withNext('/login', window.location.pathname + window.location.search),
+      );
     }
-  }, [loading, isAuthenticated, router]);
+  }, [loading, isAuthenticated, signedOutByChoice, router]);
 
   if (loading) {
     return (
