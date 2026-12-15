@@ -12,7 +12,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useAccountPrompt } from '@/app/components/account/AccountPrompt';
 import BusyButton from '@/app/components/patterns/BusyButton';
 import InlineAlert from '@/app/components/patterns/InlineAlert';
@@ -58,7 +58,8 @@ export default function SaveFilterDialog({
   const tAlerts = useTranslations('savedFilters.alerts');
   const tCommon = useTranslations('common');
   const apiErrorMessage = useApiErrorMessage();
-  const { saveFilter, setFilterAlerts, isAuthenticated, savedFilters, limit } = useSavedFilters();
+  const { saveFilter, setFilterAlerts, isAuthenticated, accountKey, savedFilters, limit } =
+    useSavedFilters();
   // SPEC-007 frame s4: with the limit known and the count at it, the dialog opens already warning
   const atLimit = limit !== null && savedFilters.length >= limit;
   const { show: showAccountPrompt, prompt: accountPrompt } = useAccountPrompt();
@@ -90,20 +91,33 @@ export default function SaveFilterDialog({
     setLimitReached(false);
     setAlerts(false);
     setPendingAlerts(null);
+    setSaving(false);
   };
 
-  // SC-02: the account may sign out (or its session end) while the dialog is open; nothing can be
-  // saved then, so the dialog goes away, and with it what belonged to that account (a saved filter
-  // waiting for its alerts, the ticked box): the next account opens a clean dialog. Done while
-  // rendering, on the change itself, as React advises for state that follows a prop.
-  const [wasAuthenticated, setWasAuthenticated] = useState(isAuthenticated);
-  if (wasAuthenticated !== isAuthenticated) {
-    setWasAuthenticated(isAuthenticated);
+  // SC-02: what the dialog holds (a filter saved a moment ago, the ticked box, a request under way)
+  // belongs to the account that opened it. `account` is that account, null while nobody is signed
+  // in. When it changes (a sign-out, or another account taking over with none in between) the
+  // state is reset while rendering, as React advises for state that follows a prop, and the dialog
+  // goes away: nothing can be saved then, and the next account opens a clean one.
+  const account = isAuthenticated ? accountKey : null;
+  const [seenAccount, setSeenAccount] = useState(account);
+  if (seenAccount !== account) {
+    setSeenAccount(account);
     reset();
   }
+  // Counts the changes of account. A request notes the count when it starts and, when it answers,
+  // does nothing at all if the count moved: the answer belongs to an account that is gone, so it
+  // is never reported, shown or allowed to close or wipe the dialog of the next one.
+  const epoch = useRef(0);
+  const shownFor = useRef(account);
   useEffect(() => {
-    if (open && !isAuthenticated) onClose();
-  }, [open, isAuthenticated, onClose]);
+    const before = shownFor.current;
+    shownFor.current = account;
+    if (before !== account) epoch.current += 1;
+    // signed out, or one account replaced by another with no sign-out in between
+    const switched = before !== null && account !== null && before !== account;
+    if (open && (!isAuthenticated || switched)) onClose();
+  }, [open, isAuthenticated, account, onClose]);
 
   const close = () => {
     if (saving) return;
@@ -113,26 +127,38 @@ export default function SaveFilterDialog({
     onClose();
   };
 
-  /** Turns the alerts of a filter that exists on; never throws: a failure is the dialog's state. */
-  const turnOnAlerts = async (id: string, savedName: string, attempt: number) => {
+  /**
+   * Turns the alerts of a filter that exists on; never throws: a failure is the dialog's state.
+   * `current` says the account that started the request is still the one using the dialog.
+   */
+  const turnOnAlerts = async (
+    id: string,
+    savedName: string,
+    attempt: number,
+    current: () => boolean,
+  ) => {
     try {
       const changed = await setFilterAlerts(id, true);
+      if (!current()) return;
       reset();
       onClose();
       // null: nobody is signed in any more, so the filter was saved and its alerts were not touched
       onSaved(savedName, changed !== null);
     } catch (failure: unknown) {
+      if (!current()) return;
       setPendingAlerts({ id, name: savedName, failure: alertsFailureOf(failure), attempt });
     }
   };
 
   const retryAlerts = async () => {
     if (pendingAlerts === null) return;
+    const started = epoch.current;
+    const current = () => epoch.current === started;
     setSaving(true);
     try {
-      await turnOnAlerts(pendingAlerts.id, pendingAlerts.name, pendingAlerts.attempt + 1);
+      await turnOnAlerts(pendingAlerts.id, pendingAlerts.name, pendingAlerts.attempt + 1, current);
     } finally {
-      setSaving(false);
+      if (current()) setSaving(false);
     }
   };
 
@@ -143,28 +169,32 @@ export default function SaveFilterDialog({
       setError(t('nameRequired'));
       return;
     }
+    const started = epoch.current;
+    const current = () => epoch.current === started;
     setSaving(true);
     setError(null);
     setLimitReached(false);
     try {
       const saved = await saveFilter(trimmed, toFilterData(search));
+      if (!current()) return;
       if (saved === null) {
         // no signed-in account (BR-005-02): nothing was sent or saved, so it is not reported as saved
         reset();
         onClose();
         showAccountPrompt('search');
       } else if (alerts) {
-        await turnOnAlerts(saved._id, trimmed, 1);
+        await turnOnAlerts(saved._id, trimmed, 1, current);
       } else {
         reset();
         onClose();
         onSaved(trimmed, false);
       }
     } catch (failure: unknown) {
+      if (!current()) return;
       setError(apiErrorMessage(failure));
       setLimitReached(failure instanceof ApiError && failure.code === 'SAVED_FILTER_LIMIT_REACHED');
     } finally {
-      setSaving(false);
+      if (current()) setSaving(false);
     }
   };
 

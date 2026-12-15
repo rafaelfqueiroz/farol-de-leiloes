@@ -50,6 +50,12 @@ interface SavedFiltersContextType {
   loadFailed: boolean;
   isAuthenticated: boolean;
   /**
+   * Which account the list belongs to (its id), null while nobody is signed in. A screen that
+   * keeps state of its own (a dialog with a filter saved a moment ago) compares it to notice that
+   * another account took over, with or without a sign-out in between. Never shown, sent or logged.
+   */
+  accountKey: string | null;
+  /**
    * The most filters one account may keep, as the API last said it (the list's `limit`, or
    * SAVED_FILTER_LIMIT_REACHED's, a setting of the server, AR-43), or null while it has not said:
    * the client never assumes a number.
@@ -281,6 +287,7 @@ export function SavedFiltersProvider({ children }: { children: ReactNode }) {
         loading,
         loadFailed,
         isAuthenticated,
+        accountKey: user?._id ?? null,
         limit,
         saveFilter,
         renameFilter,

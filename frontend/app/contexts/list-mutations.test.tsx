@@ -654,6 +654,16 @@ describe('SavedFiltersProvider mutations', () => {
     expect(calls[0]).toMatchObject({ credentials: 'same-origin' });
   });
 
+  it('names the account the list belongs to by its id, and has none when nobody is signed in', async () => {
+    const { result } = await mounted();
+    expect(result.current.accountKey).toBe('u1');
+
+    env.auth = signedOut;
+    const out = renderHook(() => useSavedFilters(), { wrapper });
+    await waitFor(() => expect(out.result.current.loading).toBe(false));
+    expect(out.result.current.accountKey).toBeNull();
+  });
+
   it('is signed out, and asks for nothing, when nobody is signed in', async () => {
     env.auth = signedOut;
     const { result } = renderHook(() => useSavedFilters(), { wrapper });
