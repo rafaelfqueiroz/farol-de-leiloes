@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { markIsolation } from '../../access/isolation-mark.js';
+import { EVENT_TYPES } from '../../notifications/domain/notification-events.js';
 
 /**
  * How a delivery attempt went out: this log's own field, not the reminder's (whose channel is gone,
@@ -14,13 +15,24 @@ export enum NotificationChannel {
 
 @Schema({ collection: 'notificationlogs', timestamps: { createdAt: true, updatedAt: false } })
 export class NotificationLog {
+  /**
+   * The reminder this attempt delivered. Optional since SPEC-008 (AR-28 expand): an attempt that is
+   * not a reminder (an account e-mail, a digest) has none; every row written before has one.
+   */
   @Prop({
     type: MongooseSchema.Types.ObjectId,
     ref: 'ReminderEntity',
-    required: true,
+    required: false,
     index: true,
   })
-  reminderId!: Types.ObjectId;
+  reminderId?: Types.ObjectId;
+
+  /**
+   * SPEC-008 BR-008-33: which notification event the attempt was for (an event type of
+   * notifications/domain/notification-events.ts). Absent on rows written before the field.
+   */
+  @Prop({ required: false, type: String, enum: EVENT_TYPES })
+  eventType?: string;
 
   @Prop({
     type: MongooseSchema.Types.ObjectId,

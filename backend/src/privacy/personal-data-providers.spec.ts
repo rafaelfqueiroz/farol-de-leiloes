@@ -11,6 +11,7 @@ import {
   NotificationLogsPersonalData,
   RemindersPersonalData,
 } from '../reminders/reminders.personal-data.js';
+import { NotificationPreferencesPersonalData } from '../notifications/notification-preferences.personal-data.js';
 import { SavedFiltersPersonalData } from '../saved-filters/saved-filters.personal-data.js';
 import { UsersPersonalData } from '../users/users.personal-data.js';
 import { AcceptancesPersonalData } from './acceptances.personal-data.js';
@@ -194,6 +195,7 @@ describe('favorites, saved filters, reminders and delivery logs', () => {
 
     expect(items[0]).toEqual({
       reminderId: ID,
+      eventType: null,
       channel: 'EMAIL',
       recipient: 'a@example.test',
       success: false,
@@ -202,6 +204,69 @@ describe('favorites, saved filters, reminders and delivery logs', () => {
     });
     expect(items[1]).toMatchObject({ errorMessage: null, sentAt: null });
     expect(await provider.purge(ID)).toEqual({ deleted: 2 });
+  });
+});
+
+describe('SPEC-008: delivery logs and notification preferences', () => {
+  it('BR-008-33 / AR-28: a log row with no reminder (a digest or an account e-mail) is exported with a null reminder and its event type; the export does not throw', async () => {
+    const repo = {
+      findAllForExport: async () => ({
+        items: [
+          {
+            userId: new Types.ObjectId(ID),
+            eventType: 'SAVED_FILTER_NEW_PROPERTIES',
+            channel: 'EMAIL',
+            recipient: 'a@example.test',
+            success: true,
+            createdAt: AT,
+          },
+        ],
+        total: 1,
+      }),
+    };
+    const provider = new NotificationLogsPersonalData(new PersonalDataRegistry(), repo as never);
+
+    expect(await provider.collect(ctx)).toEqual({
+      items: [
+        {
+          reminderId: null,
+          eventType: 'SAVED_FILTER_NEW_PROPERTIES',
+          channel: 'EMAIL',
+          recipient: 'a@example.test',
+          success: true,
+          errorMessage: null,
+          sentAt: AT,
+        },
+      ],
+    });
+  });
+
+  it('BR-010-08, BR-010-15: preferences export what the account changed; purge deletes by account', async () => {
+    const repo = {
+      findAllForExport: async () => ({
+        items: [
+          { eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: false, updatedAt: AT },
+          { eventType: 'FOLLOWED_PROPERTY_CHANGE', channel: 'EMAIL', enabled: true },
+        ],
+        total: 2,
+      }),
+      purgeAccountByJob: vi.fn().mockResolvedValue(2),
+    };
+    const provider = new NotificationPreferencesPersonalData(
+      new PersonalDataRegistry(),
+      repo as never,
+    );
+
+    expect(provider.name).toBe('notificationPreferences');
+    expect(await provider.collect(ctx)).toEqual({
+      items: [
+        { eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: false, changedAt: AT },
+        { eventType: 'FOLLOWED_PROPERTY_CHANGE', channel: 'EMAIL', enabled: true, changedAt: null },
+      ],
+    });
+    expect(await provider.purge(ID)).toEqual({ deleted: 2 });
+    expect(await provider.purge(ID)).toEqual({ deleted: 2 }); // idempotent: the repository decides
+    expect(repo.purgeAccountByJob).toHaveBeenCalledWith(ID);
   });
 });
 

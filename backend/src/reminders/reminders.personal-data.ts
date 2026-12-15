@@ -68,7 +68,9 @@ export class NotificationLogsPersonalData implements PersonalDataProvider {
     const { items: found, total } = await this.logs.findAllForExport(ctx, options?.limit);
     return listSection(
       found.map((log) => ({
-        reminderId: log.reminderId.toHexString(),
+        // SPEC-008 (AR-28): an attempt that is no reminder (a digest, an account e-mail) has none.
+        reminderId: log.reminderId?.toHexString() ?? null,
+        eventType: log.eventType ?? null,
         channel: log.channel,
         // The address or phone the message was sent to: the account's own data (BR-010-08).
         recipient: log.recipient,

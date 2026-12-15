@@ -162,7 +162,10 @@ isolationSpecFor('ReminderEntity', () => {
       const stored = await logs.find().lean().exec();
       expect(
         stored
-          .map((log) => ({ reminder: log.reminderId.toString(), user: log.userId.toString() }))
+          .map((log) => ({
+            reminder: log.reminderId?.toString() ?? '',
+            user: log.userId.toString(),
+          }))
           .sort((x, y) => x.reminder.localeCompare(y.reminder)),
       ).toEqual(
         [
