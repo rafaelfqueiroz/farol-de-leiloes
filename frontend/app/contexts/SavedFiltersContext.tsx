@@ -209,7 +209,21 @@ export function SavedFiltersProvider({ children }: { children: ReactNode }) {
       const changed: SavedFilter = await response.json();
       // #42: started by an account that has since signed out: nothing of it reaches the next
       if (generation !== accountGeneration.current) return null;
-      setSavedFilters((prev) => prev.map((f) => (f._id === id ? { ...f, ...changed } : f)));
+      // only what this request changes: an answer that arrives late must not put back a name
+      // (or anything else) that changed meanwhile
+      const { alertsEnabled, alertsEnabledAt, updatedAt } = changed;
+      setSavedFilters((prev) =>
+        prev.map((f) =>
+          f._id === id
+            ? {
+                ...f,
+                ...(alertsEnabled === undefined ? {} : { alertsEnabled }),
+                ...(alertsEnabledAt === undefined ? {} : { alertsEnabledAt }),
+                ...(updatedAt === undefined ? {} : { updatedAt }),
+              }
+            : f,
+        ),
+      );
       return changed;
     } catch (error) {
       // a refusal the person is told about (the criteria the search no longer takes, too many
