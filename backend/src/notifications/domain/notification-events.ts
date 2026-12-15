@@ -8,8 +8,7 @@ export const NOTIFICATION_CHANNELS = ['EMAIL'] as const;
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 
 /** BR-008-13: how an event reaches its recipient. */
-export const DELIVERIES = ['ACCOUNT', 'DIGEST', 'INDIVIDUAL'] as const;
-export type Delivery = (typeof DELIVERIES)[number];
+export type Delivery = 'ACCOUNT' | 'DIGEST' | 'INDIVIDUAL';
 
 export type Phase = 'F1' | 'F2';
 
@@ -66,10 +65,6 @@ export const EVENT_TYPES: readonly string[] = NOTIFICATION_EVENTS.map((entry) =>
 
 export type EventType = (typeof NOTIFICATION_EVENTS)[number]['type'];
 
-export function isEventType(value: string): value is EventType {
-  return NOTIFICATION_EVENTS.some((entry) => entry.type === value);
-}
-
 export function eventOf(type: string): NotificationEvent | undefined {
   return NOTIFICATION_EVENTS.find((entry) => entry.type === type);
 }
@@ -95,7 +90,7 @@ export interface ResolvedPreference {
   readonly eventType: string;
   readonly delivery: Delivery;
   readonly optional: boolean;
-  /** Not optional: shown, never changeable (BR-008-07). */
+  /** Not optional: shown, never changeable (BR-008-07). Always `!optional`; kept so a page reads the intent directly. */
   readonly locked: boolean;
   readonly channels: readonly { channel: NotificationChannel; enabled: boolean }[];
 }

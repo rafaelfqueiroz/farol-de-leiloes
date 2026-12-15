@@ -67,7 +67,11 @@ export class NotificationPreferenceDto {
   @ApiProperty({ type: Boolean, description: 'False for an account notification (BR-008-07)' })
   optional: boolean;
 
-  @ApiProperty({ type: Boolean, description: 'Shown, never changeable' })
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'Shown, never changeable (BR-008-07). Always `!optional`; kept so a page reads the intent directly.',
+  })
   locked: boolean;
 
   @ApiProperty({ type: [PreferenceChannelDto] })

@@ -5,7 +5,6 @@ import {
   DEFAULT_PREFERENCE,
   NOTIFICATION_EVENTS,
   eventOf,
-  isEventType,
   offeredEvents,
   planPreferenceChanges,
   resolvePreferences,
@@ -72,9 +71,6 @@ describe('the event table (BR-008-13)', () => {
   });
 
   it('knows its own types', () => {
-    expect(isEventType('PROPERTY_DATE_REMINDER')).toBe(true);
-    expect(isEventType('property_date_reminder')).toBe(false);
-    expect(isEventType('')).toBe(false);
     expect(eventOf('JOURNEY_CLOSED')?.delivery).toBe('INDIVIDUAL');
     expect(eventOf('NOPE')).toBeUndefined();
   });
