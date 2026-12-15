@@ -219,7 +219,7 @@ function computedMatch(filters: QueryFilters): Record<string, unknown> | null {
 }
 
 /** The stages shared by the page and the count: active, the filters, the computed ones. */
-function filterStages(filters: QueryFilters, now: Date, computed: boolean): PipelineStage[] {
+export function filterStages(filters: QueryFilters, now: Date, computed: boolean): PipelineStage[] {
   // BR-005-06, BR-004-16: active = available and not past its last round, the one predicate.
   const match = { $and: [activeAuctionFilter(now), ...indexedMatch(filters)] };
   const onComputed = computedMatch(filters);
