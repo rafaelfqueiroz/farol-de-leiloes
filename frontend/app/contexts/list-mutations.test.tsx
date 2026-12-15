@@ -793,7 +793,7 @@ describe('SavedFiltersProvider mutations', () => {
 
   it('setFilterAlerts takes only the alert fields from a late answer, so a rename made meanwhile stays', async () => {
     const { result } = await mounted([filter('f1', 'Antigo')]);
-    let answerAlerts!: (response: unknown) => void;
+    let answerAlerts!: (response: Response) => void;
     vi.mocked(fetch).mockImplementationOnce(
       () =>
         new Promise((resolve) => {
@@ -816,7 +816,7 @@ describe('SavedFiltersProvider mutations', () => {
         ok: true,
         status: 200,
         json: async () => ({ _id: 'f1', name: 'Antigo', alertsEnabled: true }),
-      });
+      } as Response);
       await alerts;
     });
 
