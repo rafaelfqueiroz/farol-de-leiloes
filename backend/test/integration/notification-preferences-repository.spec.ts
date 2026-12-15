@@ -26,9 +26,12 @@ describe('NotificationPreferencesRepository.upsertMany (integration)', () => {
   beforeAll(async () => {
     applyMongooseDefaults();
     connection = await mongoose.createConnection(db.uri).asPromise();
-    model = connection.model(NotificationPreferenceEntity.name, NotificationPreferenceSchema);
+    model = connection.model(
+      NotificationPreferenceEntity.name,
+      NotificationPreferenceSchema,
+    ) as unknown as Model<NotificationPreferenceEntity>;
     await waitForIndexes(model);
-    repository = new NotificationPreferencesRepository(model);
+    repository = new NotificationPreferencesRepository(model as never);
   });
 
   afterAll(async () => {
