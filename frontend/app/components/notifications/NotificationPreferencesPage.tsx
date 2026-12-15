@@ -173,7 +173,8 @@ export default function NotificationPreferencesPage() {
         json: { preferences: [{ eventType, channel: CHANNEL, enabled }] },
       });
       if (!response.ok) throw await readApiError(response);
-      const answer = preferencesSchema.safeParse(await response.json());
+      // the API saved it (200): an answer that cannot be read is no reason to roll the switch back
+      const answer = preferencesSchema.safeParse(await response.json().catch(() => null));
       if (answer.success) {
         // only this event's item is taken from the answer: the list in it was made at the moment
         // of this save, so an older answer must never overwrite a switch changed (or answered)
