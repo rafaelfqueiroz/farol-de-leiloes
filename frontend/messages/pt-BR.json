@@ -107,6 +107,7 @@
         "support": "Suporte",
         "coupons": "Cupons",
         "officePlan": "Plano do escritório",
+        "notifications": "Notificações",
         "privacy": "Privacidade",
         "accounts": "Contas",
         "adminSupport": "Solicitações de suporte",
@@ -878,7 +879,7 @@
   },
   "reminders": {
     "title": "Lembretes",
-    "summary": "Todos os horários são de Brasília. Você recebe os lembretes por e-mail, conforme suas preferências de notificação.",
+    "summary": "Todos os horários são de Brasília. Você recebe os lembretes por e-mail, conforme suas <preferences>preferências de notificação</preferences>.",
     "tabsLabel": "Lembretes",
     "tabs": {
       "scheduled": "Agendados <count></count>",
@@ -966,7 +967,7 @@
         "week": "1 semana"
       },
       "sendLine": "Enviaremos em <date></date>.",
-      "delivery": "Você recebe este lembrete por e-mail. Para mudar, ajuste suas preferências de notificação.",
+      "delivery": "Você recebe este lembrete por e-mail. Para mudar, ajuste suas <preferences>preferências de notificação</preferences>.",
       "duplicate": "Você já tem um lembrete igual a este: {round}, {lead}.",
       "create": "Criar lembrete",
       "creating": "Criando…",
@@ -1595,6 +1596,69 @@
     "signIn": "Entrar",
     "register": "Criar conta",
     "later": "Agora não"
+  },
+  "notifications": {
+    "preferences": {
+      "title": "Notificações",
+      "summary": "Escolha quais avisos você recebe. Todos os horários são de Brasília.",
+      "loading": "Carregando suas notificações…",
+      "loadFailed": {
+        "title": "Não foi possível carregar suas notificações",
+        "message": "Tente novamente para ver suas preferências."
+      },
+      "unconfirmed": "Confirme seu e-mail para receber estes avisos. Os avisos da conta continuam chegando.",
+      "saved": "Preferência salva",
+      "saveFailed": "Não foi possível salvar. Tente de novo.",
+      "tooManyChanges": "Você alterou as preferências muitas vezes. Tente de novo em instantes.",
+      "channel": {
+        "email": "E-mail",
+        "note": "Por enquanto os avisos chegam só por e-mail."
+      },
+      "cards": {
+        "properties": {
+          "title": "Avisos sobre imóveis",
+          "description": "Os avisos de imóveis chegam em um único resumo por dia, depois que a Caixa atualiza a lista."
+        },
+        "reminders": {
+          "title": "Lembretes"
+        },
+        "account": {
+          "title": "Avisos da conta",
+          "description": "Estes e-mails são necessários para você entrar e proteger sua conta. Não dá para desligar.",
+          "always": "Sempre enviado"
+        }
+      },
+      "events": {
+        "SAVED_FILTER_NEW_PROPERTIES": {
+          "label": "Novos imóveis nos seus filtros salvos",
+          "description": "Só chegam os filtros com alerta ligado. Você liga o alerta em Filtros salvos."
+        },
+        "FOLLOWED_PROPERTY_CHANGE": {
+          "label": "Mudanças nos imóveis que você acompanha",
+          "description": "Preço que caiu, passou a aceitar financiamento ou FGTS, nova data, mudança de modalidade ou imóvel que saiu da lista. Vale para favoritos e filtros com alerta."
+        },
+        "PROPERTY_DATE_REMINDER": {
+          "label": "Lembretes de data de leilão",
+          "description": "Um e-mail na hora que você escolheu em cada lembrete."
+        },
+        "EMAIL_CONFIRMATION": {
+          "label": "Confirmação de e-mail",
+          "description": "Para confirmar que o e-mail é seu."
+        },
+        "PASSWORD_RECOVERY": {
+          "label": "Recuperação de senha",
+          "description": "Para você criar uma senha nova quando esquecer a atual."
+        },
+        "ADVISOR_INVITATION": {
+          "label": "Convite de um escritório",
+          "description": "Quando um escritório convida você para ser cliente ou membro. Você só entra depois de aceitar."
+        }
+      },
+      "links": {
+        "SAVED_FILTER_NEW_PROPERTIES": "Ir para Filtros salvos",
+        "PROPERTY_DATE_REMINDER": "Ver meus lembretes"
+      }
+    }
   },
   "privacy": {
     "title": "Privacidade e dados",

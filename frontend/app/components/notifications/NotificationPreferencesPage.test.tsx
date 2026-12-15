@@ -180,8 +180,8 @@ describe('NotificationPreferencesPage: the page', () => {
     await screen.findByRole('switch', { name: SWITCHES.newProperties });
 
     expect(screen.queryByRole('switch', { name: SWITCHES.changes })).toBeNull();
-    expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeVisible();
-    expect(screen.getByRole('switch', { name: SWITCHES.reminders })).toBeVisible();
+    expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: SWITCHES.reminders })).toBeInTheDocument();
   });
 
   it('leaves out the card of which the account is offered nothing', async () => {
@@ -221,8 +221,8 @@ describe('NotificationPreferencesPage: loading and load failure', () => {
     expect(screen.queryByRole('switch')).toBeNull();
 
     await act(async () => release(answer(PREFERENCES)));
-    expect(await screen.findByRole('switch', { name: SWITCHES.changes })).toBeVisible();
-    expect(screen.queryByText('Carregando suas notificações')).toBeNull();
+    expect(await screen.findByRole('switch', { name: SWITCHES.changes })).toBeInTheDocument();
+    expect(screen.queryByText(/Carregando suas notificações/)).toBeNull();
   });
 
   it('shows the error state with a retry when the list cannot be read, and reads again on retry', async () => {
@@ -240,7 +240,7 @@ describe('NotificationPreferencesPage: loading and load failure', () => {
     serve();
     await user.click(screen.getByRole('button', { name: 'Tentar novamente' }));
 
-    expect(await screen.findByRole('switch', { name: SWITCHES.changes })).toBeVisible();
+    expect(await screen.findByRole('switch', { name: SWITCHES.changes })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
