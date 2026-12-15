@@ -102,6 +102,7 @@ describe('TS-14: every model the API registers is classified, and every owned on
       'FavoriteEntity',
       'NotificationLog',
       'ReminderEntity',
+      'SavedFilterAlertEntity',
       'SavedFilterEntity',
       'SupportRequestEntity',
     ]);

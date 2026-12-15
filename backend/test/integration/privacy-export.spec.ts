@@ -25,6 +25,7 @@ interface MyData {
   account: Row;
   favorites: Section;
   savedFilters: Section;
+  savedFilterAlerts: Section;
   reminders: Section;
   notificationLogs: Section;
   acceptances: Section;
@@ -98,8 +99,13 @@ describe('SPEC-010 data access and portability (BR-010-08..11)', () => {
           // AR-17: a price bound is a string, never a JS number.
           filters: { state: 'RN', minPrice: '120000.50', maxPrice: null },
           createdAt: expect.any(String),
+          // SPEC-008 BR-008-14: alerts are off until the account turns them on
+          alertsEnabled: false,
+          alertsEnabledAt: null,
         },
       ]);
+      // SPEC-008: no baseline while alerts are off
+      expect(data.savedFilterAlerts).toEqual({ items: [] });
       // SPEC-007 AR-28 contract: the reminder's own fields, none of the legacy channel/scheduledAt/status.
       expect(data.reminders.items).toEqual([
         {
@@ -212,6 +218,7 @@ describe('SPEC-010 data access and portability (BR-010-08..11)', () => {
           'sessions',
           'accountTokens',
           'favorites',
+          'savedFilterAlerts',
           'savedFilters',
           'reminders',
           'notificationLogs',

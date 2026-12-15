@@ -43,6 +43,11 @@ import { useTestDatabase } from '../support/test-database.js';
 import { anAccessContext } from '../fakes/fake-access-sources.js';
 import { FavoritesRepository } from '../../src/favorites/favorites.repository.js';
 import { SavedFiltersRepository } from '../../src/saved-filters/saved-filters.repository.js';
+import { SavedFilterAlertsRepository } from '../../src/saved-filters/saved-filter-alerts.repository.js';
+import {
+  SavedFilterAlertEntity,
+  SavedFilterAlertSchema,
+} from '../../src/saved-filters/schemas/saved-filter-alert.schema.js';
 import { RemindersRepository } from '../../src/reminders/reminders.repository.js';
 import { NotificationLogsRepository } from '../../src/reminders/notification-logs.repository.js';
 import { testBusinessConfig, testConfigService } from '../support/test-env.js';
@@ -97,6 +102,7 @@ describe('SC-10: Mongo operator injection (integration)', () => {
           { name: AuctionEntity.name, schema: AuctionSchema },
           { name: FavoriteEntity.name, schema: FavoriteSchema },
           { name: SavedFilterEntity.name, schema: SavedFilterSchema },
+          { name: SavedFilterAlertEntity.name, schema: SavedFilterAlertSchema },
           { name: UserEntity.name, schema: UserSchema },
           { name: ReminderEntity.name, schema: ReminderSchema },
           { name: NotificationLog.name, schema: NotificationLogSchema },
@@ -108,6 +114,7 @@ describe('SC-10: Mongo operator injection (integration)', () => {
         FavoritesRepository,
         SavedFiltersService,
         SavedFiltersRepository,
+        SavedFilterAlertsRepository,
         UsersService,
         RemindersService,
         RemindersRepository,
@@ -308,6 +315,19 @@ describe('SC-10: Mongo operator injection (integration)', () => {
       expect(other.total).toBe(0);
       await expect(savedFilters.create(ctxB, 'Casas em SP', {})).rejects.toMatchObject({
         code: 'SAVED_FILTER_NAME_TAKEN',
+      });
+    });
+  });
+
+  describe('the alert switch (SPEC-008)', () => {
+    it('reads an operator-shaped id as no filter at all, never as another account’s filter', async () => {
+      const forged = { $ne: null } as unknown as string;
+
+      await expect(savedFilters.setAlerts(ctxA, forged, true)).rejects.toMatchObject({
+        code: 'SAVED_FILTER_NOT_FOUND',
+      });
+      await expect(savedFilters.setAlerts(ctxA, forged, false)).rejects.toMatchObject({
+        code: 'SAVED_FILTER_NOT_FOUND',
       });
     });
   });

@@ -54,6 +54,19 @@ export class SavedFilterEntity extends Document {
   @Prop({ type: Object, required: true })
   filters!: StoredFilterData;
 
+  /**
+   * SPEC-008 BR-008-14, DL-008-04: alerts are OFF when a filter is saved and turned on explicitly.
+   * Documents written before SPEC-008 have neither path and read as off (AR-28 expand: the mapper
+   * is tolerant, no data migration). The baseline of what the filter already knows lives in the
+   * `savedfilteralerts` collection, one document per filter that has alerts on.
+   */
+  @Prop({ type: Boolean, default: false })
+  alertsEnabled?: boolean;
+
+  /** SPEC-008: the instant (injected Clock, AR-24) the alerts were last turned on; absent when off. */
+  @Prop({ type: Date })
+  alertsEnabledAt?: Date;
+
   // Set by Mongoose (timestamps: true), not a @Prop.
   createdAt!: Date;
   updatedAt!: Date;

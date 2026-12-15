@@ -10,6 +10,14 @@ const ctx = await anAccessContext('64b7f0000000000000000001');
 
 type ServiceDeps = ConstructorParameters<typeof SavedFiltersService>;
 
+// SPEC-008: what these specs do not use (the alert baselines, the search, the transaction, the clock).
+const NO_ALERT_DEPS = [{}, {}, {}, {}] as unknown as [
+  ServiceDeps[2],
+  ServiceDeps[3],
+  ServiceDeps[4],
+  ServiceDeps[5],
+];
+
 describe('SavedFiltersService.create plan limit (AR-43)', () => {
   function build(count: number, overrides: Record<string, string | undefined> = {}) {
     const save = vi.fn().mockImplementation((_ctx: unknown, doc: object) =>
@@ -28,6 +36,7 @@ describe('SavedFiltersService.create plan limit (AR-43)', () => {
     const service = new SavedFiltersService(
       repository as unknown as ServiceDeps[0],
       testBusinessConfig(overrides),
+      ...NO_ALERT_DEPS,
     );
     return { service, save, repository };
   }
@@ -84,6 +93,7 @@ describe('SavedFiltersService.create names and places (BR-007-09, AR-15)', () =>
     const service = new SavedFiltersService(
       repository as unknown as ServiceDeps[0],
       testBusinessConfig({ SAVED_FILTERS_MAX_PER_USER: '2' }),
+      ...NO_ALERT_DEPS,
     );
     return { service, create, repository };
   }
@@ -167,6 +177,7 @@ describe('SavedFiltersService.rename (BR-007-11)', () => {
     const service = new SavedFiltersService(
       repository as unknown as ServiceDeps[0],
       testBusinessConfig(),
+      ...NO_ALERT_DEPS,
     );
     return { service, rename };
   }
@@ -213,6 +224,7 @@ describe('SavedFiltersService.findPage reports the limit (SPEC-007 BR-007-11, AR
     return new SavedFiltersService(
       repository as unknown as ServiceDeps[0],
       testBusinessConfig(overrides),
+      ...NO_ALERT_DEPS,
     );
   }
 

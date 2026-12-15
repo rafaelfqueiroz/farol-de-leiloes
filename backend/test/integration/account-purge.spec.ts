@@ -346,6 +346,7 @@ describe('SPEC-010 purging closed accounts (BR-010-15)', () => {
           'sessions',
           'accountTokens',
           'favorites',
+          'savedFilterAlerts',
           'savedFilters',
           'reminders',
           'notificationLogs',

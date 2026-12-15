@@ -13,22 +13,47 @@ const AS_TEST_USER = expect.objectContaining({ accountId: TEST_USER.userId });
 import { itAnswersPages } from '../../test/support/pagination-contract.js';
 import type { SavedFilter } from './interfaces/saved-filter.interface.js';
 import { Decimal } from '../common/money/money.js';
+import { ConfigModule } from '@nestjs/config';
+import { testEnv } from '../../test/support/test-env.js';
+import {
+  SavedFiltersAccountThrottlerGuard,
+  SavedFiltersThrottlerModule,
+} from './saved-filters-throttler.module.js';
 
 const FILTER: SavedFilter = {
   _id: '64b7f00000000000000000aa',
   name: 'Natal até 300 mil',
   filters: { state: 'RN', city: ['Natal'], maxPrice: new Decimal('300000') },
   createdAt: new Date('2026-01-15T12:00:00.000Z'),
+  alertsEnabled: false,
+  alertsEnabledAt: null,
 };
 
 describe('SavedFiltersController over HTTP', () => {
-  const savedFilters = { findPage: vi.fn(), create: vi.fn(), rename: vi.fn(), delete: vi.fn() };
+  const savedFilters = {
+    findPage: vi.fn(),
+    create: vi.fn(),
+    rename: vi.fn(),
+    delete: vi.fn(),
+    setAlerts: vi.fn(),
+  };
   let app: INestApplication;
 
   beforeAll(async () => {
     app = await createHttpApp({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          ignoreEnvFile: true,
+          validate: () => testEnv({ NODE_ENV: 'test' }),
+        }),
+        SavedFiltersThrottlerModule,
+      ],
       controllers: [SavedFiltersController],
-      providers: [{ provide: SavedFiltersService, useValue: savedFilters }],
+      providers: [
+        SavedFiltersAccountThrottlerGuard,
+        { provide: SavedFiltersService, useValue: savedFilters },
+      ],
     });
   });
 
@@ -48,6 +73,9 @@ describe('SavedFiltersController over HTTP', () => {
         // AR-17: the price bound leaves as a string of reais.
         filters: { state: 'RN', city: ['Natal'], maxPrice: '300000.00' },
         createdAt: '2026-01-15T12:00:00.000Z',
+        // SPEC-008 BR-008-14: the alert switch rides on every saved filter
+        alertsEnabled: false,
+        alertsEnabledAt: null,
       },
       // SPEC-007: the limit rides next to the page fields
       extra: { limit: 10 },
@@ -364,6 +392,66 @@ describe('SavedFiltersController over HTTP', () => {
         .patch(`/api/saved-filters/${FILTER._id}`)
         .send({ name: '  ' })
         .expect(400);
+    });
+  });
+
+  describe('PATCH /api/saved-filters/:id/alerts (SPEC-008 BR-008-14)', () => {
+    const ON_AT = new Date('2026-03-10T12:00:00.000Z');
+
+    it('turns alerts on and answers the saved filter with the switch and its instant', async () => {
+      savedFilters.setAlerts.mockResolvedValue({
+        ...FILTER,
+        alertsEnabled: true,
+        alertsEnabledAt: ON_AT,
+      });
+
+      const response = await request(app.getHttpServer())
+        .patch(`/api/saved-filters/${FILTER._id}/alerts`)
+        .send({ enabled: true })
+        .expect(200);
+
+      expect(response.body).toMatchObject({
+        _id: FILTER._id,
+        alertsEnabled: true,
+        alertsEnabledAt: '2026-03-10T12:00:00.000Z',
+      });
+      expect(savedFilters.setAlerts).toHaveBeenCalledWith(AS_TEST_USER, FILTER._id, true);
+    });
+
+    it('turns alerts off: the instant is null', async () => {
+      savedFilters.setAlerts.mockResolvedValue(FILTER);
+
+      const response = await request(app.getHttpServer())
+        .patch(`/api/saved-filters/${FILTER._id}/alerts`)
+        .send({ enabled: false })
+        .expect(200);
+
+      expect(response.body).toMatchObject({ alertsEnabled: false, alertsEnabledAt: null });
+      expect(savedFilters.setAlerts).toHaveBeenLastCalledWith(AS_TEST_USER, FILTER._id, false);
+    });
+
+    it('AR-34: takes `enabled` as a boolean and nothing else (no text, no number, no owner, no criteria)', async () => {
+      savedFilters.setAlerts.mockClear();
+
+      for (const body of [
+        {},
+        { enabled: 'true' },
+        { enabled: 1 },
+        { enabled: null },
+        { enabled: { $ne: false } },
+      ]) {
+        const response = await request(app.getHttpServer())
+          .patch(`/api/saved-filters/${FILTER._id}/alerts`)
+          .send(body)
+          .expect(400);
+        expect(response.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+      }
+      const planted = await request(app.getHttpServer())
+        .patch(`/api/saved-filters/${FILTER._id}/alerts`)
+        .send({ enabled: true, userId: '64b7f0000000000000000002', filters: {} })
+        .expect(400);
+      expect([...planted.body.context.fields].sort()).toEqual(['filters', 'userId']);
+      expect(savedFilters.setAlerts).not.toHaveBeenCalled();
     });
   });
 });

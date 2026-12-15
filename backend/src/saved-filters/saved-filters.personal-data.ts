@@ -9,7 +9,7 @@ import type {
   PersonalDataProvider,
 } from '../privacy/registry/personal-data-provider.js';
 import { FilterDataResponseDto } from './dto/filter-data.dto.js';
-import { fromStoredFilterData } from './saved-filters.mapper.js';
+import { fromStoredAlerts, fromStoredFilterData } from './saved-filters.mapper.js';
 import { SavedFiltersRepository } from './saved-filters.repository.js';
 import { SavedFilterEntity, type StoredFilterData } from './schemas/saved-filter.schema.js';
 
@@ -37,6 +37,8 @@ export class SavedFiltersPersonalData implements PersonalDataProvider {
           // AR-17: money and the discount are strings, never a JS number.
           filters: exportedFilters(filters),
           createdAt: saved.createdAt,
+          // SPEC-008 BR-008-14: the alert switch, read tolerantly (a filter from before SPEC-008 is off)
+          ...fromStoredAlerts(saved),
         };
       }),
       total,

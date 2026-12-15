@@ -35,4 +35,8 @@ export interface SavedFilter {
   name: string;
   filters: FilterData;
   createdAt: Date;
+  /** SPEC-008 BR-008-14: false when never turned on (and for a filter saved before SPEC-008). */
+  alertsEnabled: boolean;
+  /** SPEC-008: when the alerts were last turned on; null while they are off. */
+  alertsEnabledAt: Date | null;
 }

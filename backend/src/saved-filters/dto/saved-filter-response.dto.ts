@@ -16,10 +16,26 @@ export class SavedFilterResponseDto {
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt: Date;
 
+  @ApiProperty({
+    type: Boolean,
+    description: 'SPEC-008 BR-008-14: alerts are off when a filter is saved',
+  })
+  alertsEnabled: boolean;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description: 'When the alerts were last turned on; null while they are off',
+  })
+  alertsEnabledAt: Date | null;
+
   constructor(savedFilter: SavedFilter) {
     this._id = savedFilter._id;
     this.name = savedFilter.name;
     this.filters = new FilterDataResponseDto(savedFilter.filters);
     this.createdAt = savedFilter.createdAt;
+    this.alertsEnabled = savedFilter.alertsEnabled;
+    this.alertsEnabledAt = savedFilter.alertsEnabledAt;
   }
 }

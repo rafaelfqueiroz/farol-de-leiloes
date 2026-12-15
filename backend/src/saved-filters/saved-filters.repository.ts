@@ -3,9 +3,11 @@
 // AccountScopedRepository; no office ever reaches them (DL-002-08).
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Model, Types } from 'mongoose';
+import type { ClientSession, Model, Types } from 'mongoose';
 import { AccountScopedRepository } from '../access/account-scoped.repository.js';
 import type { AccessContext } from '../access/access-context.js';
+import { DomainError } from '../common/errors/domain-error.js';
+import { isObjectIdString } from '../access/owner-filter.js';
 import { serverOperators } from '../common/mongo/query-safety.js';
 import { skipOf, type PageRequest } from '../common/pagination/paginated.js';
 import { SavedFilterEntity, type StoredFilterData } from './schemas/saved-filter.schema.js';
@@ -20,6 +22,9 @@ export interface SavedFilterRecord {
   /** AR-15: every filter holds one since the AR-28 contract (migration 0019). */
   slot: number;
   filters: StoredFilterData;
+  /** SPEC-008 BR-008-14: absent on a filter saved before SPEC-008, which reads as off. */
+  alertsEnabled?: boolean;
+  alertsEnabledAt?: Date;
   createdAt: Date;
 }
 
@@ -76,5 +81,76 @@ export class SavedFiltersRepository extends AccountScopedRepository<SavedFilterR
     nameKey: string,
   ): Promise<SavedFilterRecord> {
     return this.updateById(ctx, id, { name, nameKey });
+  }
+
+  /**
+   * SPEC-008 BR-008-14, BR-008-15: turns the filter's alerts ON at `at`, in one conditional update
+   * that matches only a filter whose alerts are not already on (`alertsEnabled != true`, so an
+   * absent path matches). Answers the filter as stored after, or null when none matched: another
+   * account's, missing, malformed, or already on. Runs inside the activation's transaction
+   * (ADR-006), so a request that finds them already on writes no second baseline.
+   */
+  async turnAlertsOn(
+    ctx: AccessContext,
+    id: string,
+    at: Date,
+    session: ClientSession,
+  ): Promise<SavedFilterRecord | null> {
+    return this.flipAlerts(
+      ctx,
+      id,
+      serverOperators({ $ne: true }), // SC-10: a server-written operator, exempt from sanitizeFilter
+      { $set: { alertsEnabled: true, alertsEnabledAt: at } },
+      session,
+    );
+  }
+
+  /** SPEC-008 BR-008-14: turns the alerts OFF (only a filter that has them on); same answers. */
+  async turnAlertsOff(
+    ctx: AccessContext,
+    id: string,
+    session: ClientSession,
+  ): Promise<SavedFilterRecord | null> {
+    return this.flipAlerts(
+      ctx,
+      id,
+      true,
+      { $set: { alertsEnabled: false }, $unset: { alertsEnabledAt: '' } },
+      session,
+    );
+  }
+
+  private async flipAlerts(
+    ctx: AccessContext,
+    id: string,
+    from: unknown,
+    update: Record<string, unknown>,
+    session: ClientSession,
+  ): Promise<SavedFilterRecord | null> {
+    if (ctx.readOnly) throw new DomainError('FORBIDDEN');
+    if (!isObjectIdString(id)) return null;
+    const flipped = await this.model
+      .findOneAndUpdate(this.ownedBy(ctx, { _id: { $eq: id }, alertsEnabled: from }), update, {
+        returnDocument: 'after',
+        session,
+      })
+      .lean()
+      .exec();
+    return flipped as SavedFilterRecord | null;
+  }
+
+  /**
+   * BR-007-11, BR-008-14: deletes one of the account's filters inside the transaction that also
+   * deletes its alert baseline (ADR-006); the module's not-found when none matched (AR-14).
+   */
+  async deleteByIdInSession(ctx: AccessContext, id: string, session: ClientSession): Promise<void> {
+    if (ctx.readOnly) throw new DomainError('FORBIDDEN');
+    if (isObjectIdString(id)) {
+      const deleted = await this.model.deleteOne(this.ownedBy(ctx, { _id: { $eq: id } }), {
+        session,
+      });
+      if (deleted.deletedCount > 0) return;
+    }
+    throw new DomainError('SAVED_FILTER_NOT_FOUND');
   }
 }

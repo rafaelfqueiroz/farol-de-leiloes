@@ -67,3 +67,22 @@ export function fromStoredFilterData(storedOrNone: StoredFilterData | undefined)
     Object.entries(candidate).filter(([, value]) => value !== undefined && value !== null),
   ) as FilterData;
 }
+
+/** SPEC-008 BR-008-14: the alert switch of a stored saved filter. */
+export interface StoredAlertSwitch {
+  alertsEnabled?: unknown;
+  alertsEnabledAt?: unknown;
+}
+
+/**
+ * Tolerant read (AR-28 expand): a document written before SPEC-008 has neither path, so alerts are
+ * off; only a stored `true` turns them on, and the instant is read only while they are on.
+ */
+export function fromStoredAlerts(stored: StoredAlertSwitch): {
+  alertsEnabled: boolean;
+  alertsEnabledAt: Date | null;
+} {
+  const on = stored.alertsEnabled === true;
+  const at = stored.alertsEnabledAt;
+  return { alertsEnabled: on, alertsEnabledAt: on && at instanceof Date ? at : null };
+}
