@@ -78,7 +78,7 @@ describe('ReauthReturnCapture', () => {
     expect(document.body.innerHTML).not.toContain(CODE);
   });
 
-  it('the session being gone sends the visitor to the plain /login: the code is in neither the address nor the redirect', () => {
+  it('the session being gone sends the visitor to /login with the page as `next`: the code is in neither the address nor the redirect', () => {
     env.authenticated = false;
     renderWithProviders(
       <>
@@ -89,7 +89,8 @@ describe('ReauthReturnCapture', () => {
       </>,
     );
 
-    expect(env.push).toHaveBeenCalledWith('/login');
+    // the capture ran first (its effect is mounted first), so `next` is the page without `?reauth=`
+    expect(env.push).toHaveBeenCalledWith('/login?next=%2Fprofile%2Fprivacidade');
     expect(JSON.stringify(env.push.mock.calls)).not.toContain(CODE);
     expect(window.location.href).not.toContain(CODE);
   });

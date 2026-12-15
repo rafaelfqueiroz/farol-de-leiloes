@@ -1,0 +1,761 @@
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/lib/api-error';
+import { renderWithProviders } from '@/test/render';
+import NotificationPreferencesPage from './NotificationPreferencesPage';
+import {
+  PREFERENCES,
+  SWITCHES,
+  answer,
+  json,
+  optional,
+  withEvent,
+  type PreferenceFixture,
+} from './notifications-test-support';
+
+const env = vi.hoisted(() => ({
+  auth: {} as Record<string, unknown>,
+  reportClientError: vi.fn(),
+}));
+vi.mock('@/app/contexts/AuthContext', () => ({ useAuth: () => env.auth }));
+vi.mock('@/lib/report-client-error', () => ({ reportClientError: env.reportClientError }));
+
+const resend = vi.fn();
+const refreshUser = vi.fn();
+const fetchMock = vi.fn();
+
+const signedIn = (emailVerified = true) => ({
+  isAuthenticated: true,
+  user: { _id: 'u1', email: 'ana@exemplo.com.br', emailVerified },
+  resendVerificationEmail: resend,
+  refreshUser,
+});
+
+beforeEach(() => {
+  env.auth = signedIn();
+  resend.mockReset().mockResolvedValue(undefined);
+  refreshUser.mockReset().mockResolvedValue(undefined);
+  env.reportClientError.mockReset();
+  vi.stubGlobal('fetch', fetchMock);
+});
+afterEach(() => {
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+});
+
+const URL = '/api/notifications/preferences';
+
+/** The page's own calls: a GET of the list, and the PUTs a test answers one by one. */
+function serve(list: PreferenceFixture[] = PREFERENCES) {
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === URL && (init?.method ?? 'GET') === 'GET') return answer(list);
+    throw new Error(`unexpected call ${init?.method ?? 'GET'} ${url}`);
+  });
+}
+const puts = () =>
+  fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PUT');
+const onlyPut = () => {
+  const [call] = puts();
+  if (!call) throw new Error('no PUT was sent');
+  return call;
+};
+const bodyOf = (call: unknown[]) => JSON.parse((call[1] as RequestInit).body as string) as unknown;
+
+/** The next PUT answers with this; the page's GET keeps answering with the list. */
+function answerPut(
+  response: Response | Promise<Response>,
+  list: PreferenceFixture[] = PREFERENCES,
+) {
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url !== URL) throw new Error(`unexpected call ${url}`);
+    return (init?.method ?? 'GET') === 'GET' ? answer(list) : response;
+  });
+}
+
+const loaded = async () => {
+  renderWithProviders(<NotificationPreferencesPage />);
+  await screen.findByRole('switch', { name: SWITCHES.changes });
+};
+
+// TS-19, TS-20. SPEC-008 BR-008-02: each switch saves at once; BR-008-07: account notices are
+// shown, never switchable; BR-008-05: only what the API offers the account is shown.
+describe('NotificationPreferencesPage: the page', () => {
+  it('shows the title, the three cards and the switches of the frame, as the API has them', async () => {
+    serve([
+      ...PREFERENCES.slice(0, 3),
+      optional('SAVED_FILTER_NEW_PROPERTIES', 'DIGEST', true),
+      optional('FOLLOWED_PROPERTY_CHANGE', 'DIGEST', false),
+      optional('PROPERTY_DATE_REMINDER', 'INDIVIDUAL', true),
+    ]);
+    await loaded();
+
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1, name: 'Notificações' })).toBeVisible();
+    expect(
+      screen.getByText('Escolha quais avisos você recebe. Todos os horários são de Brasília.'),
+    ).toBeVisible();
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+    ).toEqual(['Avisos sobre imóveis', 'Lembretes', 'Avisos da conta']);
+    expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeChecked();
+    expect(screen.getByRole('switch', { name: SWITCHES.changes })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: SWITCHES.reminders })).toBeChecked();
+    expect(screen.getAllByRole('switch')).toHaveLength(3);
+  });
+
+  it('says the channel in the two cards that have switches: the E-mail chip and the line under it', async () => {
+    serve();
+    await loaded();
+
+    const properties = screen.getByRole('region', { name: 'Avisos sobre imóveis' });
+    const reminders = screen.getByRole('region', { name: 'Lembretes' });
+    for (const card of [properties, reminders]) {
+      expect(within(card).getByText('E-mail')).toBeVisible();
+      expect(within(card).getByText('Por enquanto os avisos chegam só por e-mail.')).toBeVisible();
+    }
+    const account = screen.getByRole('region', { name: 'Avisos da conta' });
+    expect(within(account).queryByText('Por enquanto os avisos chegam só por e-mail.')).toBeNull();
+  });
+
+  it('describes each switch and links to where the choice is made (frame)', async () => {
+    serve();
+    await loaded();
+
+    expect(
+      screen.getByRole('switch', { name: SWITCHES.newProperties }),
+    ).toHaveAccessibleDescription(
+      'Só chegam os filtros com alerta ligado. Você liga o alerta em Filtros salvos.',
+    );
+    expect(screen.getByRole('link', { name: 'Ir para Filtros salvos' })).toHaveAttribute(
+      'href',
+      '/saved-filters',
+    );
+    expect(screen.getByRole('link', { name: 'Ver meus lembretes' })).toHaveAttribute(
+      'href',
+      '/reminders',
+    );
+  });
+
+  it('shows the account notices as text with "Sempre enviado" and no switch (BR-008-07)', async () => {
+    serve();
+    await loaded();
+
+    const account = screen.getByRole('region', { name: 'Avisos da conta' });
+    expect(within(account).queryByRole('switch')).toBeNull();
+    expect(within(account).queryByRole('checkbox')).toBeNull();
+    for (const label of [
+      'Confirmação de e-mail',
+      'Recuperação de senha',
+      'Convite de um escritório',
+    ]) {
+      expect(within(account).getByText(label)).toBeVisible();
+    }
+    expect(within(account).getAllByText('Sempre enviado')).toHaveLength(3);
+  });
+
+  it('ignores an event the frame does not have, without a row or a crash (Radar, Journey, a new one)', async () => {
+    serve([
+      ...PREFERENCES,
+      optional('RADAR_NEW_OPPORTUNITIES', 'DIGEST'),
+      optional('JOURNEY_PHASE_ADVANCED', 'INDIVIDUAL'),
+      optional('SOMETHING_ADDED_LATER', 'INDIVIDUAL'),
+      { ...optional('JOURNEY_CLOSED', 'INDIVIDUAL'), locked: true, optional: false },
+    ]);
+    await loaded();
+
+    expect(screen.getAllByRole('switch')).toHaveLength(3);
+    expect(screen.queryByText(/RADAR|JOURNEY|SOMETHING/)).toBeNull();
+    const account = screen.getByRole('region', { name: 'Avisos da conta' });
+    expect(within(account).getAllByText('Sempre enviado')).toHaveLength(3);
+  });
+
+  it('shows no row for an event the API does not offer the account, and no empty card', async () => {
+    serve([
+      ...PREFERENCES.slice(0, 3),
+      optional('SAVED_FILTER_NEW_PROPERTIES', 'DIGEST'),
+      optional('PROPERTY_DATE_REMINDER', 'INDIVIDUAL'),
+    ]);
+    renderWithProviders(<NotificationPreferencesPage />);
+    await screen.findByRole('switch', { name: SWITCHES.newProperties });
+
+    expect(screen.queryByRole('switch', { name: SWITCHES.changes })).toBeNull();
+    expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: SWITCHES.reminders })).toBeInTheDocument();
+  });
+
+  it('leaves out the card of which the account is offered nothing', async () => {
+    serve([
+      ...PREFERENCES.slice(0, 3),
+      optional('SAVED_FILTER_NEW_PROPERTIES', 'DIGEST'),
+      optional('FOLLOWED_PROPERTY_CHANGE', 'DIGEST'),
+    ]);
+    renderWithProviders(<NotificationPreferencesPage />);
+    await screen.findByRole('switch', { name: SWITCHES.changes });
+
+    expect(screen.queryByRole('region', { name: 'Lembretes' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Avisos sobre imóveis' })).toBeVisible();
+  });
+
+  it('renders no account row for an account event the API does not list as locked', async () => {
+    serve([
+      optional('EMAIL_CONFIRMATION', 'DIGEST'), // not locked: the API did not say it is an account notice
+      ...PREFERENCES.slice(1),
+    ]);
+    await loaded();
+
+    const account = screen.getByRole('region', { name: 'Avisos da conta' });
+    expect(within(account).queryByText('Confirmação de e-mail')).toBeNull();
+    expect(within(account).getAllByText('Sempre enviado')).toHaveLength(2);
+  });
+});
+
+describe('NotificationPreferencesPage: loading and load failure', () => {
+  it('shows the title and a skeleton, announced politely, while the list is read', async () => {
+    let release: (response: Response) => void = () => undefined;
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => (release = resolve)));
+    renderWithProviders(<NotificationPreferencesPage />);
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Notificações' })).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent('Carregando suas notificações');
+    expect(screen.queryByRole('switch')).toBeNull();
+
+    await act(async () => release(answer(PREFERENCES)));
+    expect(await screen.findByRole('switch', { name: SWITCHES.changes })).toBeInTheDocument();
+    expect(screen.queryByText(/Carregando suas notificações/)).toBeNull();
+  });
+
+  it('shows the error state with a retry when the list cannot be read, and reads again on retry', async () => {
+    fetchMock.mockResolvedValueOnce(json({ code: 'INTERNAL_ERROR', context: {} }, 500));
+    const user = userEvent.setup();
+    renderWithProviders(<NotificationPreferencesPage />);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Não foi possível carregar suas notificações' }),
+    ).toBeVisible();
+    expect(screen.getByText('Tente novamente para ver suas preferências.')).toBeVisible();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(env.reportClientError).toHaveBeenCalledTimes(1);
+
+    serve();
+    await user.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+
+    expect(await screen.findByRole('switch', { name: SWITCHES.changes })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('treats an answer that is not the list as a failed load, never a half-drawn page', async () => {
+    fetchMock.mockResolvedValueOnce(json({ unexpected: true }));
+    renderWithProviders(<NotificationPreferencesPage />);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Não foi possível carregar suas notificações' }),
+    ).toBeVisible();
+  });
+
+  it('treats a failed connection as a failed load', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'));
+    renderWithProviders(<NotificationPreferencesPage />);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Não foi possível carregar suas notificações' }),
+    ).toBeVisible();
+  });
+});
+
+describe('NotificationPreferencesPage: saving a switch (BR-008-02)', () => {
+  it('sends only the changed event, by e-mail, shows "Preferência salva" and keeps the answer of the API', async () => {
+    serve();
+    answerPut(answer(withEvent(PREFERENCES, 'FOLLOWED_PROPERTY_CHANGE', false)));
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('switch', { name: SWITCHES.changes }));
+
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    const [url, init] = onlyPut() as [string, RequestInit];
+    expect(url).toBe(URL);
+    expect(init.headers).toMatchObject({ 'Content-Type': 'application/json' });
+    expect(bodyOf(onlyPut())).toEqual({
+      preferences: [{ eventType: 'FOLLOWED_PROPERTY_CHANGE', channel: 'EMAIL', enabled: false }],
+    });
+    expect(await screen.findByText('Preferência salva')).toBeVisible();
+    expect(screen.getByRole('switch', { name: SWITCHES.changes })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeChecked();
+    expect(screen.getByRole('switch', { name: SWITCHES.reminders })).toBeChecked();
+  });
+
+  it('turns an event back on with enabled true', async () => {
+    const off = withEvent(PREFERENCES, 'PROPERTY_DATE_REMINDER', false);
+    serve(off);
+    answerPut(answer(PREFERENCES), off);
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('switch', { name: SWITCHES.reminders }));
+
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(bodyOf(onlyPut())).toEqual({
+      preferences: [{ eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: true }],
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: SWITCHES.reminders })).toBeChecked(),
+    );
+  });
+
+  it('shows the new position at once and holds that switch (only it) until the API answers', async () => {
+    serve();
+    let release: (response: Response) => void = () => undefined;
+    answerPut(new Promise<Response>((resolve) => (release = resolve)));
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('switch', { name: SWITCHES.changes }));
+
+    const held = screen.getByRole('switch', { name: SWITCHES.changes });
+    expect(held).not.toBeChecked(); // optimistic
+    expect(held).toBeDisabled();
+    expect(held).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('switch', { name: SWITCHES.reminders })).toBeEnabled();
+    expect(screen.queryByText('Preferência salva')).toBeNull();
+
+    await act(async () =>
+      release(answer(withEvent(PREFERENCES, 'FOLLOWED_PROPERTY_CHANGE', false))),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: SWITCHES.changes })).toBeEnabled(),
+    );
+    expect(screen.getByText('Preferência salva')).toBeVisible();
+  });
+
+  it('gives the keyboard back the switch it used: focus is on it again once saved (DS-21)', async () => {
+    serve();
+    answerPut(answer(withEvent(PREFERENCES, 'FOLLOWED_PROPERTY_CHANGE', false)));
+    const user = userEvent.setup();
+    await loaded();
+    const toggle = screen.getByRole('switch', { name: SWITCHES.changes });
+    toggle.focus();
+
+    await user.keyboard(' ');
+
+    await waitFor(() => expect(screen.getByText('Preferência salva')).toBeVisible());
+    expect(screen.getByRole('switch', { name: SWITCHES.changes })).toHaveFocus();
+  });
+
+  it('saves two switches at once without one answer undoing the other', async () => {
+    serve();
+    const releases: ((response: Response) => void)[] = [];
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url !== URL) throw new Error(`unexpected call ${url}`);
+      if ((init?.method ?? 'GET') === 'GET') return answer(PREFERENCES);
+      return new Promise<Response>((resolve) => releases.push(resolve));
+    });
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('switch', { name: SWITCHES.changes }));
+    await user.click(screen.getByRole('switch', { name: SWITCHES.reminders }));
+    expect(releases).toHaveLength(2);
+    const release = (index: number, response: Response) => releases[index]?.(response);
+
+    // the first answer knows nothing of the second change yet
+    await act(async () =>
+      release(0, answer(withEvent(PREFERENCES, 'FOLLOWED_PROPERTY_CHANGE', false))),
+    );
+    expect(screen.getByRole('switch', { name: SWITCHES.reminders })).not.toBeChecked();
+    await act(async () =>
+      release(
+        1,
+        answer(
+          withEvent(
+            withEvent(PREFERENCES, 'FOLLOWED_PROPERTY_CHANGE', false),
+            'PROPERTY_DATE_REMINDER',
+            false,
+          ),
+        ),
+      ),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: SWITCHES.reminders })).toBeEnabled(),
+    );
+    expect(screen.getByRole('switch', { name: SWITCHES.changes })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: SWITCHES.reminders })).not.toBeChecked();
+  });
+
+  it('never lets the older answer of one save undo another switch whose answer came first (security review, P3)', async () => {
+    serve();
+    const releases: ((response: Response) => void)[] = [];
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url !== URL) throw new Error(`unexpected call ${url}`);
+      if ((init?.method ?? 'GET') === 'GET') return answer(PREFERENCES);
+      return new Promise<Response>((resolve) => releases.push(resolve));
+    });
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('switch', { name: SWITCHES.newProperties }));
+    await user.click(screen.getByRole('switch', { name: SWITCHES.reminders }));
+    expect(releases).toHaveLength(2);
+
+    // the second save is answered first, with both off; the first answer was made before it and
+    // still has the reminders on
+    await act(async () =>
+      releases[1]?.(
+        answer(
+          withEvent(
+            withEvent(PREFERENCES, 'SAVED_FILTER_NEW_PROPERTIES', false),
+            'PROPERTY_DATE_REMINDER',
+            false,
+          ),
+        ),
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: SWITCHES.reminders })).toBeEnabled(),
+    );
+    await act(async () =>
+      releases[0]?.(answer(withEvent(PREFERENCES, 'SAVED_FILTER_NEW_PROPERTIES', false))),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeEnabled(),
+    );
+    expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: SWITCHES.reminders })).not.toBeChecked();
+  });
+});
+
+describe('NotificationPreferencesPage: what a successful save keeps (code review P3-3)', () => {
+  it.each([
+    ['an empty list', () => json({ preferences: [] })],
+    ['an answer that is not the list', () => json({ unexpected: true })],
+    ['a body that is not JSON', () => new Response('ok', { status: 200 })],
+    ['no body at all', () => new Response(null, { status: 200 })],
+  ])(
+    'keeps the new position and shows the toast when the API answered 200 with %s (it saved)',
+    async (_name, body) => {
+      serve();
+      answerPut(body());
+      const user = userEvent.setup();
+      await loaded();
+
+      await user.click(screen.getByRole('switch', { name: SWITCHES.changes }));
+
+      expect(await screen.findByText('Preferência salva')).toBeVisible();
+      const toggle = screen.getByRole('switch', { name: SWITCHES.changes });
+      expect(toggle).not.toBeChecked();
+      expect(toggle).toBeEnabled();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeChecked();
+    },
+  );
+});
+
+describe('NotificationPreferencesPage: two saves under way (code review P3-3)', () => {
+  /** Every PUT waits for the test to answer it; the list is read as usual. */
+  function deferredPuts() {
+    serve();
+    const releases: ((response: Response) => void)[] = [];
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url !== URL) throw new Error(`unexpected call ${url}`);
+      if ((init?.method ?? 'GET') === 'GET') return answer(PREFERENCES);
+      return new Promise<Response>((resolve) => releases.push(resolve));
+    });
+    return (index: number, response: Response) => releases[index]?.(response);
+  }
+
+  it('rolls back only the switch whose save failed: the one still under way keeps its new position', async () => {
+    const release = deferredPuts();
+    const user = userEvent.setup();
+    await loaded();
+    await user.click(screen.getByRole('switch', { name: SWITCHES.newProperties }));
+    await user.click(screen.getByRole('switch', { name: SWITCHES.reminders }));
+
+    await act(async () => release(0, json({ code: 'INTERNAL_ERROR', context: {} }, 500)));
+
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeEnabled(),
+    );
+    expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeChecked(); // back
+    const second = screen.getByRole('switch', { name: SWITCHES.reminders });
+    expect(second).not.toBeChecked(); // still the position asked for
+    expect(second).toBeDisabled(); // and still held
+
+    await act(async () =>
+      release(1, answer(withEvent(PREFERENCES, 'PROPERTY_DATE_REMINDER', false))),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: SWITCHES.reminders })).toBeEnabled(),
+    );
+    expect(screen.getByRole('switch', { name: SWITCHES.reminders })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeChecked();
+  });
+
+  it('leaves a switch that was already saved as it is when another one fails afterwards', async () => {
+    const release = deferredPuts();
+    const user = userEvent.setup();
+    await loaded();
+    await user.click(screen.getByRole('switch', { name: SWITCHES.newProperties }));
+    await user.click(screen.getByRole('switch', { name: SWITCHES.reminders }));
+
+    await act(async () =>
+      release(1, answer(withEvent(PREFERENCES, 'PROPERTY_DATE_REMINDER', false))),
+    );
+    await screen.findByText('Preferência salva');
+    await act(async () => release(0, json({ code: 'INTERNAL_ERROR', context: {} }, 500)));
+
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeEnabled(),
+    );
+    expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeChecked();
+    expect(screen.getByRole('switch', { name: SWITCHES.reminders })).not.toBeChecked();
+  });
+});
+
+describe('NotificationPreferencesPage: focus after a save (code review P3-3)', () => {
+  it('does not take focus back when the person moved on while the save was under way', async () => {
+    serve();
+    let release: (response: Response) => void = () => undefined;
+    answerPut(new Promise<Response>((resolve) => (release = resolve)));
+    const user = userEvent.setup();
+    await loaded();
+    screen.getByRole('switch', { name: SWITCHES.changes }).focus();
+    await user.keyboard(' ');
+    const elsewhere = screen.getByRole('link', { name: 'Ver meus lembretes' });
+    act(() => elsewhere.focus());
+
+    await act(async () =>
+      release(answer(withEvent(PREFERENCES, 'FOLLOWED_PROPERTY_CHANGE', false))),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: SWITCHES.changes })).toBeEnabled(),
+    );
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it('does not move focus to a switch that was changed without holding it (hadFocus false)', async () => {
+    serve();
+    answerPut(answer(withEvent(PREFERENCES, 'FOLLOWED_PROPERTY_CHANGE', false)));
+    await loaded();
+    expect(document.body).toHaveFocus();
+
+    // changed by script, never focused: nobody's focus was on it to give back
+    await act(async () => screen.getByRole('switch', { name: SWITCHES.changes }).click());
+
+    await screen.findByText('Preferência salva');
+    expect(screen.getByRole('switch', { name: SWITCHES.changes })).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
+  });
+});
+
+describe('NotificationPreferencesPage: a save that fails', () => {
+  it.each([
+    [
+      'the API answers with a server error',
+      () => json({ code: 'INTERNAL_ERROR', context: {} }, 500),
+    ],
+    ['the API cannot be reached', () => Promise.reject(new TypeError('fetch failed'))],
+    [
+      'the API answers with something that is not an error body',
+      () => new Response('<html>', { status: 502 }),
+    ],
+  ])('rolls the switch back and says it was not saved when %s', async (_name, failure) => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url === URL && (init?.method ?? 'GET') === 'GET' ? answer(PREFERENCES) : failure(),
+    );
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('switch', { name: SWITCHES.changes }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível salvar. Tente de novo.',
+    );
+    const toggle = screen.getByRole('switch', { name: SWITCHES.changes });
+    expect(toggle).toBeChecked(); // as it was
+    expect(toggle).toBeEnabled();
+    expect(screen.queryByText('Preferência salva')).toBeNull();
+    expect(env.reportClientError).toHaveBeenCalled();
+  });
+
+  it('says what the API said when it refuses with a code the catalogue knows (NOTIFICATION_EVENT_NOT_OFFERED)', async () => {
+    serve();
+    answerPut(json({ code: 'NOTIFICATION_EVENT_NOT_OFFERED', context: {} }, 422));
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('switch', { name: SWITCHES.changes }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Essa notificação não está disponível para a sua conta.',
+    );
+    expect(screen.getByRole('switch', { name: SWITCHES.changes })).toBeChecked();
+    // a refusal the API explains is not a fault of the app: nothing is reported
+    expect(env.reportClientError).not.toHaveBeenCalled();
+  });
+
+  it('tells the account it changed things too often on 429, and rolls the switch back', async () => {
+    serve();
+    answerPut(json({ code: 'TOO_MANY_REQUESTS', context: {} }, 429));
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('switch', { name: SWITCHES.reminders }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Você alterou as preferências muitas vezes. Tente de novo em instantes.',
+    );
+    expect(screen.queryByText('Não foi possível salvar. Tente de novo.')).toBeNull();
+    const toggle = screen.getByRole('switch', { name: SWITCHES.reminders });
+    expect(toggle).toBeChecked();
+    expect(toggle).toBeEnabled();
+    // the limit doing its job is not a fault: nothing is reported
+    expect(env.reportClientError).not.toHaveBeenCalled();
+  });
+
+  it('reads a 429 by its status when the body carries no code', async () => {
+    serve();
+    answerPut(new Response('', { status: 429 }));
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('switch', { name: SWITCHES.reminders }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Você alterou as preferências muitas vezes.',
+    );
+  });
+
+  it('clears the failure when the next change is saved', async () => {
+    serve();
+    answerPut(json({ code: 'INTERNAL_ERROR', context: {} }, 500));
+    const user = userEvent.setup();
+    await loaded();
+    await user.click(screen.getByRole('switch', { name: SWITCHES.changes }));
+    await screen.findByRole('alert');
+
+    answerPut(answer(withEvent(PREFERENCES, 'PROPERTY_DATE_REMINDER', false)));
+    await user.click(screen.getByRole('switch', { name: SWITCHES.reminders }));
+
+    await screen.findByText('Preferência salva');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('ties the failure to its switch: described by it only while it shows (code review P3-5)', async () => {
+    serve();
+    answerPut(json({ code: 'INTERNAL_ERROR', context: {} }, 500));
+    const user = userEvent.setup();
+    await loaded();
+    const description =
+      'Preço que caiu, passou a aceitar financiamento ou FGTS, nova data, mudança de modalidade ou imóvel que saiu da lista. Vale para favoritos e filtros com alerta.';
+    expect(screen.getByRole('switch', { name: SWITCHES.changes })).toHaveAccessibleDescription(
+      description,
+    );
+
+    await user.click(screen.getByRole('switch', { name: SWITCHES.changes }));
+    await screen.findByRole('alert');
+
+    expect(screen.getByRole('switch', { name: SWITCHES.changes })).toHaveAccessibleDescription(
+      `${description} Não foi possível salvar. Tente de novo.`,
+    );
+    // another switch is not described by it
+    expect(
+      screen.getByRole('switch', { name: SWITCHES.reminders }),
+    ).not.toHaveAccessibleDescription(/Não foi possível salvar/);
+
+    answerPut(answer(withEvent(PREFERENCES, 'FOLLOWED_PROPERTY_CHANGE', false)));
+    await user.click(screen.getByRole('switch', { name: SWITCHES.changes }));
+    await screen.findByText('Preferência salva');
+    expect(screen.getByRole('switch', { name: SWITCHES.changes })).toHaveAccessibleDescription(
+      description,
+    );
+  });
+
+  it('keeps the other switches as they were when one save fails', async () => {
+    serve();
+    answerPut(json({ code: 'INTERNAL_ERROR', context: {} }, 500));
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('switch', { name: SWITCHES.newProperties }));
+    await screen.findByRole('alert');
+
+    expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeChecked();
+    expect(screen.getByRole('switch', { name: SWITCHES.changes })).toBeChecked();
+    expect(screen.getByRole('switch', { name: SWITCHES.reminders })).toBeChecked();
+  });
+});
+
+describe('NotificationPreferencesPage: an e-mail that is not confirmed (BR-008-08)', () => {
+  it('warns above the cards, keeps the switches usable and resends the link', async () => {
+    env.auth = signedIn(false);
+    serve();
+    const user = userEvent.setup();
+    await loaded();
+
+    expect(
+      screen.getByText(
+        'Confirme seu e-mail para receber estes avisos. Os avisos da conta continuam chegando.',
+      ),
+    ).toBeVisible();
+    for (const name of Object.values(SWITCHES)) {
+      expect(screen.getByRole('switch', { name })).toBeEnabled();
+    }
+
+    await user.click(screen.getByRole('button', { name: 'Reenviar link' }));
+
+    expect(resend).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('Enviamos um novo link para ana@exemplo.com.br.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Reenviar link' })).toBeNull();
+  });
+
+  it('still saves a switch while the e-mail is unconfirmed', async () => {
+    env.auth = signedIn(false);
+    serve();
+    answerPut(answer(withEvent(PREFERENCES, 'FOLLOWED_PROPERTY_CHANGE', false)));
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('switch', { name: SWITCHES.changes }));
+
+    expect(await screen.findByText('Preferência salva')).toBeVisible();
+  });
+
+  it('shows no warning for a confirmed account', async () => {
+    serve();
+    await loaded();
+
+    expect(screen.queryByText(/Confirme seu e-mail/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reenviar link' })).toBeNull();
+  });
+
+  it('says why a resend failed, and lets the person try again', async () => {
+    env.auth = signedIn(false);
+    resend.mockRejectedValueOnce(new ApiError('TOO_MANY_ATTEMPTS', {}, 429));
+    serve();
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('button', { name: 'Reenviar link' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Muitas tentativas. Tente de novo em 15 minutos',
+    );
+    expect(screen.getByRole('button', { name: 'Reenviar link' })).toBeEnabled();
+  });
+
+  it('refreshes the account when the e-mail turns out to be confirmed already', async () => {
+    env.auth = signedIn(false);
+    resend.mockRejectedValueOnce(new ApiError('EMAIL_ALREADY_VERIFIED', {}, 409));
+    serve();
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('button', { name: 'Reenviar link' }));
+
+    await waitFor(() => expect(refreshUser).toHaveBeenCalledTimes(1));
+  });
+});

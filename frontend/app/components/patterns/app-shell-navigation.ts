@@ -12,6 +12,8 @@ import People from '@mui/icons-material/People';
 import PeopleOutlined from '@mui/icons-material/PeopleOutlined';
 import FavoriteBorderOutlined from '@mui/icons-material/FavoriteBorderOutlined';
 import Notifications from '@mui/icons-material/Notifications';
+import NotificationsActive from '@mui/icons-material/NotificationsActive';
+import NotificationsActiveOutlined from '@mui/icons-material/NotificationsActiveOutlined';
 import NotificationsOutlined from '@mui/icons-material/NotificationsOutlined';
 import Person from '@mui/icons-material/Person';
 import PersonOutlined from '@mui/icons-material/PersonOutlined';
@@ -172,6 +174,18 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         CurrentIcon: WorkspacePremium,
         requires: { plan: 'free' },
         match: { paths: ['/plans'] },
+      },
+      {
+        // SPEC-008 BR-008-02 (frame "Preferências de notificação", owner-approved): which notices the
+        // account receives. Right before Privacidade, in the account group; its own path, so it is
+        // current on /profile/notifications while Perfil stays current on /profile.
+        id: 'notifications',
+        labelKey: 'notifications',
+        href: '/profile/notifications',
+        Icon: NotificationsActiveOutlined,
+        CurrentIcon: NotificationsActive,
+        requires: { plan: 'free' },
+        match: { paths: ['/profile/notifications'] },
       },
       {
         // SPEC-010 BR-010-05, BR-010-08..13: the rights page. More specific than Perfil, so it

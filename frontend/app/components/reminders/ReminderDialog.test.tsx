@@ -253,11 +253,12 @@ describe('ReminderDialog, creating', () => {
 
     expect(screen.queryByText(/canal/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/SMS|WhatsApp/)).not.toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Você recebe este lembrete por e-mail. Para mudar, ajuste suas preferências de notificação.',
-      ),
-    ).toBeVisible();
+    // SPEC-008 BR-008-02: the phrase is the link to the preferences page
+    const preferences = screen.getByRole('link', { name: 'preferências de notificação' });
+    expect(preferences).toHaveAttribute('href', '/profile/notifications');
+    expect(preferences.parentElement).toHaveTextContent(
+      'Você recebe este lembrete por e-mail. Para mudar, ajuste suas preferências de notificação.',
+    );
   });
 
   it('says a same reminder exists, at the top and as an alert, and stays open for another lead time (frame s4, BR-007-16)', async () => {

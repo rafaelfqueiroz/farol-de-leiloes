@@ -22,6 +22,7 @@ import Toast from './patterns/Toast';
 import ReminderDialog from './reminders/ReminderDialog';
 import ReminderRow from './reminders/ReminderRow';
 import { useApiErrorMessage } from '@/lib/api-error';
+import PreferencesLink from './notifications/PreferencesLink';
 
 type TabName = 'scheduled' | 'history';
 
@@ -154,7 +155,14 @@ export default function RemindersView() {
 
   return (
     <>
-      <PageHeader title={t('title')} summary={t('summary')} titleRef={titleRef} />
+      <PageHeader
+        title={t('title')}
+        // SPEC-008 BR-008-02: the phrase is the way to the page that sets the notices
+        summary={t.rich('summary', {
+          preferences: (chunks) => <PreferencesLink>{chunks}</PreferencesLink>,
+        })}
+        titleRef={titleRef}
+      />
       <Tabs
         value={tab}
         onChange={(_event, value: TabName) => setTab(value)}

@@ -18,6 +18,7 @@ import { useId, useState, type FormEvent } from 'react';
 import BusyButton from '@/app/components/patterns/BusyButton';
 import DateText from '@/app/components/patterns/DateText';
 import InlineAlert from '@/app/components/patterns/InlineAlert';
+import PreferencesLink from '@/app/components/notifications/PreferencesLink';
 import RadioOptionCard from '@/app/components/patterns/RadioOptionCard';
 import { useReminders, type Reminder } from '@/app/contexts/RemindersContext';
 import { ApiError, useApiErrorMessage } from '@/lib/api-error';
@@ -285,7 +286,9 @@ export default function ReminderDialog(props: ReminderDialogProps) {
             <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
               <MailOutlined aria-hidden fontSize="small" sx={{ color: 'text.secondary' }} />
               <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                {t('delivery')}
+                {t.rich('delivery', {
+                  preferences: (chunks) => <PreferencesLink>{chunks}</PreferencesLink>,
+                })}
               </Typography>
             </Box>
           </Box>

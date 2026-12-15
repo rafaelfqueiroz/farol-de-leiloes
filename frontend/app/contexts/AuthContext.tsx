@@ -87,6 +87,12 @@ interface AuthContextType {
    * "no user" does not mean "a visitor". SPEC-009 frame "Falha ao verificar a conta".
    */
   sessionLookupFailed: boolean;
+  /**
+   * The person chose to sign out (`logout`), as opposed to a session that ended by itself or a
+   * visitor who never signed in. The guard of the signed-in pages reads it: a chosen sign-out goes
+   * to the plain /login, the others keep the page as `next`. Cleared by the next sign-in.
+   */
+  signedOutByChoice: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -95,6 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [sessionLookupFailed, setSessionLookupFailed] = useState(false);
+  const [signedOutByChoice, setSignedOutByChoice] = useState(false);
 
   // The newest lookup; an older one that is still in flight has been superseded.
   const lookups = useRef(0);
@@ -121,6 +128,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const { userId, ...rest }: { userId: string } & Omit<User, '_id'> = await response.json();
         if (currentAuthGeneration() !== generation || lookups.current !== lookup) return;
         setUser({ ...rest, _id: userId });
+        setSignedOutByChoice(false);
       }
       // a 401 UNAUTHENTICATED reaches `onSessionEnded` below; any other failure keeps the user
     } catch (error) {
@@ -280,6 +288,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     bumpAuthGeneration(); // BR-001-18: calls started before this sign-in are stale now
     forgetEmailLinkReturn(); // SC-02: a page kept by an earlier session is not this account's
     setUser(data.user);
+    setSignedOutByChoice(false);
     await mergeAccountState(data.user._id);
   };
 
@@ -297,6 +306,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     bumpAuthGeneration(); // BR-001-18: calls started before this registration are stale now
     setUser(data.user);
+    setSignedOutByChoice(false);
     await mergeAccountState(data.user._id);
   };
 
@@ -309,6 +319,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       bumpAuthGeneration(); // BR-001-18: calls started under the ended session are stale now
       forgetEmailLinkReturn(); // SC-02, BR-005-03: the e-mail link return page ends with the session
+      // set with the user, in one render, so the guard of the open page sees both (SPEC-008 #8)
+      setSignedOutByChoice(true);
       setUser(null);
     }
   };
@@ -370,6 +382,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         resendVerificationEmail,
         checkVerificationStatus,
         sessionLookupFailed,
+        signedOutByChoice,
       }}
     >
       {children}

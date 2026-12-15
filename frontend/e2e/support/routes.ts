@@ -123,6 +123,14 @@ export const ROUTES: readonly AppRoute[] = [
     as: 'investor',
     heading: 'Privacidade e dados',
   },
+  // SPEC-008 BR-008-02: the notification preferences of the signed-in account (the seeded investor
+  // has confirmed its e-mail: no warning, three switches and the account notices)
+  {
+    name: 'notification preferences',
+    path: '/profile/notifications',
+    as: 'investor',
+    heading: 'Notificações',
+  },
   { name: 'terms of use', path: '/termos', as: 'public', heading: 'Termos de Uso' },
   {
     name: 'privacy policy',

@@ -30,6 +30,10 @@ import { POST as validateCoupon } from './coupons/validate/route';
 import { DELETE as deleteFavorite } from './favorites/[code]/route';
 import { GET as favoriteCodes } from './favorites/codes/route';
 import { POST as addFavorite } from './favorites/route';
+import {
+  GET as notificationPreferences,
+  PUT as saveNotificationPreferences,
+} from './notifications/preferences/route';
 import { GET as officeSubscription } from './office/subscription/route';
 import { POST as billingPortal } from './office/subscription/billing-portal/route';
 import { POST as cancelSubscription } from './office/subscription/cancel/route';
@@ -102,7 +106,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 type Handler = (request: NextRequest, context: never) => Promise<Response>;
 
 interface RouteCase {
@@ -238,6 +242,9 @@ const routes: RouteCase[] = [
     id: '64b7f0000000000000000a01',
   }),
   signedInRoute('POST', '/api/privacy/delete-account', deleteAccount),
+  // SPEC-008 BR-008-02: the preferences of the signed-in account, read and changed
+  signedInRoute('GET', '/api/notifications/preferences', notificationPreferences),
+  signedInRoute('PUT', '/api/notifications/preferences', saveNotificationPreferences),
 ];
 
 const hasBody = (method: string) => method !== 'GET' && method !== 'DELETE';
