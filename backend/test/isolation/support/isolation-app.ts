@@ -56,7 +56,7 @@ export interface IsolationApp {
   close(): Promise<void>;
 }
 
-type Method = 'get' | 'post' | 'patch' | 'delete';
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
 export type AuthedAgent = Record<Method, (path: string) => request.Test>;
 
 export async function createIsolationApp(
@@ -134,6 +134,7 @@ export async function createIsolationApp(
       return {
         get: authed('get'),
         post: authed('post'),
+        put: authed('put'),
         patch: authed('patch'),
         delete: authed('delete'),
       };
