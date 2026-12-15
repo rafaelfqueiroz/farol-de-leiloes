@@ -426,6 +426,131 @@ describe('NotificationPreferencesPage: saving a switch (BR-008-02)', () => {
   });
 });
 
+describe('NotificationPreferencesPage: what a successful save keeps (code review P3-3)', () => {
+  it.each([
+    ['an empty list', () => json({ preferences: [] })],
+    ['an answer that is not the list', () => json({ unexpected: true })],
+    ['a body that is not JSON', () => new Response('ok', { status: 200 })],
+    ['no body at all', () => new Response(null, { status: 200 })],
+  ])(
+    'keeps the new position and shows the toast when the API answered 200 with %s (it saved)',
+    async (_name, body) => {
+      serve();
+      answerPut(body());
+      const user = userEvent.setup();
+      await loaded();
+
+      await user.click(screen.getByRole('switch', { name: SWITCHES.changes }));
+
+      expect(await screen.findByText('Preferência salva')).toBeVisible();
+      const toggle = screen.getByRole('switch', { name: SWITCHES.changes });
+      expect(toggle).not.toBeChecked();
+      expect(toggle).toBeEnabled();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeChecked();
+    },
+  );
+});
+
+describe('NotificationPreferencesPage: two saves under way (code review P3-3)', () => {
+  /** Every PUT waits for the test to answer it; the list is read as usual. */
+  function deferredPuts() {
+    serve();
+    const releases: ((response: Response) => void)[] = [];
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url !== URL) throw new Error(`unexpected call ${url}`);
+      if ((init?.method ?? 'GET') === 'GET') return answer(PREFERENCES);
+      return new Promise<Response>((resolve) => releases.push(resolve));
+    });
+    return (index: number, response: Response) => releases[index]?.(response);
+  }
+
+  it('rolls back only the switch whose save failed: the one still under way keeps its new position', async () => {
+    const release = deferredPuts();
+    const user = userEvent.setup();
+    await loaded();
+    await user.click(screen.getByRole('switch', { name: SWITCHES.newProperties }));
+    await user.click(screen.getByRole('switch', { name: SWITCHES.reminders }));
+
+    await act(async () => release(0, json({ code: 'INTERNAL_ERROR', context: {} }, 500)));
+
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeEnabled(),
+    );
+    expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeChecked(); // back
+    const second = screen.getByRole('switch', { name: SWITCHES.reminders });
+    expect(second).not.toBeChecked(); // still the position asked for
+    expect(second).toBeDisabled(); // and still held
+
+    await act(async () =>
+      release(1, answer(withEvent(PREFERENCES, 'PROPERTY_DATE_REMINDER', false))),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: SWITCHES.reminders })).toBeEnabled(),
+    );
+    expect(screen.getByRole('switch', { name: SWITCHES.reminders })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeChecked();
+  });
+
+  it('leaves a switch that was already saved as it is when another one fails afterwards', async () => {
+    const release = deferredPuts();
+    const user = userEvent.setup();
+    await loaded();
+    await user.click(screen.getByRole('switch', { name: SWITCHES.newProperties }));
+    await user.click(screen.getByRole('switch', { name: SWITCHES.reminders }));
+
+    await act(async () =>
+      release(1, answer(withEvent(PREFERENCES, 'PROPERTY_DATE_REMINDER', false))),
+    );
+    await screen.findByText('Preferência salva');
+    await act(async () => release(0, json({ code: 'INTERNAL_ERROR', context: {} }, 500)));
+
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeEnabled(),
+    );
+    expect(screen.getByRole('switch', { name: SWITCHES.newProperties })).toBeChecked();
+    expect(screen.getByRole('switch', { name: SWITCHES.reminders })).not.toBeChecked();
+  });
+});
+
+describe('NotificationPreferencesPage: focus after a save (code review P3-3)', () => {
+  it('does not take focus back when the person moved on while the save was under way', async () => {
+    serve();
+    let release: (response: Response) => void = () => undefined;
+    answerPut(new Promise<Response>((resolve) => (release = resolve)));
+    const user = userEvent.setup();
+    await loaded();
+    screen.getByRole('switch', { name: SWITCHES.changes }).focus();
+    await user.keyboard(' ');
+    const elsewhere = screen.getByRole('link', { name: 'Ver meus lembretes' });
+    act(() => elsewhere.focus());
+
+    await act(async () =>
+      release(answer(withEvent(PREFERENCES, 'FOLLOWED_PROPERTY_CHANGE', false))),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: SWITCHES.changes })).toBeEnabled(),
+    );
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it('does not move focus to a switch that was changed without holding it (hadFocus false)', async () => {
+    serve();
+    answerPut(answer(withEvent(PREFERENCES, 'FOLLOWED_PROPERTY_CHANGE', false)));
+    await loaded();
+    expect(document.body).toHaveFocus();
+
+    // changed by script, never focused: nobody's focus was on it to give back
+    await act(async () => screen.getByRole('switch', { name: SWITCHES.changes }).click());
+
+    await screen.findByText('Preferência salva');
+    expect(screen.getByRole('switch', { name: SWITCHES.changes })).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
+  });
+});
+
 describe('NotificationPreferencesPage: a save that fails', () => {
   it.each([
     [
@@ -468,6 +593,8 @@ describe('NotificationPreferencesPage: a save that fails', () => {
       'Essa notificação não está disponível para a sua conta.',
     );
     expect(screen.getByRole('switch', { name: SWITCHES.changes })).toBeChecked();
+    // a refusal the API explains is not a fault of the app: nothing is reported
+    expect(env.reportClientError).not.toHaveBeenCalled();
   });
 
   it('tells the account it changed things too often on 429, and rolls the switch back', async () => {
@@ -485,6 +612,8 @@ describe('NotificationPreferencesPage: a save that fails', () => {
     const toggle = screen.getByRole('switch', { name: SWITCHES.reminders });
     expect(toggle).toBeChecked();
     expect(toggle).toBeEnabled();
+    // the limit doing its job is not a fault: nothing is reported
+    expect(env.reportClientError).not.toHaveBeenCalled();
   });
 
   it('reads a 429 by its status when the body carries no code', async () => {
