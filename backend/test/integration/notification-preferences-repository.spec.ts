@@ -1,6 +1,6 @@
 // SPEC-008 BR-008-02, AR-15, AR-37: the preference upsert against a real MongoDB. Concurrent writes of
 // the same preference leave exactly one row and never raise; an account's write never touches another's.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import mongoose, { type Connection, type Model } from 'mongoose';
 import { applyMongooseDefaults } from '../../src/common/mongo/query-safety.js';
 import { NotificationPreferencesRepository } from '../../src/notifications/notification-preferences.repository.js';
@@ -64,6 +64,27 @@ describe('NotificationPreferencesRepository.upsertMany (integration)', () => {
     );
 
     expect(await repository.findAllOfAccount(ctx)).toHaveLength(1);
+  });
+
+  it('BR-008-02, ADR-006: a non-duplicate failure on the second write leaves no row of the list', async () => {
+    const ctx = await factory.forAccount({ userId: '64b7f0000000000000000c0c', isAdmin: false });
+    const real = model.updateOne.bind(model);
+    let calls = 0;
+    const spy = vi.spyOn(model, 'updateOne').mockImplementation(((...args: unknown[]) => {
+      calls++;
+      if (calls === 2) throw new Error('write failed');
+      return (real as (...a: unknown[]) => unknown)(...args);
+    }) as never);
+
+    await expect(
+      repository.upsertMany(ctx, [
+        { eventType: REMINDER, channel: 'EMAIL', enabled: false },
+        { eventType: 'FOLLOWED_PROPERTY_CHANGE', channel: 'EMAIL', enabled: false },
+      ]),
+    ).rejects.toThrow('write failed');
+    spy.mockRestore();
+
+    expect(await repository.findAllOfAccount(ctx)).toEqual([]);
   });
 
   it('BR-002-02: one account’s write never changes another’s row', async () => {

@@ -43,7 +43,7 @@ export class NotificationPreferencesController {
   @ApiOperation({
     summary: 'Change notification preferences, all or none',
     description:
-      'BR-008-02: `{ preferences: [{ eventType, channel, enabled }] }`, at most 50. Idempotent. The whole list is refused when one entry is.',
+      'BR-008-02: `{ preferences: [{ eventType, channel, enabled }] }`, at most 50. Idempotent. The whole list is refused when one entry is, and the writes commit in one transaction (all or none).',
   })
   @ApiOkResponse({ type: NotificationPreferencesResponseDto })
   @ApiUnprocessableEntityResponse({

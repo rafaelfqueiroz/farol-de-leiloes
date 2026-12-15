@@ -44,34 +44,39 @@ export class NotificationPreferencesRepository extends AccountScopedRepository<N
   }
 
   /**
-   * Sets the given preferences, creating a row where none exists, idempotently and race-safe: one
-   * upsert per (account, event type, channel) on the unique index; the loser of a race on the same
-   * key is refused by the index (E11000) and tries again as an update (AR-37, never a 500).
+   * Sets the given preferences, creating a row where none exists, idempotently, race-safe and
+   * all-or-none (BR-008-02): the upserts of one request run in ONE transaction (ADR-006), so a failure
+   * partway leaves none of them written. One upsert per (account, event type, channel) on the unique
+   * index; the loser of a race on the same key is refused by the index (E11000), which ends its
+   * transaction, and the whole transaction is run again (AR-37, never a 500). The callback uses the
+   * session only and has no effect outside the database (it may be re-run by the driver).
    */
   async upsertMany(ctx: AccessContext, writes: readonly PreferenceWrite[]): Promise<void> {
     if (ctx.readOnly) throw new DomainError('FORBIDDEN');
-    for (const write of writes) {
-      for (let attempt = 1; ; attempt++) {
-        try {
-          await this.model.updateOne(
-            this.ownedBy(ctx, {
-              eventType: { $eq: write.eventType },
-              channel: { $eq: write.channel },
-            }),
-            {
-              $set: { enabled: write.enabled },
-              $setOnInsert: {
-                userId: ctx.accountId,
-                eventType: write.eventType,
-                channel: write.channel,
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.model.db.transaction(async (session) => {
+          for (const write of writes) {
+            await this.model.updateOne(
+              this.ownedBy(ctx, {
+                eventType: { $eq: write.eventType },
+                channel: { $eq: write.channel },
+              }),
+              {
+                $set: { enabled: write.enabled },
+                $setOnInsert: {
+                  userId: ctx.accountId,
+                  eventType: write.eventType,
+                  channel: write.channel,
+                },
               },
-            },
-            { upsert: true },
-          );
-          break;
-        } catch (error) {
-          if (!isDuplicateKey(error) || attempt >= UPSERT_ATTEMPTS) throw error;
-        }
+              { upsert: true, session },
+            );
+          }
+        });
+        return;
+      } catch (error) {
+        if (!isDuplicateKey(error) || attempt >= UPSERT_ATTEMPTS) throw error;
       }
     }
   }
