@@ -18,7 +18,7 @@ import StatusBadge from '@/app/components/patterns/StatusBadge';
 import Toast from '@/app/components/patterns/Toast';
 import PrivacySection from '@/app/components/privacy/PrivacySection';
 import { useAuth } from '@/app/contexts/AuthContext';
-import { apiFetch, apiJson } from '@/lib/api-client';
+import { apiFetch } from '@/lib/api-client';
 import { ApiError, readApiError, useApiErrorMessage } from '@/lib/api-error';
 import { reportClientError } from '@/lib/report-client-error';
 import {
@@ -29,6 +29,7 @@ import {
   REMINDER_EVENTS,
   isEmailOn,
   preferencesSchema,
+  readPreferences,
   type Preference,
   type SwitchEvent,
 } from './notifications-api';
@@ -36,12 +37,6 @@ import PreferenceSwitchRow from './PreferenceSwitchRow';
 import UnconfirmedEmailAlert from './UnconfirmedEmailAlert';
 
 type Load = { name: 'loading' } | { name: 'failed' } | { name: 'ready'; preferences: Preference[] };
-
-async function readPreferences(): Promise<Preference[]> {
-  const parsed = preferencesSchema.safeParse(await apiJson<unknown>(NOTIFICATIONS_API.preferences));
-  if (!parsed.success) throw new Error('the preferences answer has an unexpected shape');
-  return parsed.data.preferences;
-}
 
 /** `preferences` with the e-mail channel of `eventType` set to `enabled`. */
 function withEmail(

@@ -624,6 +624,24 @@
     "renameLabel": "Renomear: {name}",
     "delete": "Excluir",
     "deleteLabel": "Excluir: {name}",
+    "alerts": {
+      "label": "Avisar sobre novidades",
+      "switchLabel": "Avisar sobre novidades: {name}",
+      "on": "Alertas ligados",
+      "off": "Alertas desligados",
+      "saving": "Salvando",
+      "captionOn": "Ligado em <date></date>. Os imóveis de agora não contam como novos.",
+      "captionOnNoDate": "Os imóveis de quando o alerta foi ligado não contam como novos.",
+      "captionOff": "Ligue para receber os imóveis novos deste filtro no resumo diário.",
+      "turnedOn": "Alertas ligados em “{name}”",
+      "turnedOff": "Alertas desligados em “{name}”",
+      "failedOn": "Não foi possível ligar os alertas. Tente de novo.",
+      "failedOff": "Não foi possível desligar os alertas. Tente de novo.",
+      "refused": "Este filtro tem valores que a busca não aceita mais. Salve o filtro de novo pela busca para ligar os alertas.",
+      "tooMany": "Você mexeu nos alertas muitas vezes. Tente de novo em instantes.",
+      "emailOff": "Você desligou este aviso nas preferências, então nenhum e-mail é enviado.",
+      "openPreferences": "Abrir notificações"
+    },
     "renameDialog": {
       "title": "Renomear filtro",
       "name": "Nome do filtro",
@@ -873,8 +891,16 @@
         "help": "Salva os filtros e a ordenação de agora.",
         "nameRequired": "Digite um nome para o filtro.",
         "saving": "Salvando…",
-        "limitReached": "Você chegou ao limite de {limit, plural, one {# filtro salvo} other {# filtros salvos}}. Exclua um para salvar outro."
-      }
+        "limitReached": "Você chegou ao limite de {limit, plural, one {# filtro salvo} other {# filtros salvos}}. Exclua um para salvar outro.",
+        "alerts": {
+          "label": "Avisar sobre novidades deste filtro",
+          "help": "Você recebe os imóveis novos no resumo diário. Os que já aparecem na busca agora não contam como novos.",
+          "savedTitle": "Filtro “{name}” salvo.",
+          "retry": "Tentar de novo",
+          "retrying": "Tentando…"
+        }
+      },
+      "savedWithAlertsToast": "Filtro “{name}” salvo. Alertas ligados."
     }
   },
   "reminders": {

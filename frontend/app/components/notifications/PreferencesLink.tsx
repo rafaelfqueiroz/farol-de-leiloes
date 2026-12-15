@@ -5,7 +5,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 /** Where the account chooses which notices it receives (SPEC-008 BR-008-02, `/profile/notifications`). */
-const NOTIFICATION_PREFERENCES_PATH = '/profile/notifications';
+export const NOTIFICATION_PREFERENCES_PATH = '/profile/notifications';
 
 /**
  * The words "preferências de notificação" of a sentence, as the link to that page. A sentence stays

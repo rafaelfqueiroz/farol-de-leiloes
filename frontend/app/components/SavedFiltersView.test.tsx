@@ -400,6 +400,13 @@ describe('SavedFiltersView', () => {
       env.saved.savedFilters = withAlerts(FOUR, 'f1', 'f3');
       view.rerender(<SavedFiltersView />);
       expect(await screen.findAllByText(WARNING)).toHaveLength(2);
+
+      // the last alert goes off and one comes on again: what was read is still what is known
+      env.saved.savedFilters = FOUR;
+      view.rerender(<SavedFiltersView />);
+      env.saved.savedFilters = withAlerts(FOUR, 'f2');
+      view.rerender(<SavedFiltersView />);
+      expect(await screen.findAllByText(WARNING)).toHaveLength(1);
       expect(preferenceReads()).toBe(1);
     });
 

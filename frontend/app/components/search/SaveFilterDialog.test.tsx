@@ -247,6 +247,18 @@ describe('SaveFilterDialog', () => {
       expect(onSaved).not.toHaveBeenCalled();
     });
 
+    it('says the filter was saved without alerts when nobody is signed in by the time they are turned on', async () => {
+      const user = userEvent.setup();
+      env.saved.saveFilter.mockResolvedValue(SAVED);
+      env.saved.setFilterAlerts.mockResolvedValue(null);
+      const onSaved = vi.fn();
+      render(<Dialog onSaved={onSaved} onClose={vi.fn()} />);
+
+      await fillAndSave(user, true);
+
+      await waitFor(() => expect(onSaved).toHaveBeenCalledWith('Natal', false));
+    });
+
     it('is off with the rest of the form at the limit', () => {
       env.saved.limit = 1;
       env.saved.savedFilters = [{ _id: 'a' }];

@@ -240,10 +240,19 @@ describe('SavedFilterRow', () => {
 
     it('gives the keyboard its switch back when the request ends, as disabling it dropped the focus (DS-21)', async () => {
       const user = userEvent.setup();
-      env.setFilterAlerts.mockResolvedValue(ON);
+      const request = held<SavedFilter>();
+      env.setFilterAlerts.mockReturnValue(request.promise);
       rowWith(FILTER);
 
       await user.click(alertsToggle());
+      expect(alertsToggle()).toHaveFocus();
+      // what a browser does with the focus of a control that becomes disabled (jsdom does not):
+      // it is left on nothing
+      const elsewhere = document.body.appendChild(document.createElement('button'));
+      elsewhere.focus();
+      elsewhere.remove();
+      expect(document.body).toHaveFocus();
+      request.resolve(ON);
 
       await waitFor(() => expect(alertsToggle()).toBeEnabled());
       expect(alertsToggle()).toHaveFocus();
