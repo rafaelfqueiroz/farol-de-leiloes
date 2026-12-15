@@ -14,13 +14,17 @@ export class NotificationEligibilityService {
     private readonly preferences: NotificationPreferencesRepository,
   ) {}
 
-  /** The decision for an e-mail of `eventType` to the account `userId`, as it stands now. */
-  async check(userId: string, eventType: string): Promise<RecipientDecision> {
+  /**
+   * AR-12 / AR-14: JOB ONLY. The decision for an e-mail of `eventType` to the account `accountId`, as
+   * it stands now. A job takes the id from the record it is delivering; a request handler never calls
+   * this (the answer would tell whether an account exists).
+   */
+  async checkByJob(accountId: string, eventType: string): Promise<RecipientDecision> {
     const event = eventOf(eventType);
     if (!event) throw new Error('Unknown notification event type');
-    const user = isObjectIdString(userId) ? await this.users.findById(userId) : null;
+    const user = isObjectIdString(accountId) ? await this.users.findById(accountId) : null;
     if (!user) return { send: false, reason: 'ACCOUNT_NOT_ACTIVE' };
-    const stored = event.optional ? await this.preferences.findAllOfAccountByJob(userId) : [];
+    const stored = event.optional ? await this.preferences.findAllOfAccountByJob(accountId) : [];
     return decideRecipient({
       accountStatus: user.status,
       emailVerified: user.emailVerified === true,

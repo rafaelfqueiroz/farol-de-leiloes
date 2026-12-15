@@ -107,4 +107,37 @@ describe('AR-12: no controller reaches a job-only or across-accounts repository 
       'pageOf',
     ]);
   });
+  it('AR-12: every public method of NotificationEligibilityService that takes a raw account id carries the marker', () => {
+    const source = readFileSync(
+      join(SRC, 'notifications/notification-eligibility.service.ts'),
+      'utf8',
+    );
+    const syntax = ts.createSourceFile('e.ts', source, ts.ScriptTarget.Latest, true);
+    const unmarked: string[] = [];
+    let seen = 0;
+    syntax.forEachChild(function visit(node) {
+      if (ts.isClassDeclaration(node)) {
+        for (const member of node.members) {
+          const modifiers = ts.canHaveModifiers(member) ? (ts.getModifiers(member) ?? []) : [];
+          const isPublic = !modifiers.some(
+            (modifier) =>
+              modifier.kind === ts.SyntaxKind.PrivateKeyword ||
+              modifier.kind === ts.SyntaxKind.ProtectedKeyword,
+          );
+          if (!ts.isMethodDeclaration(member) || !isPublic) continue;
+          const takesAccountId = member.parameters.some((parameter) =>
+            /^(accountId|userId)$/.test(parameter.name.getText(syntax)),
+          );
+          if (!takesAccountId) continue;
+          seen++;
+          const name = member.name.getText(syntax);
+          if (!MARKED.test(name)) unmarked.push(name);
+        }
+      }
+      ts.forEachChild(node, visit);
+    });
+
+    expect(seen).toBeGreaterThan(0); // the check is not looking at nothing
+    expect(unmarked).toEqual([]);
+  });
 });
