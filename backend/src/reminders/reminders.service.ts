@@ -454,6 +454,7 @@ export class RemindersService {
   ): Promise<void> {
     await this.notificationLogs.recordDeliveryByJob(userId, {
       reminderId,
+      eventType: 'PROPERTY_DATE_REMINDER', // SPEC-008 BR-008-33
       channel,
       recipient,
       success,

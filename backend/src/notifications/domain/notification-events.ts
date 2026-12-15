@@ -61,6 +61,9 @@ export const NOTIFICATION_EVENTS = [
   event('JOURNEY_CLOSED', 'INDIVIDUAL', 'F2', ['investor']),
 ] as const satisfies readonly NotificationEvent[];
 
+/** Every event type, in table order. */
+export const EVENT_TYPES: readonly string[] = NOTIFICATION_EVENTS.map((entry) => entry.type);
+
 export type EventType = (typeof NOTIFICATION_EVENTS)[number]['type'];
 
 export function isEventType(value: string): value is EventType {

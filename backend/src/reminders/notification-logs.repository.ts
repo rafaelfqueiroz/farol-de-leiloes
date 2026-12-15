@@ -12,7 +12,10 @@ import { NotificationLog, type NotificationChannel } from './schemas/notificatio
 export interface NotificationLogRecord {
   _id: Types.ObjectId;
   userId: Types.ObjectId;
-  reminderId: Types.ObjectId;
+  /** Absent on an attempt that is no reminder (SPEC-008, AR-28). */
+  reminderId?: Types.ObjectId;
+  /** SPEC-008 BR-008-33; absent on rows written before the field. */
+  eventType?: string;
   channel: NotificationChannel;
   recipient: string;
   success: boolean;
@@ -23,6 +26,8 @@ export interface NotificationLogRecord {
 /** What the scheduler records for one attempt. */
 export interface DeliveryAttempt {
   reminderId: string;
+  /** SPEC-008 BR-008-33: the notification event the attempt was for. */
+  eventType?: string;
   channel: NotificationChannel;
   recipient: string;
   success: boolean;
@@ -58,6 +63,7 @@ export class NotificationLogsRepository extends AccountScopedRepository<Notifica
   async recordDeliveryByJob(accountId: string, attempt: DeliveryAttempt): Promise<void> {
     await this.createForAccountByJob(accountId, {
       reminderId: new Types.ObjectId(attempt.reminderId),
+      eventType: attempt.eventType,
       channel: attempt.channel,
       recipient: attempt.recipient,
       success: attempt.success,
