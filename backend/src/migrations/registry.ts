@@ -20,6 +20,7 @@ import { savedFilterNames } from './0016-saved-filter-names.migration.js';
 import { remindersModel } from './0017-reminders-model.migration.js';
 import { remindersUniqueSending } from './0018-reminders-unique-sending.migration.js';
 import { spec007Contract } from './0019-spec-007-contract.migration.js';
+import { savedFilterAlertsIndexes } from './0021-saved-filter-alerts-indexes.migration.js';
 import type { Migration } from './migration.js';
 
 export const MIGRATIONS: readonly Migration[] = [
@@ -42,4 +43,5 @@ export const MIGRATIONS: readonly Migration[] = [
   remindersModel,
   remindersUniqueSending,
   spec007Contract,
+  savedFilterAlertsIndexes,
 ];
