@@ -211,6 +211,43 @@ describe('AuthProvider logout', () => {
   });
 });
 
+describe('AuthProvider signedOutByChoice (SPEC-008 #8, code review P3-1)', () => {
+  const me = { '/api/auth/me': { status: 200, body: meBody } };
+
+  it('is false for a visitor and for a session that ended by itself', async () => {
+    stubApi({
+      ...me,
+      '/api/auth/verification-status': unauthenticated,
+    });
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
+    expect(result.current.signedOutByChoice).toBe(false);
+
+    await act(() => result.current.checkVerificationStatus());
+
+    expect(result.current.isAuthenticated).toBe(false);
+    expect(result.current.signedOutByChoice).toBe(false);
+  });
+
+  it('is true once the person signs out, and false again after the next sign-in', async () => {
+    stubApi({
+      ...me,
+      '/api/auth/logout': { status: 200, body: {} },
+      '/api/auth/login': { status: 200, body: { user: { ...meBody, _id: 'u1' } } },
+    });
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
+
+    await act(() => result.current.logout());
+    expect(result.current.isAuthenticated).toBe(false);
+    expect(result.current.signedOutByChoice).toBe(true);
+
+    await act(() => result.current.login('a@b.com', 'x'));
+    expect(result.current.isAuthenticated).toBe(true);
+    expect(result.current.signedOutByChoice).toBe(false);
+  });
+});
+
 describe('AuthProvider email verification', () => {
   it('asks the API to resend the verification email with the session cookie', async () => {
     const fetchMock = signedInWith({ '/api/auth/resend-verification': { status: 200, body: {} } });
