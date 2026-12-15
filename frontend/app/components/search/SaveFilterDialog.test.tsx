@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useLayoutEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api-error';
 import { EMPTY_SEARCH } from '@/lib/search-query';
@@ -365,6 +366,37 @@ describe('SaveFilterDialog', () => {
           expect(screen.queryByRole('link', { name: 'Entrar' })).not.toBeInTheDocument();
         },
       );
+
+      it('ignores an answer that arrives in the commit that moves the dialog to another account', async () => {
+        const user = userEvent.setup();
+        const alerting = deferred<unknown>();
+        env.saved.saveFilter.mockResolvedValue(SAVED);
+        env.saved.setFilterAlerts.mockReturnValue(alerting.promise);
+        const onSaved = vi.fn();
+        const onClose = vi.fn();
+        // answers while the commit of the render for account B is still running (a layout effect), so
+        // the answer is handled by the first microtask after the render and before anything later
+        function AnswersAtCommit() {
+          useLayoutEffect(() => alerting.resolve({ ...SAVED, alertsEnabled: true }), []);
+          return null;
+        }
+        const view = render(<Dialog onSaved={onSaved} onClose={onClose} />);
+        await fillAndSave(user, true);
+        await waitFor(() => expect(env.saved.setFilterAlerts).toHaveBeenCalled());
+
+        env.saved.accountKey = 'b';
+        await act(async () => {
+          view.rerender(
+            <>
+              <Dialog onSaved={onSaved} onClose={onClose} />
+              <AnswersAtCommit />
+            </>,
+          );
+        });
+        await act(async () => {});
+
+        expect(onSaved).not.toHaveBeenCalled();
+      });
 
       it('ignores the retry that account A started', async () => {
         const user = userEvent.setup();
