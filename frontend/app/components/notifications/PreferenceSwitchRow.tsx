@@ -39,6 +39,7 @@ export default function PreferenceSwitchRow({
 }: PreferenceSwitchRowProps): ReactNode {
   const inputId = useId();
   const descriptionId = useId();
+  const failureId = useId();
   return (
     <Box component="li" sx={{ borderTop: 1, borderColor: 'divider', py: 1 }}>
       <Stack direction="row" spacing={2} sx={{ alignItems: 'center', minHeight: 44 }}>
@@ -79,14 +80,15 @@ export default function PreferenceSwitchRow({
           slotProps={{
             input: {
               role: 'switch',
-              'aria-describedby': descriptionId,
+              // the failure is part of the description only while it shows (code review P3-5)
+              'aria-describedby': failure ? `${descriptionId} ${failureId}` : descriptionId,
               'aria-busy': saving || undefined,
             },
           }}
         />
       </Stack>
       {failure ? (
-        <Box sx={{ mt: 1 }}>
+        <Box id={failureId} sx={{ mt: 1 }}>
           <InlineAlert severity="error" role="alert">
             {failure}
           </InlineAlert>
