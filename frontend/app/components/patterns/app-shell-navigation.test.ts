@@ -51,6 +51,7 @@ describe('app-shell navigation config', () => {
         'reminders',
         'profile',
         'subscription',
+        'notifications',
         'privacy',
         'support',
       ],
@@ -65,6 +66,7 @@ describe('app-shell navigation config', () => {
         'reminders',
         'profile',
         'subscription',
+        'notifications',
         'privacy',
         'support',
       ],
@@ -79,6 +81,7 @@ describe('app-shell navigation config', () => {
         'reminders',
         'profile',
         'subscription',
+        'notifications',
         'privacy',
         'support',
       ],
@@ -108,6 +111,7 @@ describe('app-shell navigation config', () => {
       'reminders',
       'profile',
       'subscription',
+      'notifications',
       'privacy',
       'support',
       'accounts',
@@ -203,6 +207,21 @@ describe('app-shell navigation config', () => {
     expect(item?.href).toBe('/favorites');
     expect(item?.count).toBe('favorites');
     expect(currentItemId(visibleGroups(as('free')), '/favorites', query())).toBe('favorites');
+  });
+
+  it('SPEC-008 BR-008-02: Notificações is for any signed-in plan, just before Privacidade, and is current on its own page only', () => {
+    const items = visibleGroups(as('free')).flatMap((group) => group.items);
+    const item = items.find((i) => i.id === 'notifications');
+
+    expect(item?.href).toBe('/profile/notifications');
+    expect(item?.requires).toEqual({ plan: 'free' });
+    expect(items.map((i) => i.id).indexOf('notifications')).toBe(
+      items.map((i) => i.id).indexOf('privacy') - 1,
+    );
+    const groups = visibleGroups(as('free'));
+    expect(currentItemId(groups, '/profile/notifications', query())).toBe('notifications');
+    expect(currentItemId(groups, '/profile', query())).toBe('profile');
+    expect(currentItemId(groups, '/profile/privacidade', query())).toBe('privacy');
   });
 
   it('SPEC-007 #251: Lembretes is for any signed-in plan, as Favoritos, with the upcoming count', () => {

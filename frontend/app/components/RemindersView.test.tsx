@@ -191,11 +191,12 @@ describe('RemindersView, the tabs', () => {
 
       expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
       expect(screen.getByRole('heading', { level: 1, name: 'Lembretes' })).toBeVisible();
-      expect(
-        screen.getByText(
-          'Todos os horários são de Brasília. Você recebe os lembretes por e-mail, conforme suas preferências de notificação.',
-        ),
-      ).toBeVisible();
+      // SPEC-008 BR-008-02: "preferências de notificação" is the link to the page that sets them
+      const preferences = screen.getByRole('link', { name: 'preferências de notificação' });
+      expect(preferences).toHaveAttribute('href', '/profile/notifications');
+      expect(preferences.parentElement).toHaveTextContent(
+        'Todos os horários são de Brasília. Você recebe os lembretes por e-mail, conforme suas preferências de notificação.',
+      );
       const tabs = screen.getByRole('tablist', { name: 'Lembretes' });
       expect(within(tabs).getByRole('tab', { name: 'Agendados 4' })).toHaveAttribute(
         'aria-selected',
