@@ -644,6 +644,36 @@ describe('NotificationPreferencesPage: a save that fails', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('ties the failure to its switch: described by it only while it shows (code review P3-5)', async () => {
+    serve();
+    answerPut(json({ code: 'INTERNAL_ERROR', context: {} }, 500));
+    const user = userEvent.setup();
+    await loaded();
+    const description =
+      'Preço que caiu, passou a aceitar financiamento ou FGTS, nova data, mudança de modalidade ou imóvel que saiu da lista. Vale para favoritos e filtros com alerta.';
+    expect(screen.getByRole('switch', { name: SWITCHES.changes })).toHaveAccessibleDescription(
+      description,
+    );
+
+    await user.click(screen.getByRole('switch', { name: SWITCHES.changes }));
+    await screen.findByRole('alert');
+
+    expect(screen.getByRole('switch', { name: SWITCHES.changes })).toHaveAccessibleDescription(
+      `${description} Não foi possível salvar. Tente de novo.`,
+    );
+    // another switch is not described by it
+    expect(
+      screen.getByRole('switch', { name: SWITCHES.reminders }),
+    ).not.toHaveAccessibleDescription(/Não foi possível salvar/);
+
+    answerPut(answer(withEvent(PREFERENCES, 'FOLLOWED_PROPERTY_CHANGE', false)));
+    await user.click(screen.getByRole('switch', { name: SWITCHES.changes }));
+    await screen.findByText('Preferência salva');
+    expect(screen.getByRole('switch', { name: SWITCHES.changes })).toHaveAccessibleDescription(
+      description,
+    );
+  });
+
   it('keeps the other switches as they were when one save fails', async () => {
     serve();
     answerPut(json({ code: 'INTERNAL_ERROR', context: {} }, 500));
