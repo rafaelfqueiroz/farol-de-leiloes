@@ -12,7 +12,15 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { useAccountPrompt } from '@/app/components/account/AccountPrompt';
 import BusyButton from '@/app/components/patterns/BusyButton';
 import InlineAlert from '@/app/components/patterns/InlineAlert';
@@ -110,10 +118,16 @@ export default function SaveFilterDialog({
   // is never reported, shown or allowed to close or wipe the dialog of the next one.
   const epoch = useRef(0);
   const shownFor = useRef(account);
+  // A layout effect, so the count moves inside the commit of the render that shows the new account:
+  // no answer can be handled between that render and the count (SC-33).
+  const countedFor = useRef(account);
+  useLayoutEffect(() => {
+    if (countedFor.current !== account) epoch.current += 1;
+    countedFor.current = account;
+  }, [account]);
   useEffect(() => {
     const before = shownFor.current;
     shownFor.current = account;
-    if (before !== account) epoch.current += 1;
     // signed out, or one account replaced by another with no sign-out in between
     const switched = before !== null && account !== null && before !== account;
     if (open && (!isAuthenticated || switched)) onClose();
