@@ -32,7 +32,14 @@ function stored(overrides: Partial<SavedFilterRecord> = {}): SavedFilterRecord {
 }
 const ON = stored({ alertsEnabled: true, alertsEnabledAt: NOW });
 
-function build(options: { found?: (SavedFilterRecord | null)[]; codes?: string[] } = {}) {
+function build(
+  options: {
+    found?: (SavedFilterRecord | null)[];
+    codes?: string[];
+    clock?: FakeClock;
+    onRead?: () => void;
+  } = {},
+) {
   const calls: string[] = [];
   const found = [...(options.found ?? [stored()])];
   const savedFilters = {
@@ -63,6 +70,7 @@ function build(options: { found?: (SavedFilterRecord | null)[]; codes?: string[]
   const auctions = {
     findMatchingCodes: vi.fn(() => {
       calls.push('read-codes');
+      options.onRead?.();
       return Promise.resolve(options.codes ?? ['C1', 'C2']);
     }),
   };
@@ -80,7 +88,7 @@ function build(options: { found?: (SavedFilterRecord | null)[]; codes?: string[]
     alerts as never,
     auctions as never,
     connection as never,
-    new FakeClock(NOW),
+    options.clock ?? new FakeClock(NOW),
   );
   return { service, savedFilters, alerts, auctions, connection, calls };
 }
@@ -103,6 +111,16 @@ describe('SavedFiltersService.setAlerts on (BR-008-14, BR-008-15)', () => {
     expect(alerts.replaceBaseline).toHaveBeenCalledWith(ctx, ID, NOW, ['C1', 'C2'], SESSION);
     expect(saved).toMatchObject({ _id: ID, name: 'Natal', alertsEnabled: true });
     expect(saved.alertsEnabledAt).toEqual(NOW);
+  });
+
+  it('BR-008-15: the instant is taken BEFORE the read, so it is never later than the data it describes', async () => {
+    const clock = new FakeClock(NOW);
+    const { service, savedFilters, alerts } = build({ clock, onRead: () => clock.advance(1000) });
+
+    await service.setAlerts(ctx, ID, true);
+
+    expect(savedFilters.turnAlertsOn).toHaveBeenCalledWith(ctx, ID, NOW, SESSION);
+    expect(alerts.replaceBaseline).toHaveBeenCalledWith(ctx, ID, NOW, ['C1', 'C2'], SESSION);
   });
 
   it('BR-008-15: a filter matching nothing is baselined with an empty set (alerts on, nothing known)', async () => {

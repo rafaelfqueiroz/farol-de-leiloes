@@ -210,8 +210,10 @@ export class SavedFiltersService {
     const criteria = Object.fromEntries(
       Object.entries(query).filter(([name]) => name !== 'page' && name !== 'pageSize'),
     ) as QueryFilters;
-    const codes = await this.auctions.findMatchingCodes(criteria);
+    // BR-008-15: the instant is taken BEFORE the read, so it is never later than the data it
+    // describes (a property imported during the read is then reported as new, never lost).
     const at = this.clock.now(); // AR-24
+    const codes = await this.auctions.findMatchingCodes(criteria);
     const flipped = await this.connection.transaction(async (session) => {
       const on = await this.savedFilters.turnAlertsOn(ctx, id, at, session);
       if (on) await this.alerts.replaceBaseline(ctx, id, at, codes, session);
