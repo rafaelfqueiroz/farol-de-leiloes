@@ -7,9 +7,7 @@
 //
 // Expand only (AR-28): the new collection and the new `alertsEnabled` paths of the saved filters
 // are read tolerantly (a filter without them has alerts off), so no data is touched and the
-// previous release still runs on the result. The id skips 0020 on purpose (the owner's numbering:
-// 0020 belongs to the notification preferences, a separate change); the runner orders by id and
-// never assumes the numbers are contiguous.
+// previous release still runs on the result.
 //
 // The specs are the ones the schema declares (saved-filters/schemas/saved-filter-alert-indexes.spec.ts
 // fails on any drift). Idempotent (AR-29): createIndexes with an index that already exists with
