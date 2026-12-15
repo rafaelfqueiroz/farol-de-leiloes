@@ -121,17 +121,28 @@ describe('SavedFiltersService.create names and places (BR-007-09, AR-15)', () =>
     expect(create).toHaveBeenCalledTimes(1);
   });
 
-  it('takes the new filter back when the count after the insert is over the limit (AR-15)', async () => {
-    const { service, repository } = build([[1]]);
-    repository.count.mockResolvedValueOnce(1).mockResolvedValueOnce(3);
-    const deleteById = vi.fn().mockResolvedValue(true);
-    Object.assign(repository, { deleteById });
+  it('takes the new filter back, and its alert baseline with it, in one transaction when the count after the insert is over the limit (AR-15, BR-008-14)', async () => {
+    const { repository } = build([[1]]);
+    repository.count.mockReset().mockResolvedValueOnce(1).mockResolvedValueOnce(3);
+    const deleteByIdInSession = vi.fn().mockResolvedValue(true);
+    const deleteOfFilter = vi.fn().mockResolvedValue(undefined);
+    const session = { session: true };
+    Object.assign(repository, { deleteByIdInSession });
+    const service = new SavedFiltersService(
+      repository as unknown as ServiceDeps[0],
+      testBusinessConfig({ SAVED_FILTERS_MAX_PER_USER: '2' }),
+      { deleteOfFilter } as unknown as ServiceDeps[2],
+      {} as ServiceDeps[3],
+      { transaction: (run: (s: unknown) => Promise<unknown>) => run(session) } as ServiceDeps[4],
+      {} as ServiceDeps[5],
+    );
 
     await expect(service.create(ctx, 'B', {})).rejects.toMatchObject({
       code: 'SAVED_FILTER_LIMIT_REACHED',
       context: { limit: 2 },
     });
-    expect(deleteById).toHaveBeenCalledWith(ctx, 'id');
+    expect(deleteByIdInSession).toHaveBeenCalledWith(ctx, 'id', session);
+    expect(deleteOfFilter).toHaveBeenCalledWith(ctx, 'id', session);
   });
 
   it('retries into the next free place when the lost one leaves room', async () => {

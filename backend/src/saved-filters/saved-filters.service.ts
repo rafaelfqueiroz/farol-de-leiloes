@@ -116,7 +116,9 @@ export class SavedFiltersService {
         // above a limit lowered since holds no place in it, so count again after the insert: past
         // the limit, take this one back. Two racers may both back off; that is the safe side.
         if ((await this.savedFilters.count(ctx)) > maxPerUser) {
-          await this.savedFilters.deleteById(ctx, saved._id.toString());
+          // The same transactional end as delete(): an alert baseline written in between goes too
+          // (BR-008-14, ADR-006).
+          await this.delete(ctx, saved._id.toString());
           throw limitReached();
         }
         return this.toSavedFilter(saved);
