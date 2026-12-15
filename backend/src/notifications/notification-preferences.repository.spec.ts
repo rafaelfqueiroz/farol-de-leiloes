@@ -35,7 +35,7 @@ describe('NotificationPreferencesRepository.upsertMany', () => {
     for (const call of updateOne.mock.calls) expect(call[2]).toMatchObject({ session: SESSION });
   });
 
-  it('BR-008-02: a failure on the second upsert is raised, and the transaction is what undoes the first', async () => {
+  it('BR-008-02: a failure inside the transaction is raised, not swallowed', async () => {
     const updateOne = vi
       .fn()
       .mockResolvedValueOnce({})
@@ -68,6 +68,16 @@ describe('NotificationPreferencesRepository.upsertMany', () => {
     await expect(repository.upsertMany(ctx, writes)).rejects.toBe(duplicate);
 
     expect(transaction).toHaveBeenCalledTimes(3);
+  });
+
+  it('ADR-006: nothing to write opens no transaction and no session', async () => {
+    const updateOne = vi.fn();
+    const { repository, transaction } = build(updateOne);
+
+    await repository.upsertMany(ctx, []);
+
+    expect(transaction).not.toHaveBeenCalled();
+    expect(updateOne).not.toHaveBeenCalled();
   });
 
   it('BR-002-25: a read-only context writes nothing and opens no transaction', async () => {

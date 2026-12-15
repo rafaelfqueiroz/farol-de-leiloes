@@ -53,6 +53,7 @@ export class NotificationPreferencesRepository extends AccountScopedRepository<N
    */
   async upsertMany(ctx: AccessContext, writes: readonly PreferenceWrite[]): Promise<void> {
     if (ctx.readOnly) throw new DomainError('FORBIDDEN');
+    if (writes.length === 0) return; // ADR-006: nothing to write, so no session
     for (let attempt = 1; ; attempt++) {
       try {
         await this.model.db.transaction(async (session) => {
