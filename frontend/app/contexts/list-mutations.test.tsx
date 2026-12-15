@@ -791,6 +791,38 @@ describe('SavedFiltersProvider mutations', () => {
     expect(result.current.savedFilters).toEqual([on, filter('f2', 'Recife')]);
   });
 
+  it('setFilterAlerts takes only the alert fields from a late answer, so a rename made meanwhile stays', async () => {
+    const { result } = await mounted([filter('f1', 'Antigo')]);
+    let answerAlerts!: (response: unknown) => void;
+    vi.mocked(fetch).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answerAlerts = resolve;
+        }),
+    );
+    let alerts!: Promise<unknown>;
+    act(() => {
+      alerts = result.current.setFilterAlerts('f1', true);
+    });
+    route = (url, method) =>
+      method === 'PATCH' && url === '/api/saved-filters/f1'
+        ? { status: 200, body: filter('f1', 'Novo') }
+        : undefined;
+    await act(() => result.current.renameFilter('f1', 'Novo'));
+    expect(result.current.savedFilters[0]?.name).toBe('Novo');
+
+    await act(async () => {
+      answerAlerts({
+        ok: true,
+        status: 200,
+        json: async () => ({ _id: 'f1', name: 'Antigo', alertsEnabled: true }),
+      });
+      await alerts;
+    });
+
+    expect(result.current.savedFilters[0]).toMatchObject({ name: 'Novo', alertsEnabled: true });
+  });
+
   it('setFilterAlerts encodes the id into the path (SC-10)', async () => {
     const { result } = await mounted([filter('f1', 'Natal')]);
     route = () => ({ status: 200, body: filter('f1', 'Natal') });
