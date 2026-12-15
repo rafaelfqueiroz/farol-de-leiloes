@@ -73,7 +73,12 @@ describe('NotificationPreferencesRepository.upsertMany', () => {
   it('BR-002-25: a read-only context writes nothing and opens no transaction', async () => {
     const { repository, transaction } = build(vi.fn());
 
-    await expect(repository.upsertMany({ ...ctx, readOnly: true }, writes)).rejects.toThrow();
+    await expect(
+      repository.upsertMany(
+        Object.assign(Object.create(ctx) as typeof ctx, { readOnly: true }),
+        writes,
+      ),
+    ).rejects.toThrow();
 
     expect(transaction).not.toHaveBeenCalled();
   });
