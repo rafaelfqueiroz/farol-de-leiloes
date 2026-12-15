@@ -101,6 +101,7 @@ describe('TS-14: every model the API registers is classified, and every owned on
     expect(account.map((model) => model.name)).toEqual([
       'FavoriteEntity',
       'NotificationLog',
+      'NotificationPreferenceEntity',
       'ReminderEntity',
       'SavedFilterAlertEntity',
       'SavedFilterEntity',

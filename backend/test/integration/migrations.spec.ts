@@ -298,6 +298,7 @@ describe('Migrations (integration)', () => {
       '0017-reminders-model',
       '0018-reminders-unique-sending',
       '0019-spec-007-contract',
+      '0020-notification-preferences-indexes',
       '0021-saved-filter-alerts-indexes',
     ];
     let afterFirstRun: Awaited<ReturnType<typeof snapshot>>;

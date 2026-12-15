@@ -1,0 +1,108 @@
+// AR-08: the only file that touches the notification preference model. Preferences are the account's
+// own data (SPEC-002 BR-002-02): every request path is scoped to the request's account by
+// AccountScopedRepository; no office ever reaches them (DL-002-08).
+import { Injectable } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import type { Model, Types } from 'mongoose';
+import { AccountScopedRepository } from '../access/account-scoped.repository.js';
+import type { AccessContext } from '../access/access-context.js';
+import { DomainError } from '../common/errors/domain-error.js';
+import { isDuplicateKey } from '../common/mongo/duplicate-key.js';
+import { NotificationPreferenceEntity } from './schemas/notification-preference.schema.js';
+
+/** A preference the account changed, as stored. */
+export interface NotificationPreferenceRecord {
+  _id: Types.ObjectId;
+  userId: Types.ObjectId;
+  eventType: string;
+  channel: string;
+  enabled: boolean;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+export interface PreferenceWrite {
+  readonly eventType: string;
+  readonly channel: string;
+  readonly enabled: boolean;
+}
+
+/** AR-37: a lost upsert race is retried this many times before the fault is raised. */
+const UPSERT_ATTEMPTS = 3;
+
+@Injectable()
+export class NotificationPreferencesRepository extends AccountScopedRepository<NotificationPreferenceRecord> {
+  constructor(
+    @InjectModel(NotificationPreferenceEntity.name) model: Model<NotificationPreferenceEntity>,
+  ) {
+    super(model as unknown as Model<NotificationPreferenceRecord>);
+  }
+
+  /** BR-008-02: every preference the account changed (at most events x channels rows). */
+  findAllOfAccount(ctx: AccessContext): Promise<NotificationPreferenceRecord[]> {
+    return this.find(ctx, {}, { sort: { eventType: 1, channel: 1 } });
+  }
+
+  /**
+   * Sets the given preferences, creating a row where none exists, idempotently, race-safe and
+   * all-or-none (BR-008-02): the upserts of one request run in ONE transaction (ADR-006), so a failure
+   * partway leaves none of them written. One upsert per (account, event type, channel) on the unique
+   * index; the loser of a race on the same key is refused by the index (E11000), which ends its
+   * transaction, and the whole transaction is run again (AR-37, never a 500). The callback uses the
+   * session only and has no effect outside the database (it may be re-run by the driver).
+   */
+  async upsertMany(ctx: AccessContext, writes: readonly PreferenceWrite[]): Promise<void> {
+    if (ctx.readOnly) throw new DomainError('FORBIDDEN');
+    if (writes.length === 0) return; // ADR-006: nothing to write, so no session
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.model.db.transaction(async (session) => {
+          for (const write of writes) {
+            await this.model.updateOne(
+              this.ownedBy(ctx, {
+                eventType: { $eq: write.eventType },
+                channel: { $eq: write.channel },
+              }),
+              {
+                $set: { enabled: write.enabled },
+                $setOnInsert: {
+                  userId: ctx.accountId,
+                  eventType: write.eventType,
+                  channel: write.channel,
+                },
+              },
+              { upsert: true, session },
+            );
+          }
+        });
+        return;
+      } catch (error) {
+        if (!isDuplicateKey(error) || attempt >= UPSERT_ATTEMPTS) throw error;
+      }
+    }
+  }
+
+  /** SPEC-010 BR-010-08: every changed preference of the account, for the export. */
+  findAllForExport(
+    ctx: AccessContext,
+    limit?: number,
+  ): Promise<{ items: NotificationPreferenceRecord[]; total: number }> {
+    return this.findPagedForExport(ctx, { eventType: 1, channel: 1 }, limit);
+  }
+
+  /**
+   * AR-12 / AR-31 / SPEC-010 BR-010-15: JOB ONLY. Deletes every preference of one closed account;
+   * idempotent. Never from a request.
+   */
+  purgeAccountByJob(accountId: string): Promise<number> {
+    return this.deleteAllOfAccountByJob(accountId);
+  }
+
+  /**
+   * AR-12: JOB ONLY. The preferences of ONE account a sender is about to notify (BR-008-06), read
+   * by the account id the job took from the record it is delivering; never from a request.
+   */
+  findAllOfAccountByJob(accountId: string): Promise<NotificationPreferenceRecord[]> {
+    return this.findAcrossAccountsForJob({ userId: { $eq: accountId } });
+  }
+}

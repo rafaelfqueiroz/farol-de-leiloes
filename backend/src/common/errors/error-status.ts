@@ -132,6 +132,13 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   REMINDER_LIMIT_REACHED: HttpStatus.CONFLICT,
   EMAIL_VERIFICATION_REQUIRED: HttpStatus.FORBIDDEN,
 
+  // SPEC-008: a preference change the account may not make; the event types are public, so a 422
+  // reveals nothing and the whole list is refused.
+  NOTIFICATION_EVENT_UNKNOWN: HttpStatus.UNPROCESSABLE_ENTITY,
+  NOTIFICATION_EVENT_NOT_OFFERED: HttpStatus.UNPROCESSABLE_ENTITY,
+  NOTIFICATION_EVENT_LOCKED: HttpStatus.UNPROCESSABLE_ENTITY,
+  NOTIFICATION_CHANNEL_UNAVAILABLE: HttpStatus.UNPROCESSABLE_ENTITY,
+
   // BR-003-03: a started window is part of the availability record and stays.
   MAINTENANCE_WINDOW_ALREADY_STARTED: HttpStatus.CONFLICT,
 };

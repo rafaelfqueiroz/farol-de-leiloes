@@ -1,0 +1,89 @@
+// SPEC-008 BR-008-02..07: the preferences service over a stubbed repository (TS-01).
+import { describe, expect, it, vi } from 'vitest';
+import { DomainError } from '../common/errors/domain-error.js';
+import { anAccessContext } from '../../test/fakes/fake-access-sources.js';
+import { NotificationPreferencesService } from './notification-preferences.service.js';
+
+const ctx = await anAccessContext('64b7f0000000000000000001');
+
+function build(stored: { eventType: string; channel: string; enabled: boolean }[] = []) {
+  const repository = {
+    findAllOfAccount: vi.fn().mockResolvedValue(stored),
+    upsertMany: vi.fn().mockResolvedValue(undefined),
+  };
+  return { repository, service: new NotificationPreferencesService(repository as never) };
+}
+
+describe('NotificationPreferencesService.list', () => {
+  it('BR-008-04, BR-008-05: a searcher gets its six events, all on by default, account ones locked', async () => {
+    const { service } = build();
+
+    const list = await service.list(ctx);
+
+    expect(list.map((item) => [item.eventType, item.locked])).toEqual([
+      ['EMAIL_CONFIRMATION', true],
+      ['PASSWORD_RECOVERY', true],
+      ['ADVISOR_INVITATION', true],
+      ['SAVED_FILTER_NEW_PROPERTIES', false],
+      ['FOLLOWED_PROPERTY_CHANGE', false],
+      ['PROPERTY_DATE_REMINDER', false],
+    ]);
+    expect(list.every((item) => item.channels[0]?.enabled === true)).toBe(true);
+  });
+
+  it('BR-008-02: a stored change shows over the default', async () => {
+    const { service } = build([
+      { eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: false },
+    ]);
+
+    const list = await service.list(ctx);
+
+    expect(list.find((i) => i.eventType === 'PROPERTY_DATE_REMINDER')?.channels).toEqual([
+      { channel: 'EMAIL', enabled: false },
+    ]);
+  });
+});
+
+describe('NotificationPreferencesService.update', () => {
+  it('stores the changes and answers the resolved list', async () => {
+    const { service, repository } = build();
+    const changes = [{ eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: false }];
+
+    await service.update(ctx, changes);
+
+    expect(repository.upsertMany).toHaveBeenCalledWith(ctx, changes);
+  });
+
+  it.each([
+    ['NOPE', 'EMAIL', 'NOTIFICATION_EVENT_UNKNOWN', {}],
+    [
+      'RADAR_NEW_OPPORTUNITIES',
+      'EMAIL',
+      'NOTIFICATION_EVENT_NOT_OFFERED',
+      { eventType: 'RADAR_NEW_OPPORTUNITIES' },
+    ],
+    ['PASSWORD_RECOVERY', 'EMAIL', 'NOTIFICATION_EVENT_LOCKED', { eventType: 'PASSWORD_RECOVERY' }],
+    [
+      'PROPERTY_DATE_REMINDER',
+      'WHATSAPP',
+      'NOTIFICATION_CHANNEL_UNAVAILABLE',
+      { eventType: 'PROPERTY_DATE_REMINDER' },
+    ],
+  ])(
+    'BR-008-03/05/07: %s on %s is refused as %s and nothing is written',
+    async (eventType, channel, code, context) => {
+      const { service, repository } = build();
+
+      const error = await service
+        .update(ctx, [
+          { eventType: 'FOLLOWED_PROPERTY_CHANGE', channel: 'EMAIL', enabled: false },
+          { eventType, channel, enabled: false },
+        ])
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(DomainError);
+      expect(error).toMatchObject({ code, context });
+      expect(repository.upsertMany).not.toHaveBeenCalled();
+    },
+  );
+});
