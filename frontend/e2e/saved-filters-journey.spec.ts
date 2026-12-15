@@ -4,6 +4,11 @@
 // (BR-007-09), applies it with "Ver imóveis" (BR-007-10) and deletes it behind the confirmation.
 // TS-23: desktop and the 360 px phone, axe in light and dark, no horizontal scroll.
 //
+// ALERTS PATCH BUDGET (SPEC-008 BR-008-15, SC-04): the API allows 10 alert switches a minute per
+// account. This file makes 5 per project run (the "turns it on" case twice, light and dark, and the
+// on/off/dialog case three times), and the desktop and phone-360 runs go back to back on the same
+// account, so together they sit at the limit. Do not add a switch here without lowering the count
+// elsewhere.
 // SPEC-008 BR-008-14: the alert switch on each row, its warning when the e-mail notice is off in the
 // preferences, and the box of the save dialog.
 //

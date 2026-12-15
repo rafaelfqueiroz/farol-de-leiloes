@@ -313,7 +313,7 @@ describe('SavedFiltersView', () => {
       );
     const WARNING = 'Você desligou este aviso nas preferências, então nenhum e-mail é enviado.';
 
-    it('says "Alertas ligados em ..." once a row is turned on, and "desligados" once it is turned off', async () => {
+    it('says "Alertas ligados em ..." once a row is turned on', async () => {
       const user = userEvent.setup();
       env.saved.setFilterAlerts.mockResolvedValueOnce({ ...FOUR[0], alertsEnabled: true });
       render(<SavedFiltersView />);
@@ -374,6 +374,21 @@ describe('SavedFiltersView', () => {
       ['the load fails', () => json({ code: 'INTERNAL_ERROR', context: {} }, 500)],
       ['the answer has no shape', () => json({ unexpected: true })],
       ['the API does not list the notice', () => preferencesAnswer([])],
+      [
+        'the notice is locked, not a choice of the account',
+        () =>
+          preferencesAnswer(
+            PREFERENCES.map((item) =>
+              item.eventType === 'SAVED_FILTER_NEW_PROPERTIES'
+                ? {
+                    ...item,
+                    locked: true,
+                    channels: [{ channel: 'EMAIL' as const, enabled: false }],
+                  }
+                : item,
+            ),
+          ),
+      ],
     ])('shows no warning, and keeps the list, when %s', async (_name, response) => {
       env.saved.savedFilters = withAlerts(FOUR, 'f1');
       fetchMock.mockImplementation(async () => response());

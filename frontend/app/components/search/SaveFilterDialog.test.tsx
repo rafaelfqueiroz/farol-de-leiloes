@@ -370,6 +370,29 @@ describe('SaveFilterDialog', () => {
         expect(within(dialog).getByRole('button', { name: 'Fechar' })).toBeVisible();
       });
 
+      it('forgets the saved filter and the ticked box when the account changes, so the next account starts clean', async () => {
+        const { dialog, view, onSaved, onClose } = await failedOnce();
+        expect(await within(dialog).findByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+
+        env.saved.isAuthenticated = false;
+        view.rerender(<Dialog onSaved={onSaved} onClose={onClose} />);
+        await waitFor(() => expect(onClose).toHaveBeenCalled());
+        env.saved.isAuthenticated = true;
+        view.rerender(<Dialog onSaved={onSaved} onClose={onClose} />);
+
+        const fresh = screen.getByRole('dialog', { name: 'Salvar filtro' });
+        expect(within(fresh).getByLabelText('Nome do filtro')).toHaveValue('');
+        expect(
+          within(fresh).getByRole('checkbox', { name: 'Avisar sobre novidades deste filtro' }),
+        ).not.toBeChecked();
+        expect(within(fresh).queryByText(/salvo\./)).not.toBeInTheDocument();
+        expect(
+          within(fresh).queryByRole('button', { name: 'Tentar de novo' }),
+        ).not.toBeInTheDocument();
+        // closing by the account change is not a save: nothing is reported
+        expect(onSaved).not.toHaveBeenCalled();
+      });
+
       it('stays on the saved screen when the list now reaches the limit', async () => {
         const { dialog, view, onSaved, onClose } = await failedOnce();
         expect(await within(dialog).findByText('Filtro “Natal” salvo.')).toBeVisible();
