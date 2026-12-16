@@ -6,6 +6,7 @@
 // body is `{ code, context }`, and the browser turns the code into pt-BR text (AR-39). A BFF route
 // never rewrites an error body into `{ error }` or `{ message }`.
 import { NextRequest, NextResponse } from 'next/server';
+import { isStoredCodeSegment } from '@/lib/auction';
 import { serverEnv } from '@/lib/env';
 import { clientAddressHeaders } from '@/lib/forwarded-for';
 import { isObjectId } from '@/lib/object-id';
@@ -120,10 +121,32 @@ export async function proxyRecordToBackend(
   if (refused) return notStored(refused);
 
   const { id } = await params;
-  if (!isObjectId(id)) {
-    return notStored(NextResponse.json({ code: 'NOT_FOUND', context: {} }, { status: 404 }));
-  }
+  if (!isObjectId(id)) return noSuchRecord();
   return proxyToBackend(request, path(id), { auth: true, label });
+}
+
+/**
+ * `proxyRecordToBackend` for a signed-in route about one of the account's records named by a
+ * property code, which is not a record id (lib/auction.ts). The code is encoded into its own
+ * segment; a value that cannot be one is NOT_FOUND without calling the backend (AR-14).
+ */
+export async function proxyCodeToBackend(
+  request: NextRequest,
+  { params }: { params: Promise<{ code: string }> },
+  path: (segment: string) => string,
+  label: string,
+): Promise<NextResponse> {
+  const refused = refuseForeignOrigin(request);
+  if (refused) return notStored(refused);
+
+  const { code } = await params;
+  if (!isStoredCodeSegment(code)) return noSuchRecord();
+  return proxyToBackend(request, path(encodeURIComponent(code)), { auth: true, label });
+}
+
+/** 404: what a signed-in route answers for a record that does not exist (AR-14). */
+function noSuchRecord(): NextResponse {
+  return notStored(NextResponse.json({ code: 'NOT_FOUND', context: {} }, { status: 404 }));
 }
 
 /**

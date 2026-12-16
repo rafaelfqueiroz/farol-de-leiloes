@@ -1,7 +1,12 @@
 import { NextRequest } from 'next/server';
-import { proxyToBackend } from '@/lib/backend';
+import { proxyRecordToBackend } from '@/lib/backend';
 
-export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  return proxyToBackend(request, `/coupons/${encodeURIComponent(id)}/invalidate`, { auth: true });
+// Deactivate a coupon (the backend lets admins only). The route validates the id (AR-14).
+export async function PATCH(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  return proxyRecordToBackend(
+    request,
+    context,
+    (id) => `/coupons/${id}/invalidate`,
+    'api/coupons/:id/invalidate',
+  );
 }

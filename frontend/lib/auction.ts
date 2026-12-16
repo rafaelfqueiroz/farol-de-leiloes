@@ -122,3 +122,22 @@ const AUCTION_CODE = /^\d{6,20}$/;
 export function isAuctionCode(value: unknown): value is string {
   return typeof value === 'string' && AUCTION_CODE.test(value);
 }
+
+// The backend's cap on a code (add-favorite.dto.ts, MAX_AUCTION_CODE_LENGTH).
+const MAX_STORED_CODE_LENGTH = 40;
+
+/**
+ * SC-10: a code as a stored record may hold it. Looser than `isAuctionCode` on purpose: the importer
+ * keeps what the list's number column holds, and a favorite of any such property must stay
+ * removable. All it asks is one ordinary path segment within the backend's length.
+ */
+export function isStoredCodeSegment(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= MAX_STORED_CODE_LENGTH &&
+    value !== '.' &&
+    value !== '..' &&
+    !/[/\\]/.test(value)
+  );
+}
