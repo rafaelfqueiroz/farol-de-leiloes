@@ -59,6 +59,17 @@ export class SavedFiltersRepository extends AccountScopedRepository<SavedFilterR
     return this.deleteAllOfAccountByJob(accountId);
   }
 
+  /**
+   * AR-12: JOB ONLY (the digest), never from a request. The filters with alerts on of the one
+   * account the job is composing for, oldest first.
+   */
+  findAlertsOnOfAccountByJob(accountId: string): Promise<SavedFilterRecord[]> {
+    return this.findAcrossAccountsForJob(
+      { userId: { $eq: accountId }, alertsEnabled: true },
+      { sort: { createdAt: 1, _id: 1 } },
+    );
+  }
+
   /** AR-15: the places the account's filters hold. */
   async findHeldSlots(ctx: AccessContext): Promise<number[]> {
     const held = await this.find(
