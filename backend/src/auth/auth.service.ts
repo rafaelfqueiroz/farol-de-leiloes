@@ -473,8 +473,9 @@ export class AuthService implements BeforeApplicationShutdown {
    * BR-001-21, BR-001-22: issues a recovery link and hands it to `send`, at most once every 2 minutes
    * and 5 times an hour for each account; over that it does nothing. The claim comes first, so an
    * e-mail that is not going out writes and removes no token. The earlier links stop working only
-   * after the send; when it fails the new link is removed, the 2-minute wait is released (the hour
-   * still counts it) and the failure is rethrown.
+   * after a send that succeeded. When it fails no link is removed, because a send can report a
+   * failure after the mail server took the message: the 2-minute wait is released (the hour still
+   * counts it) and the failure is rethrown.
    */
   private async withRecoveryLink(
     userId: string,
@@ -483,16 +484,13 @@ export class AuthService implements BeforeApplicationShutdown {
     const claimedAt = this.clock.now();
     if (!(await this.usersService.claimRecoveryEmail(userId, claimedAt))) return;
 
-    let linkId: string | undefined;
+    let linkId: string;
     try {
       const link = await this.accountTokens.issueKeepingEarlier(userId, 'account_recovery');
       linkId = link.id;
       await send(link.token);
     } catch (error) {
-      await this.cleanUpRecovery(
-        this.usersService.releaseRecoveryEmailWait(userId, claimedAt),
-        ...(linkId === undefined ? [] : [this.accountTokens.discard(userId, linkId)]),
-      );
+      await this.cleanUpRecovery(this.usersService.releaseRecoveryEmailWait(userId, claimedAt));
       throw error;
     }
     await this.cleanUpRecovery(
@@ -500,13 +498,13 @@ export class AuthService implements BeforeApplicationShutdown {
     );
   }
 
-  /** Waits for every step; a failed one is logged by kind only (SC-15) and changes no outcome. */
-  private async cleanUpRecovery(...steps: Promise<void>[]): Promise<void> {
-    const results = await Promise.allSettled(steps);
-    const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
-    if (failed) {
+  /** A clean-up that fails is logged by kind only (SC-15) and changes no outcome. */
+  private async cleanUpRecovery(step: Promise<void>): Promise<void> {
+    try {
+      await step;
+    } catch (error) {
       this.logger.warn(
-        `Recovery link clean-up incomplete (${failed.reason instanceof Error ? failed.reason.name : 'error'})`,
+        `Recovery link clean-up incomplete (${error instanceof Error ? error.name : 'error'})`,
       );
     }
   }

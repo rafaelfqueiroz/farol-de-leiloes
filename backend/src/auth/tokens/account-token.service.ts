@@ -48,8 +48,7 @@ export class AccountTokenService {
 
   /**
    * Issues a token and leaves the earlier ones working, for a link that replaces them only once it
-   * has been sent (BR-001-22): the caller then calls `supersedeOlder`, or `discard` when the send
-   * failed.
+   * has been sent (BR-001-22): the caller then calls `supersedeOlder`.
    */
   async issueKeepingEarlier(
     userId: string,
@@ -71,11 +70,6 @@ export class AccountTokenService {
   /** The unused links of the purpose issued before this one stop working; newer ones are kept. */
   async supersedeOlder(userId: string, purpose: UserTokenPurpose, id: string): Promise<void> {
     await this.tokens.deleteUnusedOlderThan(userId, purpose, id);
-  }
-
-  /** Removes a link that never reached the person, and no other. */
-  async discard(userId: string, id: string): Promise<void> {
-    await this.tokens.deleteUnusedById(userId, id);
   }
 
   /**

@@ -81,17 +81,6 @@ export class AccountTokenRepository {
       .exec();
   }
 
-  /** Drops one unused token of the user. */
-  async deleteUnusedById(userId: string, id: string): Promise<void> {
-    await this.model
-      .deleteOne({
-        _id: { $eq: new Types.ObjectId(id) },
-        userId: { $eq: new Types.ObjectId(userId) },
-        usedAt: null,
-      })
-      .exec();
-  }
-
   /** Answers the id of the stored token. */
   async insert(token: NewAccountToken): Promise<string> {
     const created = await this.model.create({ ...token, userId: new Types.ObjectId(token.userId) });

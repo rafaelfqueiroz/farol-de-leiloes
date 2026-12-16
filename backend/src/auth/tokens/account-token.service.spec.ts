@@ -276,17 +276,4 @@ describe('a recovery link that keeps the earlier ones until it is sent (BR-001-2
     await expect(service.consume(mine.token, 'account_recovery')).resolves.not.toBeNull();
     await expect(service.consume(newer.token, 'account_recovery')).resolves.not.toBeNull();
   });
-
-  it('discards only the link it names, and only of that account', async () => {
-    const { service, repo } = build();
-    const kept = await service.issue(USER, 'account_recovery');
-    const mine = await service.issueKeepingEarlier(USER, 'account_recovery');
-
-    await service.discard(OTHER_USER, mine.id);
-    expect(live(repo)).toHaveLength(2);
-    await service.discard(USER, mine.id);
-
-    expect(live(repo)).toHaveLength(1);
-    await expect(service.consume(kept, 'account_recovery')).resolves.not.toBeNull();
-  });
 });

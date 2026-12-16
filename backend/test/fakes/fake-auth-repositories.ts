@@ -47,13 +47,6 @@ export class FakeAccountTokenRepository implements Port<AccountTokenRepository> 
     this.stored.splice(0, this.stored.length, ...keep);
   }
 
-  async deleteUnusedById(userId: string, id: string): Promise<void> {
-    const keep = this.stored.filter(
-      (t) => !(t.userId === userId && !t.usedAt && t.seq === Number(id)),
-    );
-    this.stored.splice(0, this.stored.length, ...keep);
-  }
-
   async deleteAllButNewestUnused(userId: string, purpose: UserTokenPurpose): Promise<void> {
     const unused = this.stored.filter(
       (t) => t.userId === userId && t.purpose === purpose && !t.usedAt,
