@@ -282,6 +282,14 @@ describe('composeDigest: first match of a filter', () => {
     expect(result.nextFilterStates).toEqual([{ filterId: 'F1', known: ['A'], following: ['A'] }]);
   });
 
+  it('BR-008-16: a code followed but never recorded as known is told once, as a first match', () => {
+    const state = filter('F1', { following: ['A'], matching: ['A'] });
+    const result = compose({ filters: [state], changes: [drop('A')] });
+    expect(result.sections).toEqual([
+      filterSection('F1', changed('A', [filterReason('F1')], DROPPED)),
+    ]);
+  });
+
   it('BR-008-17: known grows with what matches and following is what matches now', () => {
     const state = filter('F1', {
       known: ['A', 'B'],
@@ -436,6 +444,16 @@ describe('composeDigest: sections (BR-008-27)', () => {
     const section = result.sections[0];
     expect(section?.total).toBe(5);
     expect(section?.items.map((item) => item.code)).toEqual(['C', 'E', 'A']);
+  });
+
+  it('orders items of one instant by code, whatever order they come in', () => {
+    const order = (codes: string[]) =>
+      compose({
+        favorites: codes.map((code) => favorite(code)),
+        changes: codes.map((code) => drop(code)),
+      }).sections[0]?.items.map((item) => item.code);
+    expect(order(['A', 'B', 'C'])).toEqual(['A', 'B', 'C']);
+    expect(order(['C', 'B', 'A'])).toEqual(['A', 'B', 'C']);
   });
 
   it('orders the new ones with a known instant first, then the others by code', () => {

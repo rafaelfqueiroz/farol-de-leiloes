@@ -1,0 +1,233 @@
+// SPEC-008 BR-008-15..19, BR-008-24, BR-008-26, BR-008-27 (#8, with the owner decisions of
+// 2026-12-16): what ONE account's daily digest holds. Pure (AR-05): the account's follows, the change
+// entries and the instants go in; sections and the state to keep for next time come out. It knows
+// nothing of e-mail: no text, no template, no provider, no filter name.
+//
+// Every follow (a favorite, a filter with alerts on) has its own window, (since, upTo], where `since`
+// is the latest of: the previous digest, the moment the follow began, and `notBefore`. The result
+// holds the next state whether or not anything is sent, so an account that may not be written to
+// (owner decision 1: paused) still moves on and gets only what happens from then on.
+import { isActive } from '../../auctions/domain/active.js';
+import type { Round } from '../../auctions/domain/rounds.js';
+import {
+  type DigestChange,
+  type DigestChangeEntry,
+  netChanges,
+  type NetChanges,
+  REPORTED_CHANGE_TYPES,
+} from './net-changes.js';
+
+export interface DigestFavorite {
+  code: string;
+  addedAt: Date;
+}
+
+/** A saved filter with alerts on. The lists are property codes. */
+export interface DigestAlertFilter {
+  filterId: string;
+  /** BR-008-15, BR-008-16: already reported or baselined; never new again for this filter. */
+  known: readonly string[];
+  /** BR-008-17: matching as of the previous digest, so followed now. */
+  following: readonly string[];
+  /** Active and matching now. */
+  matching: readonly string[];
+  /** When its alerts were last turned on. */
+  enabledAt: Date;
+}
+
+/** What the rules read of a property (an `Auction` is one). */
+export interface DigestPropertyFacts {
+  rounds: readonly Pick<Round, 'date'>[];
+}
+
+export interface DigestInput {
+  favorites: readonly DigestFavorite[];
+  filters: readonly DigestAlertFilter[];
+  /** Every entry (the history-only ones too, they net changes out) of the followed and matching codes. */
+  changes: readonly DigestChangeEntry[];
+  /** By property code. */
+  properties: ReadonlyMap<string, DigestPropertyFacts>;
+  /** BR-008-24: the `upTo` of the account's previous digest; null: there was none. */
+  previousDigestAt: Date | null;
+  /** Owner decision 1: nothing at or before this instant is told (a resumed account). */
+  notBefore?: Date | null;
+  upTo: Date;
+  /** BR-008-27: the most items a section shows. */
+  sectionLimit: number;
+}
+
+/** BR-008-12, BR-008-19: a way the user follows the property. */
+export type DigestReason = { kind: 'FAVORITE' } | { kind: 'FILTER'; filterId: string };
+
+export interface DigestItem {
+  code: string;
+  /** NEW: first match of a filter; CHANGED: `changes` says what happened. */
+  kind: 'NEW' | 'CHANGED';
+  changes: DigestChange[];
+  reasons: DigestReason[];
+  /** The newest change; for a NEW item, when Caixa (re)listed it, else null. Orders the section. */
+  changedAt: Date | null;
+}
+
+/** BR-008-27: `items` are the first `sectionLimit` of the `total` the section has. */
+export type DigestSection = (
+  { kind: 'FILTER'; filterId: string } | { kind: 'FOLLOWED_CHANGES' }
+) & { items: DigestItem[]; total: number };
+
+/** What a filter keeps for the next digest. */
+export interface DigestFilterState {
+  filterId: string;
+  known: string[];
+  following: string[];
+}
+
+export interface Digest {
+  /** Filter sections in the filters' order, then the followed changes; empty ones are left out. */
+  sections: DigestSection[];
+  nextFilterStates: DigestFilterState[];
+}
+
+/** One way a property is followed, with what its own window has to tell. */
+interface Follow {
+  reason: DigestReason;
+  since: Date;
+  changes: DigestChange[];
+  /** Set when the way is a filter's first match of it (a CHANGED one). */
+  firstMatch: string | null;
+}
+
+/** Availability news: not told by a filter's first match (BR-008-16: a returned property is new). */
+const AVAILABILITY = new Set<DigestChange['type']>(['BECAME_UNAVAILABLE', 'RETURNED']);
+
+function latest(first: Date, ...others: (Date | null | undefined)[]): Date {
+  return others.reduce<Date>((found, other) => (other && other > found ? other : found), first);
+}
+
+/**
+ * Owner decision 2: the property had no future or undated round left when Caixa removed it. A
+ * property with no facts, or no round collected, was not over (BR-004-16).
+ */
+function overWhenRemoved(facts: DigestPropertyFacts | undefined, removedAt: Date): boolean {
+  return facts !== undefined && !isActive({ available: true, rounds: facts.rounds }, removedAt);
+}
+
+/** Adds `value` to the list kept under `key`. */
+function append<T>(lists: Map<string, T[]>, key: string, value: T): void {
+  const list = lists.get(key);
+  if (list) list.push(value);
+  else lists.set(key, [value]);
+}
+
+/** BR-008-19: each type from the widest window that has it. */
+function mergeChanges(follows: readonly Follow[]): DigestChange[] {
+  const widest = [...follows].sort((a, b) => a.since.getTime() - b.since.getTime());
+  const all = widest.flatMap((follow) => follow.changes);
+  return REPORTED_CHANGE_TYPES.flatMap((type) => {
+    const found = all.find((candidate) => candidate.type === type);
+    return found ? [found] : [];
+  });
+}
+
+/** BR-008-27: newest change first (a NEW item with no instant last), then the property code. */
+function byNewestThenCode(a: DigestItem, b: DigestItem): number {
+  const newest = (b.changedAt?.getTime() ?? 0) - (a.changedAt?.getTime() ?? 0);
+  if (newest !== 0) return newest;
+  // Codes are unique within a section.
+  return a.code < b.code ? -1 : 1;
+}
+
+function capped(items: DigestItem[], sectionLimit: number) {
+  return { items: [...items].sort(byNewestThenCode).slice(0, sectionLimit), total: items.length };
+}
+
+/** BR-008-19: the changes of a followed or newly matched property, one item each. */
+export function composeDigest(input: DigestInput): Digest {
+  const entries = new Map<string, DigestChangeEntry[]>();
+  for (const entry of input.changes) append(entries, entry.propertyCode, entry);
+  const sinceOf = (startedAt: Date) => latest(startedAt, input.previousDigestAt, input.notBefore);
+  const netOf = (code: string, since: Date): NetChanges =>
+    netChanges(entries.get(code) ?? [], { since, upTo: input.upTo });
+
+  const follows = new Map<string, Follow[]>();
+  for (const { code, addedAt } of input.favorites) {
+    const since = sinceOf(addedAt);
+    const { changes } = netOf(code, since);
+    append(follows, code, { reason: { kind: 'FAVORITE' }, since, changes, firstMatch: null });
+  }
+
+  const newByFilter: { filterId: string; news: DigestItem[] }[] = [];
+  const nextFilterStates: DigestFilterState[] = [];
+  for (const filter of input.filters) {
+    const { filterId } = filter;
+    const reason: DigestReason = { kind: 'FILTER', filterId };
+    const since = sinceOf(filter.enabledAt);
+    const known = new Set(filter.known);
+    const matching = new Set(filter.matching);
+    const news: DigestItem[] = [];
+    newByFilter.push({ filterId, news });
+
+    // BR-008-16: the first match, once. CHANGED when a change of the window explains it; NEW when
+    // Caixa (re)listed it, and for any other reason (newly collected data, a price rise into range).
+    const firstMatches = new Set([...matching].filter((code) => !known.has(code)));
+    for (const code of firstMatches) {
+      const net = netOf(code, since);
+      const changes = net.changes.filter((found) => !AVAILABILITY.has(found.type));
+      if (net.appearedAt === null && changes.length > 0) {
+        append(follows, code, { reason, since, changes, firstMatch: filterId });
+      } else {
+        news.push({
+          code,
+          kind: 'NEW',
+          changes: [],
+          reasons: [reason],
+          changedAt: net.appearedAt,
+        });
+      }
+    }
+
+    // BR-008-17: what matched at the previous digest, whether it still does or not.
+    for (const code of new Set(filter.following)) {
+      if (firstMatches.has(code)) continue;
+      const net = netOf(code, since);
+      if (net.removedAt && overWhenRemoved(input.properties.get(code), net.removedAt)) continue;
+      // Owner decision 4: "returned" is for favorites only.
+      const changes = net.changes.filter((found) => found.type !== 'RETURNED');
+      append(follows, code, { reason, since, changes, firstMatch: null });
+    }
+
+    nextFilterStates.push({
+      filterId,
+      known: [...new Set([...known, ...matching])],
+      following: [...matching],
+    });
+  }
+
+  // BR-008-19: one item per property, naming every way it is followed. Followed only through one
+  // filter's first match, it stays in that filter's section; otherwise it is a followed change.
+  const firstMatched = new Map<string, DigestItem[]>();
+  const followedItems: DigestItem[] = [];
+  for (const [code, ways] of follows) {
+    const changes = mergeChanges(ways);
+    if (changes.length === 0) continue;
+    const item: DigestItem = {
+      code,
+      kind: 'CHANGED',
+      changes,
+      reasons: ways.map((way) => way.reason),
+      changedAt: latest(...(changes.map((found) => found.at) as [Date, ...Date[]])),
+    };
+    const only = ways.length === 1 ? ways[0]?.firstMatch : null;
+    if (only) append(firstMatched, only, item);
+    else followedItems.push(item);
+  }
+
+  const sections: DigestSection[] = [
+    ...newByFilter.map(({ filterId, news }): DigestSection => {
+      const items = [...news, ...(firstMatched.get(filterId) ?? [])];
+      return { kind: 'FILTER', filterId, ...capped(items, input.sectionLimit) };
+    }),
+    { kind: 'FOLLOWED_CHANGES', ...capped(followedItems, input.sectionLimit) },
+  ];
+
+  return { sections: sections.filter((section) => section.total > 0), nextFilterStates };
+}
