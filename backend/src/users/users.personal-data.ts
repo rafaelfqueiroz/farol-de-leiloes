@@ -34,6 +34,7 @@ export class UsersPersonalData implements PersonalDataProvider {
     const user = await this.users.findByIdFull(ctx.accountId);
     if (!user) throw new DomainError('USER_NOT_FOUND');
     const providers = Array.from(user.providers ?? []);
+    const recoveryEmails = await this.users.recoveryEmailRequests(ctx.accountId);
     return {
       id: user._id.toHexString(),
       email: user.email,
@@ -54,8 +55,11 @@ export class UsersPersonalData implements PersonalDataProvider {
       // BR-010-27, DL-001-02: instants about the consent records, not their content.
       whatsappPromptAnsweredAt: user.whatsappPromptAnsweredAt ?? null,
       consentResetAt: user.consentResetAt ?? null,
-      // BR-001-22: the recovery e-mail limit; instants only.
-      recoveryEmailSentAt: await this.users.recoveryEmailInstants(ctx.accountId),
+      // BR-001-22: the recovery e-mail limit: each request held, and whether its send failed.
+      recoveryEmailRequests: recoveryEmails.map(({ at, waitReleased }) => ({
+        at,
+        sendFailed: waitReleased,
+      })),
       // Superseded by the office subscription (SPEC-012 BR-012-14); stored, never written now.
       legacyBilling: {
         role: user.role ?? null,

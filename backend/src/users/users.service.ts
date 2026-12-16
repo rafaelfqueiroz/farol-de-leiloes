@@ -12,7 +12,11 @@ import { escapeRegex } from '../common/mongo/escape-regex.js';
 import { serverOperators } from '../common/mongo/query-safety.js';
 import { skipOf, type PageRequest } from '../common/pagination/paginated.js';
 import { decideGoogleLink } from './domain/google-link.js';
-import { recoveryEmailCutoffs, RECOVERY_EMAILS_PER_WINDOW } from './domain/recovery-email-limit.js';
+import {
+  recoveryEmailCutoffs,
+  type RecoveryEmailEntry,
+  RECOVERY_EMAILS_PER_WINDOW,
+} from './domain/recovery-email-limit.js';
 import {
   CLOSABLE_STATUSES,
   PURGE_CLAIM_FIELDS,
@@ -706,14 +710,14 @@ export class UsersService {
       .exec();
   }
 
-  /** SPEC-010 BR-010-08: when the account's recovery e-mails of the limit were asked for. */
-  async recoveryEmailInstants(userId: string): Promise<Date[]> {
+  /** SPEC-010 BR-010-08: the entries of the account's recovery e-mail limit, as they are held. */
+  async recoveryEmailRequests(userId: string): Promise<RecoveryEmailEntry[]> {
     const row = await this.userRepository
       .findOne({ _id: { $eq: userId } })
       .select('recoveryEmailSentAt')
       .lean()
       .exec();
-    return (row?.recoveryEmailSentAt ?? []).map((entry) => entry.at);
+    return (row?.recoveryEmailSentAt ?? []).map(({ at, waitReleased }) => ({ at, waitReleased }));
   }
 
   /**
