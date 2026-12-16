@@ -307,6 +307,7 @@ describe('the account document', () => {
   it('shows the profile, how it signs in and the legacy billing fields, never the hash', async () => {
     const provider = new UsersPersonalData(new PersonalDataRegistry(), {
       findByIdFull: async () => user({ password: '$2b$10$hash', role: 'free' }),
+      recoveryEmailInstants: async () => [],
     } as never);
 
     const data = await provider.collect(ctx);
@@ -323,9 +324,19 @@ describe('the account document', () => {
     expect(JSON.stringify(data)).not.toContain('$2b$');
   });
 
+  it('BR-010-08: shows when recovery e-mails were last asked for, instants only', async () => {
+    const provider = new UsersPersonalData(new PersonalDataRegistry(), {
+      findByIdFull: async () => user({ role: 'free' }),
+      recoveryEmailInstants: async (id: string) => (id === ID ? [AT] : []),
+    } as never);
+
+    expect(await provider.collect(ctx)).toMatchObject({ recoveryEmailSentAt: [AT] });
+  });
+
   it('SC-26: holds no cpf, date of birth, sex or address any more, so the export carries none', async () => {
     const provider = new UsersPersonalData(new PersonalDataRegistry(), {
       findByIdFull: async () => user({ role: 'free' }),
+      recoveryEmailInstants: async () => [],
     } as never);
 
     const data = await provider.collect(ctx);
@@ -339,6 +350,7 @@ describe('the account document', () => {
   it('a Google-only account lists only Google; an unknown account is USER_NOT_FOUND', async () => {
     const googleOnly = new UsersPersonalData(new PersonalDataRegistry(), {
       findByIdFull: async () => user({ providers: ['google'] }),
+      recoveryEmailInstants: async () => [],
     } as never);
     const missing = new UsersPersonalData(new PersonalDataRegistry(), {
       findByIdFull: async () => null,

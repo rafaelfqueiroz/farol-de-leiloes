@@ -34,8 +34,24 @@ export class FakeAccountTokenRepository implements Port<AccountTokenRepository> 
     this.stored.splice(0, this.stored.length, ...keep);
   }
 
-  async insert(token: Parameters<AccountTokenRepository['insert']>[0]): Promise<void> {
-    this.stored.push({ ...token, seq: this.nextSeq++ });
+  async insert(token: Parameters<AccountTokenRepository['insert']>[0]): Promise<string> {
+    const seq = this.nextSeq++;
+    this.stored.push({ ...token, seq });
+    return String(seq);
+  }
+
+  async deleteUnusedOlderThan(userId: string, purpose: UserTokenPurpose, id: string) {
+    const keep = this.stored.filter(
+      (t) => !(t.userId === userId && t.purpose === purpose && !t.usedAt && t.seq < Number(id)),
+    );
+    this.stored.splice(0, this.stored.length, ...keep);
+  }
+
+  async deleteUnusedById(userId: string, id: string): Promise<void> {
+    const keep = this.stored.filter(
+      (t) => !(t.userId === userId && !t.usedAt && t.seq === Number(id)),
+    );
+    this.stored.splice(0, this.stored.length, ...keep);
   }
 
   async deleteAllButNewestUnused(userId: string, purpose: UserTokenPurpose): Promise<void> {
