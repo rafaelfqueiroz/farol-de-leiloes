@@ -284,12 +284,18 @@ describe('recovery e-mails per account (BR-001-21, BR-001-22)', () => {
       expect(JSON.stringify([login.body, me.body])).not.toContain(FIELD);
     });
 
-    it('the privacy export shows the instants only (BR-010-08)', async () => {
+    it('the privacy export reads every entry as it is held (BR-010-08)', async () => {
       const { id } = await claimed();
+      const now = ctx.clock.now();
+      await users.releaseRecoveryEmailWait(id, now);
+      await users.claimRecoveryEmail(id, now);
 
-      await expect(users.recoveryEmailInstants(id)).resolves.toEqual([ctx.clock.now()]);
-      await expect(users.recoveryEmailInstants((await account()).id)).resolves.toEqual([]);
-      await expect(users.recoveryEmailInstants('64b0000000000000000000ff')).resolves.toEqual([]);
+      await expect(users.recoveryEmailRequests(id)).resolves.toEqual([
+        { at: now, waitReleased: true },
+        { at: now, waitReleased: false },
+      ]);
+      await expect(users.recoveryEmailRequests((await account()).id)).resolves.toEqual([]);
+      await expect(users.recoveryEmailRequests('64b0000000000000000000ff')).resolves.toEqual([]);
     });
 
     it('the purge removes them with the rest (BR-010-15)', async () => {
