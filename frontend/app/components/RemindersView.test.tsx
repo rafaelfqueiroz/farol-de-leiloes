@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Reminder } from '@/app/contexts/RemindersContext';
@@ -14,6 +14,7 @@ const env = vi.hoisted(() => ({
     reminders: [] as unknown[],
     loading: false,
     loadFailed: false,
+    accountKey: 'a' as string | null,
     createReminder: vi.fn(),
     updateReminder: vi.fn(),
     deleteReminder: vi.fn(),
@@ -166,6 +167,7 @@ beforeEach(() => {
     reminders: ALL,
     loading: false,
     loadFailed: false,
+    accountKey: 'a',
     createReminder: vi.fn(),
     // 3 days before 09/12/2026 10:00 in Brasília
     updateReminder: vi.fn(async () => ({
@@ -583,5 +585,102 @@ describe('RemindersView, the states (DS-19, DS-15)', () => {
     await user.click(screen.getByRole('button', { name: 'Tentar novamente' }));
     expect(env.reminders.refreshReminders).toHaveBeenCalled();
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe('RemindersView when another account takes over with the page open (SC-02)', () => {
+  const EDIT = 'Editar antecedência: Casa em Ponta Negra, 1º Leilão, 1 dia';
+  const DELETE = 'Excluir lembrete: Casa em Ponta Negra, 1º Leilão, 1 dia';
+
+  const takeOver = (view: ReturnType<typeof render>) => {
+    env.reminders.accountKey = 'b';
+    env.reminders.reminders = [CANDELARIA];
+    view.rerender(<RemindersView />);
+  };
+
+  const deferred = <T,>() => {
+    let resolve!: (value: T) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<T>((done, fail) => {
+      resolve = done;
+      reject = fail;
+    });
+    return { promise, resolve, reject };
+  };
+
+  const nothingLeft = () => {
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  };
+
+  async function confirmDelete(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: DELETE }));
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Excluir lembrete' }),
+    );
+  }
+
+  it('drops the confirmation of the previous account', async () => {
+    const user = userEvent.setup();
+    const view = render(<RemindersView />);
+    await confirmDelete(user);
+    expect(await screen.findByText('Lembrete excluído.')).toBeVisible();
+
+    takeOver(view);
+
+    expect(screen.queryByText('Lembrete excluído.')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [EDIT, 'dialog'],
+    [DELETE, 'alertdialog'],
+  ])('closes the dialog opened by "%s"', async (button, role) => {
+    const user = userEvent.setup();
+    const view = render(<RemindersView />);
+    await user.click(screen.getByRole('button', { name: button }));
+    expect(screen.getByRole(role)).toBeVisible();
+
+    takeOver(view);
+
+    expect(screen.queryByRole(role)).not.toBeInTheDocument();
+  });
+
+  it.each(['done', 'refused'])(
+    'ignores a removal of the previous account answered (%s) after the change',
+    async (outcome) => {
+      const answer = deferred<boolean>();
+      env.reminders.deleteReminder.mockReturnValue(answer.promise);
+      const user = userEvent.setup();
+      const view = render(<RemindersView />);
+      await confirmDelete(user);
+      takeOver(view);
+
+      await act(async () => {
+        if (outcome === 'done') answer.resolve(true);
+        else answer.reject(new ApiError('REMINDER_ALREADY_SENT', {}, 409));
+      });
+
+      nothingLeft();
+    },
+  );
+
+  it('ignores a new lead time of the previous account saved after the change', async () => {
+    const answer = deferred<Reminder>();
+    env.reminders.updateReminder.mockReturnValue(answer.promise);
+    const user = userEvent.setup();
+    const view = render(<RemindersView />);
+    await user.click(screen.getByRole('button', { name: EDIT }));
+    const dialog = screen.getByRole('dialog', { name: 'Alterar antecedência' });
+    await user.click(within(dialog).getByRole('button', { name: '3 dias' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+    takeOver(view);
+
+    await act(async () => {
+      answer.resolve({ ...PONTA, leadMinutes: 4320, sendAt: '2026-12-06T13:00:00.000Z' });
+    });
+
+    nothingLeft();
   });
 });

@@ -14,6 +14,7 @@ const env = vi.hoisted(() => ({
   favorites: {
     favoriteCodes: [] as string[],
     loading: false,
+    accountKey: 'a' as string | null,
     toggleFavorite: vi.fn(),
     removeFavorite: vi.fn<(code: string) => Promise<boolean>>(async () => true),
     addFavorite: vi.fn<(code: string) => Promise<boolean>>(async () => true),
@@ -69,6 +70,7 @@ beforeEach(() => {
   env.favorites = {
     favoriteCodes: ['A0'],
     loading: false,
+    accountKey: 'a',
     toggleFavorite: vi.fn(),
     removeFavorite: vi.fn(async () => true),
     addFavorite: vi.fn(async () => true),
@@ -685,4 +687,113 @@ describe('FavoritesView removing and undoing', () => {
     expect(urls).toHaveLength(1);
     expect(screen.getByRole('navigation')).toBeInTheDocument();
   });
+});
+
+describe('FavoritesView when another account takes over with the page open (SC-02)', () => {
+  const REMOVE_A2 = 'Remover dos favoritos: Casa em Bairro A2';
+  const titles = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+  // the next account's own list holds neither of the previous one's cards
+  const nextList = () => page([item('B1'), item('B2')]);
+  const toastIsGone = () => {
+    expect(screen.queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Imóvel removido dos favoritos.')).not.toBeInTheDocument();
+  };
+
+  // what the providers do: the account key and the codes change together
+  async function signInAs(rerender: (ui: React.ReactElement) => void, accountKey: string | null) {
+    env.auth = { isAuthenticated: accountKey !== null, loading: false };
+    env.favorites = {
+      ...env.favorites,
+      accountKey,
+      favoriteCodes: accountKey === null ? [] : ['B1', 'B2'],
+    };
+    await act(async () => {
+      rerender(<FavoritesView />);
+    });
+  }
+
+  async function openAndRemoveA2() {
+    const user = userEvent.setup();
+    env.favorites.favoriteCodes = ['A1', 'A2'];
+    answers = [page([item('A1'), item('A2')])];
+    const view = render(<FavoritesView />);
+    await screen.findByRole('heading', { level: 3, name: 'Casa em Bairro A2' });
+    await user.click(screen.getByRole('button', { name: REMOVE_A2 }));
+    return { user, ...view };
+  }
+
+  const deferred = () => {
+    let resolve!: (done: boolean) => void;
+    const promise = new Promise<boolean>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  };
+
+  it.each<[string, (string | null)[]]>([
+    ['another account takes over', ['b']],
+    ['a sign-out and another sign-in', [null, 'b']],
+  ])('drops the pending "Desfazer" when %s', async (_name, next) => {
+    const { rerender } = await openAndRemoveA2();
+    expect(await screen.findByRole('button', { name: 'Desfazer' })).toBeVisible();
+    answers = [nextList()];
+
+    for (const accountKey of next) {
+      await signInAs(rerender, accountKey);
+      toastIsGone();
+    }
+
+    await screen.findByRole('heading', { level: 3, name: 'Casa em Bairro B1' });
+    expect(titles()).toEqual(['Casa em Bairro B1', 'Casa em Bairro B2']);
+    expect(env.favorites.addFavorite).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['done', true],
+    ['refused', false],
+  ])(
+    'ignores a removal of the previous account answered (%s) after the change',
+    async (_name, done) => {
+      const answer = deferred();
+      env.favorites.removeFavorite = vi.fn(() => answer.promise);
+      const { rerender } = await openAndRemoveA2();
+      answers = [nextList()];
+      await signInAs(rerender, 'b');
+      await screen.findByRole('heading', { level: 3, name: 'Casa em Bairro B1' });
+
+      await act(async () => {
+        answer.resolve(done);
+      });
+
+      toastIsGone();
+      expect(titles()).toEqual(['Casa em Bairro B1', 'Casa em Bairro B2']);
+      expect(screen.getByText(/2 leilões marcados como favoritos/)).toBeVisible();
+    },
+  );
+
+  it.each([
+    ['done', true],
+    ['refused', false],
+  ])(
+    'ignores a "Desfazer" of the previous account answered (%s) after the change',
+    async (_name, done) => {
+      const answer = deferred();
+      env.favorites.addFavorite = vi.fn(() => answer.promise);
+      const { user, rerender } = await openAndRemoveA2();
+      await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
+      answers = [nextList()];
+      await signInAs(rerender, 'b');
+      await screen.findByRole('heading', { level: 3, name: 'Casa em Bairro B1' });
+      const reads = urls.length;
+
+      await act(async () => {
+        answer.resolve(done);
+      });
+
+      toastIsGone();
+      expect(titles()).toEqual(['Casa em Bairro B1', 'Casa em Bairro B2']);
+      expect(urls).toHaveLength(reads);
+      expect(env.favorites.addFavorite).toHaveBeenCalledTimes(1);
+    },
+  );
 });
