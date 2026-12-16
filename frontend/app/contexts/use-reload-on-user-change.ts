@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { useAuth } from './AuthContext';
 
 /**
@@ -15,6 +15,8 @@ import { useAuth } from './AuthContext';
  *
  * `clear` marks an account change: the caller bumps its account generation there and drops any
  * load or mutation response started under an older generation. `load` and `clear` must be stable.
+ * Both run inside the commit that shows the new account (a layout effect), so no response can be
+ * handled between that commit and the bump.
  */
 export function useReloadOnUserChange(load: () => void, clear: () => void) {
   const { user, loading } = useAuth();
@@ -22,7 +24,7 @@ export function useReloadOnUserChange(load: () => void, clear: () => void) {
   const userId = loading ? undefined : (user?._id ?? null);
   const lastUserId = useRef<string | null | undefined>(undefined);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (userId === undefined) return;
     const previous = lastUserId.current;
     lastUserId.current = userId;
