@@ -1,13 +1,13 @@
-// SPEC-008 BR-008-15..19, BR-008-24, BR-008-26, BR-008-27 (#8, with the owner decisions of
-// 2026-12-16): what ONE account's daily digest holds. Pure (AR-05): the account's follows, the change
+// SPEC-008 BR-008-15..19, BR-008-24, BR-008-26, BR-008-27, DL-008-17..20 (#8): what ONE account's
+// daily digest holds. Pure (AR-05): the account's follows, the change
 // entries and the instants go in; sections and the state to keep for next time come out. It knows
 // nothing of e-mail: no text, no template, no provider, no filter name.
 //
 // Every follow (a favorite, a filter with alerts on) has its own window, (since, upTo], where `since`
 // is the latest of: the previous digest, the moment the follow began, and `notBefore`. The result
 // holds the next state whether or not anything is sent, so an account that may not be written to
-// (owner decision 1: paused, or an event type turned off) still moves on and gets only what happens
-// from then on.
+// (DL-008-17, BR-008-24: paused, or an event type turned off) still moves on and gets only what
+// happens from then on.
 import { isActive } from '../../auctions/domain/active.js';
 import type { Round } from '../../auctions/domain/rounds.js';
 import {
@@ -28,7 +28,10 @@ export interface DigestAlertFilter {
   filterId: string;
   /** BR-008-15, BR-008-16: already reported or baselined; never new again for this filter. */
   known: readonly string[];
-  /** BR-008-17: matching as of the previous digest, so followed now. */
+  /**
+   * BR-008-17: matching as of the previous digest, so followed now. Before a filter's first digest
+   * it must be its baseline: the `knownCodes` recorded when the alerts were turned on (BR-008-15).
+   */
   following: readonly string[];
   /** Active and matching now. */
   matching: readonly string[];
@@ -59,7 +62,10 @@ export interface DigestInput {
   changes: readonly DigestChangeEntry[];
   /** By property code. */
   properties: ReadonlyMap<string, DigestPropertyFacts>;
-  /** BR-008-24: the `upTo` of the account's previous digest; null: there was none. */
+  /**
+   * BR-008-24: the cut-off (`upTo`) of the account's last composition, whether or not anything was
+   * sent; null: there was none.
+   */
   previousDigestAt: Date | null;
   /**
    * DL-008-17, BR-008-24: a resumed account is told nothing from at or before this instant. It
@@ -121,15 +127,12 @@ interface Follow {
   firstMatch: string | null;
 }
 
-/** Availability news: not told by a filter's first match (BR-008-16: a returned property is new). */
-const AVAILABILITY = new Set<DigestChange['type']>(['BECAME_UNAVAILABLE', 'RETURNED']);
-
 function latest(first: Date, ...others: (Date | null | undefined)[]): Date {
   return others.reduce<Date>((found, other) => (other && other > found ? other : found), first);
 }
 
 /**
- * Owner decision 2: the property had no future or undated round left when Caixa removed it. A
+ * BR-008-17, DL-008-18: the property had no future or undated round left when Caixa removed it. A
  * property with no facts, or no round collected, was not over (BR-004-16).
  */
 function overWhenRemoved(facts: DigestPropertyFacts | undefined, removedAt: Date): boolean {
@@ -200,16 +203,17 @@ export function composeDigest(input: DigestInput): Digest {
     newByFilter.push({ filterId, news });
 
     // BR-008-16: the first match, once. CHANGED when a change of the window explains it; NEW when
-    // Caixa (re)listed it, and for any other reason (newly collected data, a price rise into range).
+    // Caixa (re)listed it, and for any other reason (newly collected data; DL-008-19: a price rise
+    // into the range).
     const firstMatches = new Set([...matching].filter((code) => !known.has(code)));
     for (const code of firstMatches) {
       const net = netOf(code, since);
       // DL-008-17: something dated at or before `notBefore` brought it in: recorded, never told.
       const unpausedSince = latest(filter.enabledAt, input.previousDigestAt);
       if (!isDated(net) && isDated(netOf(code, unpausedSince))) continue;
-      const changes = net.changes.filter((found) => !AVAILABILITY.has(found.type));
-      if (net.appearedAt === null && changes.length > 0) {
-        append(follows, code, { reason, since, changes, firstMatch: filterId });
+      // A matching property is listed, so a RETURNED one has `appearedAt`: NEW (BR-008-16).
+      if (net.appearedAt === null && net.changes.length > 0) {
+        append(follows, code, { reason, since, changes: net.changes, firstMatch: filterId });
       } else if (followedPropertyChanges && returnedFavorites.has(code)) {
         // BR-008-19: the favorite's "returned" item names this filter too, once.
         append(follows, code, { reason, since, changes: [], firstMatch: filterId });
@@ -229,7 +233,7 @@ export function composeDigest(input: DigestInput): Digest {
       if (firstMatches.has(code)) continue;
       const net = netOf(code, since);
       if (net.removedAt && overWhenRemoved(input.properties.get(code), net.removedAt)) continue;
-      // Owner decision 4: "returned" is for favorites only.
+      // BR-008-18, DL-008-20: "returned" is for favorites only.
       const changes = net.changes.filter((found) => found.type !== 'RETURNED');
       append(follows, code, { reason, since, changes, firstMatch: null });
     }

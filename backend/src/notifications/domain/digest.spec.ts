@@ -1,5 +1,4 @@
-// SPEC-008 BR-008-15..19, BR-008-24, BR-008-26, BR-008-27 and the owner decisions of 2026-12-16
-// (#8): what one account's daily digest holds. Every expected value is written by hand from the
+// SPEC-008 BR-008-15..19, BR-008-24, BR-008-26, BR-008-27, DL-008-17..20 (#8): what one account's daily digest holds. Every expected value is written by hand from the
 // entries of its case (TS-04).
 import { describe, expect, it } from 'vitest';
 import type { ChangeType, ChangeValue } from '../../auctions/domain/change-types.js';
@@ -172,7 +171,7 @@ describe('composeDigest: followed properties', () => {
     expect(result.sections).toEqual([followed(changed('A', [FAVORITE], old))]);
   });
 
-  it('owner decision 1: a resumed account gets only what happened after it resumed', () => {
+  it('DL-008-17: a resumed account gets only what happened after it resumed', () => {
     const changes = [drop('A', at(10, 13)), drop('B', at(10, 15))];
     const favorites = [favorite('A'), favorite('B')];
     const result = compose({ favorites, changes, notBefore: at(10, 14) });
@@ -186,7 +185,7 @@ describe('composeDigest: followed properties', () => {
     expect(result.sections).toEqual([followed(changed('B', [FAVORITE], after))]);
   });
 
-  it('owner decision 1: a resume instant older than the previous digest changes nothing', () => {
+  it('DL-008-17: a resume instant older than the previous digest changes nothing', () => {
     const result = compose({
       favorites: [favorite('A')],
       changes: [drop('A', at(9))],
@@ -195,12 +194,12 @@ describe('composeDigest: followed properties', () => {
     expect(result.sections).toEqual([]);
   });
 
-  it('owner decision 4: a favorite that left and is back is reported as returned', () => {
+  it('BR-008-18, DL-008-20: a favorite that left and is back is reported as returned', () => {
     const result = compose({ favorites: [favorite('A')], changes: [returned('A')] });
     expect(result.sections).toEqual([followed(changed('A', [FAVORITE], BACK))]);
   });
 
-  it('owner decision 4: a filter is never told a property returned', () => {
+  it('BR-008-18, DL-008-20: a filter is never told a property returned', () => {
     const result = compose({ filters: [following('F1', 'A')], changes: [returned('A')] });
     expect(result.sections).toEqual([]);
   });
@@ -220,7 +219,7 @@ describe('composeDigest: followed properties', () => {
   });
 });
 
-describe('composeDigest: a property already over when Caixa removed it (owner decision 2)', () => {
+describe('composeDigest: a property already over when Caixa removed it (BR-008-17, DL-008-18)', () => {
   const rounds = (...dates: (Date | null)[]) => ({ rounds: dates.map((date) => ({ date })) });
   const run = (facts: { rounds: { date: Date | null }[] } | undefined) =>
     compose({
@@ -296,7 +295,7 @@ describe('composeDigest: first match of a filter', () => {
     expect(result.sections).toEqual([filterSection('F1', fresh('A', 'F1', at(10, 13)))]);
   });
 
-  it('owner decision 3: a price rise into the range is new', () => {
+  it('BR-008-16, DL-008-19: a price rise into the range is new', () => {
     const rise = entry('A', 'PRICE_RAISED', at(10, 13), '90.00', '100.00', 'currentMinimumPrice');
     const result = compose({ filters: [matched('A')], changes: [rise] });
     expect(result.sections).toEqual([filterSection('F1', fresh('A', 'F1'))]);
@@ -551,7 +550,7 @@ describe('composeDigest: sections (BR-008-27)', () => {
   });
 });
 
-// BR-008-02, BR-008-06, BR-008-13 and owner decision 1: each event type is turned off on its own.
+// BR-008-02, BR-008-06, BR-008-13, BR-008-24 and DL-008-17: each event type is turned off on its own.
 // A filter's first match (new or changed) is "new properties in saved filters"; a change of a
 // followed property is "changes in followed properties".
 describe('composeDigest: what the person turned off', () => {
@@ -649,7 +648,7 @@ describe('composeDigest: what the person turned off', () => {
     at: at(11, 13),
   };
 
-  it('owner decision 1: new properties turned on again tells only what matched since', () => {
+  it('DL-008-17: new properties turned on again tells only what matched since', () => {
     const changes = [drop('B', at(10, 13))];
     const first = compose({
       enabled: NEW_OFF,
@@ -665,7 +664,7 @@ describe('composeDigest: what the person turned off', () => {
     expect(second.sections).toEqual([filterSection('F1', fresh('C', 'F1', at(11, 13)))]);
   });
 
-  it('owner decision 1: changes turned on again tells only the changes since', () => {
+  it('DL-008-17: changes turned on again tells only the changes since', () => {
     const favorites = [favorite('A'), favorite('B')];
     const changes = [drop('A', at(10, 13)), drop('B', at(10, 13))];
     const first = compose({ enabled: CHANGES_OFF, favorites, changes });
