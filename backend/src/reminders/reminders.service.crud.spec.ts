@@ -300,7 +300,7 @@ describe('RemindersService.delete', () => {
 
 describe('RemindersService delivery bookkeeping', () => {
   it('logs a notification for the reminder’s own account (BR-002-29), as a property date reminder (BR-008-33)', async () => {
-    const logs = { recordDeliveryByJob: vi.fn().mockResolvedValue(undefined) };
+    const logs = { recordReminderDeliveryByJob: vi.fn().mockResolvedValue(undefined) };
 
     await aService(aRepository(), { logs }).logNotification(
       REMINDER_ID.toHexString(),
@@ -311,7 +311,7 @@ describe('RemindersService delivery bookkeeping', () => {
       '21211',
     );
 
-    expect(logs.recordDeliveryByJob).toHaveBeenCalledWith(USER_ID, {
+    expect(logs.recordReminderDeliveryByJob).toHaveBeenCalledWith(USER_ID, {
       reminderId: REMINDER_ID.toHexString(),
       eventType: 'PROPERTY_DATE_REMINDER',
       channel: NotificationChannel.SMS,

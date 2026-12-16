@@ -49,6 +49,7 @@ import {
   SavedFilterAlertSchema,
 } from '../../src/saved-filters/schemas/saved-filter-alert.schema.js';
 import { RemindersRepository } from '../../src/reminders/reminders.repository.js';
+import { NotificationLogService } from '../../src/reminders/notification-log.service.js';
 import { NotificationLogsRepository } from '../../src/reminders/notification-logs.repository.js';
 import { testBusinessConfig, testConfigService } from '../support/test-env.js';
 import businessConfig from '../../src/config/business.config.js';
@@ -119,6 +120,7 @@ describe('SC-10: Mongo operator injection (integration)', () => {
         RemindersService,
         RemindersRepository,
         NotificationLogsRepository,
+        NotificationLogService,
         { provide: Clock, useValue: new FakeClock() },
         { provide: CACHE_MANAGER, useValue: {} },
         { provide: ConfigService, useValue: testConfigService() },
