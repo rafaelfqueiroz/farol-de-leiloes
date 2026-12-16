@@ -61,7 +61,13 @@ export interface DigestInput {
   properties: ReadonlyMap<string, DigestPropertyFacts>;
   /** BR-008-24: the `upTo` of the account's previous digest; null: there was none. */
   previousDigestAt: Date | null;
-  /** Owner decision 1: nothing at or before this instant is told (a resumed account). */
+  /**
+   * DL-008-17, BR-008-24: a resumed account is told nothing from at or before this instant. It
+   * covers only what has a date: a change entry, and a filter's first match explained by a
+   * (re)listing or a reported change. Newly collected data has no date (nor does the digest date a
+   * price rise into a filter's range), so this alone does not hold it back: the job MUST compose
+   * and persist the state for a paused account on every run (see `Digest.nextFilterStates`).
+   */
   notBefore?: Date | null;
   upTo: Date;
   /** BR-008-27: the most items a section shows. */
@@ -98,6 +104,11 @@ export interface DigestFilterState {
 export interface Digest {
   /** Filter sections in the filters' order, then the followed changes; empty ones are left out. */
   sections: DigestSection[];
+  /**
+   * The job MUST persist this, with `upTo`, after every composition, also when nothing is sent, and
+   * MUST compose for a paused account on every run: that is how what starts matching during the
+   * pause is recorded as known without being told (DL-008-17).
+   */
   nextFilterStates: DigestFilterState[];
 }
 
@@ -123,6 +134,11 @@ function latest(first: Date, ...others: (Date | null | undefined)[]): Date {
  */
 function overWhenRemoved(facts: DigestPropertyFacts | undefined, removedAt: Date): boolean {
   return facts !== undefined && !isActive({ available: true, rounds: facts.rounds }, removedAt);
+}
+
+/** Something the digest can date happened in the window: a (re)listing or a reported change. */
+function isDated({ appearedAt, changes }: NetChanges): boolean {
+  return appearedAt !== null || changes.length > 0;
 }
 
 /** Adds `value` to the list kept under `key`. */
@@ -162,10 +178,13 @@ export function composeDigest(input: DigestInput): Digest {
   const netOf = (code: string, since: Date): NetChanges =>
     netChanges(entries.get(code) ?? [], { since, upTo: input.upTo });
 
+  const { savedFilterNewProperties, followedPropertyChanges } = input.enabled;
   const follows = new Map<string, Follow[]>();
+  const returnedFavorites = new Set<string>();
   for (const { code, addedAt } of input.favorites) {
     const since = sinceOf(addedAt);
     const { changes } = netOf(code, since);
+    if (changes.some((found) => found.type === 'RETURNED')) returnedFavorites.add(code);
     append(follows, code, { reason: { kind: 'FAVORITE' }, since, changes, firstMatch: null });
   }
 
@@ -185,9 +204,15 @@ export function composeDigest(input: DigestInput): Digest {
     const firstMatches = new Set([...matching].filter((code) => !known.has(code)));
     for (const code of firstMatches) {
       const net = netOf(code, since);
+      // DL-008-17: something dated at or before `notBefore` brought it in: recorded, never told.
+      const unpausedSince = latest(filter.enabledAt, input.previousDigestAt);
+      if (!isDated(net) && isDated(netOf(code, unpausedSince))) continue;
       const changes = net.changes.filter((found) => !AVAILABILITY.has(found.type));
       if (net.appearedAt === null && changes.length > 0) {
         append(follows, code, { reason, since, changes, firstMatch: filterId });
+      } else if (followedPropertyChanges && returnedFavorites.has(code)) {
+        // BR-008-19: the favorite's "returned" item names this filter too, once.
+        append(follows, code, { reason, since, changes: [], firstMatch: filterId });
       } else {
         news.push({
           code,
@@ -222,7 +247,6 @@ export function composeDigest(input: DigestInput): Digest {
   // section to merge into, so the item goes once to the first filter that first matches it.
   const firstMatched = new Map<string, DigestItem[]>();
   const followedItems: DigestItem[] = [];
-  const { savedFilterNewProperties, followedPropertyChanges } = input.enabled;
   for (const [code, all] of follows) {
     const ways = all.filter((way) =>
       way.firstMatch === null ? followedPropertyChanges : savedFilterNewProperties,

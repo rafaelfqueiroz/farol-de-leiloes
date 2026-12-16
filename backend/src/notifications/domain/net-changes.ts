@@ -34,6 +34,8 @@ export type ReportedChangeType = (typeof REPORTED_CHANGE_TYPES)[number];
 /** One change as the digest tells it. */
 export interface DigestChange {
   type: ReportedChangeType;
+  /** The tracked field of the newest netted entry: what `oldValue` and `newValue` are values of. */
+  field: string;
   oldValue: ChangeValue;
   newValue: ChangeValue;
   /** When the newest entry behind it was recorded. */
@@ -61,7 +63,8 @@ function change(
   first: DigestChangeEntry,
   last: DigestChangeEntry,
 ): DigestChange {
-  return { type, oldValue: first.oldValue, newValue: last.newValue, at: last.createdAt };
+  const { field, createdAt } = last;
+  return { type, field, oldValue: first.oldValue, newValue: last.newValue, at: createdAt };
 }
 
 /** The oldest and newest of the entries of these types, or null when there is none. */
