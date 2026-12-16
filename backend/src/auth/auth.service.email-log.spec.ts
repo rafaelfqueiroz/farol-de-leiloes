@@ -266,6 +266,37 @@ describe('account e-mails are recorded in the notification log (BR-008-33)', () 
     expect(email.passwordResetEmails).toHaveLength(1);
   });
 
+  it('flushDeliveries also waits for a log write that starts while it is draining', async () => {
+    const { service, users, email, logs } = build();
+    users.seed(localAccount());
+    // Both the send and the write are held, so the drain certainly begins before the write does.
+    let releaseSend!: () => void;
+    const sending = new Promise<void>((resolve) => (releaseSend = resolve));
+    email.sendPasswordResetEmail = () => sending;
+    let releaseWrite!: () => void;
+    const writing = new Promise<void>((resolve) => (releaseWrite = resolve));
+    let writeStarted!: () => void;
+    const started = new Promise<void>((resolve) => (writeStarted = resolve));
+    vi.spyOn(logs, 'recordAccountEmailByJob').mockImplementation(() => {
+      writeStarted();
+      return writing;
+    });
+
+    await service.requestPasswordReset(ADDRESS);
+    let settled = false;
+    const drained = service.flushDeliveries().then(() => {
+      settled = true;
+    });
+    releaseSend();
+    await started;
+    await new Promise((resolve) => setImmediate(resolve)); // every queued microtask has now run
+
+    expect(settled).toBe(false);
+    releaseWrite();
+    await drained;
+    expect(settled).toBe(true);
+  });
+
   it.each([
     ['no account', undefined],
     ['a deactivated account', localAccount({ status: 'deactivated' })],
