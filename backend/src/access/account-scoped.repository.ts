@@ -21,6 +21,7 @@
 import { type ClientSession, type Model, Types } from 'mongoose';
 import type { ErrorCode } from '../common/errors/codes.js';
 import { DomainError } from '../common/errors/domain-error.js';
+import { serverOperators } from '../common/mongo/query-safety.js';
 import type { AccessContext } from './access-context.js';
 import { isObjectIdString } from './owner-filter.js';
 
@@ -243,24 +244,31 @@ export abstract class AccountScopedRepository<TRecord extends AccountRecord> {
 
   /**
    * AR-12 / AR-35: UNSCOPED, for a job: the ids of the accounts that have records, each once, by id
-   * after `after` (keyset, on the `userId` index), at most `limit` (a positive integer).
+   * after `after` (an id a previous page answered), at most `limit` (a positive integer).
+   *
+   * One index seek per account answered, on an index that starts with `userId` (covered, no record
+   * loaded): a page costs about its size. A `$group` would read every account left after `after`
+   * before `$limit` applies.
    */
   protected async pageAccountIdsAcrossAccountsForJob(
     after: string | null,
     limit: number,
   ): Promise<AccountIdPage> {
-    // Aggregation stages are not sanitized (SC-10): `after` is an id a previous page answered.
-    const rows = await this.records
-      .aggregate<{ _id: Types.ObjectId }>([
-        { $match: after === null ? {} : { userId: { $gt: new Types.ObjectId(after) } } },
-        { $group: { _id: '$userId' } },
-        { $sort: { _id: 1 } },
-        { $limit: limit },
-      ])
-      .exec();
-    const accountIds = rows.map((row) => row._id.toString());
-    const last = accountIds[accountIds.length - 1];
-    return { accountIds, next: last !== undefined && accountIds.length === limit ? last : null };
+    const accountIds: string[] = [];
+    // The lowest ObjectId: nothing sorts before it, so the first page is read like any other.
+    let last = new Types.ObjectId(after ?? '0'.repeat(24));
+    while (accountIds.length < limit) {
+      const found = await this.records
+        .findOne({ userId: serverOperators({ $gt: last }) })
+        .sort({ userId: 1 })
+        .select({ userId: 1, _id: 0 })
+        .lean()
+        .exec();
+      if (!found) break;
+      last = found['userId'] as Types.ObjectId;
+      accountIds.push(last.toString());
+    }
+    return { accountIds, next: accountIds.length === limit ? last.toString() : null };
   }
 
   /** AR-12: UNSCOPED update of the records `filter` matches, for a job; answers how many. */
