@@ -3,6 +3,7 @@
 // a failed load, never a half-drawn page. SC-15: what is read here is the account's own choices;
 // none of it is logged, reported or put in a URL.
 import { z } from 'zod';
+import { apiJson } from '@/lib/api-client';
 
 export const NOTIFICATIONS_API = {
   preferences: '/api/notifications/preferences',
@@ -17,6 +18,13 @@ const preferenceSchema = z.object({
 export type Preference = z.infer<typeof preferenceSchema>;
 
 export const preferencesSchema = z.object({ preferences: z.array(preferenceSchema) });
+
+/** Reads the account's preferences; an answer that does not have the shape is an error. */
+export async function readPreferences(): Promise<Preference[]> {
+  const parsed = preferencesSchema.safeParse(await apiJson<unknown>(NOTIFICATIONS_API.preferences));
+  if (!parsed.success) throw new Error('the preferences answer has an unexpected shape');
+  return parsed.data.preferences;
+}
 
 /** BR-008-01, BR-008-03: e-mail is the one channel until SPEC-025 ships WhatsApp. */
 export const CHANNEL = 'EMAIL';

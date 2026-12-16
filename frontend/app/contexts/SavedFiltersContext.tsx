@@ -34,6 +34,13 @@ export interface SavedFilter {
   filters: FilterData;
   createdAt: string;
   updatedAt: string;
+  /**
+   * SPEC-008 BR-008-14: whether the account is told about new properties in this filter. Off when
+   * the filter is saved; an answer without the field (a filter saved before SPEC-008) reads as off.
+   */
+  alertsEnabled?: boolean;
+  /** When the alerts were last turned on, an ISO instant; null (or missing) while they are off. */
+  alertsEnabledAt?: string | null;
 }
 
 interface SavedFiltersContextType {
@@ -42,6 +49,12 @@ interface SavedFiltersContextType {
   /** The last load failed: `savedFilters` may be missing items (or stale), never a complete list. */
   loadFailed: boolean;
   isAuthenticated: boolean;
+  /**
+   * Which account the list belongs to (its id), null while nobody is signed in. A screen that
+   * keeps state of its own (a dialog with a filter saved a moment ago) compares it to notice that
+   * another account took over, with or without a sign-out in between. Never shown, sent or logged.
+   */
+  accountKey: string | null;
   /**
    * The most filters one account may keep, as the API last said it (the list's `limit`, or
    * SAVED_FILTER_LIMIT_REACHED's, a setting of the server, AR-43), or null while it has not said:
@@ -54,6 +67,12 @@ interface SavedFiltersContextType {
    * (SAVED_FILTER_NAME_TAKEN, SAVED_FILTER_NOT_FOUND, AR-39), null when nobody is signed in.
    */
   renameFilter: (id: string, name: string) => Promise<SavedFilter | null>;
+  /**
+   * SPEC-008 BR-008-14: turns the alerts of a filter on or off (idempotent). Rejects with the API's
+   * `ApiError` (VALIDATION_FAILED when the stored criteria are refused today, TOO_MANY_REQUESTS,
+   * SAVED_FILTER_NOT_FOUND, AR-39), null when nobody is signed in.
+   */
+  setFilterAlerts: (id: string, enabled: boolean) => Promise<SavedFilter | null>;
   deleteFilter: (id: string) => Promise<boolean>;
   refreshFilters: () => Promise<void>;
 }
@@ -181,6 +200,47 @@ export function SavedFiltersProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const setFilterAlerts = async (id: string, enabled: boolean): Promise<SavedFilter | null> => {
+    if (!user) {
+      return null;
+    }
+
+    const generation = accountGeneration.current;
+    try {
+      const response = await apiFetch(`/api/saved-filters/${encodeURIComponent(id)}/alerts`, {
+        method: 'PATCH',
+        json: { enabled },
+      });
+      if (!response.ok) throw await readApiError(response);
+      const changed: SavedFilter = await response.json();
+      // #42: started by an account that has since signed out: nothing of it reaches the next
+      if (generation !== accountGeneration.current) return null;
+      // only what this request changes: an answer that arrives late must not put back a name
+      // (or anything else) that changed meanwhile
+      const { alertsEnabled, alertsEnabledAt, updatedAt } = changed;
+      setSavedFilters((prev) =>
+        prev.map((f) =>
+          f._id === id
+            ? {
+                ...f,
+                ...(alertsEnabled === undefined ? {} : { alertsEnabled }),
+                ...(alertsEnabledAt === undefined ? {} : { alertsEnabledAt }),
+                ...(updatedAt === undefined ? {} : { updatedAt }),
+              }
+            : f,
+        ),
+      );
+      return changed;
+    } catch (error) {
+      // a refusal the person is told about (the criteria the search no longer takes, too many
+      // switches, a filter that is gone) is not a fault of ours (SC-15)
+      if (!(error instanceof ApiError && [400, 404, 429].includes(error.status))) {
+        reportClientError(error, { where: 'SavedFiltersContext.setFilterAlerts' });
+      }
+      throw error;
+    }
+  };
+
   const deleteFilter = async (id: string): Promise<boolean> => {
     if (!user) {
       return false;
@@ -227,9 +287,11 @@ export function SavedFiltersProvider({ children }: { children: ReactNode }) {
         loading,
         loadFailed,
         isAuthenticated,
+        accountKey: user?._id ?? null,
         limit,
         saveFilter,
         renameFilter,
+        setFilterAlerts,
         deleteFilter,
         refreshFilters,
       }}

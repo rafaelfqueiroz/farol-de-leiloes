@@ -1,8 +1,14 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SavedFilter } from '@/app/contexts/SavedFiltersContext';
 import { axe, renderWithProviders as render } from '@/test/render';
+import {
+  PREFERENCES,
+  answer as preferencesAnswer,
+  json,
+  withEvent,
+} from './notifications/notifications-test-support';
 import SavedFiltersView from './SavedFiltersView';
 
 // SPEC-007 BR-007-11 (frames s9 to s16): the page that lists, renames and deletes saved filters.
@@ -15,6 +21,7 @@ const env = vi.hoisted(() => ({
     limit: null as number | null,
     renameFilter: vi.fn(),
     deleteFilter: vi.fn<(id: string) => Promise<boolean>>(),
+    setFilterAlerts: vi.fn(),
     refreshFilters: vi.fn(async () => {}),
   },
 }));
@@ -45,6 +52,11 @@ const FOUR = [
   filter('f4', 'Apartamentos FGTS', { paymentMethods: ['FGTS'], sort: 'discount_desc' }),
 ];
 
+const fetchMock = vi.fn();
+const PREFERENCES_PATH = '/api/notifications/preferences';
+const preferenceReads = () =>
+  fetchMock.mock.calls.filter(([url]) => String(url).startsWith(PREFERENCES_PATH)).length;
+
 beforeEach(() => {
   env.saved = {
     savedFilters: FOUR,
@@ -54,8 +66,14 @@ beforeEach(() => {
     limit: null,
     renameFilter: vi.fn(),
     deleteFilter: vi.fn(async () => true),
+    setFilterAlerts: vi.fn(),
     refreshFilters: vi.fn(async () => {}),
   };
+  vi.stubGlobal('fetch', fetchMock);
+});
+afterEach(() => {
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
 });
 
 describe('SavedFiltersView', () => {
@@ -283,5 +301,141 @@ describe('SavedFiltersView', () => {
     const { container } = render(<SavedFiltersView />);
 
     expect(container).toBeEmptyDOMElement();
+  });
+
+  // SPEC-008 BR-008-14 (frame "Filtros salvos"): the alert switch of each row
+  describe('alerts', () => {
+    const withAlerts = (filters: SavedFilter[], ...ids: string[]) =>
+      filters.map((f) =>
+        ids.includes(f._id)
+          ? { ...f, alertsEnabled: true, alertsEnabledAt: '2026-12-11T01:30:00.000Z' }
+          : f,
+      );
+    const WARNING = 'Você desligou este aviso nas preferências, então nenhum e-mail é enviado.';
+
+    it('says "Alertas ligados em ..." once a row is turned on', async () => {
+      const user = userEvent.setup();
+      env.saved.setFilterAlerts.mockResolvedValueOnce({ ...FOUR[0], alertsEnabled: true });
+      render(<SavedFiltersView />);
+
+      await user.click(screen.getByRole('switch', { name: 'Avisar sobre novidades: natal casas' }));
+      expect(await screen.findByText('Alertas ligados em “natal casas”')).toBeVisible();
+      expect(env.saved.setFilterAlerts).toHaveBeenCalledWith('f1', true);
+    });
+
+    it('announces turning them off in the same polite status region', async () => {
+      const user = userEvent.setup();
+      env.saved.savedFilters = withAlerts(FOUR, 'f2');
+      env.saved.setFilterAlerts.mockResolvedValueOnce({ ...FOUR[1], alertsEnabled: false });
+      fetchMock.mockResolvedValue(preferencesAnswer(PREFERENCES));
+      render(<SavedFiltersView />);
+
+      await user.click(
+        screen.getByRole('switch', { name: 'Avisar sobre novidades: Ponta Negra casas' }),
+      );
+
+      const toast = await screen.findByText('Alertas desligados em “Ponta Negra casas”');
+      expect(toast.closest('[role="status"]')).not.toBeNull();
+    });
+
+    it('does not read the preferences while no filter has alerts on', () => {
+      render(<SavedFiltersView />);
+
+      expect(preferenceReads()).toBe(0);
+      expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+    });
+
+    it('reads the preferences once for the whole list, and warns in every row with alerts on when the e-mail notice is off (6A)', async () => {
+      env.saved.savedFilters = withAlerts(FOUR, 'f1', 'f2', 'f4');
+      fetchMock.mockResolvedValue(
+        preferencesAnswer(withEvent(PREFERENCES, 'SAVED_FILTER_NEW_PROPERTIES', false)),
+      );
+      render(<SavedFiltersView />);
+
+      expect(await screen.findAllByText(WARNING)).toHaveLength(3);
+      expect(screen.getAllByRole('link', { name: 'Abrir notificações' })).toHaveLength(3);
+      // the row with alerts off has no warning
+      const off = screen.getByRole('article', { name: 'Parnamirim até R$ 150 mil' });
+      expect(within(off).queryByText(WARNING)).not.toBeInTheDocument();
+      expect(preferenceReads()).toBe(1);
+    });
+
+    it('shows no warning while the e-mail notice is on', async () => {
+      env.saved.savedFilters = withAlerts(FOUR, 'f1');
+      fetchMock.mockResolvedValue(preferencesAnswer(PREFERENCES));
+      render(<SavedFiltersView />);
+
+      await waitFor(() => expect(preferenceReads()).toBe(1));
+      await waitFor(() => expect(fetchMock).toHaveReturnedTimes(1));
+      expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['the load fails', () => json({ code: 'INTERNAL_ERROR', context: {} }, 500)],
+      ['the answer has no shape', () => json({ unexpected: true })],
+      ['the API does not list the notice', () => preferencesAnswer([])],
+      [
+        'the notice is locked, not a choice of the account',
+        () =>
+          preferencesAnswer(
+            PREFERENCES.map((item) =>
+              item.eventType === 'SAVED_FILTER_NEW_PROPERTIES'
+                ? {
+                    ...item,
+                    locked: true,
+                    channels: [{ channel: 'EMAIL' as const, enabled: false }],
+                  }
+                : item,
+            ),
+          ),
+      ],
+    ])('shows no warning, and keeps the list, when %s', async (_name, response) => {
+      env.saved.savedFilters = withAlerts(FOUR, 'f1');
+      fetchMock.mockImplementation(async () => response());
+      render(<SavedFiltersView />);
+
+      await waitFor(() => expect(preferenceReads()).toBe(1));
+      await waitFor(() => expect(fetchMock).toHaveReturnedTimes(1));
+      expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+      expect(screen.getAllByRole('article')).toHaveLength(4);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('reads the preferences when the first alert is turned on, and not again for the next one', async () => {
+      fetchMock.mockResolvedValue(
+        preferencesAnswer(withEvent(PREFERENCES, 'SAVED_FILTER_NEW_PROPERTIES', false)),
+      );
+      const view = render(<SavedFiltersView />);
+      expect(preferenceReads()).toBe(0);
+
+      env.saved.savedFilters = withAlerts(FOUR, 'f1');
+      view.rerender(<SavedFiltersView />);
+      expect(await screen.findAllByText(WARNING)).toHaveLength(1);
+
+      env.saved.savedFilters = withAlerts(FOUR, 'f1', 'f3');
+      view.rerender(<SavedFiltersView />);
+      expect(await screen.findAllByText(WARNING)).toHaveLength(2);
+
+      // the last alert goes off and one comes on again: what was read is still what is known
+      env.saved.savedFilters = FOUR;
+      view.rerender(<SavedFiltersView />);
+      env.saved.savedFilters = withAlerts(FOUR, 'f2');
+      view.rerender(<SavedFiltersView />);
+      expect(await screen.findAllByText(WARNING)).toHaveLength(1);
+      expect(preferenceReads()).toBe(1);
+    });
+
+    it('says in the delete dialog that deleting a filter also ends its alerts (BR-008-14)', async () => {
+      const user = userEvent.setup();
+      env.saved.savedFilters = withAlerts(FOUR, 'f1');
+      fetchMock.mockResolvedValue(preferencesAnswer(PREFERENCES));
+      render(<SavedFiltersView />);
+
+      await user.click(screen.getByRole('button', { name: 'Excluir: natal casas' }));
+
+      expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+        'O filtro deixa de existir, e os alertas dele, se houver, também terminam. Seus favoritos e lembretes não mudam. Não dá para desfazer.',
+      );
+    });
   });
 });

@@ -37,6 +37,7 @@ const env = vi.hoisted(() => {
       loadFailed: false,
       isAuthenticated: false as boolean,
       saveFilter: vi.fn(),
+      setFilterAlerts: vi.fn(),
       deleteFilter: vi.fn(),
       refreshFilters: vi.fn(),
     },
@@ -110,6 +111,7 @@ beforeEach(() => {
     loadFailed: false,
     isAuthenticated: false,
     saveFilter: vi.fn(),
+    setFilterAlerts: vi.fn(),
     deleteFilter: vi.fn(),
     refreshFilters: vi.fn(),
   };
@@ -692,6 +694,28 @@ describe('SearchView: visitor and account', () => {
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Salvar filtro' })).not.toBeInTheDocument(),
     );
+  });
+
+  it('says the filter was saved with alerts on when "Avisar sobre novidades deste filtro" was ticked (SPEC-008 5A)', async () => {
+    const user = userEvent.setup();
+    env.auth = { isAuthenticated: true };
+    env.saved.isAuthenticated = true;
+    env.saved.saveFilter.mockResolvedValue({ _id: 'f9', name: 'Casas em Natal' });
+    env.saved.setFilterAlerts.mockResolvedValue({ _id: 'f9', alertsEnabled: true });
+    await open('/search?state=RN');
+
+    await user.click(within(panel()).getByRole('button', { name: 'Salvar filtro' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Salvar filtro' });
+    await user.type(within(dialog).getByLabelText('Nome do filtro'), 'Casas em Natal');
+    await user.click(
+      within(dialog).getByRole('checkbox', { name: 'Avisar sobre novidades deste filtro' }),
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    expect(
+      await screen.findByText('Filtro “Casas em Natal” salvo. Alertas ligados.'),
+    ).toBeVisible();
+    expect(env.saved.setFilterAlerts).toHaveBeenCalledWith('f9', true);
   });
 
   it('shows the API reason in the dialog and keeps it open', async () => {

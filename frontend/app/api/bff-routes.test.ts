@@ -60,6 +60,7 @@ import {
   DELETE as deleteSavedFilter,
   PATCH as renameSavedFilter,
 } from './saved-filters/[id]/route';
+import { PATCH as setSavedFilterAlerts } from './saved-filters/[id]/alerts/route';
 import { POST as createSavedFilter } from './saved-filters/route';
 import { POST as sendSupport } from './support/route';
 import { GET as supportContact } from './support/contact/route';
@@ -205,6 +206,10 @@ const routes: RouteCase[] = [
   // SPEC-007 BR-007-11: rename
   signedInRoute('PATCH', '/api/saved-filters/f1', renameSavedFilter, { id: 'f1' }),
   signedInRoute('DELETE', '/api/saved-filters/f1', deleteSavedFilter, { id: 'f1' }),
+  // SPEC-008 BR-008-14: the alert switch of one saved filter
+  signedInRoute('PATCH', `/api/saved-filters/${RECORD}/alerts`, setSavedFilterAlerts, {
+    id: RECORD,
+  }),
   signedInRoute('POST', '/api/support', sendSupport),
   // SPEC-009: the support address is public; everything else needs a session
   publicRoute('GET', '/api/support/contact', supportContact),
@@ -493,6 +498,51 @@ describe('dynamic segments', () => {
       expect(String(fetchMock.mock.calls[0]?.[0])).toBe(`http://backend:3000/api${expected}`);
     },
   );
+});
+
+describe('SPEC-008: the alert switch route takes only a real id (AR-14)', () => {
+  const alertsRequest = (headers: Record<string, string>) =>
+    new NextRequest('http://localhost:3001/api/saved-filters/x/alerts', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ enabled: true }),
+    });
+
+  it.each(['not-an-id', 'f1', `${RECORD}0`, RECORD.toUpperCase()])(
+    'answers NOT_FOUND to the id %s without calling the backend',
+    async (id) => {
+      const response = await setSavedFilterAlerts(alertsRequest(signedIn), {
+        params: Promise.resolve({ id }),
+      });
+
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ code: 'NOT_FOUND', context: {} });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reaches the backend with the Bearer token for a real id', async () => {
+    const response = await setSavedFilterAlerts(alertsRequest(signedIn), {
+      params: Promise.resolve({ id: RECORD }),
+    });
+
+    expect(response.status).toBe(200);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`http://backend:3000/api/saved-filters/${RECORD}/alerts`);
+    expect(init.method).toBe('PATCH');
+    expect(init.headers).toMatchObject({ Authorization: 'Bearer token-a' });
+    expect(init.body).toBe(JSON.stringify({ enabled: true }));
+  });
+
+  it('checks the origin first: a request from another site is refused before the id is read', async () => {
+    const response = await setSavedFilterAlerts(
+      alertsRequest({ ...signedIn, Origin: 'https://other.example' }),
+      { params: Promise.resolve({ id: 'not-an-id' }) },
+    );
+
+    expect(response.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('SPEC-009: the routes about one record take only a real id (AR-14)', () => {

@@ -10,6 +10,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { useSavedFilters, type SavedFilter } from '@/app/contexts/SavedFiltersContext';
+import { useNewPropertiesEmailOff } from './notifications/use-new-properties-email-off';
 import EmptyState from './patterns/EmptyState';
 import ErrorState from './patterns/ErrorState';
 import PageHeader from './patterns/PageHeader';
@@ -17,6 +18,7 @@ import ConfirmDialog from './patterns/ConfirmDialog';
 import Toast from './patterns/Toast';
 import RenameFilterDialog from './search/RenameFilterDialog';
 import SavedFilterRow from './search/SavedFilterRow';
+import { alertsAreOn } from './search/saved-filter-alerts';
 
 /**
  * SPEC-007 BR-007-11 (owner decision P3-B, frames s9 to s16): "Filtros salvos", where a signed-in
@@ -40,6 +42,8 @@ export default function SavedFiltersView() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // SPEC-008 frame choice 6A: read once for the list, and only when some filter has alerts on
+  const emailNoticeOff = useNewPropertiesEmailOff(savedFilters.some(alertsAreOn));
   // DS-21: when a deleted row takes focus with it, the next row's heading (else the previous one's,
   // else the page's h1) gets it, once the list no longer holds the row
   const headings = useRef(new Map<string, HTMLHeadingElement>());
@@ -176,6 +180,12 @@ export default function SavedFiltersView() {
                 if (element) headings.current.set(filter._id, element);
                 else headings.current.delete(filter._id);
               }}
+              emailNoticeOff={emailNoticeOff}
+              onAlertsChanged={(changed, enabled) =>
+                setToast(
+                  t(enabled ? 'alerts.turnedOn' : 'alerts.turnedOff', { name: changed.name }),
+                )
+              }
               onRename={setRenaming}
               onDelete={(target) => {
                 setFailure(null);

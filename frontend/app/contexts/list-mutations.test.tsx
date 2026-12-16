@@ -654,6 +654,16 @@ describe('SavedFiltersProvider mutations', () => {
     expect(calls[0]).toMatchObject({ credentials: 'same-origin' });
   });
 
+  it('names the account the list belongs to by its id, and has none when nobody is signed in', async () => {
+    const { result } = await mounted();
+    expect(result.current.accountKey).toBe('u1');
+
+    env.auth = signedOut;
+    const out = renderHook(() => useSavedFilters(), { wrapper });
+    await waitFor(() => expect(out.result.current.loading).toBe(false));
+    expect(out.result.current.accountKey).toBeNull();
+  });
+
   it('is signed out, and asks for nothing, when nobody is signed in', async () => {
     env.auth = signedOut;
     const { result } = renderHook(() => useSavedFilters(), { wrapper });
@@ -768,6 +778,113 @@ describe('SavedFiltersProvider mutations', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
 
     expect(await result.current.renameFilter('f1', 'Natal')).toBeNull();
+    expect(calls).toHaveLength(0);
+  });
+
+  // SPEC-008 BR-008-14: the alert switch of one filter
+  it('setFilterAlerts patches only `enabled` to the alerts path and puts the answer in the same place', async () => {
+    const { result } = await mounted([filter('f1', 'Natal'), filter('f2', 'Recife')]);
+    const on = {
+      ...filter('f1', 'Natal'),
+      alertsEnabled: true,
+      alertsEnabledAt: '2026-12-10T12:00:00.000Z',
+    };
+    route = (url, method) =>
+      method === 'PATCH' && url === '/api/saved-filters/f1/alerts'
+        ? { status: 200, body: on }
+        : undefined;
+
+    const outcome = await act(() => result.current.setFilterAlerts('f1', true));
+
+    expect(outcome).toEqual(on);
+    expect(calls.at(-1)?.body).toBe(JSON.stringify({ enabled: true }));
+    expect(result.current.savedFilters).toEqual([on, filter('f2', 'Recife')]);
+  });
+
+  it('setFilterAlerts takes only the alert fields from a late answer, so a rename made meanwhile stays', async () => {
+    const { result } = await mounted([filter('f1', 'Antigo')]);
+    let answerAlerts!: (response: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answerAlerts = resolve;
+        }),
+    );
+    let alerts!: Promise<unknown>;
+    act(() => {
+      alerts = result.current.setFilterAlerts('f1', true);
+    });
+    route = (url, method) =>
+      method === 'PATCH' && url === '/api/saved-filters/f1'
+        ? { status: 200, body: filter('f1', 'Novo') }
+        : undefined;
+    await act(() => result.current.renameFilter('f1', 'Novo'));
+    expect(result.current.savedFilters[0]?.name).toBe('Novo');
+
+    await act(async () => {
+      answerAlerts({
+        ok: true,
+        status: 200,
+        json: async () => ({ _id: 'f1', name: 'Antigo', alertsEnabled: true }),
+      } as Response);
+      await alerts;
+    });
+
+    expect(result.current.savedFilters[0]).toMatchObject({ name: 'Novo', alertsEnabled: true });
+  });
+
+  it('setFilterAlerts encodes the id into the path (SC-10)', async () => {
+    const { result } = await mounted([filter('f1', 'Natal')]);
+    route = () => ({ status: 200, body: filter('f1', 'Natal') });
+
+    await act(() => result.current.setFilterAlerts('a/b', false));
+
+    expect(calls.at(-1)?.url).toBe('/api/saved-filters/a%2Fb/alerts');
+  });
+
+  it.each([
+    [400, 'VALIDATION_FAILED'],
+    [429, 'TOO_MANY_REQUESTS'],
+    [404, 'SAVED_FILTER_NOT_FOUND'],
+  ])(
+    'setFilterAlerts rejects with the %s ApiError (%s) without reporting it, and keeps the filter',
+    async (status, code) => {
+      const { result } = await mounted([filter('f1', 'Natal')]);
+      route = () => ({ status, body: { code, context: {} } });
+
+      let error: unknown;
+      await act(async () => {
+        error = await result.current.setFilterAlerts('f1', true).catch((caught: unknown) => caught);
+      });
+
+      expect(error).toMatchObject({ code, status });
+      // a refusal the person is told about is not a fault of ours (SC-15)
+      expect(env.report).not.toHaveBeenCalled();
+      expect(result.current.savedFilters).toEqual([filter('f1', 'Natal')]);
+    },
+  );
+
+  it('setFilterAlerts reports a fault of the server and rejects', async () => {
+    const { result } = await mounted([filter('f1', 'Natal')]);
+    route = () => ({ status: 500, body: { code: 'INTERNAL_ERROR', context: {} } });
+
+    let error: unknown;
+    await act(async () => {
+      error = await result.current.setFilterAlerts('f1', true).catch((caught: unknown) => caught);
+    });
+
+    expect(error).toMatchObject({ status: 500 });
+    expect(env.report).toHaveBeenCalledWith(error, {
+      where: 'SavedFiltersContext.setFilterAlerts',
+    });
+  });
+
+  it('setFilterAlerts asks for nothing when nobody is signed in', async () => {
+    env.auth = signedOut;
+    const { result } = renderHook(() => useSavedFilters(), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(await result.current.setFilterAlerts('f1', true)).toBeNull();
     expect(calls).toHaveLength(0);
   });
 

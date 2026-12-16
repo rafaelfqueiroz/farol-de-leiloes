@@ -4,6 +4,14 @@
 // (BR-007-09), applies it with "Ver imóveis" (BR-007-10) and deletes it behind the confirmation.
 // TS-23: desktop and the 360 px phone, axe in light and dark, no horizontal scroll.
 //
+// ALERTS PATCH BUDGET (SPEC-008 BR-008-15, SC-04): the API allows 10 alert switches a minute per
+// account. This file makes 5 per project run (the "turns it on" case twice, light and dark, and the
+// on/off/dialog case three times), and the desktop and phone-360 runs go back to back on the same
+// account, so together they sit at the limit. Do not add a switch here without lowering the count
+// elsewhere.
+// SPEC-008 BR-008-14: the alert switch on each row, its warning when the e-mail notice is off in the
+// preferences, and the box of the save dialog.
+//
 // The seeded investor has no saved filters; the cases create their own and remove every filter of
 // the account around each case. The search of a signed-in account lists them in its picker, so
 // playwright.config.ts runs this file alone, after every other one.
@@ -37,6 +45,17 @@ async function clearFilters(page: Page) {
   for (const { _id } of items) {
     await page.request.delete(`/api/saved-filters/${_id}`, { headers: { Origin: origin() } });
   }
+}
+
+const NEW_PROPERTIES = 'SAVED_FILTER_NEW_PROPERTIES';
+
+/** BR-008-02: sets the account's e-mail notice for new properties in saved filters. */
+async function setNewPropertiesEmail(page: Page, enabled: boolean) {
+  const response = await page.request.put('/api/notifications/preferences', {
+    data: { preferences: [{ eventType: NEW_PROPERTIES, channel: 'EMAIL', enabled }] },
+    headers: { Origin: origin() },
+  });
+  expect(response.ok(), 'saving the preference').toBe(true);
 }
 
 async function createFilter(page: Page, name: string, filters: Record<string, unknown>) {
@@ -89,6 +108,8 @@ test.describe('saved filters', () => {
 
   test.afterEach(async ({ page }) => {
     await clearFilters(page);
+    // the preference is the account's, not the case's: leave it as the seed has it (on)
+    await setNewPropertiesEmail(page, true);
   });
 
   for (const colorScheme of ['light', 'dark'] as const) {
@@ -178,6 +199,40 @@ test.describe('saved filters', () => {
       await check(page);
     });
 
+    test(`shows the alert switch on each row and turns it on, keeping it after a reload, in ${colorScheme}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme });
+      await createFilter(page, 'Casas em Natal', { state: 'RN', city: ['Natal'] });
+
+      // 4A: the switch is on the row, off to begin with (BR-008-14)
+      await page.goto('/saved-filters');
+      const row = page.getByRole('article', { name: 'Casas em Natal', exact: true });
+      const alerts = row.getByRole('switch', { name: 'Avisar sobre novidades: Casas em Natal' });
+      await expect(alerts).not.toBeChecked();
+      await expect(row.getByText('Alertas desligados')).toBeVisible();
+      await expect(
+        row.getByText('Ligue para receber os imóveis novos deste filtro no resumo diário.'),
+      ).toBeVisible();
+      await check(page);
+
+      // turning it on shows the new state from the API's answer, with the day (Brasília) and no count
+      await alerts.click();
+      await expect(page.getByText('Alertas ligados em “Casas em Natal”')).toBeVisible();
+      await expect(alerts).toBeChecked();
+      await expect(alerts).toBeEnabled();
+      await expect(row.getByText('Alertas ligados', { exact: true })).toBeVisible();
+      await expect(row).toContainText(
+        /Ligado em \d{2}\/\d{2}\/\d{4}\. Os imóveis de agora não contam como novos\./,
+      );
+      await check(page);
+
+      // it is recorded: a reload says the same, and the e-mail notice is on, so there is no warning
+      await page.reload();
+      await expect(alerts).toBeChecked();
+      await expect(row.getByText(/Você desligou este aviso/)).toHaveCount(0);
+    });
+
     test(`shows the empty state with a way to the search, in ${colorScheme}`, async ({ page }) => {
       await page.emulateMedia({ colorScheme });
       await page.goto('/saved-filters');
@@ -191,4 +246,65 @@ test.describe('saved filters', () => {
       await expect(page).toHaveURL(/\/search$/);
     });
   }
+
+  test('warns when the e-mail notice is off, turns the alerts off, and offers them in the save dialog', async ({
+    page,
+  }) => {
+    await createFilter(page, 'Casas em Natal', { state: 'RN', city: ['Natal'] });
+    await page.goto('/saved-filters');
+    const row = page.getByRole('article', { name: 'Casas em Natal', exact: true });
+    const alerts = row.getByRole('switch', { name: 'Avisar sobre novidades: Casas em Natal' });
+    await alerts.click();
+    await expect(alerts).toBeChecked();
+    await expect(alerts).toBeEnabled();
+
+    // 6A: with the notice off in the preferences the row says no e-mail is sent, and links there
+    await setNewPropertiesEmail(page, false);
+    await page.reload();
+    await expect(
+      row.getByText('Você desligou este aviso nas preferências, então nenhum e-mail é enviado.'),
+    ).toBeVisible();
+    await expect(row.getByRole('link', { name: 'Abrir notificações' })).toHaveAttribute(
+      'href',
+      '/profile/notifications',
+    );
+    await check(page);
+
+    // turning it off ends the alerts, and with them the warning
+    await alerts.click();
+    await expect(page.getByText('Alertas desligados em “Casas em Natal”')).toBeVisible();
+    await expect(alerts).not.toBeChecked();
+    await expect(row.getByText('Alertas desligados', { exact: true })).toBeVisible();
+    await expect(row.getByText(/Você desligou este aviso/)).toHaveCount(0);
+    await page.reload();
+    await expect(alerts).not.toBeChecked();
+
+    // 5A: the save dialog offers them, unchecked, and saves the filter with them on when ticked
+    await page.goto('/search?state=RN&city=Natal&propertyType=Casa');
+    await expect(page.getByRole('heading', { level: 1, name: 'Buscar imóveis' })).toBeVisible();
+    await page.getByRole('button', { name: 'Salvar filtro' }).click();
+    const save = page.getByRole('dialog', { name: 'Salvar filtro' });
+    const box = save.getByRole('checkbox', { name: 'Avisar sobre novidades deste filtro' });
+    await expect(box).not.toBeChecked();
+    await expect(
+      save.getByText(
+        'Você recebe os imóveis novos no resumo diário. Os que já aparecem na busca agora não contam como novos.',
+      ),
+    ).toBeVisible();
+    await save.getByLabel('Nome do filtro').fill('Casas com alerta');
+    await check(page);
+    await box.check();
+    await save.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await expect(page.getByText('Filtro “Casas com alerta” salvo. Alertas ligados.')).toBeVisible();
+    await expect(save).toHaveCount(0);
+
+    await page.goto('/saved-filters');
+    await expect(
+      page
+        .getByRole('article', { name: 'Casas com alerta', exact: true })
+        .getByRole('switch', { name: 'Avisar sobre novidades: Casas com alerta' }),
+    ).toBeChecked();
+    await expect(alerts).not.toBeChecked();
+    await check(page);
+  });
 });
