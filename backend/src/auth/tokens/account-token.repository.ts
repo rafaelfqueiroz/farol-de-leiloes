@@ -62,11 +62,40 @@ export class AccountTokenRepository {
     };
     const newest = await this.model.findOne(filter).sort({ _id: -1 }).select('_id').lean().exec();
     if (!newest) return;
-    await this.model.deleteMany({ ...filter, _id: serverOperators({ $lt: newest._id }) }).exec();
+    await this.deleteUnusedOlderThan(userId, purpose, newest._id.toHexString());
   }
 
-  async insert(token: NewAccountToken): Promise<void> {
-    await this.model.create({ ...token, userId: new Types.ObjectId(token.userId) });
+  /** Drops the user's unused tokens of one purpose issued before `id`; never a newer one. */
+  async deleteUnusedOlderThan(
+    userId: string,
+    purpose: UserTokenPurpose,
+    id: string,
+  ): Promise<void> {
+    await this.model
+      .deleteMany({
+        userId: { $eq: new Types.ObjectId(userId) },
+        purpose: { $eq: purpose },
+        usedAt: null,
+        _id: serverOperators({ $lt: new Types.ObjectId(id) }),
+      })
+      .exec();
+  }
+
+  /** Drops one unused token of the user. */
+  async deleteUnusedById(userId: string, id: string): Promise<void> {
+    await this.model
+      .deleteOne({
+        _id: { $eq: new Types.ObjectId(id) },
+        userId: { $eq: new Types.ObjectId(userId) },
+        usedAt: null,
+      })
+      .exec();
+  }
+
+  /** Answers the id of the stored token. */
+  async insert(token: NewAccountToken): Promise<string> {
+    const created = await this.model.create({ ...token, userId: new Types.ObjectId(token.userId) });
+    return created._id.toHexString();
   }
 
   /**

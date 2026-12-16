@@ -41,17 +41,41 @@ export class AccountTokenService {
     purpose: UserTokenPurpose,
     options: { newEmail?: string } = {},
   ): Promise<string> {
+    const { token } = await this.issueKeepingEarlier(userId, purpose, options);
+    await this.tokens.deleteAllButNewestUnused(userId, purpose);
+    return token;
+  }
+
+  /**
+   * Issues a token and leaves the earlier ones working, for a link that replaces them only once it
+   * has been sent (BR-001-22): the caller then calls `supersedeOlder`, or `discard` when the send
+   * failed.
+   */
+  async issueKeepingEarlier(
+    userId: string,
+    purpose: UserTokenPurpose,
+    options: { newEmail?: string } = {},
+  ): Promise<{ readonly token: string; readonly id: string }> {
     // BR-001-23: 256 bits from a CSPRNG.
     const plain = randomBytes(ACCOUNT_TOKEN_BYTES).toString('hex');
-    await this.tokens.insert({
+    const id = await this.tokens.insert({
       userId,
       purpose,
       tokenHash: hashAccountToken(plain),
       expiresAt: new Date(this.clock.now().getTime() + ACCOUNT_TOKEN_TTL_MS[purpose]),
       ...(options.newEmail === undefined ? {} : { newEmail: options.newEmail }),
     });
-    await this.tokens.deleteAllButNewestUnused(userId, purpose);
-    return plain;
+    return { token: plain, id };
+  }
+
+  /** The unused links of the purpose issued before this one stop working; newer ones are kept. */
+  async supersedeOlder(userId: string, purpose: UserTokenPurpose, id: string): Promise<void> {
+    await this.tokens.deleteUnusedOlderThan(userId, purpose, id);
+  }
+
+  /** Removes a link that never reached the person, and no other. */
+  async discard(userId: string, id: string): Promise<void> {
+    await this.tokens.deleteUnusedById(userId, id);
   }
 
   /**

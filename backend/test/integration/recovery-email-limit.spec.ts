@@ -2,11 +2,12 @@
 // on a real MongoDB (TS-02): the atomic claim, what survives a restart, and who can see the stored
 // instants. Time is the harness's FakeClock (TS-06), the mailer a fake (TS-07).
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { getModelToken } from '@nestjs/mongoose';
+import { getModelToken, MongooseModule } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
 import { type Model, Schema, Types } from 'mongoose';
 import request from 'supertest';
 import { AuthService } from '../../src/auth/auth.service.js';
-import { UserEntity, type UserDocument } from '../../src/users/schemas/user.schema.js';
+import { UserEntity, UserSchema, type UserDocument } from '../../src/users/schemas/user.schema.js';
 import { UsersService } from '../../src/users/users.service.js';
 import { HOUR, MINUTE } from '../fakes/fake-clock.js';
 import { AUTH_TEST_START, type AuthTestApp, createAuthTestApp } from '../support/auth-test-app.js';
@@ -50,12 +51,12 @@ describe('recovery e-mails per account (BR-001-21, BR-001-22)', () => {
     return { id: user._id.toString(), email };
   }
 
-  async function ask(email: string, app: AuthTestApp = ctx) {
-    const response = await request(app.app.getHttpServer())
+  async function ask(email: string) {
+    const response = await request(server())
       .post('/api/auth/reset-password-request')
       .set('X-Forwarded-For', `198.51.100.${(counter += 1) % 250}`)
       .send({ email });
-    await app.moduleRef.get(AuthService).flushDeliveries();
+    await auth.flushDeliveries();
     return { status: response.status, body: response.body as unknown };
   }
 
@@ -166,18 +167,32 @@ describe('recovery e-mails per account (BR-001-21, BR-001-22)', () => {
       expect(await linksOf(id)).toEqual(links);
     });
 
-    it('a new application instance on the same database still sees the limit', async () => {
-      const { email } = await account();
+    it('of many requests at the same moment exactly one sends an e-mail', async () => {
+      const { id, email } = await account();
+
+      await Promise.all(Array.from({ length: 10 }, () => auth.requestPasswordReset(email)));
+      await auth.flushDeliveries();
+
+      expect(sentTo(email)).toHaveLength(1);
+      expect(await linksOf(id)).toHaveLength(1);
+    });
+
+    it('a new service instance on the same database still sees the limit', async () => {
+      const { id, email } = await account();
       await ask(email);
-      const restarted = await createAuthTestApp(db);
+      // A second instance with its own connection: nothing of the first one's memory.
+      const restarted = await Test.createTestingModule({
+        imports: [
+          MongooseModule.forRoot(db.uri),
+          MongooseModule.forFeature([{ name: UserEntity.name, schema: UserSchema }]),
+        ],
+        providers: [UsersService],
+      }).compile();
       try {
-        restarted.clock.set(ctx.clock.now());
-
-        await ask(email, restarted);
-
-        expect(restarted.mailbox.passwordResetEmails).toEqual([]);
+        const fresh = restarted.get(UsersService);
+        await expect(fresh.claimRecoveryEmail(id, ctx.clock.now())).resolves.toBe(false);
       } finally {
-        await restarted.app.close();
+        await restarted.close();
       }
     });
 
