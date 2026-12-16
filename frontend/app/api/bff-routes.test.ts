@@ -204,8 +204,8 @@ const routes: RouteCase[] = [
   signedInRoute('DELETE', '/api/reminders/r1', deleteReminder, { id: 'r1' }),
   signedInRoute('POST', '/api/saved-filters', createSavedFilter),
   // SPEC-007 BR-007-11: rename
-  signedInRoute('PATCH', '/api/saved-filters/f1', renameSavedFilter, { id: 'f1' }),
-  signedInRoute('DELETE', '/api/saved-filters/f1', deleteSavedFilter, { id: 'f1' }),
+  signedInRoute('PATCH', `/api/saved-filters/${RECORD}`, renameSavedFilter, { id: RECORD }),
+  signedInRoute('DELETE', `/api/saved-filters/${RECORD}`, deleteSavedFilter, { id: RECORD }),
   // SPEC-008 BR-008-14: the alert switch of one saved filter
   signedInRoute('PATCH', `/api/saved-filters/${RECORD}/alerts`, setSavedFilterAlerts, {
     id: RECORD,
@@ -474,14 +474,6 @@ describe('dynamic segments', () => {
       '/coupons/..%2Fx/invalidate',
     ],
     ['DELETE /api/reminders/[id]', deleteReminder, 'DELETE', '../x', '/reminders/..%2Fx'],
-    ['PATCH /api/saved-filters/[id]', renameSavedFilter, 'PATCH', '../x', '/saved-filters/..%2Fx'],
-    [
-      'DELETE /api/saved-filters/[id]',
-      deleteSavedFilter,
-      'DELETE',
-      '../x',
-      '/saved-filters/..%2Fx',
-    ],
   ] as const)(
     '%s encodes the segment so it cannot reshape the backend path',
     async (_name, handler, method, segment, expected) => {
@@ -542,6 +534,58 @@ describe('SPEC-008: the alert switch route takes only a real id (AR-14)', () => 
 
     expect(response.status).toBe(403);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('SPEC-007: rename and delete of a saved filter take only a real id (AR-14)', () => {
+  const filterRoutes = [
+    ['PATCH', renameSavedFilter],
+    ['DELETE', deleteSavedFilter],
+  ] as const;
+
+  const filterRequest = (method: string, headers: Record<string, string>) =>
+    new NextRequest('http://localhost:3001/api/saved-filters/x', {
+      method,
+      headers: { 'Content-Type': 'application/json', ...headers },
+      ...(method === 'PATCH' ? { body: JSON.stringify({ name: 'Casas' }) } : {}),
+    });
+
+  describe.each(filterRoutes)('%s', (method, handler) => {
+    it.each(['not-an-id', 'f1', `${RECORD}0`, RECORD.toUpperCase()])(
+      'answers NOT_FOUND to the id %s without calling the backend',
+      async (id) => {
+        const response = await handler(filterRequest(method, signedIn), {
+          params: Promise.resolve({ id }),
+        });
+
+        expect(response.status).toBe(404);
+        expect(response.headers.get('cache-control')).toBe('no-store');
+        expect(await response.json()).toEqual({ code: 'NOT_FOUND', context: {} });
+        expect(fetchMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it('checks the origin first: a request from another site is refused before the id is read', async () => {
+      const response = await handler(
+        filterRequest(method, { ...signedIn, Origin: 'https://other.example' }),
+        { params: Promise.resolve({ id: 'not-an-id' }) },
+      );
+
+      expect(response.status).toBe(403);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  it('DELETE hands the backend 204 to the browser with no body', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const response = await deleteSavedFilter(filterRequest('DELETE', signedIn), {
+      params: Promise.resolve({ id: RECORD }),
+    });
+
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe('');
+    expect(response.headers.get('cache-control')).toBe('no-store');
   });
 });
 
