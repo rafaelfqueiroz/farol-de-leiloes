@@ -48,6 +48,12 @@ function filter(filterId: string, parts: Partial<DigestAlertFilter> = {}): Diges
 const following = (filterId: string, ...codes: string[]) =>
   filter(filterId, { known: codes, following: codes, matching: codes });
 
+/** The two event types of the preferences page, as the cases turn them. */
+const BOTH_ON = { savedFilterNewProperties: true, followedPropertyChanges: true };
+const NEW_OFF = { savedFilterNewProperties: false, followedPropertyChanges: true };
+const CHANGES_OFF = { savedFilterNewProperties: true, followedPropertyChanges: false };
+const BOTH_OFF = { savedFilterNewProperties: false, followedPropertyChanges: false };
+
 function compose(input: Partial<DigestInput>) {
   return composeDigest({
     favorites: [],
@@ -57,6 +63,7 @@ function compose(input: Partial<DigestInput>) {
     previousDigestAt: PREVIOUS,
     upTo: UP_TO,
     sectionLimit: 10,
+    enabled: BOTH_ON,
     ...input,
   });
 }
@@ -485,5 +492,133 @@ describe('composeDigest: sections (BR-008-27)', () => {
       filterSection('F1', fresh('B', 'F1')),
       followed(changed('Z', [FAVORITE], DROPPED)),
     ]);
+  });
+});
+
+// BR-008-02, BR-008-06, BR-008-13 and owner decision 1: each event type is turned off on its own.
+// A filter's first match (new or changed) is "new properties in saved filters"; a change of a
+// followed property is "changes in followed properties".
+describe('composeDigest: what the person turned off', () => {
+  /**
+   * NEW1 first matches F1 with no change. CHG first matches F1 by a price drop. BOTH is a favorite
+   * F1 first matches by a drop. TWICE first matches F1 and F2 by a drop. FAV is a favorite that
+   * dropped, and HELD a property F2 already follows that dropped.
+   */
+  const mixed = (enabled: DigestInput['enabled']) =>
+    compose({
+      enabled,
+      favorites: [favorite('BOTH'), favorite('FAV')],
+      filters: [
+        filter('F1', { matching: ['NEW1', 'CHG', 'BOTH', 'TWICE'] }),
+        filter('F2', { known: ['HELD'], following: ['HELD'], matching: ['HELD', 'TWICE'] }),
+      ],
+      changes: ['CHG', 'BOTH', 'TWICE', 'FAV', 'HELD'].map((code) => drop(code)),
+    });
+
+  it('with both on, a first match followed in another way is a followed change', () => {
+    expect(mixed(BOTH_ON).sections).toEqual([
+      filterSection('F1', changed('CHG', [filterReason('F1')], DROPPED), fresh('NEW1', 'F1')),
+      followed(
+        changed('BOTH', [FAVORITE, filterReason('F1')], DROPPED),
+        changed('FAV', [FAVORITE], DROPPED),
+        changed('HELD', [filterReason('F2')], DROPPED),
+        changed('TWICE', [filterReason('F1'), filterReason('F2')], DROPPED),
+      ),
+    ]);
+  });
+
+  it('with changes off, every first match stays in a filter section, once', () => {
+    expect(mixed(CHANGES_OFF).sections).toEqual([
+      filterSection(
+        'F1',
+        changed('BOTH', [filterReason('F1')], DROPPED),
+        changed('CHG', [filterReason('F1')], DROPPED),
+        changed('TWICE', [filterReason('F1'), filterReason('F2')], DROPPED),
+        fresh('NEW1', 'F1'),
+      ),
+    ]);
+  });
+
+  it('with new properties off, only what was already followed is told, naming only that', () => {
+    expect(mixed(NEW_OFF).sections).toEqual([
+      followed(
+        changed('BOTH', [FAVORITE], DROPPED),
+        changed('FAV', [FAVORITE], DROPPED),
+        changed('HELD', [filterReason('F2')], DROPPED),
+      ),
+    ]);
+  });
+
+  it('with both off there is no section', () => {
+    expect(mixed(BOTH_OFF).sections).toEqual([]);
+  });
+
+  it('keeps the same state for the next digest whatever is turned off', () => {
+    // known grows with everything matching, following is what matches now, in every case.
+    const expected = [
+      {
+        filterId: 'F1',
+        known: ['NEW1', 'CHG', 'BOTH', 'TWICE'],
+        following: ['NEW1', 'CHG', 'BOTH', 'TWICE'],
+      },
+      { filterId: 'F2', known: ['HELD', 'TWICE'], following: ['HELD', 'TWICE'] },
+    ];
+    for (const enabled of [BOTH_ON, NEW_OFF, CHANGES_OFF, BOTH_OFF]) {
+      expect(mixed(enabled).nextFilterStates).toEqual(expected);
+    }
+  });
+
+  it('a change the favorite did not see is not told through a first match that is off', () => {
+    // The favorite was added at 14h, after the drop: only F1's first match has it.
+    const result = compose({
+      enabled: NEW_OFF,
+      favorites: [favorite('A', at(10, 14))],
+      filters: [filter('F1', { matching: ['A'] })],
+      changes: [drop('A')],
+    });
+    expect(result.sections).toEqual([]);
+  });
+
+  /** The next digest of the same filters: from the first one's state and cut-off. */
+  const after = (round: ReturnType<typeof compose>, matching: string[]) => ({
+    previousDigestAt: UP_TO,
+    upTo: at(12),
+    filters: round.nextFilterStates.map((state) => ({ ...state, matching, enabledAt: LONG_AGO })),
+  });
+  const LATER_DROP = {
+    type: 'PRICE_DROPPED',
+    oldValue: '90.00',
+    newValue: '80.00',
+    at: at(11, 13),
+  };
+
+  it('owner decision 1: new properties turned on again tells only what matched since', () => {
+    const changes = [drop('B', at(10, 13))];
+    const first = compose({
+      enabled: NEW_OFF,
+      filters: [filter('F1', { matching: ['A', 'B'] })],
+      changes,
+    });
+    expect(first.sections).toEqual([]);
+
+    const second = compose({
+      ...after(first, ['A', 'B', 'C']),
+      changes: [...changes, listed('C', at(11, 13))],
+    });
+    expect(second.sections).toEqual([filterSection('F1', fresh('C', 'F1', at(11, 13)))]);
+  });
+
+  it('owner decision 1: changes turned on again tells only the changes since', () => {
+    const favorites = [favorite('A'), favorite('B')];
+    const changes = [drop('A', at(10, 13)), drop('B', at(10, 13))];
+    const first = compose({ enabled: CHANGES_OFF, favorites, changes });
+    expect(first.sections).toEqual([]);
+
+    const second = compose({
+      favorites,
+      ...after(first, []),
+      changes: [...changes, drop('A', at(11, 13), '90.00', '80.00')],
+    });
+    expect(second.sections).toEqual([followed(changed('A', [FAVORITE], LATER_DROP))]);
   });
 });
