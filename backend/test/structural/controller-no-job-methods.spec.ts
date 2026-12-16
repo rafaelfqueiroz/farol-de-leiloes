@@ -21,7 +21,8 @@ function controllerViolations(file: string, source: string): string[] {
     if (
       ts.isImportDeclaration(node) &&
       ts.isStringLiteral(node.moduleSpecifier) &&
-      /\.repository(\.js)?$/.test(node.moduleSpecifier.text)
+      // A repository, or a service that exists only for jobs (`*-job-reader.service`).
+      /(\.repository|-job-reader\.service)(\.js)?$/.test(node.moduleSpecifier.text)
     ) {
       found.push(`${file}:${at(node)} imports ${node.moduleSpecifier.text}`);
     }
@@ -70,6 +71,15 @@ describe('AR-12: no controller reaches a job-only or across-accounts repository 
     ]);
   });
 
+  it('can fail: it flags a controller that imports a job-only reader', () => {
+    const bad =
+      "import { FavoritesJobReader } from '../favorites/favorites-job-reader.service.js';";
+
+    expect(controllerViolations('bad.controller.ts', bad)).toEqual([
+      'bad.controller.ts:1 imports ../favorites/favorites-job-reader.service.js',
+    ]);
+  });
+
   it('the support repository names every cross-account or platform method with the marker', () => {
     const source = readFileSync(join(SRC, 'support/support-requests.repository.ts'), 'utf8');
     const syntax = ts.createSourceFile('r.ts', source, ts.ScriptTarget.Latest, true);
@@ -107,14 +117,11 @@ describe('AR-12: no controller reaches a job-only or across-accounts repository 
       'pageOf',
     ]);
   });
-  it('AR-12: every public method of NotificationEligibilityService that takes a raw account id carries the marker', () => {
-    const source = readFileSync(
-      join(SRC, 'notifications/notification-eligibility.service.ts'),
-      'utf8',
-    );
-    const syntax = ts.createSourceFile('e.ts', source, ts.ScriptTarget.Latest, true);
-    const unmarked: string[] = [];
-    let seen = 0;
+  /** The public methods of the classes of one source file, with their parameter names. */
+  function publicMethodsOf(file: string): { name: string; parameters: string[] }[] {
+    const source = readFileSync(join(SRC, file), 'utf8');
+    const syntax = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+    const methods: { name: string; parameters: string[] }[] = [];
     syntax.forEachChild(function visit(node) {
       if (ts.isClassDeclaration(node)) {
         for (const member of node.members) {
@@ -125,19 +132,38 @@ describe('AR-12: no controller reaches a job-only or across-accounts repository 
               modifier.kind === ts.SyntaxKind.ProtectedKeyword,
           );
           if (!ts.isMethodDeclaration(member) || !isPublic) continue;
-          const takesAccountId = member.parameters.some((parameter) =>
-            /^(accountId|userId)$/.test(parameter.name.getText(syntax)),
-          );
-          if (!takesAccountId) continue;
-          seen++;
-          const name = member.name.getText(syntax);
-          if (!MARKED.test(name)) unmarked.push(name);
+          methods.push({
+            name: member.name.getText(syntax),
+            parameters: member.parameters.map((parameter) => parameter.name.getText(syntax)),
+          });
         }
       }
       ts.forEachChild(node, visit);
     });
+    return methods;
+  }
 
-    expect(seen).toBeGreaterThan(0); // the check is not looking at nothing
-    expect(unmarked).toEqual([]);
+  it('AR-12: every public method of NotificationEligibilityService that takes a raw account id carries the marker', () => {
+    const byAccount = publicMethodsOf('notifications/notification-eligibility.service.ts').filter(
+      (method) => method.parameters.some((name) => /^(accountId|userId)$/.test(name)),
+    );
+
+    expect(byAccount.length).toBeGreaterThan(0); // the check is not looking at nothing
+    expect(byAccount.filter((method) => !MARKED.test(method.name))).toEqual([]);
+  });
+
+  // SPEC-008: the digest's readers exist for a job only, so every public method carries the marker,
+  // whether it takes an account id or pages across accounts.
+  it.each([
+    ['favorites/favorites-job-reader.service.ts', ['findOfAccountByJob', 'pageAccountIdsByJob']],
+    [
+      'saved-filters/saved-filters-job-reader.service.ts',
+      ['findAlertFiltersOfAccountByJob', 'pageAccountIdsByJob'],
+    ],
+  ])('AR-12: every public method of %s is marked as a job’s', (file, expected) => {
+    const names = publicMethodsOf(file).map((method) => method.name);
+
+    expect(names.sort()).toEqual(expected);
+    expect(names.filter((name) => !MARKED.test(name))).toEqual([]);
   });
 });
