@@ -6,7 +6,8 @@
 // Every follow (a favorite, a filter with alerts on) has its own window, (since, upTo], where `since`
 // is the latest of: the previous digest, the moment the follow began, and `notBefore`. The result
 // holds the next state whether or not anything is sent, so an account that may not be written to
-// (owner decision 1: paused) still moves on and gets only what happens from then on.
+// (owner decision 1: paused, or an event type turned off) still moves on and gets only what happens
+// from then on.
 import { isActive } from '../../auctions/domain/active.js';
 import type { Round } from '../../auctions/domain/rounds.js';
 import {
@@ -40,6 +41,17 @@ export interface DigestPropertyFacts {
   rounds: readonly Pick<Round, 'date'>[];
 }
 
+/**
+ * BR-008-02, BR-008-06: the two event types of the preferences page, each turned on or off on its
+ * own. A filter's first match (new or changed) is `savedFilterNewProperties` (the event
+ * SAVED_FILTER_NEW_PROPERTIES); a change of a followed property (favorites and a filter's
+ * `following`) is `followedPropertyChanges` (FOLLOWED_PROPERTY_CHANGE).
+ */
+export interface DigestEnabled {
+  savedFilterNewProperties: boolean;
+  followedPropertyChanges: boolean;
+}
+
 export interface DigestInput {
   favorites: readonly DigestFavorite[];
   filters: readonly DigestAlertFilter[];
@@ -54,6 +66,8 @@ export interface DigestInput {
   upTo: Date;
   /** BR-008-27: the most items a section shows. */
   sectionLimit: number;
+  /** What is told. It never changes `nextFilterStates`: what is off now is not told later. */
+  enabled: DigestEnabled;
 }
 
 /** BR-008-12, BR-008-19: a way the user follows the property. */
@@ -204,9 +218,15 @@ export function composeDigest(input: DigestInput): Digest {
 
   // BR-008-19: one item per property, naming every way it is followed. Followed only through one
   // filter's first match, it stays in that filter's section; otherwise it is a followed change.
+  // BR-008-06: a way whose event type is off is left out. With followed changes off there is no
+  // section to merge into, so the item goes once to the first filter that first matches it.
   const firstMatched = new Map<string, DigestItem[]>();
   const followedItems: DigestItem[] = [];
-  for (const [code, ways] of follows) {
+  const { savedFilterNewProperties, followedPropertyChanges } = input.enabled;
+  for (const [code, all] of follows) {
+    const ways = all.filter((way) =>
+      way.firstMatch === null ? followedPropertyChanges : savedFilterNewProperties,
+    );
     const changes = mergeChanges(ways);
     if (changes.length === 0) continue;
     const item: DigestItem = {
@@ -216,14 +236,18 @@ export function composeDigest(input: DigestInput): Digest {
       reasons: ways.map((way) => way.reason),
       changedAt: latest(...(changes.map((found) => found.at) as [Date, ...Date[]])),
     };
-    const only = ways.length === 1 ? ways[0]?.firstMatch : null;
-    if (only) append(firstMatched, only, item);
+    const filterSectionId =
+      ways.length === 1 || !followedPropertyChanges ? ways[0]?.firstMatch : null;
+    if (filterSectionId) append(firstMatched, filterSectionId, item);
     else followedItems.push(item);
   }
 
   const sections: DigestSection[] = [
     ...newByFilter.map(({ filterId, news }): DigestSection => {
-      const items = [...news, ...(firstMatched.get(filterId) ?? [])];
+      const items = [
+        ...(savedFilterNewProperties ? news : []),
+        ...(firstMatched.get(filterId) ?? []),
+      ];
       return { kind: 'FILTER', filterId, ...capped(items, input.sectionLimit) };
     }),
     { kind: 'FOLLOWED_CHANGES', ...capped(followedItems, input.sectionLimit) },
