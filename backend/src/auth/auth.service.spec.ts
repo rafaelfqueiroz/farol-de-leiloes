@@ -966,24 +966,43 @@ describe('AuthService with fake collaborators', () => {
       );
     });
 
-    it('a failed send keeps the earlier link, drops the new one and releases the 2-minute wait', async () => {
-      const ctx = start();
+    /** A second request whose send is reported as failed: the two links the account then has. */
+    async function failSecondSend(ctx: ReturnType<typeof build>) {
       await ask(ctx);
-      const first = sent(ctx)[0]?.token ?? '';
-      const kept = structuredClone(links(ctx));
+      const earlier = sent(ctx)[0]?.token ?? '';
       ctx.clock.advance(2 * MINUTE);
       const failing = failSends(ctx);
-
       await ask(ctx);
-
-      expect(links(ctx)).toEqual(kept);
+      const unsent = failing.mock.calls[0]?.[1] ?? '';
       failing.mockRestore();
-      await ask(ctx); // the same instant
-      expect(sent(ctx)).toHaveLength(2);
-      await expectDomainError(
-        ctx.service.resetPassword(first, 'new-password'),
-        'INVALID_RESET_TOKEN',
+      const tokens = new AccountTokenService(
+        ctx.tokenRepo as unknown as AccountTokenRepository,
+        ctx.clock,
       );
+      const works = async (token: string) =>
+        (await tokens.consume(token, 'account_recovery')) !== null;
+      return { earlier, unsent, works };
+    }
+
+    it('after a send that fails, the earlier link and the new one both still work', async () => {
+      const ctx = start();
+
+      const { earlier, unsent, works } = await failSecondSend(ctx);
+
+      expect(await works(earlier)).toBe(true);
+      expect(await works(unsent)).toBe(true);
+    });
+
+    it('a failed send releases the 2-minute wait, and the next sent link supersedes both', async () => {
+      const ctx = start();
+      const { earlier, unsent, works } = await failSecondSend(ctx);
+
+      await ask(ctx); // the same instant
+
+      expect(sent(ctx)).toHaveLength(2);
+      expect(await works(earlier)).toBe(false);
+      expect(await works(unsent)).toBe(false);
+      expect(await works(sent(ctx)[1]?.token ?? '')).toBe(true);
     });
 
     it('failed sends still count toward the 5 per hour', async () => {

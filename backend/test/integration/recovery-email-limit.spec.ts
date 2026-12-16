@@ -7,6 +7,7 @@ import { Test } from '@nestjs/testing';
 import { type Model, Schema, Types } from 'mongoose';
 import request from 'supertest';
 import { AuthService } from '../../src/auth/auth.service.js';
+import { AccountTokenService } from '../../src/auth/tokens/account-token.service.js';
 import { UserEntity, UserSchema, type UserDocument } from '../../src/users/schemas/user.schema.js';
 import { UsersService } from '../../src/users/users.service.js';
 import { HOUR, MINUTE } from '../fakes/fake-clock.js';
@@ -196,30 +197,44 @@ describe('recovery e-mails per account (BR-001-21, BR-001-22)', () => {
       }
     });
 
-    it('a failed send keeps the earlier link working and releases only the wait', async () => {
+    /** A second request whose send is reported as failed: the two links the account then has. */
+    async function failSecondSend() {
       const { id, email } = await account();
       await ask(email);
-      const first = sentTo(email)[0]?.token ?? '';
-      const links = await linksOf(id);
+      const earlier = sentTo(email)[0]?.token ?? '';
       ctx.clock.advance(2 * MINUTE);
       const failing = vi
         .spyOn(ctx.mailbox, 'sendPasswordResetEmail')
         .mockRejectedValueOnce(new Error('smtp down'));
-
       await ask(email);
+      const unsent = failing.mock.calls[0]?.[1] ?? '';
+      failing.mockRestore();
+      return { id, email, earlier, unsent };
+    }
+    const works = async (token: string) =>
+      (await ctx.moduleRef.get(AccountTokenService).consume(token, 'account_recovery')) !== null;
 
-      expect(failing).toHaveBeenCalledTimes(1);
-      expect(await linksOf(id)).toEqual(links);
+    it('after a send that fails, the earlier link and the new one both still work', async () => {
+      const { id, earlier, unsent } = await failSecondSend();
+
       expect((await stored(id)).recoveryEmailSentAt?.map((entry) => entry.waitReleased)).toEqual([
         false,
         true,
       ]);
+      expect(await works(earlier)).toBe(true);
+      expect(await works(unsent)).toBe(true);
+    });
+
+    it('a failed send releases only the wait, and the next sent link supersedes both', async () => {
+      const { id, email, earlier, unsent } = await failSecondSend();
+
       await ask(email); // at once
+
       expect(sentTo(email)).toHaveLength(2);
       expect(await linksOf(id)).toHaveLength(1);
-      await expect(auth.resetPassword(first, 'A brand new password 1')).rejects.toMatchObject({
-        code: 'INVALID_RESET_TOKEN',
-      });
+      expect(await works(earlier)).toBe(false);
+      expect(await works(unsent)).toBe(false);
+      expect(await works(sentTo(email)[1]?.token ?? '')).toBe(true);
     });
   });
 
