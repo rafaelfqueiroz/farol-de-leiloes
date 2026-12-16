@@ -27,7 +27,11 @@ import Pager from '@/app/components/patterns/Pager';
 import Toast from '@/app/components/patterns/Toast';
 import { useAuth } from '@/app/contexts/AuthContext';
 import { useFavorites } from '@/app/contexts/FavoritesContext';
-import { SavedFiltersProvider, type SavedFilter } from '@/app/contexts/SavedFiltersContext';
+import {
+  SavedFiltersProvider,
+  useSavedFilters,
+  type SavedFilter,
+} from '@/app/contexts/SavedFiltersContext';
 import type { AuctionRecord } from '@/lib/auction';
 import { readApiError, useApiErrorMessage } from '@/lib/api-error';
 import { formatMoney } from '@/lib/money';
@@ -91,6 +95,7 @@ function SearchPage({ updatedAt }: SearchViewProps) {
   const apiErrorMessage = useApiErrorMessage();
   const labels = useAuctionLabels();
   const { isAuthenticated } = useAuth();
+  const { accountKey } = useSavedFilters();
   const { isFavorite, toggleFavorite } = useFavorites();
   const { show: showAccountPrompt, prompt: accountPrompt } = useAccountPrompt();
 
@@ -264,6 +269,15 @@ function SearchPage({ updatedAt }: SearchViewProps) {
   // SPEC-007 frame s7: the saved filter the person chose last; its notice shows only while the
   // search still asks for exactly it (a change of any filter clears the notice)
   const [pickedFilter, setPickedFilter] = useState<SavedFilter | null>(null);
+  // SC-02: the confirmation and the picked filter belong to the account that made them. They are
+  // reset while rendering when it changes, the same comparison SaveFilterDialog makes.
+  const account = isAuthenticated ? accountKey : null;
+  const [seenAccount, setSeenAccount] = useState(account);
+  if (seenAccount !== account) {
+    setSeenAccount(account);
+    setToast(null);
+    setPickedFilter(null);
+  }
   const asksForPicked =
     pickedFilter !== null &&
     toApiQuery({ ...searchFromFilterData(pickedFilter.filters, search), page: 1 }) ===
@@ -465,7 +479,8 @@ function SearchPage({ updatedAt }: SearchViewProps) {
           setToast(t(alertsOn ? 'saved.savedWithAlertsToast' : 'saved.savedToast', { name }))
         }
       />
-      <Toast message={toast} onClose={() => setToast(null)} />
+      {/* keyed by account, so a closing toast does not keep the previous account's words */}
+      <Toast key={account} message={toast} onClose={() => setToast(null)} />
       {accountPrompt}
     </PageShell>
   );

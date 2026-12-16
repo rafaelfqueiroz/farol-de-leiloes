@@ -20,12 +20,7 @@ import RenameFilterDialog from './search/RenameFilterDialog';
 import SavedFilterRow from './search/SavedFilterRow';
 import { alertsAreOn } from './search/saved-filter-alerts';
 
-/**
- * SPEC-007 BR-007-11 (owner decision P3-B, frames s9 to s16): "Filtros salvos", where a signed-in
- * person sees, renames and deletes the filters they saved. The search's picker only applies them.
- * The view owns the page's one h1 in every state (DS-15): loading, failed, empty and listed.
- */
-export default function SavedFiltersView() {
+function SavedFiltersContent() {
   const t = useTranslations('savedFilters');
   const tLoadFailed = useTranslations('loadFailed.savedFilters');
   const {
@@ -198,4 +193,16 @@ export default function SavedFiltersView() {
       {dialogs}
     </>
   );
+}
+
+/**
+ * SPEC-007 BR-007-11 (owner decision P3-B, frames s9 to s16): "Filtros salvos", where a signed-in
+ * person sees, renames and deletes the filters they saved. The search's picker only applies them.
+ * The view owns the page's one h1 in every state (DS-15): loading, failed, empty and listed.
+ */
+export default function SavedFiltersView() {
+  // SC-02: what the page holds (the confirmation, an open dialog, the e-mail preference) belongs to
+  // one account. The key starts it clean when the account changes.
+  const { accountKey } = useSavedFilters();
+  return <SavedFiltersContent key={accountKey} />;
 }
