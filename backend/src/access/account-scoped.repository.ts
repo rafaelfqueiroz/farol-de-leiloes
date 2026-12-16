@@ -18,7 +18,7 @@
 //   writes  `create`, `updateById`, `deleteMany`, `deleteById` throw FORBIDDEN, as for any
 //           read-only context (the view is read-only, BR-002-25; no record is involved).
 // Nothing is read, so a grant route that tried logs nothing (BR-002-27).
-import type { ClientSession, Model } from 'mongoose';
+import { type ClientSession, type Model, Types } from 'mongoose';
 import type { ErrorCode } from '../common/errors/codes.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import type { AccessContext } from './access-context.js';
@@ -43,6 +43,13 @@ export interface AccountFindOptions {
   /** Server-chosen projection. */
   select?: string;
   session?: ClientSession;
+}
+
+/** One page of the accounts that have records, by id ascending (`pageAccountIds...`). */
+export interface AccountIdPage {
+  accountIds: string[];
+  /** Pass as `after` for the next page; null when this page was the last. */
+  next: string | null;
 }
 
 type UntypedModel = Model<Record<string, unknown>>;
@@ -221,6 +228,8 @@ export abstract class AccountScopedRepository<TRecord extends AccountRecord> {
   /**
    * AR-12: UNSCOPED read across every account, for a job (the reminders scheduler) that delivers
    * each record only to its own account (BR-002-29). Never called from a request handler.
+   * Only `sort` and `limit` of the options apply: `select`, `skip` and `session` are IGNORED, so
+   * whole records come back, outside any transaction; page by a key in `filter`, never by `skip`.
    */
   protected async findAcrossAccountsForJob(
     filter: Filter,
@@ -230,6 +239,28 @@ export abstract class AccountScopedRepository<TRecord extends AccountRecord> {
     if (options.sort) query = query.sort(options.sort);
     if (options.limit !== undefined) query = query.limit(options.limit);
     return (await query.lean().exec()) as TRecord[];
+  }
+
+  /**
+   * AR-12 / AR-35: UNSCOPED, for a job: the ids of the accounts that have records, each once, by id
+   * after `after` (keyset, on the `userId` index), at most `limit` (a positive integer).
+   */
+  protected async pageAccountIdsAcrossAccountsForJob(
+    after: string | null,
+    limit: number,
+  ): Promise<AccountIdPage> {
+    // Aggregation stages are not sanitized (SC-10): `after` is an id a previous page answered.
+    const rows = await this.records
+      .aggregate<{ _id: Types.ObjectId }>([
+        { $match: after === null ? {} : { userId: { $gt: new Types.ObjectId(after) } } },
+        { $group: { _id: '$userId' } },
+        { $sort: { _id: 1 } },
+        { $limit: limit },
+      ])
+      .exec();
+    const accountIds = rows.map((row) => row._id.toString());
+    const last = accountIds[accountIds.length - 1];
+    return { accountIds, next: last !== undefined && accountIds.length === limit ? last : null };
   }
 
   /** AR-12: UNSCOPED update of the records `filter` matches, for a job; answers how many. */

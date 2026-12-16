@@ -4,6 +4,9 @@ import { type ChangeDraft, type ChangeType, isRepeat } from '../domain/change-ty
 
 /** How far back on a field a repeat is looked for: a field changes a handful of times a week. */
 const RECENT_ENTRIES = 10;
+
+/** AR-35: the most property codes one query of `findForCodesByJob` asks for. */
+export const CHANGE_READ_CHUNK = 500;
 import {
   type ChangeCursor,
   PropertyChangeRepository,
@@ -85,6 +88,29 @@ export class PropertyChangeService {
     options: { relevantOnly?: boolean } = {},
   ): Promise<PropertyChangeRecord[]> {
     return this.changes.findCreatedBetween(from, to, options.relevantOnly ?? true);
+  }
+
+  /**
+   * SPEC-008 BR-008-18, BR-008-24: JOB ONLY. Every entry, relevant or history-only (a later rise or
+   * stop takes a change back), of the properties `codes` with `after` < createdAt <= `upTo`, oldest
+   * first. `after` is exclusive (told by the digest that ended there) and `upTo` inclusive. Read in
+   * chunks of CHANGE_READ_CHUNK codes, a code listed twice once.
+   */
+  async findForCodesByJob(
+    codes: readonly string[],
+    after: Date,
+    upTo: Date,
+  ): Promise<PropertyChangeRecord[]> {
+    const unique = [...new Set(codes)];
+    const found: PropertyChangeRecord[] = [];
+    for (let start = 0; start < unique.length; start += CHANGE_READ_CHUNK) {
+      const chunk = unique.slice(start, start + CHANGE_READ_CHUNK);
+      found.push(...(await this.changes.findByCodesBetween(chunk, after, upTo)));
+    }
+    // Each chunk is ordered; the whole is ordered the same way (createdAt, then id).
+    return found.sort(
+      (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1),
+    );
   }
 
   /** Every entry of a run, by property and field. */

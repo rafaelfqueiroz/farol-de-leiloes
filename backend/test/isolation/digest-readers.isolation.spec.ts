@@ -78,8 +78,8 @@ isolationSpecFor('FavoriteEntity', () => {
   let c: TestAccount;
   const ADDED = new Date('2026-03-01T10:00:00.000Z');
   const LATER = new Date('2026-03-02T10:00:00.000Z');
-  // An ObjectId whose own timestamp is 2026-02-01T00:00:00Z (0x697e9a00 seconds).
-  const OLD_ID = new Types.ObjectId('697e9a000000000000000001');
+  // An ObjectId whose own timestamp is 2026-02-01T00:00:00Z (1 769 904 000 = 0x697e9780 seconds).
+  const OLD_ID = new Types.ObjectId('697e97800000000000000001');
 
   beforeAll(async () => {
     app = await createIsolationApp(db, [DigestProbeModule]);
@@ -94,7 +94,7 @@ isolationSpecFor('FavoriteEntity', () => {
     [a, b, c] = await app.signUpAll('a', 'b', 'c');
     const favorites = get(FavoriteEntity.name).collection;
     const favorite = async (account: TestAccount, code: string, createdAt: Date) => {
-      await app.as(account).post(`/api/favorites/${code}`).expect(201);
+      await app.as(account).post('/api/favorites').send({ code }).expect(201);
       await favorites.updateOne(
         { userId: new Types.ObjectId(account.id), auctionCode: code },
         { $set: { createdAt } },

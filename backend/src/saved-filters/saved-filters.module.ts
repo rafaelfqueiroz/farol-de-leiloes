@@ -5,6 +5,7 @@ import businessConfig from '../config/business.config.js';
 import { SavedFiltersController } from './saved-filters.controller.js';
 import { SavedFiltersRepository } from './saved-filters.repository.js';
 import { SavedFiltersService } from './saved-filters.service.js';
+import { SavedFiltersJobReader } from './saved-filters-job-reader.service.js';
 import { SavedFilterAlertsRepository } from './saved-filter-alerts.repository.js';
 import {
   SavedFilterAlertEntity,
@@ -41,6 +42,8 @@ import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-re
     SavedFiltersAccountThrottlerGuard,
     SavedFiltersPersonalData,
     SavedFilterAlertsPersonalData,
+    SavedFiltersJobReader,
   ],
+  exports: [SavedFiltersJobReader], // SPEC-008: the digest's read, for jobs only (AR-09, AR-12)
 })
 export class SavedFiltersModule {}

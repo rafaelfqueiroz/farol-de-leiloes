@@ -5,7 +5,10 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type ClientSession, type Model, Types } from 'mongoose';
-import { AccountScopedRepository } from '../access/account-scoped.repository.js';
+import {
+  type AccountIdPage,
+  AccountScopedRepository,
+} from '../access/account-scoped.repository.js';
 import type { AccessContext } from '../access/access-context.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { SavedFilterAlertEntity } from './schemas/saved-filter-alert.schema.js';
@@ -104,6 +107,16 @@ export class SavedFilterAlertsRepository extends AccountScopedRepository<SavedFi
       this.count(ctx),
     ]);
     return { items, total };
+  }
+
+  /** AR-12: JOB ONLY (the digest). The accounts with alerts on (a baseline exists only then). */
+  pageAccountIdsByJob(after: string | null, limit: number): Promise<AccountIdPage> {
+    return this.pageAccountIdsAcrossAccountsForJob(after, limit);
+  }
+
+  /** AR-12: JOB ONLY (the digest), never from a request. The baselines of one account. */
+  findOfAccountByJob(accountId: string): Promise<SavedFilterAlertRecord[]> {
+    return this.findAcrossAccountsForJob({ userId: { $eq: accountId } });
   }
 
   /**

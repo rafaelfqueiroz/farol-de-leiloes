@@ -173,6 +173,26 @@ export class PropertyChangeRepository {
     return rows.map(toRecord);
   }
 
+  /**
+   * The entries of these properties created in (after, upTo], oldest first, by the
+   * (propertyCode, createdAt) index. The caller bounds `codes` (one chunk).
+   */
+  async findByCodesBetween(
+    codes: readonly string[],
+    after: Date,
+    upTo: Date,
+  ): Promise<PropertyChangeRecord[]> {
+    const rows = await this.model
+      .find({
+        propertyCode: serverOperators({ $in: [...codes] }),
+        createdAt: serverOperators({ $gt: after, $lte: upTo }),
+      })
+      .sort({ createdAt: 1, _id: 1 })
+      .lean()
+      .exec();
+    return rows.map(toRecord);
+  }
+
   async findByCode(code: string, limit: number): Promise<PropertyChangeRecord[]> {
     const rows = await this.model
       .find({ propertyCode: { $eq: code } })

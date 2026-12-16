@@ -4,7 +4,10 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
-import { AccountScopedRepository } from '../access/account-scoped.repository.js';
+import {
+  type AccountIdPage,
+  AccountScopedRepository,
+} from '../access/account-scoped.repository.js';
 import type { AccessContext } from '../access/access-context.js';
 import { isDuplicateKey } from '../common/mongo/duplicate-key.js';
 import { FavoriteEntity } from './schemas/favorite.schema.js';
@@ -91,6 +94,19 @@ export class FavoritesRepository extends AccountScopedRepository<FavoriteRecord>
    */
   purgeAccountByJob(accountId: string): Promise<number> {
     return this.deleteAllOfAccountByJob(accountId);
+  }
+
+  /** AR-12: JOB ONLY (the digest). The accounts that have favorites, one page by id. */
+  pageAccountIdsByJob(after: string | null, limit: number): Promise<AccountIdPage> {
+    return this.pageAccountIdsAcrossAccountsForJob(after, limit);
+  }
+
+  /**
+   * AR-12: JOB ONLY (the digest), never from a request. Every favorite of the one account the job
+   * is composing for, oldest first.
+   */
+  findOfAccountByJob(accountId: string): Promise<FavoriteRecord[]> {
+    return this.findAcrossAccountsForJob({ userId: { $eq: accountId } }, { sort: { _id: 1 } });
   }
 
   /** The account's favorite of one auction. SC-10: the code is compared by equality. */
