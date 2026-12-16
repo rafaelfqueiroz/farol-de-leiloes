@@ -36,6 +36,7 @@ const env = vi.hoisted(() => {
       loading: false,
       loadFailed: false,
       isAuthenticated: false as boolean,
+      accountKey: null as string | null,
       saveFilter: vi.fn(),
       setFilterAlerts: vi.fn(),
       deleteFilter: vi.fn(),
@@ -110,6 +111,7 @@ beforeEach(() => {
     loading: false,
     loadFailed: false,
     isAuthenticated: false,
+    accountKey: null,
     saveFilter: vi.fn(),
     setFilterAlerts: vi.fn(),
     deleteFilter: vi.fn(),
@@ -911,6 +913,65 @@ describe('SearchView: visitor and account', () => {
         expect(screen.queryByText('Filtro “Casas em SP” aplicado')).not.toBeInTheDocument(),
       );
     });
+  });
+});
+
+describe('SearchView: the account changes while the page is open (SC-02)', () => {
+  const FILTER: SavedFilter = {
+    _id: 'f1',
+    name: 'Casas em SP',
+    filters: { state: 'SP' },
+    createdAt: '2026-11-01T00:00:00.000Z',
+    updatedAt: '2026-11-01T00:00:00.000Z',
+  };
+
+  function signInAs(accountKey: string | null) {
+    env.auth = { isAuthenticated: accountKey !== null };
+    env.saved = {
+      ...env.saved,
+      savedFilters: [],
+      isAuthenticated: accountKey !== null,
+      accountKey,
+    };
+  }
+
+  const changes: [string, (string | null)[]][] = [
+    ['another account takes over', ['b']],
+    ['a sign-out and another sign-in', [null, 'b']],
+  ];
+
+  it.each(changes)('drops the "Filtro salvo" confirmation when %s', async (_name, next) => {
+    const user = userEvent.setup();
+    signInAs('a');
+    env.saved.saveFilter.mockResolvedValue({ _id: 'f9', name: 'Casas em Natal' });
+    const view = await open('/search?state=RN');
+    await user.click(within(panel()).getByRole('button', { name: 'Salvar filtro' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Salvar filtro' });
+    await user.type(within(dialog).getByLabelText('Nome do filtro'), 'Casas em Natal');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByText('Filtro “Casas em Natal” salvo.')).toBeVisible();
+
+    for (const accountKey of next) {
+      signInAs(accountKey);
+      view.rerender(<SearchView updatedAt={UPDATED_AT} />);
+      expect(screen.queryByText('Filtro “Casas em Natal” salvo.')).not.toBeInTheDocument();
+    }
+  });
+
+  it.each(changes)('drops the applied saved filter notice when %s', async (_name, next) => {
+    const user = userEvent.setup();
+    signInAs('a');
+    env.saved.savedFilters = [FILTER];
+    const view = await open();
+    await user.click(within(panel()).getByRole('button', { name: /Filtros salvos/ }));
+    await user.click(await screen.findByRole('menuitemradio', { name: /Casas em SP/ }));
+    expect(await screen.findByText('Filtro “Casas em SP” aplicado')).toBeVisible();
+
+    for (const accountKey of next) {
+      signInAs(accountKey);
+      view.rerender(<SearchView updatedAt={UPDATED_AT} />);
+      expect(screen.queryByText('Filtro “Casas em SP” aplicado')).not.toBeInTheDocument();
+    }
   });
 });
 

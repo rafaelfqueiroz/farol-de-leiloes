@@ -18,6 +18,7 @@ const env = vi.hoisted(() => ({
     loading: false,
     loadFailed: false,
     isAuthenticated: true,
+    accountKey: 'a',
     limit: null as number | null,
     renameFilter: vi.fn(),
     deleteFilter: vi.fn<(id: string) => Promise<boolean>>(),
@@ -63,6 +64,7 @@ beforeEach(() => {
     loading: false,
     loadFailed: false,
     isAuthenticated: true,
+    accountKey: 'a',
     limit: null,
     renameFilter: vi.fn(),
     deleteFilter: vi.fn(async () => true),
@@ -301,6 +303,56 @@ describe('SavedFiltersView', () => {
     const { container } = render(<SavedFiltersView />);
 
     expect(container).toBeEmptyDOMElement();
+  });
+
+  describe('when another account takes over with the page open (SC-02)', () => {
+    const takeOver = (view: ReturnType<typeof render>, savedFilters = [filter('b1', 'Casas')]) => {
+      env.saved.accountKey = 'b';
+      env.saved.savedFilters = savedFilters;
+      view.rerender(<SavedFiltersView />);
+    };
+
+    it('drops the confirmation of the previous account', async () => {
+      const user = userEvent.setup();
+      deletesFromList();
+      const view = render(<SavedFiltersView />);
+      await deleteRow(user, 'natal casas');
+      expect(await screen.findByText('Filtro “natal casas” excluído.')).toBeVisible();
+
+      takeOver(view);
+
+      expect(screen.queryByText('Filtro “natal casas” excluído.')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['Renomear: natal casas', 'dialog'],
+      ['Excluir: natal casas', 'alertdialog'],
+    ])('closes the dialog opened by "%s"', async (button, role) => {
+      const user = userEvent.setup();
+      const view = render(<SavedFiltersView />);
+      await user.click(screen.getByRole('button', { name: button }));
+      expect(await screen.findByRole(role)).toBeVisible();
+
+      takeOver(view);
+
+      expect(screen.queryByRole(role)).not.toBeInTheDocument();
+    });
+
+    it('reads the e-mail preference again instead of keeping the previous one', async () => {
+      const alertsOn = [{ ...filter('b1', 'Casas'), alertsEnabled: true }];
+      env.saved.savedFilters = [{ ...FOUR[0], alertsEnabled: true }];
+      fetchMock.mockResolvedValueOnce(
+        preferencesAnswer(withEvent(PREFERENCES, 'SAVED_FILTER_NEW_PROPERTIES', false)),
+      );
+      fetchMock.mockResolvedValueOnce(preferencesAnswer(PREFERENCES));
+      const view = render(<SavedFiltersView />);
+      expect(await screen.findByText(/nenhum e-mail é enviado/)).toBeVisible();
+
+      takeOver(view, alertsOn);
+
+      expect(screen.queryByText(/nenhum e-mail é enviado/)).not.toBeInTheDocument();
+      await waitFor(() => expect(preferenceReads()).toBe(2));
+    });
   });
 
   // SPEC-008 BR-008-14 (frame "Filtros salvos"): the alert switch of each row
