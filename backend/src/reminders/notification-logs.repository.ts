@@ -1,7 +1,8 @@
 // AR-08: the only file that touches the notification log model. A log is the account's own data
 // (SPEC-002 BR-002-02), written by the reminders scheduler for the account of the reminder it
 // delivered (BR-002-29) and, for the account e-mails, for the account the e-mail went to (SPEC-008
-// BR-008-33); no API reads it. The writes are named methods that take no request context (AR-12).
+// BR-008-33); no API reads it except the account's own data export. The writes are named methods
+// that take no request context (AR-12).
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
