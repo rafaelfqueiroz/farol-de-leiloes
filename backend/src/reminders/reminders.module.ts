@@ -8,26 +8,23 @@ import {
 } from './reminders-throttler.module.js';
 import { RemindersService } from './reminders.service.js';
 import { RemindersRepository } from './reminders.repository.js';
-import { NotificationLogsRepository } from './notification-logs.repository.js';
+import { NotificationLogsModule } from './notification-logs.module.js';
 import { RemindersScheduler } from './reminders.scheduler.js';
 import { RemindersDateSync } from './reminders.date-sync.js';
 import { ReminderEntity, ReminderSchema } from './schemas/reminder.schema.js';
-import { NotificationLog, NotificationLogSchema } from './schemas/notification-log.schema.js';
 import { AuctionsModule } from '../auctions/auctions.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { EmailModule } from '../email/email.module.js';
 import { CommonModule } from '../common/common.module.js';
 import businessConfig from '../config/business.config.js';
 import schedulerConfig from '../config/scheduler.config.js';
-import { NotificationLogsPersonalData, RemindersPersonalData } from './reminders.personal-data.js';
+import { RemindersPersonalData } from './reminders.personal-data.js';
 import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-registry.module.js';
 
 @Module({
   imports: [
-    MongooseModule.forFeature([
-      { name: ReminderEntity.name, schema: ReminderSchema },
-      { name: NotificationLog.name, schema: NotificationLogSchema },
-    ]),
+    MongooseModule.forFeature([{ name: ReminderEntity.name, schema: ReminderSchema }]),
+    NotificationLogsModule, // SPEC-008 BR-008-33: the delivery log, with its export and purge
     ConfigModule.forFeature(schedulerConfig),
     ConfigModule.forFeature(businessConfig), // AR-43: REMINDERS_MAX_PER_USER
     AuctionsModule,
@@ -44,9 +41,7 @@ import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-re
     RemindersScheduler,
     RemindersDateSync,
     RemindersRepository,
-    NotificationLogsRepository,
     RemindersPersonalData,
-    NotificationLogsPersonalData,
   ],
   exports: [RemindersService],
 })

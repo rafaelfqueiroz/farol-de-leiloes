@@ -23,6 +23,9 @@ import {
 } from '../../test/fakes/fake-auth-repositories.js';
 import { FakeUsersService, type FakeAccount } from '../../test/fakes/fake-users-service.js';
 import { wirePrivacy } from '../../test/support/privacy-services.js';
+import { NotificationLogService } from '../reminders/notification-log.service.js';
+import type { NotificationLogsRepository } from '../reminders/notification-logs.repository.js';
+import { FakeNotificationLogsRepository } from '../../test/fakes/fake-notification-logs.js';
 
 const CREATED = new Date('2026-01-01T12:00:00.000Z');
 
@@ -48,6 +51,9 @@ function build() {
     privacy.consents,
     privacy.whatsapp,
     clock,
+    new NotificationLogService(
+      new FakeNotificationLogsRepository() as unknown as NotificationLogsRepository,
+    ),
   );
   const tokens = new AccountTokenService(tokenRepo as unknown as AccountTokenRepository, clock);
   return { service, users, clock, tokenRepo, sessionRepo, tokens, privacy };

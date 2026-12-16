@@ -28,6 +28,9 @@ import {
 import { FakeUsersService } from '../../test/fakes/fake-users-service.js';
 import { spyOnLogger } from '../../test/support/logger-spy.js';
 import { wirePrivacy } from '../../test/support/privacy-services.js';
+import { NotificationLogService } from '../reminders/notification-log.service.js';
+import type { NotificationLogsRepository } from '../reminders/notification-logs.repository.js';
+import { FakeNotificationLogsRepository } from '../../test/fakes/fake-notification-logs.js';
 
 function build() {
   const users = new FakeUsersService();
@@ -50,6 +53,9 @@ function build() {
     privacy.consents,
     privacy.whatsapp,
     clock,
+    new NotificationLogService(
+      new FakeNotificationLogsRepository() as unknown as NotificationLogsRepository,
+    ),
   );
   return { service, users, clock, email, tokenRepo, sessionRepo, privacy };
 }

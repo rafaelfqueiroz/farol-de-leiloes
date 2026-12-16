@@ -21,6 +21,9 @@ import { AccountTokenService } from './tokens/account-token.service.js';
 import { SessionsService } from './sessions/sessions.service.js';
 import { LoginAttemptsService } from './login-attempts/login-attempts.service.js';
 import { wirePrivacy } from '../../test/support/privacy-services.js';
+import { NotificationLogService } from '../reminders/notification-log.service.js';
+import type { NotificationLogsRepository } from '../reminders/notification-logs.repository.js';
+import { FakeNotificationLogsRepository } from '../../test/fakes/fake-notification-logs.js';
 
 type ServiceDeps = ConstructorParameters<typeof AuthService>;
 
@@ -41,6 +44,9 @@ function wire(users: UsersService, email: EmailService, sign: (payload: never) =
     privacy.consents,
     privacy.whatsapp,
     clock,
+    new NotificationLogService(
+      new FakeNotificationLogsRepository() as unknown as NotificationLogsRepository,
+    ),
   );
   return { service, clock, tokenRepo, sessionRepo, attemptRepo, privacy };
 }

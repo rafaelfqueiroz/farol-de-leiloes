@@ -63,7 +63,7 @@ export const NotificationLogSchema = SchemaFactory.createForClass(NotificationLo
 markIsolation(NotificationLogSchema, {
   kind: 'account',
   reason:
-    "SPEC-002 BR-002-02: delivery attempts of the account's own reminders, written by the scheduler for the reminder's account (BR-002-29); no API reads them",
+    "SPEC-002 BR-002-02: delivery attempts of the account's own reminders (BR-002-29) and account e-mails (SPEC-008 BR-008-33), written for the account the message went to; no API reads them but its own data export",
 });
 
 NotificationLogSchema.index({ createdAt: -1 });
