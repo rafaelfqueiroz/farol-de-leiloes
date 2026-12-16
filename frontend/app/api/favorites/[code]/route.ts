@@ -1,10 +1,12 @@
 import { NextRequest } from 'next/server';
-import { proxyToBackend } from '@/lib/backend';
+import { proxyCodeToBackend } from '@/lib/backend';
 
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ code: string }> },
-) {
-  const { code } = await params;
-  return proxyToBackend(request, `/favorites/${encodeURIComponent(code)}`, { auth: true });
+// SPEC-007 BR-007-03: remove a favorite. The route validates the code (AR-14).
+export async function DELETE(request: NextRequest, context: { params: Promise<{ code: string }> }) {
+  return proxyCodeToBackend(
+    request,
+    context,
+    (code) => `/favorites/${code}`,
+    'api/favorites/:code',
+  );
 }

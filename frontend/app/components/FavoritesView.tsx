@@ -52,7 +52,7 @@ const cardGridSx = (theme: { spacing: (n: number) => string }) => ({
   gridTemplateColumns: `repeat(auto-fill, minmax(${theme.spacing(44)}, 1fr))`,
 });
 
-export default function FavoritesView() {
+function FavoritesContent() {
   const t = useTranslations('favorites');
   const tLoadFailed = useTranslations('loadFailed.favorites');
   const { favoriteCodes, loading: favoritesLoading, removeFavorite, addFavorite } = useFavorites();
@@ -383,4 +383,11 @@ export default function FavoritesView() {
       {toast}
     </>
   );
+}
+
+export default function FavoritesView() {
+  // SC-02: what the page holds (the list, the last removal and its "Desfazer") belongs to one
+  // account. The key starts it clean when the account changes.
+  const { accountKey } = useFavorites();
+  return <FavoritesContent key={accountKey} />;
 }

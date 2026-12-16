@@ -78,6 +78,8 @@ interface RemindersContextType {
   updateReminder: (id: string, data: UpdateReminderData) => Promise<Reminder | null>;
   deleteReminder: (id: string) => Promise<boolean>;
   refreshReminders: () => Promise<void>;
+  /** SC-02: tells a page when the account changed; the id is never rendered, sent or logged. */
+  accountKey: string | null;
 }
 
 const RemindersContext = createContext<RemindersContextType | undefined>(undefined);
@@ -251,6 +253,7 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
         updateReminder,
         deleteReminder,
         refreshReminders,
+        accountKey: user?._id ?? null,
       }}
     >
       {children}

@@ -176,7 +176,7 @@ const routes: RouteCase[] = [
   signedInRoute('GET', '/api/auth/profile/full', fullProfile),
   signedInRoute('POST', '/api/coupons', createCoupon),
   signedInRoute('POST', '/api/coupons/validate', validateCoupon),
-  signedInRoute('PATCH', '/api/coupons/c1/invalidate', invalidateCoupon, { id: 'c1' }),
+  signedInRoute('PATCH', `/api/coupons/${RECORD}/invalidate`, invalidateCoupon, { id: RECORD }),
   signedInRoute('POST', '/api/favorites', addFavorite),
   signedInRoute('GET', '/api/favorites/codes', favoriteCodes),
   signedInRoute('DELETE', '/api/favorites/1444400000001', deleteFavorite, {
@@ -200,8 +200,8 @@ const routes: RouteCase[] = [
     },
   ),
   signedInRoute('POST', '/api/reminders', createReminder),
-  signedInRoute('PATCH', '/api/reminders/r1', updateReminder, { id: 'r1' }),
-  signedInRoute('DELETE', '/api/reminders/r1', deleteReminder, { id: 'r1' }),
+  signedInRoute('PATCH', `/api/reminders/${RECORD}`, updateReminder, { id: RECORD }),
+  signedInRoute('DELETE', `/api/reminders/${RECORD}`, deleteReminder, { id: RECORD }),
   signedInRoute('POST', '/api/saved-filters', createSavedFilter),
   // SPEC-007 BR-007-11: rename
   signedInRoute('PATCH', `/api/saved-filters/${RECORD}`, renameSavedFilter, { id: RECORD }),
@@ -464,32 +464,123 @@ describe.each(routes)('$name', (route) => {
 });
 
 describe('dynamic segments', () => {
-  it.each([
-    ['DELETE /api/favorites/[code]', deleteFavorite, 'DELETE', 'a/b', '/favorites/a%2Fb'],
-    [
-      'PATCH /api/coupons/[id]/invalidate',
-      invalidateCoupon,
-      'PATCH',
-      '../x',
-      '/coupons/..%2Fx/invalidate',
-    ],
-    ['DELETE /api/reminders/[id]', deleteReminder, 'DELETE', '../x', '/reminders/..%2Fx'],
-  ] as const)(
-    '%s encodes the segment so it cannot reshape the backend path',
-    async (_name, handler, method, segment, expected) => {
-      const request = new NextRequest('http://localhost:3001/api/x', {
-        method,
-        headers: signedIn,
-        ...(method === 'PATCH' ? { body: '{}' } : {}),
-      });
+  it('DELETE /api/favorites/[code] encodes the code into its own backend path segment', async () => {
+    const request = new NextRequest('http://localhost:3001/api/x', {
+      method: 'DELETE',
+      headers: signedIn,
+    });
 
-      await (handler as Handler)(request, {
-        params: Promise.resolve({ code: segment, id: segment }),
-      } as never);
+    await deleteFavorite(request, { params: Promise.resolve({ code: 'a?b' }) });
 
-      expect(String(fetchMock.mock.calls[0]?.[0])).toBe(`http://backend:3000/api${expected}`);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('http://backend:3000/api/favorites/a%3Fb');
+  });
+});
+
+describe('the routes about one reminder or coupon take only a real id (AR-14)', () => {
+  const recordRoutes = [
+    ['PATCH /api/reminders/[id]', updateReminder, 'PATCH'],
+    ['DELETE /api/reminders/[id]', deleteReminder, 'DELETE'],
+    ['PATCH /api/coupons/[id]/invalidate', invalidateCoupon, 'PATCH'],
+  ] as const;
+
+  const recordRequest = (method: string, headers: Record<string, string>) =>
+    new NextRequest('http://localhost:3001/api/x', {
+      method,
+      headers: { 'Content-Type': 'application/json', ...headers },
+      ...(method === 'PATCH' ? { body: '{}' } : {}),
+    });
+
+  describe.each(recordRoutes)('%s', (_name, handler, method) => {
+    it.each(['not-an-id', 'r1', `${RECORD}0`, RECORD.toUpperCase()])(
+      'answers NOT_FOUND to the id %s without calling the backend',
+      async (id) => {
+        const response = await (handler as Handler)(recordRequest(method, signedIn), {
+          params: Promise.resolve({ id }),
+        } as never);
+
+        expect(response.status).toBe(404);
+        expect(response.headers.get('cache-control')).toBe('no-store');
+        expect(await response.json()).toEqual({ code: 'NOT_FOUND', context: {} });
+        expect(fetchMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it('checks the origin first: a request from another site is refused before the id is read', async () => {
+      const response = await (handler as Handler)(
+        recordRequest(method, { ...signedIn, Origin: 'https://other.example' }),
+        { params: Promise.resolve({ id: 'not-an-id' }) } as never,
+      );
+
+      expect(response.status).toBe(403);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  it('DELETE of a reminder hands the backend 204 to the browser with no body', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const response = await deleteReminder(recordRequest('DELETE', signedIn), {
+      params: Promise.resolve({ id: RECORD }),
+    });
+
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe('');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+  });
+});
+
+describe('SPEC-007: removing a favorite takes only a code that is one path segment (AR-14)', () => {
+  const favoriteRequest = (headers: Record<string, string>) =>
+    new NextRequest('http://localhost:3001/api/favorites/x', { method: 'DELETE', headers });
+  const remove = (code: string, headers: Record<string, string> = signedIn) =>
+    deleteFavorite(favoriteRequest(headers), { params: Promise.resolve({ code }) });
+
+  it.each(['', '.', '..', 'a/b', 'a\\b', '1'.repeat(41)])(
+    'answers NOT_FOUND to the code "%s" without calling the backend',
+    async (code) => {
+      const response = await remove(code);
+
+      expect(response.status).toBe(404);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(await response.json()).toEqual({ code: 'NOT_FOUND', context: {} });
+      expect(fetchMock).not.toHaveBeenCalled();
     },
   );
+
+  // the codes the seeds and the backend's own tests store; the backend takes up to 40 characters
+  it.each([
+    '1444400000001',
+    '9000000000011',
+    '8787708003668',
+    'A1',
+    'A4-unavailable',
+    '1'.repeat(40),
+  ])('hands the code %s to the backend', async (code) => {
+    const response = await remove(code);
+
+    expect(response.status).toBe(200);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`http://backend:3000/api/favorites/${code}`);
+    expect(init.method).toBe('DELETE');
+    expect(init.headers).toMatchObject({ Authorization: 'Bearer token-a' });
+  });
+
+  it('checks the origin first: a request from another site is refused before the code is read', async () => {
+    const response = await remove('..', { ...signedIn, Origin: 'https://other.example' });
+
+    expect(response.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('hands the backend 204 to the browser with no body', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const response = await remove('1444400000001');
+
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe('');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+  });
 });
 
 describe('SPEC-008: the alert switch route takes only a real id (AR-14)', () => {

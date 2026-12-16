@@ -319,3 +319,30 @@ describe('mutations across an account change', () => {
     expect(screen.getByText('itens 1')).toBeInTheDocument();
   });
 });
+
+// SC-02: the pages key what they hold by the account the data belongs to
+describe('the account key', () => {
+  function FavoritesAccount() {
+    return <p>{`conta ${useFavorites().accountKey}`}</p>;
+  }
+
+  function RemindersAccount() {
+    return <p>{`conta ${useReminders().accountKey}`}</p>;
+  }
+
+  it.each([
+    ['FavoritesProvider', FavoritesProvider, FavoritesAccount],
+    ['RemindersProvider', RemindersProvider, RemindersAccount],
+  ])('%s says which account is signed in, and none', (_name, Provider, Account) => {
+    render(
+      <Provider>
+        <Account />
+      </Provider>,
+    );
+
+    for (const id of ['user-a', 'user-b', null]) {
+      setAuth(resolvedAs(id));
+      expect(screen.getByText(`conta ${id}`)).toBeInTheDocument();
+    }
+  });
+});
