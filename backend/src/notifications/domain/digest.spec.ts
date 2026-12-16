@@ -31,9 +31,28 @@ const returned = (code: string, createdAt = at(10, 13)) =>
 const listed = (code: string, createdAt = at(10, 13)) =>
   entry(code, 'NEW', createdAt, null, true, 'available');
 
-const DROPPED = { type: 'PRICE_DROPPED', oldValue: '100.00', newValue: '90.00', at: at(10, 13) };
-const GONE = { type: 'BECAME_UNAVAILABLE', oldValue: true, newValue: false, at: at(10, 13) };
-const BACK = { type: 'RETURNED', oldValue: false, newValue: true, at: at(10, 13) };
+const PRICE = 'currentMinimumPrice';
+const DROPPED = {
+  type: 'PRICE_DROPPED',
+  field: PRICE,
+  oldValue: '100.00',
+  newValue: '90.00',
+  at: at(10, 13),
+};
+const GONE = {
+  type: 'BECAME_UNAVAILABLE',
+  field: 'available',
+  oldValue: true,
+  newValue: false,
+  at: at(10, 13),
+};
+const BACK = {
+  type: 'RETURNED',
+  field: 'available',
+  oldValue: false,
+  newValue: true,
+  at: at(10, 13),
+};
 
 const FAVORITE = { kind: 'FAVORITE' };
 const filterReason = (filterId: string) => ({ kind: 'FILTER', filterId });
@@ -143,7 +162,13 @@ describe('composeDigest: followed properties', () => {
       favorites: [favorite('A', LONG_AGO), favorite('B', at(3))],
       changes,
     });
-    const old = { type: 'PRICE_DROPPED', oldValue: '100.00', newValue: '90.00', at: at(2) };
+    const old = {
+      type: 'PRICE_DROPPED',
+      field: PRICE,
+      oldValue: '100.00',
+      newValue: '90.00',
+      at: at(2),
+    };
     expect(result.sections).toEqual([followed(changed('A', [FAVORITE], old))]);
   });
 
@@ -151,7 +176,13 @@ describe('composeDigest: followed properties', () => {
     const changes = [drop('A', at(10, 13)), drop('B', at(10, 15))];
     const favorites = [favorite('A'), favorite('B')];
     const result = compose({ favorites, changes, notBefore: at(10, 14) });
-    const after = { type: 'PRICE_DROPPED', oldValue: '100.00', newValue: '90.00', at: at(10, 15) };
+    const after = {
+      type: 'PRICE_DROPPED',
+      field: PRICE,
+      oldValue: '100.00',
+      newValue: '90.00',
+      at: at(10, 15),
+    };
     expect(result.sections).toEqual([followed(changed('B', [FAVORITE], after))]);
   });
 
@@ -380,6 +411,7 @@ describe('composeDigest: one item per change (BR-008-19)', () => {
       followed(
         changed('A', [FAVORITE, filterReason('F1')], {
           type: 'PRICE_DROPPED',
+          field: PRICE,
           oldValue: '100.00',
           newValue: '80.00',
           at: at(10, 15),
@@ -403,6 +435,7 @@ describe('composeDigest: one item per change (BR-008-19)', () => {
       followed(
         changed('A', [FAVORITE, filterReason('F1')], {
           type: 'PRICE_DROPPED',
+          field: PRICE,
           oldValue: '100.00',
           newValue: '90.00',
           at: at(10, 15),
@@ -421,16 +454,39 @@ describe('composeDigest: one item per change (BR-008-19)', () => {
     ]);
   });
 
-  it('a returned favorite that a filter matches first is told returned, and new there', () => {
-    const result = compose({
-      favorites: [favorite('A')],
-      filters: [filter('F1', { matching: ['A'] })],
-      changes: [returned('A')],
+  // BR-008-19, DL-008-20: a favorite's return appears once, also when a filter matches it anew.
+  describe('a returned favorite that filters match for the first time', () => {
+    const returnedAndMatched = (enabled: DigestInput['enabled']) =>
+      compose({
+        enabled,
+        favorites: [favorite('A')],
+        filters: [
+          filter('F1', { matching: ['A', 'B'] }),
+          filter('F2', { matching: ['A'], enabledAt: at(10, 14) }),
+        ],
+        changes: [returned('A'), returned('B')],
+      });
+
+    it('BR-008-19: is one followed item naming the favorite and every filter', () => {
+      expect(returnedAndMatched(BOTH_ON).sections).toEqual([
+        // B is nobody's favorite: it stays new in its filter, returned or not.
+        filterSection('F1', fresh('B', 'F1', at(10, 13))),
+        followed(changed('A', [FAVORITE, filterReason('F1'), filterReason('F2')], BACK)),
+      ]);
     });
-    expect(result.sections).toEqual([
-      filterSection('F1', fresh('A', 'F1', at(10, 13))),
-      followed(changed('A', [FAVORITE], BACK)),
-    ]);
+
+    it('BR-008-24: with changes off, is only new under each filter', () => {
+      expect(returnedAndMatched(CHANGES_OFF).sections).toEqual([
+        filterSection('F1', fresh('A', 'F1', at(10, 13)), fresh('B', 'F1', at(10, 13))),
+        filterSection('F2', fresh('A', 'F2')),
+      ]);
+    });
+
+    it('BR-008-24: with new properties off, is only the favorite returned', () => {
+      expect(returnedAndMatched(NEW_OFF).sections).toEqual([
+        followed(changed('A', [FAVORITE], BACK)),
+      ]);
+    });
   });
 });
 
@@ -587,6 +643,7 @@ describe('composeDigest: what the person turned off', () => {
   });
   const LATER_DROP = {
     type: 'PRICE_DROPPED',
+    field: PRICE,
     oldValue: '90.00',
     newValue: '80.00',
     at: at(11, 13),
@@ -620,5 +677,58 @@ describe('composeDigest: what the person turned off', () => {
       changes: [...changes, drop('A', at(11, 13), '90.00', '80.00')],
     });
     expect(second.sections).toEqual([followed(changed('A', [FAVORITE], LATER_DROP))]);
+  });
+});
+
+// DL-008-17, BR-008-24: nothing is kept for a pause, first matches included.
+describe('composeDigest: first matches of a resumed account', () => {
+  const resumed = (changes: DigestChangeEntry[]) =>
+    compose({
+      filters: [filter('F1', { matching: ['A'] })],
+      changes,
+      notBefore: at(10, 14),
+    });
+  const recorded = [{ filterId: 'F1', known: ['A'], following: ['A'] }];
+
+  it('DL-008-17: a property listed before the account resumed is not new, only recorded', () => {
+    const result = resumed([listed('A', at(10, 13))]);
+    expect(result.sections).toEqual([]);
+    expect(result.nextFilterStates).toEqual(recorded);
+  });
+
+  it('DL-008-17: one that returned at the very instant of resuming is not told either', () => {
+    expect(resumed([returned('A', at(10, 14))]).sections).toEqual([]);
+  });
+
+  it('DL-008-17: a drop before the account resumed does not make the property new', () => {
+    const result = resumed([drop('A', at(10, 13))]);
+    expect(result.sections).toEqual([]);
+    expect(result.nextFilterStates).toEqual(recorded);
+  });
+
+  it('BR-008-16: listed again after resuming, it is new', () => {
+    const changes = [listed('A', at(10, 13)), removed('A', at(10, 15)), returned('A', at(10, 16))];
+    expect(resumed(changes).sections).toEqual([filterSection('F1', fresh('A', 'F1', at(10, 16)))]);
+  });
+
+  it('BR-008-16: newly collected data has no date, so `notBefore` alone does not hold it', () => {
+    expect(resumed([]).sections).toEqual([filterSection('F1', fresh('A', 'F1'))]);
+  });
+
+  it('DL-008-17: composing while paused is what holds newly collected data back', () => {
+    const paused = compose({ enabled: BOTH_OFF, filters: [filter('F1', { matching: ['A'] })] });
+    expect(paused.sections).toEqual([]);
+
+    const next = compose({
+      previousDigestAt: UP_TO,
+      notBefore: UP_TO,
+      upTo: at(12),
+      filters: paused.nextFilterStates.map((state) => ({
+        ...state,
+        matching: ['A', 'B'],
+        enabledAt: LONG_AGO,
+      })),
+    });
+    expect(next.sections).toEqual([filterSection('F1', fresh('B', 'F1'))]);
   });
 });

@@ -52,7 +52,13 @@ describe('netChanges: the window', () => {
     const after = drop(new Date(at(11).getTime() + 1), '90.00', '10.00'); // after `upTo`
     const last = drop(at(11), '90.00', '80.00'); // exactly `upTo`
     expect(net([before, last, after]).changes).toEqual([
-      { type: 'PRICE_DROPPED', oldValue: '90.00', newValue: '80.00', at: at(11) },
+      {
+        type: 'PRICE_DROPPED',
+        field: 'currentMinimumPrice',
+        oldValue: '90.00',
+        newValue: '80.00',
+        at: at(11),
+      },
     ]);
   });
 
@@ -66,7 +72,13 @@ describe('netChanges: the window', () => {
 describe('netChanges: price', () => {
   it('BR-008-18: a price drop is reported with the old and the new price', () => {
     expect(net([drop(at(10, 13), '100000.00', '90000.00')]).changes).toEqual([
-      { type: 'PRICE_DROPPED', oldValue: '100000.00', newValue: '90000.00', at: at(10, 13) },
+      {
+        type: 'PRICE_DROPPED',
+        field: 'currentMinimumPrice',
+        oldValue: '100000.00',
+        newValue: '90000.00',
+        at: at(10, 13),
+      },
     ]);
   });
 
@@ -74,7 +86,13 @@ describe('netChanges: price', () => {
     // Given out of order on purpose: 100 -> 90 at 13h, then 90 -> 80 at 14h.
     const entries = [drop(at(10, 14), '90.00', '80.00'), drop(at(10, 13), '100.00', '90.00')];
     expect(net(entries).changes).toEqual([
-      { type: 'PRICE_DROPPED', oldValue: '100.00', newValue: '80.00', at: at(10, 14) },
+      {
+        type: 'PRICE_DROPPED',
+        field: 'currentMinimumPrice',
+        oldValue: '100.00',
+        newValue: '80.00',
+        at: at(10, 14),
+      },
     ]);
   });
 
@@ -93,7 +111,13 @@ describe('netChanges: price', () => {
   it('BR-008-18: a drop partly reversed is still a drop, to the price it ends at', () => {
     const entries = [drop(at(10, 13), '100.00', '80.00'), rise(at(10, 14), '80.00', '90.00')];
     expect(net(entries).changes).toEqual([
-      { type: 'PRICE_DROPPED', oldValue: '100.00', newValue: '90.00', at: at(10, 14) },
+      {
+        type: 'PRICE_DROPPED',
+        field: 'currentMinimumPrice',
+        oldValue: '100.00',
+        newValue: '90.00',
+        at: at(10, 14),
+      },
     ]);
   });
 
@@ -126,7 +150,7 @@ describe.each([
 
   it('BR-008-18: is reported', () => {
     expect(net([start(at(10, 13))]).changes).toEqual([
-      { type: started, oldValue: 'a', newValue: 'a,b', at: at(10, 13) },
+      { type: started, field: 'paymentMethods', oldValue: 'a', newValue: 'a,b', at: at(10, 13) },
     ]);
   });
 
@@ -149,7 +173,7 @@ describe.each([
       start(at(10, 15), 'a', 'a,b'),
     ];
     expect(net(entries).changes).toEqual([
-      { type: started, oldValue: 'x', newValue: 'a,b', at: at(10, 15) },
+      { type: started, field: 'paymentMethods', oldValue: 'x', newValue: 'a,b', at: at(10, 15) },
     ]);
   });
 });
@@ -160,7 +184,13 @@ describe('netChanges: modality, round and date', () => {
 
   it('BR-008-19: two changes of the modality collapse to one', () => {
     expect(net([modality(at(10, 13), 'A', 'B'), modality(at(10, 14), 'B', 'C')]).changes).toEqual([
-      { type: 'MODALITY_OR_ROUND_CHANGED', oldValue: 'A', newValue: 'C', at: at(10, 14) },
+      {
+        type: 'MODALITY_OR_ROUND_CHANGED',
+        field: 'modality',
+        oldValue: 'A',
+        newValue: 'C',
+        at: at(10, 14),
+      },
     ]);
   });
 
@@ -176,6 +206,7 @@ describe('netChanges: modality, round and date', () => {
     expect(net(entries).changes).toEqual([
       {
         type: 'MODALITY_OR_ROUND_CHANGED',
+        field: 'currentRound',
         oldValue: '1º Leilão',
         newValue: '2º Leilão',
         at: at(10, 14),
@@ -192,6 +223,7 @@ describe('netChanges: modality, round and date', () => {
     expect(net(entries).changes).toEqual([
       {
         type: 'MODALITY_OR_ROUND_CHANGED',
+        field: 'currentRound',
         oldValue: '1º Leilão',
         newValue: '2º Leilão',
         at: at(10, 13),
@@ -206,14 +238,20 @@ describe('netChanges: modality, round and date', () => {
       modality(at(10, 15), 'r1', 'r2', 'rounds'),
     ];
     expect(net(entries).changes).toEqual([
-      { type: 'MODALITY_OR_ROUND_CHANGED', oldValue: 'r0', newValue: 'r2', at: at(10, 15) },
+      {
+        type: 'MODALITY_OR_ROUND_CHANGED',
+        field: 'rounds',
+        oldValue: 'r0',
+        newValue: 'r2',
+        at: at(10, 15),
+      },
     ]);
   });
 
   it('BR-008-18: a new date is reported, and one moved back is not', () => {
     const moved = entry('NEW_DATE', at(10, 13), 'd1', 'd2');
     expect(net([moved]).changes).toEqual([
-      { type: 'NEW_DATE', oldValue: 'd1', newValue: 'd2', at: at(10, 13) },
+      { type: 'NEW_DATE', field: 'roundDates', oldValue: 'd1', newValue: 'd2', at: at(10, 13) },
     ]);
     expect(net([moved, entry('NEW_DATE', at(10, 14), 'd2', 'd1')])).toEqual(NOTHING);
   });
@@ -227,7 +265,15 @@ describe('netChanges: availability', () => {
   it('BR-008-18: a property that left reports that only; other changes are moot', () => {
     const entries = [drop(at(10, 13), '100.00', '90.00'), removed(at(10, 14))];
     expect(net(entries)).toEqual({
-      changes: [{ type: 'BECAME_UNAVAILABLE', oldValue: true, newValue: false, at: at(10, 14) }],
+      changes: [
+        {
+          type: 'BECAME_UNAVAILABLE',
+          field: 'available',
+          oldValue: true,
+          newValue: false,
+          at: at(10, 14),
+        },
+      ],
       appearedAt: null,
       removedAt: at(10, 14),
     });
@@ -237,8 +283,14 @@ describe('netChanges: availability', () => {
     const entries = [returned(at(10, 13)), drop(at(10, 13), '100.00', '90.00')];
     expect(net(entries)).toEqual({
       changes: [
-        { type: 'RETURNED', oldValue: false, newValue: true, at: at(10, 13) },
-        { type: 'PRICE_DROPPED', oldValue: '100.00', newValue: '90.00', at: at(10, 13) },
+        { type: 'RETURNED', field: 'available', oldValue: false, newValue: true, at: at(10, 13) },
+        {
+          type: 'PRICE_DROPPED',
+          field: 'currentMinimumPrice',
+          oldValue: '100.00',
+          newValue: '90.00',
+          at: at(10, 13),
+        },
       ],
       appearedAt: at(10, 13),
       removedAt: null,
@@ -252,7 +304,15 @@ describe('netChanges: availability', () => {
       drop(at(10, 14), '100.00', '90.00'),
     ];
     expect(net(entries)).toEqual({
-      changes: [{ type: 'PRICE_DROPPED', oldValue: '100.00', newValue: '90.00', at: at(10, 14) }],
+      changes: [
+        {
+          type: 'PRICE_DROPPED',
+          field: 'currentMinimumPrice',
+          oldValue: '100.00',
+          newValue: '90.00',
+          at: at(10, 14),
+        },
+      ],
       appearedAt: at(10, 14),
       removedAt: null,
     });
