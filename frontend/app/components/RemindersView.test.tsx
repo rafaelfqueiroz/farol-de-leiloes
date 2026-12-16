@@ -592,6 +592,8 @@ describe('RemindersView when another account takes over with the page open (SC-0
   const EDIT = 'Editar antecedência: Casa em Ponta Negra, 1º Leilão, 1 dia';
   const DELETE = 'Excluir lembrete: Casa em Ponta Negra, 1º Leilão, 1 dia';
 
+  // A shortcut: the key and the list are set in one update here. The provider changes the key
+  // first and clears the list in the layout effect of the same commit, before anything is painted.
   const takeOver = (view: ReturnType<typeof render>) => {
     env.reminders.accountKey = 'b';
     env.reminders.reminders = [CANDELARIA];

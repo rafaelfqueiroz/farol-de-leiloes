@@ -699,7 +699,8 @@ describe('FavoritesView when another account takes over with the page open (SC-0
     expect(screen.queryByText('Imóvel removido dos favoritos.')).not.toBeInTheDocument();
   };
 
-  // what the providers do: the account key and the codes change together
+  // A shortcut: the key and the codes are set in one update here. The provider changes the key
+  // first and clears the lists in the layout effect of the same commit, before anything is painted.
   async function signInAs(rerender: (ui: React.ReactElement) => void, accountKey: string | null) {
     env.auth = { isAuthenticated: accountKey !== null, loading: false };
     env.favorites = {
