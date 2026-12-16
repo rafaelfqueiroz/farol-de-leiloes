@@ -973,6 +973,21 @@ describe('SearchView: the account changes while the page is open (SC-02)', () =>
       expect(screen.queryByText('Filtro “Casas em SP” aplicado')).not.toBeInTheDocument();
     }
   });
+
+  it('closes the open saved filters menu when another account takes over', async () => {
+    const user = userEvent.setup();
+    signInAs('a');
+    env.saved.savedFilters = [FILTER];
+    const view = await open();
+    await user.click(within(panel()).getByRole('button', { name: /Filtros salvos/ }));
+    expect(await screen.findByRole('menuitemradio', { name: /Casas em SP/ })).toBeVisible();
+
+    signInAs('b');
+    env.saved.savedFilters = [{ ...FILTER, _id: 'b1', name: 'Casas em RN' }];
+    view.rerender(<SearchView updatedAt={UPDATED_AT} />);
+
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
 });
 
 // TS-31, #243: the count waits COUNT_DELAY_MS after a change. That was a real wait in every test of
