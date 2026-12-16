@@ -31,7 +31,7 @@ describe('useReloadOnUserChange', () => {
   it.each([
     ['another account takes over', 'b'],
     ['the account signs out', null],
-  ])('has cleared before the first task queued by the commit when %s', async (_name, next) => {
+  ])('has cleared before the first microtask queued by the commit when %s', async (_name, next) => {
     let generation = 0;
     const clear = () => {
       generation += 1;
