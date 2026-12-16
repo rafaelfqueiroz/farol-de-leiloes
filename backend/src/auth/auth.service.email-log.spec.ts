@@ -175,6 +175,59 @@ describe('account e-mails are recorded in the notification log (BR-008-33)', () 
     ]);
   });
 
+  // SC-15: the stored value is persisted and exported, and a provider's `code` is its own text.
+  describe.each(['EMAIL_CONFIRMATION', 'PASSWORD_RECOVERY'] as const)(
+    'what a failed %s send stores as errorMessage',
+    (eventType) => {
+      async function storedFor(failure: Error): Promise<string | undefined> {
+        const { service, users, email, logs } = build();
+        users.seed(localAccount());
+        const reject = async () => {
+          throw failure;
+        };
+        email.sendVerificationEmail = reject;
+        email.sendPasswordResetEmail = reject;
+
+        if (eventType === 'EMAIL_CONFIRMATION') await service.resendVerification(ID);
+        else await service.requestPasswordReset(ADDRESS);
+        await service.flushDeliveries();
+
+        expect(logs.stored).toHaveLength(1);
+        expect(logs.stored[0]).toMatchObject({ eventType, success: false });
+        return logs.stored[0]?.errorMessage;
+      }
+      const withCode = (code: unknown) => Object.assign(new Error('x'), { code });
+
+      it.each(['EAUTH', 'EENVELOPE', 'ETIMEDOUT', 'ERR_TLS_CERT_ALTNAME_INVALID'])(
+        'keeps the code %s',
+        async (code) => {
+          expect(await storedFor(withCode(code))).toBe(code);
+        },
+      );
+
+      it.each([
+        ['free text with an address', 'rejected <user@example.test>'],
+        ['an address alone', 'USER@EXAMPLE.TEST'],
+        ['a lower-case sentence', 'mailbox unavailable'],
+        ['an over-long code', 'E'.repeat(65)],
+        ['digits only', '5511987654321'],
+        ['a number', 550],
+      ])('keeps the error class instead of %s', async (_label, code) => {
+        const stored = await storedFor(withCode(code));
+
+        expect(stored).toBe('Error');
+        expect(stored).not.toContain('@');
+      });
+
+      it('stores UNKNOWN_ERROR when neither the code nor the class name is safe', async () => {
+        const failure = withCode('rejected <user@example.test>');
+        failure.name = 'refused <user@example.test>';
+
+        expect(await storedFor(failure)).toBe('UNKNOWN_ERROR');
+      });
+    },
+  );
+
   it('a log that cannot be written stops no e-mail, reaches no caller and logs no personal data', async () => {
     const { service, users, email, logs } = build();
     users.seed(localAccount());
