@@ -444,6 +444,8 @@ function SearchPage({ updatedAt }: SearchViewProps) {
             {(value, setValue, mode) => (
               <>
                 <SavedFiltersPicker
+                  // its open menu and selection are one account's (SC-02)
+                  key={account}
                   value={value}
                   onPick={(filter) => {
                     setPickedFilter(filter);
