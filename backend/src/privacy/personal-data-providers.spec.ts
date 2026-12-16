@@ -7,10 +7,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AccessContext } from '../access/access-context.js';
 import { AccountTokensPersonalData, SessionsPersonalData } from '../auth/auth.personal-data.js';
 import { FavoritesPersonalData } from '../favorites/favorites.personal-data.js';
-import {
-  NotificationLogsPersonalData,
-  RemindersPersonalData,
-} from '../reminders/reminders.personal-data.js';
+import { NotificationLogsPersonalData } from '../reminders/notification-logs.personal-data.js';
+import { RemindersPersonalData } from '../reminders/reminders.personal-data.js';
 import { NotificationPreferencesPersonalData } from '../notifications/notification-preferences.personal-data.js';
 import { SavedFiltersPersonalData } from '../saved-filters/saved-filters.personal-data.js';
 import { UsersPersonalData } from '../users/users.personal-data.js';

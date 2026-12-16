@@ -10,7 +10,7 @@ import {
   type ReminderRecord,
   type ReminderSettlement,
 } from './reminders.repository.js';
-import { NotificationLogsRepository } from './notification-logs.repository.js';
+import { NotificationLogService } from './notification-log.service.js';
 import { AuctionsService } from '../auctions/auctions.service.js';
 import { CreateReminderDto } from './dto/create-reminder.dto.js';
 import { UpdateReminderDto } from './dto/update-reminder.dto.js';
@@ -93,7 +93,7 @@ function propertyFactsOf(
 export class RemindersService {
   constructor(
     private readonly reminders: RemindersRepository,
-    private readonly notificationLogs: NotificationLogsRepository,
+    private readonly notificationLog: NotificationLogService,
     private readonly auctionsService: AuctionsService,
     private readonly clock: Clock, // AR-24
     @Inject(businessConfig.KEY)
@@ -452,7 +452,7 @@ export class RemindersService {
     success: boolean,
     errorMessage?: string,
   ): Promise<void> {
-    await this.notificationLogs.recordDeliveryByJob(userId, {
+    await this.notificationLog.recordReminderDeliveryByJob(userId, {
       reminderId,
       eventType: 'PROPERTY_DATE_REMINDER', // SPEC-008 BR-008-33
       channel,

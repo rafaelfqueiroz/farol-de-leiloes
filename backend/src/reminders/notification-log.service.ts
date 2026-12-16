@@ -1,8 +1,11 @@
-// SPEC-008 BR-008-33: what other modules call to record a send attempt in the delivery log (AR-09).
-// The reminders scheduler keeps its own path through RemindersService.
+// SPEC-008 BR-008-33: the one way to record a send attempt in the delivery log (AR-09): the
+// reminders scheduler (through RemindersService) and the account e-mails both write here.
 import { Injectable, Logger } from '@nestjs/common';
 import { jobErrorCode } from '../common/services/job-error-code.js';
-import { NotificationLogsRepository } from './notification-logs.repository.js';
+import {
+  type DeliveryAttempt,
+  NotificationLogsRepository,
+} from './notification-logs.repository.js';
 import { NotificationChannel } from './schemas/notification-log.schema.js';
 
 /** BR-008-08: the account e-mails that are sent today. */
@@ -37,6 +40,14 @@ export class NotificationLogService {
   private readonly logger = new Logger(NotificationLogService.name);
 
   constructor(private readonly logs: NotificationLogsRepository) {}
+
+  /**
+   * AR-12 / BR-002-29: JOB ONLY. Records a reminder's delivery for the account the reminder belongs
+   * to, as given. It rejects when the write fails: the scheduler reports that itself.
+   */
+  recordReminderDeliveryByJob(accountId: string, attempt: DeliveryAttempt): Promise<void> {
+    return this.logs.recordDeliveryByJob(accountId, attempt);
+  }
 
   /**
    * Records one confirmation or recovery send attempt of the account. `accountId` is the id of the
