@@ -652,7 +652,11 @@ export class AuthService implements BeforeApplicationShutdown {
   ): Promise<void> {
     const record = (outcome: { success: true } | { success: false; error: unknown }) =>
       this.track(
-        this.notificationLog.recordAccountEmail(accountId, { eventType, recipient, ...outcome }),
+        this.notificationLog.recordAccountEmailByJob(accountId, {
+          eventType,
+          recipient,
+          ...outcome,
+        }),
       );
     try {
       await send();

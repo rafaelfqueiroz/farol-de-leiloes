@@ -50,11 +50,12 @@ export class NotificationLogService {
   }
 
   /**
-   * Records one confirmation or recovery send attempt of the account. `accountId` is the id of the
-   * account record the e-mail went to, never a value from a request. It never rejects: a log that
-   * cannot be written is reported by kind only and changes nothing for the e-mail or its caller.
+   * AR-12: records one confirmation or recovery send attempt. Called by the server with an
+   * account's own id (that of the record the e-mail went to), never one from a request; the marker
+   * keeps controllers off it. It never rejects: a log that cannot be written is reported by kind
+   * only and changes nothing for the e-mail or its caller.
    */
-  async recordAccountEmail(accountId: string, send: AccountEmailSend): Promise<void> {
+  async recordAccountEmailByJob(accountId: string, send: AccountEmailSend): Promise<void> {
     try {
       await this.logs.recordAccountEmailByJob(accountId, {
         eventType: send.eventType,
