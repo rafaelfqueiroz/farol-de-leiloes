@@ -131,7 +131,9 @@ describe('BR-008-33: account e-mails in the notification log', () => {
 
   it('a failed send is stored as failed, by its error class only', async () => {
     const account = await signUp();
-    class SmtpDown extends Error {}
+    class SmtpDown extends Error {
+      override readonly name = 'SmtpDown';
+    }
     vi.spyOn(harness.mailbox, 'sendPasswordResetEmail').mockRejectedValueOnce(
       new SmtpDown(`refused ${account.email}`),
     );

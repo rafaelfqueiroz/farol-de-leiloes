@@ -9,13 +9,27 @@ import { NotificationChannel } from './schemas/notification-log.schema.js';
 export type AccountEmailEvent = 'EMAIL_CONFIRMATION' | 'PASSWORD_RECOVERY';
 
 /** One attempt: never the link, the token or the body of the message (SC-15). */
-export interface AccountEmailSend {
+export type AccountEmailSend = {
   readonly eventType: AccountEmailEvent;
   /** The address the message went to: the account's own data (BR-010-08). */
   readonly recipient: string;
-  readonly success: boolean;
-  /** A stable code of the failure (`logSafeError`), never the provider's message. */
-  readonly errorMessage?: string;
+} & (
+  | { readonly success: true }
+  /** `error` is what the send rejected with; only a code taken from it is stored. */
+  | { readonly success: false; readonly error: unknown }
+);
+
+const FAILURE_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+/**
+ * SC-15: what is stored, and exported, for a failed send. The error's `code` only when it is shaped
+ * like one (EAUTH, ETIMEDOUT, ERR_*): a provider may put free text there, an address included.
+ * Otherwise the error's class name when that is safe, else UNKNOWN_ERROR.
+ */
+function failureCode(error: unknown): string {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  if (typeof code === 'string' && FAILURE_CODE.test(code)) return code;
+  return jobErrorCode(error);
 }
 
 @Injectable()
@@ -32,8 +46,11 @@ export class NotificationLogService {
   async recordAccountEmail(accountId: string, send: AccountEmailSend): Promise<void> {
     try {
       await this.logs.recordAccountEmailByJob(accountId, {
-        ...send,
+        eventType: send.eventType,
+        recipient: send.recipient,
         channel: NotificationChannel.EMAIL,
+        success: send.success,
+        errorMessage: send.success ? undefined : failureCode(send.error),
       });
     } catch (error) {
       this.logger.error(

@@ -27,7 +27,6 @@ import {
   type AccountEmailEvent,
   NotificationLogService,
 } from '../reminders/notification-log.service.js';
-import { logSafeError } from '../common/errors/log-safe-error.js';
 
 /**
  * SPEC-009 BR-009-20: why a Google sign-in of an account that is not active is refused: a DEACTIVATED
@@ -642,8 +641,8 @@ export class AuthService implements BeforeApplicationShutdown {
 
   /**
    * SPEC-008 BR-008-33: sends an account e-mail and records the attempt with its outcome. The write
-   * is not awaited, so no answer waits for it or depends on it (SC-05); only the failure's code is
-   * kept (SC-15), and the failure itself is rethrown to `deliver` as before.
+   * is not awaited, so no answer waits for it or depends on it (SC-05); the log keeps only a code of
+   * the failure (SC-15), and the failure itself is rethrown to `deliver` as before.
    */
   private async recorded(
     accountId: string,
@@ -651,14 +650,14 @@ export class AuthService implements BeforeApplicationShutdown {
     eventType: AccountEmailEvent,
     send: () => Promise<void>,
   ): Promise<void> {
-    const record = (outcome: { success: boolean; errorMessage?: string }) =>
+    const record = (outcome: { success: true } | { success: false; error: unknown }) =>
       this.track(
         this.notificationLog.recordAccountEmail(accountId, { eventType, recipient, ...outcome }),
       );
     try {
       await send();
     } catch (error) {
-      record({ success: false, errorMessage: logSafeError(error) });
+      record({ success: false, error });
       throw error;
     }
     record({ success: true });
