@@ -48,15 +48,7 @@ function CountPill({ value }: { value: number }) {
 const shownTime = (reminder: Reminder) => Date.parse(reminder.sentAt ?? reminder.sendAt);
 const byTime = (a: Reminder, b: Reminder) => Date.parse(a.sendAt) - Date.parse(b.sendAt);
 
-/**
- * SPEC-007 BR-007-17 to BR-007-22 (owner decision P1-B, frames s7, s8, s10 to s13): "Lembretes",
- * the reminders of the account in two tabs. "Agendados" is what is still to be sent, the nearest
- * send time first; "Histórico" is what was sent, failed or was cancelled, the most recent first,
- * read only. Each tab's label carries its count, and the tabs show once the counts are known.
- * "Editar antecedência" opens the dialog of the lead time; "Excluir" confirms first (DS-27). The
- * view owns the page's one h1 in every state (DS-15).
- */
-export default function RemindersView() {
+function RemindersContent() {
   const t = useTranslations('reminders');
   const tLoadFailed = useTranslations('loadFailed.reminders');
   const tDate = useTranslations('patterns.dateText');
@@ -268,4 +260,19 @@ export default function RemindersView() {
       <Toast message={toast} onClose={() => setToast(null)} />
     </>
   );
+}
+
+/**
+ * SPEC-007 BR-007-17 to BR-007-22 (owner decision P1-B, frames s7, s8, s10 to s13): "Lembretes",
+ * the reminders of the account in two tabs. "Agendados" is what is still to be sent, the nearest
+ * send time first; "Histórico" is what was sent, failed or was cancelled, the most recent first,
+ * read only. Each tab's label carries its count, and the tabs show once the counts are known.
+ * "Editar antecedência" opens the dialog of the lead time; "Excluir" confirms first (DS-27). The
+ * view owns the page's one h1 in every state (DS-15).
+ */
+export default function RemindersView() {
+  // SC-02: what the page holds (the toast, an open dialog, the chosen tab) belongs to one account.
+  // The key starts it clean when the account changes.
+  const { accountKey } = useReminders();
+  return <RemindersContent key={accountKey} />;
 }

@@ -36,6 +36,8 @@ interface FavoritesContextType {
    */
   addFavorite: (code: string) => Promise<boolean>;
   loading: boolean;
+  /** SC-02: tells a page when the account changed; the id is never rendered, sent or logged. */
+  accountKey: string | null;
 }
 
 const FavoritesContext = createContext<FavoritesContextType | undefined>(undefined);
@@ -203,6 +205,7 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
         removeFavorite,
         addFavorite,
         loading,
+        accountKey: user?._id ?? null,
       }}
     >
       {children}
