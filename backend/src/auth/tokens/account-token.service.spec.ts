@@ -248,3 +248,32 @@ describe('AccountTokenService google_signup (BR-001-09, SPEC-010 BR-010-01)', ()
     await expect(service.consume(other, 'account_recovery')).resolves.not.toBeNull();
   });
 });
+
+describe('a recovery link that keeps the earlier ones until it is sent (BR-001-22)', () => {
+  const live = (repo: FakeAccountTokenRepository) => repo.stored.filter((token) => !token.usedAt);
+
+  it('leaves the earlier link valid', async () => {
+    const { service } = build();
+    const first = await service.issue(USER, 'account_recovery');
+
+    const second = await service.issueKeepingEarlier(USER, 'account_recovery');
+
+    await expect(service.consume(first, 'account_recovery')).resolves.not.toBeNull();
+    await expect(service.consume(second.token, 'account_recovery')).resolves.not.toBeNull();
+  });
+
+  it('supersedes the older links of that purpose and account only, never a newer one', async () => {
+    const { service, repo } = build();
+    await service.issue(USER, 'account_recovery');
+    await service.issue(USER, 'email_confirmation');
+    await service.issue(OTHER_USER, 'account_recovery');
+    const mine = await service.issueKeepingEarlier(USER, 'account_recovery');
+    const newer = await service.issueKeepingEarlier(USER, 'account_recovery');
+
+    await service.supersedeOlder(USER, 'account_recovery', mine.id);
+
+    expect(live(repo)).toHaveLength(4);
+    await expect(service.consume(mine.token, 'account_recovery')).resolves.not.toBeNull();
+    await expect(service.consume(newer.token, 'account_recovery')).resolves.not.toBeNull();
+  });
+});

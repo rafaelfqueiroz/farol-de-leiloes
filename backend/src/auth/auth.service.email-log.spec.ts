@@ -11,7 +11,7 @@ import type { NotificationLogsRepository } from '../reminders/notification-logs.
 import { FakeEmailSender } from '../../test/fakes/fake-email-sender.js';
 import { FakeNotificationLogsRepository } from '../../test/fakes/fake-notification-logs.js';
 import { FakeUsersService, type FakeAccount } from '../../test/fakes/fake-users-service.js';
-import { FakeClock } from '../../test/fakes/fake-clock.js';
+import { FakeClock, MINUTE } from '../../test/fakes/fake-clock.js';
 import {
   FakeAccountTokenRepository,
   FakeLoginAttemptsRepository,
@@ -59,7 +59,7 @@ function build() {
     clock,
     new NotificationLogService(logs as unknown as NotificationLogsRepository),
   );
-  return { service, users, email, logs };
+  return { service, users, email, logs, clock, tokenRepo };
 }
 
 function localAccount(overrides: Partial<FakeAccount> = {}): FakeAccount {
@@ -114,10 +114,12 @@ describe('account e-mails are recorded in the notification log (BR-008-33)', () 
   });
 
   it('records every password-recovery e-mail, for an unconfirmed address too', async () => {
-    const { service, users, logs } = build();
+    const { service, users, logs, clock } = build();
     users.seed(localAccount());
 
     await service.requestPasswordReset(ADDRESS);
+    await service.flushDeliveries();
+    clock.advance(2 * MINUTE); // the wait between two recovery e-mails of one account (BR-001-21)
     await service.requestPasswordReset(ADDRESS);
     await service.flushDeliveries();
 

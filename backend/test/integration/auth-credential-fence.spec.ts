@@ -16,6 +16,7 @@ import type { GoogleIdentity } from '../../src/auth/google/google-identity.js';
 import { GoogleAuthGuard } from '../../src/auth/guards/google-auth.guard.js';
 import { UserEntity, type UserDocument } from '../../src/users/schemas/user.schema.js';
 import { UsersService } from '../../src/users/users.service.js';
+import { MINUTE } from '../fakes/fake-clock.js';
 import { createAuthTestApp, type AuthTestApp } from '../support/auth-test-app.js';
 import { useTestDatabase } from '../support/test-database.js';
 
@@ -299,6 +300,7 @@ describe('SPEC-001 credential writes are fenced (integration)', () => {
       await attackerRegisters(who.email);
       const stale = await requestRecoveryToken(who.email);
       await googleSignIn(who);
+      harness.clock.advance(2 * MINUTE); // the wait between two recovery e-mails of one account
       const fresh = await requestRecoveryToken(who.email);
 
       await resetWith(stale, ATTACKER_NEW).expect(400);

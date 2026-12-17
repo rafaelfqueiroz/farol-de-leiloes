@@ -1,10 +1,20 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import { Document, Schema as MongooseSchema, Types } from 'mongoose';
 import { SUBSCRIPTION_STATUSES, SubscriptionStatus } from '../subscription-status.js';
 import { ACCOUNT_STATUSES, type AccountStatus, type UserAccount } from '../user-account.js';
 import { markIsolation } from '../../access/isolation-mark.js';
+import type { RecoveryEmailEntry } from '../domain/recovery-email-limit.js';
 
 export type UserDocument = UserEntity & Document;
+
+// BR-001-22: one entry of `recoveryEmailSentAt` (domain/recovery-email-limit.ts).
+const RecoveryEmailEntrySchema = new MongooseSchema<RecoveryEmailEntry>(
+  {
+    at: { type: Date, required: true },
+    waitReleased: { type: Boolean, required: true },
+  },
+  { _id: false },
+);
 
 @Schema({ collection: 'users', timestamps: true })
 export class UserEntity extends Document implements UserAccount {
@@ -110,6 +120,13 @@ export class UserEntity extends Document implements UserAccount {
 
   @Prop({ type: Date, required: false })
   residueSweptAt?: Date;
+
+  // BR-001-21, BR-001-22: the recovery e-mails of the last hour, at most 5, so that they are limited
+  // per account (UsersService.claimRecoveryEmail). `select: false`: no read of the account carries
+  // it unless it asks. No default: absent until the first one. Older entries are dropped at the next
+  // claim, and the purge removes the field. Instants only; inventoried in SECURITY.md §9.
+  @Prop({ type: [RecoveryEmailEntrySchema], required: false, default: undefined, select: false })
+  recoveryEmailSentAt?: RecoveryEmailEntry[];
 
   // Legacy plan tier. SPEC-012 moved plans to the office (BR-012-06) and nothing writes this any
   // more (BR-012-14); it stays in the schema and in the auth answers (the frontend still reads

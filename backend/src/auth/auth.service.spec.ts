@@ -51,6 +51,7 @@ function wire(users: UsersService, email: EmailService, sign: (payload: never) =
   return { service, clock, tokenRepo, sessionRepo, attemptRepo, privacy };
 }
 const ID = '64b000000000000000000001';
+const OTHER_ID = '64b000000000000000000002';
 const CREATED = new Date('2026-01-01T12:00:00.000Z');
 const UPDATED = new Date('2026-01-02T12:00:00.000Z');
 
@@ -835,6 +836,7 @@ describe('AuthService with fake collaborators', () => {
       const ctx = build();
       ctx.users.seed(localAccount());
       const first = await requestToken(ctx);
+      ctx.clock.advance(2 * MINUTE); // the wait between two recovery e-mails of one account
       const second = await requestToken(ctx);
 
       await expectDomainError(
@@ -872,6 +874,235 @@ describe('AuthService with fake collaborators', () => {
 
       expect(logged.loggedText()).toContain('Password reset email could not be sent');
       expect(logged.loggedText()).not.toContain('local@example.test');
+    });
+  });
+
+  describe('recovery e-mails are limited per account (BR-001-21, BR-001-22)', () => {
+    const address = 'local@example.test';
+
+    function start() {
+      const ctx = build();
+      ctx.users.seed(localAccount());
+      return ctx;
+    }
+
+    async function ask(ctx: ReturnType<typeof build>, typed = address) {
+      await ctx.service.requestPasswordReset(typed);
+      await ctx.service.flushDeliveries();
+    }
+
+    const sent = (ctx: ReturnType<typeof build>) => ctx.email.passwordResetEmails;
+    const links = (ctx: ReturnType<typeof build>) =>
+      ctx.tokenRepo.stored.filter((token) => token.purpose === 'account_recovery' && !token.usedAt);
+    const failSends = (ctx: ReturnType<typeof build>) =>
+      vi.spyOn(ctx.email, 'sendPasswordResetEmail').mockRejectedValue(new Error('smtp down'));
+
+    it('over the limit: the same answer, nothing sent, no token written and none deleted', async () => {
+      const ctx = start();
+      await ask(ctx);
+      const stored = structuredClone(ctx.tokenRepo.stored);
+      ctx.clock.advance(2 * MINUTE - 1);
+
+      await expect(ctx.service.requestPasswordReset(address)).resolves.toBeUndefined();
+      await ctx.service.flushDeliveries();
+
+      expect(sent(ctx)).toHaveLength(1);
+      expect(ctx.tokenRepo.stored).toEqual(stored);
+    });
+
+    it('sends again at exactly 2 minutes, also for the address typed another way', async () => {
+      const ctx = start();
+      await ask(ctx);
+      ctx.clock.advance(2 * MINUTE);
+
+      await ask(ctx, ' LOCAL@example.test ');
+
+      expect(sent(ctx)).toHaveLength(2);
+    });
+
+    it('sends at most 5 in one hour, and again 1 hour after the first', async () => {
+      const ctx = start();
+      for (let request = 0; request < 5; request += 1) {
+        await ask(ctx);
+        ctx.clock.advance(10 * MINUTE);
+      }
+      await ask(ctx); // the 6th, 50 minutes after the first
+      expect(sent(ctx)).toHaveLength(5);
+
+      ctx.clock.advance(10 * MINUTE);
+      await ask(ctx);
+
+      expect(sent(ctx)).toHaveLength(6);
+    });
+
+    it('limits each account on its own', async () => {
+      const ctx = start();
+      ctx.users.seed(localAccount({ _id: OTHER_ID, email: 'other@example.test' }));
+
+      await ask(ctx);
+      await ask(ctx, 'other@example.test');
+
+      expect(sent(ctx)).toHaveLength(2);
+    });
+
+    it('the answer does not wait for the claim (SC-05)', async () => {
+      const ctx = start();
+      vi.spyOn(ctx.users, 'claimRecoveryEmail').mockReturnValue(new Promise(() => undefined));
+
+      await expect(ctx.service.requestPasswordReset(address)).resolves.toBeUndefined();
+    });
+
+    it('keeps the earlier link until the new one has been sent', async () => {
+      const ctx = start();
+      await ask(ctx);
+      const first = sent(ctx)[0]?.token ?? '';
+      ctx.clock.advance(2 * MINUTE);
+      let during = 0;
+      vi.spyOn(ctx.email, 'sendPasswordResetEmail').mockImplementation(async () => {
+        during = links(ctx).length;
+      });
+
+      await ask(ctx);
+
+      expect(during).toBe(2);
+      expect(links(ctx)).toHaveLength(1);
+      await expectDomainError(
+        ctx.service.resetPassword(first, 'new-password'),
+        'INVALID_RESET_TOKEN',
+      );
+    });
+
+    /** A second request whose send is reported as failed: the two links the account then has. */
+    async function failSecondSend(ctx: ReturnType<typeof build>) {
+      await ask(ctx);
+      const earlier = sent(ctx)[0]?.token ?? '';
+      ctx.clock.advance(2 * MINUTE);
+      const failing = failSends(ctx);
+      await ask(ctx);
+      const unsent = failing.mock.calls[0]?.[1] ?? '';
+      failing.mockRestore();
+      const tokens = new AccountTokenService(
+        ctx.tokenRepo as unknown as AccountTokenRepository,
+        ctx.clock,
+      );
+      const works = async (token: string) =>
+        (await tokens.consume(token, 'account_recovery')) !== null;
+      return { earlier, unsent, works };
+    }
+
+    it('after a send that fails, the earlier link and the new one both still work', async () => {
+      const ctx = start();
+
+      const { earlier, unsent, works } = await failSecondSend(ctx);
+
+      expect(await works(earlier)).toBe(true);
+      expect(await works(unsent)).toBe(true);
+    });
+
+    it('a failed send releases the 2-minute wait, and the next sent link supersedes both', async () => {
+      const ctx = start();
+      const { earlier, unsent, works } = await failSecondSend(ctx);
+
+      await ask(ctx); // the same instant
+
+      expect(sent(ctx)).toHaveLength(2);
+      expect(await works(earlier)).toBe(false);
+      expect(await works(unsent)).toBe(false);
+      expect(await works(sent(ctx)[1]?.token ?? '')).toBe(true);
+    });
+
+    it('failed sends still count toward the 5 per hour', async () => {
+      const ctx = start();
+      const failing = failSends(ctx);
+      for (let request = 0; request < 5; request += 1) await ask(ctx);
+      expect(failing).toHaveBeenCalledTimes(5);
+      failing.mockRestore();
+
+      await ask(ctx);
+
+      expect(sent(ctx)).toEqual([]);
+    });
+
+    it('a late failure releases its own wait, never the one of a later request', async () => {
+      const ctx = start();
+      let fail: (error: Error) => void = () => undefined;
+      vi.spyOn(ctx.email, 'sendPasswordResetEmail').mockImplementationOnce(
+        () => new Promise((_resolve, reject) => (fail = reject)),
+      );
+      await ctx.service.requestPasswordReset(address); // stalls in the send
+      await vi.waitFor(() => expect(links(ctx)).toHaveLength(1));
+      ctx.clock.advance(2 * MINUTE);
+      await ctx.service.requestPasswordReset(address);
+      await vi.waitFor(() => expect(sent(ctx)).toHaveLength(1));
+
+      fail(new Error('smtp timeout'));
+      await ctx.service.flushDeliveries();
+      await ask(ctx); // still within the later request's wait
+
+      expect(sent(ctx)).toHaveLength(1);
+      expect(links(ctx)).toHaveLength(1);
+    });
+
+    it('an older request that succeeds late never removes a newer link', async () => {
+      const ctx = start();
+      let succeed: () => void = () => undefined;
+      vi.spyOn(ctx.email, 'sendPasswordResetEmail').mockImplementationOnce(
+        () => new Promise((resolve) => (succeed = resolve)),
+      );
+      await ctx.service.requestPasswordReset(address);
+      await vi.waitFor(() => expect(links(ctx)).toHaveLength(1));
+      ctx.clock.advance(2 * MINUTE);
+      await ctx.service.requestPasswordReset(address);
+      await vi.waitFor(() => expect(sent(ctx)).toHaveLength(1));
+      const newest = sent(ctx)[0]?.token ?? '';
+
+      succeed();
+      await ctx.service.flushDeliveries();
+
+      await expect(ctx.service.resetPassword(newest, 'new-password')).resolves.toBeUndefined();
+    });
+
+    it('a token that cannot be written releases the wait', async () => {
+      const ctx = start();
+      const broken = vi.spyOn(ctx.tokenRepo, 'insert').mockRejectedValueOnce(new Error('db'));
+
+      await ask(ctx);
+      await ask(ctx);
+
+      expect(broken).toHaveBeenCalledTimes(2);
+      expect(sent(ctx)).toHaveLength(1);
+    });
+
+    it('a release that fails after a failed send is logged, and the send failure still is (SC-15)', async () => {
+      const ctx = start();
+      const logged = spyOnLogger();
+      failSends(ctx);
+      vi.spyOn(ctx.users, 'releaseRecoveryEmailWait').mockRejectedValue(
+        new TypeError(`boom ${address}`),
+      );
+
+      await ask(ctx);
+
+      expect(logged.loggedText()).toContain('Recovery link clean-up incomplete (TypeError)');
+      expect(logged.loggedText()).toContain('Password reset email could not be sent (Error)');
+      expect(logged.loggedText()).not.toContain(address);
+    });
+
+    it('a clean-up that fails after a sent e-mail keeps the new link and the wait (SC-15)', async () => {
+      const ctx = start();
+      const logged = spyOnLogger();
+      vi.spyOn(ctx.tokenRepo, 'deleteUnusedOlderThan').mockRejectedValue(
+        new TypeError(`boom ${address}`),
+      );
+
+      await ask(ctx);
+      await ask(ctx);
+
+      expect(sent(ctx)).toHaveLength(1);
+      expect(links(ctx)).toHaveLength(1);
+      expect(logged.loggedText()).toContain('Recovery link clean-up incomplete (TypeError)');
+      expect(logged.loggedText()).not.toContain(address);
+      expect(logged.loggedText()).not.toContain('could not be sent');
     });
   });
 

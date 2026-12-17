@@ -13,6 +13,11 @@ import { serverOperators } from '../common/mongo/query-safety.js';
 import { skipOf, type PageRequest } from '../common/pagination/paginated.js';
 import { decideGoogleLink } from './domain/google-link.js';
 import {
+  recoveryEmailCutoffs,
+  type RecoveryEmailEntry,
+  RECOVERY_EMAILS_PER_WINDOW,
+} from './domain/recovery-email-limit.js';
+import {
   CLOSABLE_STATUSES,
   PURGE_CLAIM_FIELDS,
   PURGE_REMOVED_FIELDS,
@@ -636,6 +641,83 @@ export class UsersService {
       )
       .exec();
     return result.matchedCount > 0;
+  }
+
+  /**
+   * BR-001-21, BR-001-22: takes the right to send one recovery e-mail to this account at `now`, in
+   * ONE conditional update: of requests at the same moment exactly one wins, and the answer lives in
+   * the database, not in this process. Refused (false, nothing written) within 2 minutes of an entry
+   * that still waits, with 5 entries in the last hour, or for an account that is not active. The same
+   * update drops the entries older than an hour. `updatedAt` is left alone.
+   */
+  async claimRecoveryEmail(userId: string, now: Date): Promise<boolean> {
+    const { waitAfter, windowAfter } = recoveryEmailCutoffs(now);
+    const entries = { $ifNull: ['$recoveryEmailSentAt', []] };
+    const recent = { $filter: { input: entries, cond: { $gt: ['$$this.at', windowAfter] } } };
+    const waiting = {
+      $filter: {
+        input: entries,
+        cond: {
+          $and: [{ $gt: ['$$this.at', waitAfter] }, { $ne: ['$$this.waitReleased', true] }],
+        },
+      },
+    };
+    const result = await this.userRepository
+      .updateOne(
+        {
+          _id: { $eq: userId },
+          status: activeStatusFilter(),
+          // SC-10: server-written operators; the only values are ids and instants of this server.
+          $expr: serverOperators({
+            $and: [
+              { $lt: [{ $size: recent }, RECOVERY_EMAILS_PER_WINDOW] },
+              { $eq: [{ $size: waiting }, 0] },
+            ],
+          }),
+        },
+        [
+          {
+            $set: {
+              recoveryEmailSentAt: {
+                $concatArrays: [recent, [{ $literal: { at: now, waitReleased: false } }]],
+              },
+            },
+          },
+        ],
+        { updatePipeline: true, timestamps: false },
+      )
+      .exec();
+    return result.matchedCount > 0;
+  }
+
+  /**
+   * The e-mail claimed at `claimedAt` was not sent: that claim no longer makes the next one wait, and
+   * still counts for the hour. Only its own entry is matched (domain/recovery-email-limit.ts).
+   */
+  async releaseRecoveryEmailWait(userId: string, claimedAt: Date): Promise<void> {
+    await this.userRepository
+      .updateOne(
+        {
+          _id: { $eq: userId },
+          status: activeStatusFilter(),
+          recoveryEmailSentAt: serverOperators({
+            $elemMatch: { at: claimedAt, waitReleased: false },
+          }),
+        },
+        { $set: { 'recoveryEmailSentAt.$.waitReleased': true } },
+        { timestamps: false },
+      )
+      .exec();
+  }
+
+  /** SPEC-010 BR-010-08: the entries of the account's recovery e-mail limit, as they are held. */
+  async recoveryEmailRequests(userId: string): Promise<RecoveryEmailEntry[]> {
+    const row = await this.userRepository
+      .findOne({ _id: { $eq: userId } })
+      .select('recoveryEmailSentAt')
+      .lean()
+      .exec();
+    return (row?.recoveryEmailSentAt ?? []).map(({ at, waitReleased }) => ({ at, waitReleased }));
   }
 
   /**
