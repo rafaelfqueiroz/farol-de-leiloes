@@ -3,6 +3,7 @@
 // id planted in the request changes nothing, and the purge of one closed account removes its rows
 // and none of the other's (SPEC-010 BR-010-08, BR-010-15).
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { MINUTE } from '../fakes/fake-clock.js';
 import {
   createRightsApp,
   nextOrigin,
@@ -39,8 +40,9 @@ isolationSpecFor('NotificationLog', () => {
     [a, b] = await app.signUpAll('a', 'b');
     for (const who of [a, b, b]) {
       await app.as(who).post('/api/auth/reset-password-request').send({ email: who.email });
+      await app.authService.flushDeliveries();
+      app.harness.clock.advance(2 * MINUTE); // the wait between two recovery e-mails of one account
     }
-    await app.authService.flushDeliveries();
   });
 
   afterAll(async () => {
