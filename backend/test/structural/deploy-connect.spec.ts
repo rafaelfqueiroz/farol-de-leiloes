@@ -188,11 +188,12 @@ describe('deploy.yml checks the connection before it changes the server (#302)',
       writeFileSync(join(dir, 'deploy', 'release.sh'), '');
       writeFileSync(join(dir, 'ssh'), '#!/usr/bin/env bash\necho "$*" >> ssh.log\n');
       chmodSync(join(dir, 'ssh'), 0o755);
-      const script = step('Deploy ${{ github.sha }}')
-        .split('        run: |\n')[1]
-        .split('\n')
-        .filter((line) => line === '' || line.startsWith(' '.repeat(10)))
-        .join('\n');
+      const script =
+        step('Deploy ${{ github.sha }}').split('        run: |\n')[1] ??
+        ''
+          .split('\n')
+          .filter((line) => line === '' || line.startsWith(' '.repeat(10)))
+          .join('\n');
       const result = spawnSync('bash', ['-eo', 'pipefail', '-c', script], {
         cwd: dir,
         env: {
