@@ -1,7 +1,7 @@
-// BR-001-21, BR-001-22, SC-04: the account e-mails a person can ask for again (password recovery
-// and e-mail confirmation) are limited per account: one every 2 minutes and 5 per hour, each kind
-// with an allowance of its own. Pure (AR-05): the time comes as an argument; `UsersService` applies
-// the same rule inside one conditional update.
+// BR-001-05, BR-001-06, BR-001-21, BR-001-22, SC-04: the account e-mails a person can ask for again
+// (password recovery and e-mail confirmation) are limited per account: one every 2 minutes and 5 per
+// hour, each kind with an allowance of its own. Pure (AR-05): the time comes as an argument;
+// `UsersService` applies the same rule inside one conditional update.
 
 export const ACCOUNT_EMAIL_WAIT_MS = 2 * 60 * 1000;
 export const ACCOUNT_EMAIL_WINDOW_MS = 60 * 60 * 1000;

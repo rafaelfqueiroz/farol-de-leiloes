@@ -500,12 +500,13 @@ export class AuthService implements BeforeApplicationShutdown {
   }
 
   /**
-   * BR-001-21, BR-001-22, SC-04: issues a link of one kind and hands it to `send`, at most once every
-   * 2 minutes and 5 times an hour for each account; over that it does nothing and answers null. The
-   * claim comes first, so an e-mail that is not going out writes and removes no token. The earlier
-   * links stop working only after a send that succeeded. When it fails no link is removed, because a
-   * send can report a failure after the mail server took the message: the 2-minute wait is released
-   * (the hour still counts it) and the failure is rethrown. Answers the entries of the allowance.
+   * BR-001-05, BR-001-06, BR-001-21, BR-001-22, SC-04: issues a link of one kind and hands it to
+   * `send`, at most once every 2 minutes and 5 times an hour for each account; over that it does
+   * nothing and answers null. The claim comes first, so an e-mail that is not going out writes and
+   * removes no token. The earlier links stop working only after a send that succeeded. When it fails
+   * no link is removed, because a send can report a failure after the mail server took the message:
+   * the 2-minute wait is released (the hour still counts it) and the failure is rethrown. Answers the
+   * entries of the allowance.
    */
   private async withLimitedLink(
     userId: string,
