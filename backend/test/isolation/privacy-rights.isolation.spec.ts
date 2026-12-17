@@ -5,6 +5,8 @@
 // the real API: A never reads, downloads or deletes B's exports, a request of A naming B acts on A (or
 // is refused whole), and A can neither close B's account nor use B's Google proof.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { UsersService } from '../../src/users/users.service.js';
+import { MINUTE } from '../fakes/fake-clock.js';
 import { answerOf, RANDOM_ID } from './support/isolation-app.js';
 import {
   createRightsApp,
@@ -119,6 +121,25 @@ describe('BR-002-11 / TS-17: the data rights belong to the signed-in account', (
     expect(asB.account.id).toBe(a.id);
     expect({ ...asB, generatedAt: 0 }).toEqual({ ...own, generatedAt: 0 });
     expect(JSON.stringify(asB)).not.toContain(b.email);
+  });
+
+  it('BR-010-08 / TS-16: each export holds only the account’s own confirmation resends', async () => {
+    const users = app.get(UsersService);
+    const ofA = app.harness.clock.now();
+    await users.claimAccountEmail(a.id, 'confirmationEmailSentAt', ofA);
+    app.harness.clock.advance(MINUTE);
+    const ofB = app.harness.clock.now();
+    await users.claimAccountEmail(b.id, 'confirmationEmailSentAt', ofB);
+    const resends = async (query = '') =>
+      (
+        (await app.as(a).get(`/api/privacy/my-data${query}`).expect(200)).body as {
+          account: { confirmationEmailRequests: unknown[] };
+        }
+      ).account.confirmationEmailRequests;
+
+    const expected = [{ at: ofA.toISOString(), sendFailed: false }];
+    expect(await resends()).toEqual(expected);
+    expect(await resends(`?userId=${b.id}`)).toEqual(expected);
   });
 
   it('BR-002-11: A closing with B’s id in the query closes A only; B is untouched and still signed in', async () => {
