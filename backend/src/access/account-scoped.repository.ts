@@ -292,8 +292,9 @@ export abstract class AccountScopedRepository<TRecord extends AccountRecord> {
   }
 
   /**
-   * AR-12: a record a JOB writes for an account it read from another record of that same account
-   * (e.g. the notification log of a reminder), never from a request (BR-002-29).
+   * AR-12: a record written for an account the server already holds, never one a request names
+   * (BR-002-29): a job takes the id from another record of that account (the notification log of
+   * a reminder), and the sending of an account e-mail takes it from the account's own record.
    */
   protected async createForAccountByJob(
     accountId: string,

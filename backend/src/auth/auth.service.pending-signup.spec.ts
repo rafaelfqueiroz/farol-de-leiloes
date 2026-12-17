@@ -28,6 +28,9 @@ import {
 import { FakeUsersService } from '../../test/fakes/fake-users-service.js';
 import { spyOnLogger } from '../../test/support/logger-spy.js';
 import { wirePrivacy } from '../../test/support/privacy-services.js';
+import { NotificationLogService } from '../reminders/notification-log.service.js';
+import type { NotificationLogsRepository } from '../reminders/notification-logs.repository.js';
+import { FakeNotificationLogsRepository } from '../../test/fakes/fake-notification-logs.js';
 
 function build() {
   const users = new FakeUsersService();
@@ -50,6 +53,9 @@ function build() {
     privacy.consents,
     privacy.whatsapp,
     clock,
+    new NotificationLogService(
+      new FakeNotificationLogsRepository() as unknown as NotificationLogsRepository,
+    ),
   );
   return { service, users, clock, email, tokenRepo, sessionRepo, privacy };
 }
@@ -171,7 +177,7 @@ describe('BR-010-01: an e-mail sign-up in flight cannot be signed in to, reset o
     ).toEqual(new DomainError('GOOGLE_SIGN_IN_FAILED'));
     await ctx.service.requestPasswordReset(registration.email);
     await ctx.service.flushDeliveries();
-    expect(ctx.email.passwordResetEmails).toEqual([]);
+    expect(ctx.email.recoveryEmails).toEqual([]);
     expect(ctx.sessionRepo.stored).toEqual([]);
 
     ctx.privacy.consentsRepo.failInsertsWith = new Error('db down');

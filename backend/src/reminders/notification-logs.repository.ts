@@ -1,6 +1,8 @@
 // AR-08: the only file that touches the notification log model. A log is the account's own data
-// (SPEC-002 BR-002-02), written only by the reminders scheduler for the account of the reminder it
-// delivered (BR-002-29); no API reads it. The write is a named cross-account job method (AR-12).
+// (SPEC-002 BR-002-02), written by the reminders scheduler for the account of the reminder it
+// delivered (BR-002-29) and, for the account e-mails, for the account the e-mail went to (SPEC-008
+// BR-008-33); no API reads it except the account's own data export. The writes are named methods
+// that take no request context (AR-12).
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
@@ -8,7 +10,7 @@ import { AccountScopedRepository } from '../access/account-scoped.repository.js'
 import type { AccessContext } from '../access/access-context.js';
 import { NotificationLog, type NotificationChannel } from './schemas/notification-log.schema.js';
 
-/** One delivery attempt of a reminder, as stored. */
+/** One delivery attempt, as stored. */
 export interface NotificationLogRecord {
   _id: Types.ObjectId;
   userId: Types.ObjectId;
@@ -33,6 +35,11 @@ export interface DeliveryAttempt {
   success: boolean;
   errorMessage?: string;
 }
+
+/** SPEC-008 BR-008-33: one attempt of an account e-mail: it delivers no reminder. */
+export type AccountEmailAttempt = Omit<DeliveryAttempt, 'reminderId' | 'eventType'> & {
+  eventType: string;
+};
 
 @Injectable()
 export class NotificationLogsRepository extends AccountScopedRepository<NotificationLogRecord> {
@@ -63,6 +70,20 @@ export class NotificationLogsRepository extends AccountScopedRepository<Notifica
   async recordDeliveryByJob(accountId: string, attempt: DeliveryAttempt): Promise<void> {
     await this.createForAccountByJob(accountId, {
       reminderId: new Types.ObjectId(attempt.reminderId),
+      eventType: attempt.eventType,
+      channel: attempt.channel,
+      recipient: attempt.recipient,
+      success: attempt.success,
+      errorMessage: attempt.errorMessage,
+    });
+  }
+
+  /**
+   * AR-12 / BR-008-33: records a confirmation or password-recovery attempt under the account the
+   * e-mail went to, the id read from that account's own record, never from request input.
+   */
+  async recordAccountEmailByJob(accountId: string, attempt: AccountEmailAttempt): Promise<void> {
+    await this.createForAccountByJob(accountId, {
       eventType: attempt.eventType,
       channel: attempt.channel,
       recipient: attempt.recipient,

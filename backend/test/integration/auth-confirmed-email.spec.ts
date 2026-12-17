@@ -138,7 +138,7 @@ describe('BR-001-04: the confirmed-email guard (integration)', () => {
     });
     await request(server()).post('/api/auth/reset-password-request').send({ email }).expect(200);
     await harness.moduleRef.get(AuthService).flushDeliveries();
-    const resetToken = harness.mailbox.passwordResetEmails.slice(-1)[0]?.token ?? '';
+    const resetToken = harness.mailbox.recoveryEmails.slice(-1)[0]?.token ?? '';
     await request(server())
       .post('/api/auth/reset-password')
       .send({ token: resetToken, newPassword: PASSWORD })
@@ -169,12 +169,12 @@ describe('BR-001-04: the confirmed-email guard (integration)', () => {
 
   it('BR-001-07: confirmation and recovery mail are sent whatever the confirmation state', async () => {
     const { email } = await signUp('notice');
-    const before = harness.mailbox.passwordResetEmails.length;
+    const before = harness.mailbox.recoveryEmails.length;
 
     await request(server()).post('/api/auth/reset-password-request').send({ email }).expect(200);
     await harness.moduleRef.get(AuthService).flushDeliveries();
 
     expect(harness.mailbox.verificationEmails.slice(-1)[0]?.email).toBe(email);
-    expect(harness.mailbox.passwordResetEmails).toHaveLength(before + 1);
+    expect(harness.mailbox.recoveryEmails).toHaveLength(before + 1);
   });
 });

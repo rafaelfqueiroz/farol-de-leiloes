@@ -427,7 +427,7 @@ describe('SPEC-001 Google sign-in (integration)', () => {
         .send({ email: who.email })
         .expect(200);
       await harness.moduleRef.get(AuthService).flushDeliveries();
-      const recovery = harness.mailbox.passwordResetEmails.slice(-1)[0]?.token ?? '';
+      const recovery = harness.mailbox.recoveryEmails.slice(-1)[0]?.token ?? '';
 
       await exchange(await codeFor(who)).expect(200);
 

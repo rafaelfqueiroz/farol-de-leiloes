@@ -152,6 +152,15 @@ describe('AR-12: no controller reaches a job-only or across-accounts repository 
     expect(byAccount.filter((method) => !MARKED.test(method.name))).toEqual([]);
   });
 
+  it('AR-12: every public method of NotificationLogService that takes a raw account id carries the marker', () => {
+    const byAccount = publicMethodsOf('reminders/notification-log.service.ts').filter((method) =>
+      method.parameters.some((name) => /^(accountId|userId)$/.test(name)),
+    );
+
+    expect(byAccount.length).toBeGreaterThan(0); // the check is not looking at nothing
+    expect(byAccount.filter((method) => !MARKED.test(method.name))).toEqual([]);
+  });
+
   // SPEC-008: the digest's readers exist for a job only, so every public method carries the marker,
   // whether it takes an account id or pages across accounts.
   it.each([

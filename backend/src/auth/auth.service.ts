@@ -23,6 +23,10 @@ import type { GoogleIdentity } from './google/google-identity.js';
 import { ConsentsService, type AcceptedVersions } from '../privacy/consents.service.js';
 import type { AcceptanceMethod } from '../privacy/domain/legal-versions.js';
 import { WhatsappConsentService } from '../privacy/whatsapp-consent.service.js';
+import {
+  type AccountEmailEvent,
+  NotificationLogService,
+} from '../reminders/notification-log.service.js';
 
 /**
  * SPEC-009 BR-009-20: why a Google sign-in of an account that is not active is refused: a DEACTIVATED
@@ -59,7 +63,7 @@ export interface SignupConsentInput {
 @Injectable()
 export class AuthService implements BeforeApplicationShutdown {
   private readonly logger = new Logger(AuthService.name);
-  /** Mail work started without being awaited (see `detach`). */
+  /** Mail work and its log writes that no request is waiting for (see `track`). */
   private readonly inFlight = new Set<Promise<void>>();
 
   constructor(
@@ -72,6 +76,7 @@ export class AuthService implements BeforeApplicationShutdown {
     private consents: ConsentsService,
     private whatsappConsent: WhatsappConsentService,
     private clock: Clock, // AR-24: the instant of a takeover's consent reset
+    private notificationLog: NotificationLogService,
   ) {}
 
   async register(registerDto: RegisterDto): Promise<AuthResult> {
@@ -463,9 +468,12 @@ export class AuthService implements BeforeApplicationShutdown {
     // logged by kind only (SC-15). BR-001-24: works for Google-only accounts too. BR-001-22: the
     // new token replaces older ones, once it has been sent.
     this.detach('Password reset email', async () => {
-      await this.withRecoveryLink(idOf(user), async (token) => {
-        await this.emailService.sendPasswordResetEmail(user.email, token, user.name);
-      });
+      const userId = idOf(user);
+      await this.withRecoveryLink(userId, (token) =>
+        this.recorded(userId, user.email, 'PASSWORD_RECOVERY', () =>
+          this.emailService.sendPasswordResetEmail(user.email, token, user.name),
+        ),
+      );
     });
   }
 
@@ -666,8 +674,39 @@ export class AuthService implements BeforeApplicationShutdown {
       newEmail: user.email,
     });
     await this.deliver('Verification email', () =>
-      this.emailService.sendVerificationEmail(user.email, token, user.name),
+      this.recorded(userId, user.email, 'EMAIL_CONFIRMATION', () =>
+        this.emailService.sendVerificationEmail(user.email, token, user.name),
+      ),
     );
+  }
+
+  /**
+   * SPEC-008 BR-008-33: sends an account e-mail and records the attempt with its outcome. The write
+   * is not awaited, so no answer waits for it or depends on it (SC-05); the log keeps only a code of
+   * the failure (SC-15), and the failure itself is rethrown to the caller, so a recovery send that
+   * failed still releases its wait (`withRecoveryLink`) before `deliver` logs it.
+   */
+  private async recorded(
+    accountId: string,
+    recipient: string,
+    eventType: AccountEmailEvent,
+    send: () => Promise<void>,
+  ): Promise<void> {
+    const record = (outcome: { success: true } | { success: false; error: unknown }) =>
+      this.track(
+        this.notificationLog.recordAccountEmailByJob(accountId, {
+          eventType,
+          recipient,
+          ...outcome,
+        }),
+      );
+    try {
+      await send();
+    } catch (error) {
+      record({ success: false, error });
+      throw error;
+    }
+    record({ success: true });
   }
 
   /**
@@ -676,14 +715,21 @@ export class AuthService implements BeforeApplicationShutdown {
    * shutdown and tests can wait for it with `flushDeliveries`.
    */
   private detach(kind: string, task: () => Promise<void>): void {
-    const run = this.deliver(kind, task);
+    this.track(this.deliver(kind, task));
+  }
+
+  /** `run` must never reject: it is left running with nobody to catch it. */
+  private track(run: Promise<void>): void {
     this.inFlight.add(run);
     void run.finally(() => this.inFlight.delete(run));
   }
 
-  /** Resolves once the mail work started so far has finished; it never rejects (see `deliver`). */
+  /**
+   * Resolves once the mail work started so far has finished, the log writes it starts included; it
+   * never rejects (see `deliver` and `NotificationLogService`).
+   */
   async flushDeliveries(): Promise<void> {
-    await Promise.all([...this.inFlight]);
+    while (this.inFlight.size > 0) await Promise.all([...this.inFlight]);
   }
 
   async beforeApplicationShutdown(): Promise<void> {

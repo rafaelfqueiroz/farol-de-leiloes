@@ -121,8 +121,10 @@ describe('SPEC-010 data access and portability (BR-010-08..11)', () => {
           createdAt: expect.any(String),
         },
       ]);
+      // Newest first: the reminder's delivery, then the sign-up's confirmation e-mail (BR-008-33).
       expect(data.notificationLogs.items).toMatchObject([
-        { channel: 'EMAIL', recipient: ana.email, success: true },
+        { eventType: 'PROPERTY_DATE_REMINDER', recipient: ana.email, success: true },
+        { eventType: 'EMAIL_CONFIRMATION', recipient: ana.email, reminderId: null, success: true },
       ]);
       expect(
         data.acceptances.items.map((i) => [i['documentType'], i['version'], i['method']]).sort(),

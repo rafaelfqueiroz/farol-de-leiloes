@@ -44,7 +44,7 @@ describe('recovery e-mails per account (BR-001-21, BR-001-22)', () => {
       .find({ userId: new Types.ObjectId(id), purpose: 'account_recovery', usedAt: null })
       .toArray();
   const sentTo = (email: string) =>
-    ctx.mailbox.passwordResetEmails.filter((mail) => mail.email === email);
+    ctx.mailbox.recoveryEmails.filter((mail) => mail.email === email);
 
   async function account() {
     counter += 1;

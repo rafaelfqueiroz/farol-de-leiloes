@@ -1327,7 +1327,7 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
       const boss = await admin();
       const target = await register('sem-email');
       await deactivate(boss, target.id).expect(200);
-      const before = harness.mailbox.passwordResetEmails.length;
+      const before = harness.mailbox.recoveryEmails.length;
 
       await request(server())
         .post('/api/auth/reset-password-request')
@@ -1335,7 +1335,7 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
         .expect(200);
       await harness.moduleRef.get(AuthService).flushDeliveries();
 
-      expect(harness.mailbox.passwordResetEmails).toHaveLength(before);
+      expect(harness.mailbox.recoveryEmails).toHaveLength(before);
     });
   });
 

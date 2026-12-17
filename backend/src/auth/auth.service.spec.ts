@@ -21,6 +21,9 @@ import { AccountTokenService } from './tokens/account-token.service.js';
 import { SessionsService } from './sessions/sessions.service.js';
 import { LoginAttemptsService } from './login-attempts/login-attempts.service.js';
 import { wirePrivacy } from '../../test/support/privacy-services.js';
+import { NotificationLogService } from '../reminders/notification-log.service.js';
+import type { NotificationLogsRepository } from '../reminders/notification-logs.repository.js';
+import { FakeNotificationLogsRepository } from '../../test/fakes/fake-notification-logs.js';
 
 type ServiceDeps = ConstructorParameters<typeof AuthService>;
 
@@ -41,6 +44,9 @@ function wire(users: UsersService, email: EmailService, sign: (payload: never) =
     privacy.consents,
     privacy.whatsapp,
     clock,
+    new NotificationLogService(
+      new FakeNotificationLogsRepository() as unknown as NotificationLogsRepository,
+    ),
   );
   return { service, clock, tokenRepo, sessionRepo, attemptRepo, privacy };
 }
@@ -689,7 +695,7 @@ describe('AuthService with fake collaborators', () => {
       ctx.users.seed(localAccount());
       await ctx.service.requestPasswordReset('local@example.test');
       await ctx.service.flushDeliveries();
-      const resetToken = ctx.email.passwordResetEmails[0]?.token ?? '';
+      const resetToken = ctx.email.recoveryEmails[0]?.token ?? '';
 
       await expectDomainError(ctx.service.verifyEmail(resetToken), 'INVALID_VERIFICATION_TOKEN');
     });
@@ -735,7 +741,7 @@ describe('AuthService with fake collaborators', () => {
     async function requestToken(ctx: ReturnType<typeof build>, address = 'local@example.test') {
       await ctx.service.requestPasswordReset(address);
       await ctx.service.flushDeliveries(); // the work is detached from the request (SC-05)
-      return ctx.email.passwordResetEmails.slice(-1)[0]?.token ?? '';
+      return ctx.email.recoveryEmails.slice(-1)[0]?.token ?? '';
     }
 
     it('BR-001-21: sends the reset email for a known address', async () => {
@@ -744,8 +750,8 @@ describe('AuthService with fake collaborators', () => {
 
       const token = await requestToken(ctx);
 
-      expect(ctx.email.passwordResetEmails).toHaveLength(1);
-      expect(ctx.email.passwordResetEmails[0]).toMatchObject({
+      expect(ctx.email.recoveryEmails).toHaveLength(1);
+      expect(ctx.email.recoveryEmails[0]).toMatchObject({
         email: 'local@example.test',
         name: 'Local User',
       });
@@ -756,7 +762,7 @@ describe('AuthService with fake collaborators', () => {
       const { service, email } = build();
 
       await expect(service.requestPasswordReset('nobody@example.test')).resolves.toBeUndefined();
-      expect(email.passwordResetEmails).toEqual([]);
+      expect(email.recoveryEmails).toEqual([]);
     });
 
     it('BR-001-16: sends nothing for a deactivated account, answering the same', async () => {
@@ -764,7 +770,7 @@ describe('AuthService with fake collaborators', () => {
       ctx.users.seed(localAccount({ status: 'closed' }));
 
       await expect(ctx.service.requestPasswordReset('local@example.test')).resolves.toBeUndefined();
-      expect(ctx.email.passwordResetEmails).toEqual([]);
+      expect(ctx.email.recoveryEmails).toEqual([]);
     });
 
     it.each(['closed', 'deactivated'] as const)(
@@ -885,7 +891,7 @@ describe('AuthService with fake collaborators', () => {
       await ctx.service.flushDeliveries();
     }
 
-    const sent = (ctx: ReturnType<typeof build>) => ctx.email.passwordResetEmails;
+    const sent = (ctx: ReturnType<typeof build>) => ctx.email.recoveryEmails;
     const links = (ctx: ReturnType<typeof build>) =>
       ctx.tokenRepo.stored.filter((token) => token.purpose === 'account_recovery' && !token.usedAt);
     const failSends = (ctx: ReturnType<typeof build>) =>
@@ -1496,7 +1502,7 @@ describe('AuthService with fake collaborators', () => {
       await ctx.service.login(credentials, IP);
       await ctx.service.requestPasswordReset('local@example.test');
       await ctx.service.flushDeliveries();
-      const token = ctx.email.passwordResetEmails.slice(-1)[0]?.token ?? '';
+      const token = ctx.email.recoveryEmails.slice(-1)[0]?.token ?? '';
 
       await ctx.service.resetPassword(token, 'new-password');
 

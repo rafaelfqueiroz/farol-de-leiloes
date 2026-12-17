@@ -120,7 +120,7 @@ describe('SPEC-001 credential writes are fenced (integration)', () => {
   async function requestRecoveryToken(email: string): Promise<string> {
     await request(server()).post('/api/auth/reset-password-request').send({ email }).expect(200);
     await authService.flushDeliveries();
-    return harness.mailbox.passwordResetEmails.slice(-1)[0]?.token ?? '';
+    return harness.mailbox.recoveryEmails.slice(-1)[0]?.token ?? '';
   }
 
   const resetWith = (token: string, newPassword: string) =>

@@ -88,7 +88,7 @@ describe('SPEC-001 credential version (integration)', () => {
     clock.advance(2 * MINUTE); // the wait between two recovery e-mails of one account
     await request(server()).post('/api/auth/reset-password-request').send({ email }).expect(200);
     await authService.flushDeliveries();
-    const token = mailbox.passwordResetEmails.slice(-1)[0]?.token ?? '';
+    const token = mailbox.recoveryEmails.slice(-1)[0]?.token ?? '';
     await request(server())
       .post('/api/auth/reset-password')
       .send({ token, newPassword })

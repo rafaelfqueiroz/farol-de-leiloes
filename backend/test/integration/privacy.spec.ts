@@ -509,7 +509,7 @@ describe('SPEC-010 privacy and consent (integration)', () => {
       expect(google.headers['location']).toContain('error=GOOGLE_SIGN_IN_FAILED');
       await request(server()).post('/api/auth/reset-password-request').send({ email }).expect(200);
       await harness.moduleRef.get(AuthService).flushDeliveries();
-      expect(harness.mailbox.passwordResetEmails.map((mail) => mail.email)).not.toContain(email);
+      expect(harness.mailbox.recoveryEmails.map((mail) => mail.email)).not.toContain(email);
       expect(await sessions().countDocuments()).toBe(sessionsBefore);
 
       gate.finish('fail');

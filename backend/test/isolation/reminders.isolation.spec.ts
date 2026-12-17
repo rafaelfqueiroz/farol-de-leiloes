@@ -159,7 +159,8 @@ isolationSpecFor('ReminderEntity', () => {
         { email: a.email, description: 'a-reminder' },
         { email: b.email, description: 'b-reminder' },
       ]);
-      const stored = await logs.find().lean().exec();
+      // Only the reminders' rows: the sign-ups also logged their confirmation e-mails (SPEC-008).
+      const stored = await logs.find({ eventType: 'PROPERTY_DATE_REMINDER' }).lean().exec();
       expect(
         stored
           .map((log) => ({

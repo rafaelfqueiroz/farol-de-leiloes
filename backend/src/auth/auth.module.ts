@@ -31,12 +31,14 @@ import { PrivacyModule } from '../privacy/privacy.module.js';
 import { CurrentTermsGuard } from '../privacy/guards/current-terms.guard.js';
 import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-registry.module.js';
 import { AccountTokensPersonalData, SessionsPersonalData } from './auth.personal-data.js';
+import { NotificationLogsModule } from '../reminders/notification-logs.module.js';
 
 @Module({
   imports: [
     UsersModule,
     PassportModule,
     EmailModule,
+    NotificationLogsModule, // SPEC-008 BR-008-33: the account e-mail attempts are recorded
     CommonModule, // AR-24: the Clock
     AuthThrottlerModule, // SC-04
     AccessModule, // SPEC-002: the AccessContextFactory behind the second global guard
