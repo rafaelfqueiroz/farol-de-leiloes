@@ -99,6 +99,31 @@ describe('BusyButton', () => {
     },
   );
 
+  it('with `reserve`, keeps room for those labels and the busy one, and names only what it shows', () => {
+    const reserve = ['Reenviar', 'Reenviar em 120:00'];
+    const button = (state: { busy?: boolean; waiting?: boolean }, label: string) => (
+      <BusyButton {...state} reserve={reserve} busyLabel="Enviando…">
+        {label}
+      </BusyButton>
+    );
+    const { rerender } = renderWithProviders(button({}, 'Reenviar'));
+    const element = screen.getByRole('button');
+    const room = () =>
+      [...element.querySelectorAll('span[aria-hidden="true"]:not([role="progressbar"])')].map(
+        (each) => each.textContent,
+      );
+
+    for (const [state, label, name] of [
+      [{}, 'Reenviar', 'Reenviar'],
+      [{ busy: true }, 'Reenviar', 'Enviando…'],
+      [{ waiting: true }, 'Reenviar em 1:42', 'Reenviar em 1:42'],
+    ] as const) {
+      rerender(button(state, label));
+      expect(element).toHaveAccessibleName(name);
+      expect(room()).toEqual(['Reenviar', 'Reenviar em 120:00', 'Enviando…']);
+    }
+  });
+
   it('can still be disabled outright', () => {
     renderWithProviders(
       <BusyButton disabled busyLabel="Mudando…">

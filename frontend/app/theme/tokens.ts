@@ -77,7 +77,8 @@ export function colorToken(name: ColorTokenName, scheme: SchemeName): string {
 export const textPairs: Partial<Record<ColorTokenName, readonly ColorTokenName[]>> = {
   // `info-soft` and `warning-soft`: the body of the maintenance notice (#3)
   ink: ['bg', 'surface', 'surface-raised', 'surface-muted', 'info-soft', 'warning-soft'],
-  'ink-muted': ['bg', 'surface', 'surface-raised'],
+  // `surface-muted`: a button that waits, with the time left in its label
+  'ink-muted': ['bg', 'surface', 'surface-raised', 'surface-muted'],
   primary: ['bg', 'surface', 'primary-soft'],
   'on-primary': ['primary', 'primary-hover'],
   'accent-ink': ['surface', 'accent-soft'],

@@ -103,8 +103,20 @@ async function press(button: HTMLElement) {
 }
 
 const button = (name: string) => screen.getByRole('button', { name });
+
+/** What a button shows: the labels it only keeps room for are hidden from everyone. */
+function shown(element: Element): string {
+  const copy = element.cloneNode(true) as Element;
+  copy.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove());
+  return copy.textContent ?? '';
+}
 const countdowns = () =>
-  screen.queryAllByRole('button').filter((each) => /^Reenviar em /.test(each.textContent ?? ''));
+  screen.queryAllByRole('button').filter((each) => /^Reenviar em /.test(shown(each)));
+/** What the live regions hold now. */
+const inLiveRegions = () =>
+  [...document.querySelectorAll('[role="status"], [role="alert"]')]
+    .map((region) => region.textContent ?? '')
+    .join(' ');
 const insideLiveRegion = (element: Element) =>
   element.closest('[role="status"], [role="alert"], [aria-live]') !== null;
 
@@ -264,6 +276,61 @@ describe.each(SCREENS)('resend wait on $screenName', ({ ui, label, busy, sent, n
     expect(button('Reenviar em 2:00')).toHaveStyle({ fontVariantNumeric: 'tabular-nums' });
   });
 
+  // the widest of its labels keeps the room, so nothing moves from one state to the next
+  it('keeps room for every label it can show, in every state', async () => {
+    let answer: (seconds: number) => void = () => undefined;
+    env.resend.mockReturnValue(new Promise<number>((resolve) => (answer = resolve)));
+    open(ui());
+    const element = button(label);
+    const kept = () =>
+      [...element.querySelectorAll('span[aria-hidden="true"]:not([role="progressbar"])')].map(
+        (each) => {
+          expect(each).toHaveStyle({ visibility: 'hidden' });
+          return each.textContent;
+        },
+      );
+    const room = [label, 'Reenviar em 120:00', busy];
+
+    expect(kept()).toEqual(room);
+    fireEvent.click(element);
+    expect(kept()).toEqual(room);
+    expect(element).toHaveAccessibleName(busy);
+    await act(async () => answer(2_830));
+    expect(kept()).toEqual(room);
+    expect(element).toHaveAccessibleName('Reenviar em 47:10');
+    await advance(2_830_000);
+    expect(kept()).toEqual(room);
+    expect(element).toHaveAccessibleName(label);
+  });
+
+  it.each([
+    ['a sent link', () => Promise.resolve(120), sent],
+    [
+      'a failed send',
+      () => Promise.reject(new ApiError('INTERNAL_ERROR', {}, 500)),
+      messages.errors.INTERNAL_ERROR,
+    ],
+  ])('keeps the text of %s while asking again, and says it again', async (_case, outcome, text) => {
+    env.resend.mockImplementationOnce(outcome);
+    open(ui());
+    await press(button(label));
+    await advance(120_000);
+    let answer: () => void = () => undefined;
+    env.resend.mockReturnValueOnce(
+      new Promise<void>((resolve) => (answer = resolve)).then(outcome),
+    );
+    const before = screen.getByText(text);
+
+    await press(button(label));
+
+    expect(button(busy)).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByText(text)).toBeVisible();
+    await act(async () => answer());
+    // the same words are new content, so a screen reader hears them again
+    expect(screen.getByText(text)).not.toBe(before);
+    expect(screen.getByText(text).closest('[role="status"], [role="alert"]')).not.toBeNull();
+  });
+
   it.each(['light', 'dark'] as const)(
     'waiting has no accessibility violations (%s)',
     async (scheme) => {
@@ -295,14 +362,151 @@ describe('one countdown per account', () => {
     await press(screen.getAllByRole('button').at(1) as HTMLElement);
     await advance(3_000);
 
-    expect(countdowns().map((each) => each.textContent)).toEqual([
-      'Reenviar em 1:57',
-      'Reenviar em 1:57',
-    ]);
+    expect(countdowns().map(shown)).toEqual(['Reenviar em 1:57', 'Reenviar em 1:57']);
     expect(screen.getAllByText(RESENT)).toHaveLength(2);
     expect(said.filter((text) => text.includes(RESENT))).toHaveLength(1);
     expect(said.filter((text) => text.includes('Reenviar em'))).toEqual(['Reenviar em 2:00']);
     expect(env.resend).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the banner', 'the support form', support, 0],
+    ['the support form', 'the banner', support, 1],
+    ['the banner', 'the notification preferences', alert, 0],
+    ['the notification preferences', 'the banner', alert, 1],
+  ])(
+    'a refusal asked from %s shows in %s too, said once, until the time is up',
+    async (_asker, _other, other, asker) => {
+      env.resend.mockRejectedValueOnce(limited(102));
+      open(both(other));
+      const notices = [
+        messages.account.emailBanner.unconfirmed,
+        other === alert
+          ? messages.notifications.preferences.unconfirmed
+          : messages.support.form.unconfirmed.title,
+      ];
+      const said = recordAnnouncements();
+
+      await press(screen.getAllByRole('button').at(asker) as HTMLElement);
+
+      expect(screen.getAllByText(REFUSED)).toHaveLength(2);
+      expect(countdowns().map(shown)).toEqual(['Reenviar em 1:42', 'Reenviar em 1:42']);
+      expect(said.filter((text) => text.includes(REFUSED))).toHaveLength(1);
+      await advance(102_000);
+
+      expect(screen.queryByText(REFUSED)).not.toBeInTheDocument();
+      for (const notice of notices) expect(screen.getByText(notice)).toBeVisible();
+      expect(countdowns()).toHaveLength(0);
+      expect(env.resend).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('keeps a failure with its place while another place asks', async () => {
+    env.resend.mockRejectedValueOnce(new ApiError('INTERNAL_ERROR', {}, 500));
+    env.resend.mockReturnValueOnce(new Promise(() => undefined));
+    open(both(support));
+    await press(button(messages.support.form.unconfirmed.resend));
+
+    await press(button(messages.account.emailBanner.resend));
+
+    expect(screen.getAllByText(messages.errors.INTERNAL_ERROR)).toHaveLength(1);
+    expect(screen.getByText(messages.account.emailBanner.unconfirmed)).toBeVisible();
+  });
+
+  it.each([
+    ['a sent link', () => Promise.resolve(120), RESENT],
+    [
+      'a failed send',
+      () => Promise.reject(new ApiError('INTERNAL_ERROR', {}, 500)),
+      messages.errors.INTERNAL_ERROR,
+    ],
+  ])(
+    'drops the text of %s kept while asking again, when the account changes',
+    async (_case, outcome, text) => {
+      env.resend.mockImplementationOnce(outcome);
+      env.resend.mockReturnValueOnce(new Promise(() => undefined));
+      const { show } = open(banner());
+      await press(button(messages.account.emailBanner.resend));
+      await advance(120_000);
+      await press(button(messages.account.emailBanner.resend));
+      expect(screen.getByText(text)).toBeVisible();
+
+      signIn('conta-bia');
+      show(banner());
+
+      expect(screen.queryByText(text)).not.toBeInTheDocument();
+      expect(screen.getByText(messages.account.emailBanner.unconfirmed)).toBeVisible();
+      expect(button(messages.account.emailBanner.resend)).not.toHaveAttribute('aria-disabled');
+    },
+  );
+
+  it.each([
+    ['the banner', banner],
+    ['the notification preferences', alert],
+    ['the support form', support],
+  ])('%s starts clean for another account', async (_where, ui) => {
+    env.resend.mockRejectedValueOnce(limited(102));
+    const { show } = open(ui());
+    await press(screen.getByRole('button'));
+
+    signIn('conta-bia');
+    show(ui());
+
+    expect(screen.queryByText(REFUSED)).not.toBeInTheDocument();
+    expect(countdowns()).toHaveLength(0);
+    expect(screen.getByRole('button')).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('empties the spoken wait a few seconds after it starts, and says the next one', async () => {
+    open(banner());
+    const said = recordAnnouncements();
+    await press(button(messages.account.emailBanner.resend));
+    expect(inLiveRegions()).toContain('Reenviar em 2:00');
+
+    await advance(5_000);
+
+    expect(inLiveRegions()).not.toContain('Reenviar em');
+    expect(countdowns().map(shown)).toEqual(['Reenviar em 1:55']);
+    await advance(115_000);
+    await press(button(messages.account.emailBanner.resend));
+    expect(said.filter((text) => text.includes('Reenviar em'))).toEqual([
+      'Reenviar em 2:00',
+      'Reenviar em 2:00',
+    ]);
+  });
+
+  // the API says the address is confirmed, the account read again still says it is not
+  it('frees every button when the account still reads unconfirmed after "already confirmed"', async () => {
+    env.resend.mockRejectedValueOnce(new ApiError('EMAIL_ALREADY_VERIFIED', {}, 409));
+    open(both(support));
+
+    await press(button(messages.account.emailBanner.resend));
+
+    expect(env.refresh).toHaveBeenCalledTimes(1);
+    for (const each of screen.getAllByRole('button')) {
+      expect(each).not.toHaveAttribute('aria-busy');
+      expect(each).not.toHaveAttribute('aria-disabled');
+    }
+    expect(screen.queryByText(messages.errors.EMAIL_ALREADY_VERIFIED)).not.toBeInTheDocument();
+    await press(button(messages.support.form.unconfirmed.resend));
+    expect(env.resend).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the time left anew when a waiting button gets focus again', async () => {
+    open(banner());
+    const element = button(messages.account.emailBanner.resend);
+    act(() => element.focus());
+    await press(element);
+    await advance(10_000);
+    expect(element).toHaveAccessibleName('Reenviar em 2:00');
+
+    act(() => element.blur());
+    await advance(20_000);
+    act(() => element.focus());
+
+    expect(element).toHaveAccessibleName('Reenviar em 1:30');
+    await advance(5_000);
+    expect(element).toHaveAccessibleName('Reenviar em 1:30');
   });
 
   it('makes every button of the page busy, so no second request starts', async () => {
@@ -357,7 +561,7 @@ describe('one countdown per account', () => {
 
     expect(countdowns()).toHaveLength(0);
     expect(screen.queryByText(RESENT)).not.toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent('Reenviar em');
+    expect(inLiveRegions()).not.toContain('Reenviar em');
     signIn(ACCOUNT);
     show(banner());
     expect(button(messages.account.emailBanner.resend)).not.toHaveAttribute('aria-disabled');
@@ -418,7 +622,7 @@ describe('one countdown per account', () => {
     await press(element);
     await advance(5_000);
 
-    expect(element).toHaveTextContent('Reenviar em 1:55');
+    expect(shown(element)).toBe('Reenviar em 1:55');
     expect(element).toHaveAccessibleName('Reenviar em 2:00');
     act(() => element.blur());
     expect(element).toHaveAccessibleName('Reenviar em 1:55');
@@ -451,7 +655,7 @@ describe('one countdown per account', () => {
 
       expect(screen.getByText(RESENT)).toBeVisible();
       expect(button(messages.account.emailBanner.resend)).not.toHaveAttribute('aria-disabled');
-      expect(document.body).not.toHaveTextContent('Reenviar em');
+      expect(countdowns()).toHaveLength(0);
     },
   );
 
@@ -465,7 +669,7 @@ describe('one countdown per account', () => {
 
       expect(screen.getByText(REFUSED)).toBeVisible();
       expect(button(messages.account.emailBanner.resend)).not.toHaveAttribute('aria-disabled');
-      expect(document.body).not.toHaveTextContent('Reenviar em');
+      expect(countdowns()).toHaveLength(0);
     },
   );
 

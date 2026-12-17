@@ -72,8 +72,22 @@ async function signUp(page: Page, testInfo: TestInfo, tag: string) {
   await page.waitForURL('**/verify-email');
 }
 
-/** Checks the state in both schemes (no sideways scroll, axe) and pictures it when asked. */
-async function state(page: Page, testInfo: TestInfo, screen: Screen, name: string) {
+const resendButtons = (page: Page) => page.getByRole('button', { name: /^(Reenvi|Enviando)/ });
+const widths = (page: Page) =>
+  resendButtons(page).evaluateAll((all) => all.map((each) => each.getBoundingClientRect().width));
+
+/**
+ * Checks the state in both schemes (no button changed width, no sideways scroll, axe) and pictures
+ * it when asked.
+ */
+async function state(
+  page: Page,
+  testInfo: TestInfo,
+  screen: Screen,
+  name: string,
+  initial: number[],
+) {
+  expect(await widths(page), `${name}: a button changed width`).toEqual(initial);
   // no alert cuts its own words off, the e-mail address included
   expect(
     await page
@@ -122,14 +136,12 @@ async function state(page: Page, testInfo: TestInfo, screen: Screen, name: strin
   await page.emulateMedia({ colorScheme: 'light' });
 }
 
-const resendButtons = (page: Page) => page.locator('button', { hasText: /^Reenvi/ });
-
 /** Every button of the page waits, and says a time that matches. */
 async function expectWaiting(page: Page, screen: Screen, time: RegExp) {
   const buttons = resendButtons(page);
   await expect(buttons).toHaveCount(screen.buttons);
   for (const button of await buttons.all()) {
-    await expect(button).toHaveText(time);
+    await expect(button).toHaveText(time, { useInnerText: true });
     await expect(button).toHaveAttribute('aria-disabled', 'true');
   }
   // said once, in one place
@@ -140,7 +152,7 @@ async function expectReady(page: Page, screen: Screen) {
   const buttons = resendButtons(page);
   await expect(buttons).toHaveCount(screen.buttons);
   for (const button of await buttons.all()) {
-    await expect(button).toHaveText(/^Reenviar (link|e-mail de)/);
+    await expect(button).toHaveText(/^Reenviar (link|e-mail de)/, { useInnerText: true });
     await expect(button).not.toHaveAttribute('aria-disabled', 'true');
   }
 }
@@ -159,27 +171,30 @@ test.describe('confirmation resend countdown (BR-001-06)', () => {
       // the screen's own button is the last one: the banner's comes first
       const own = resendButtons(page).last();
       await expectReady(page, screen);
-      await expect(own).toHaveText(screen.label);
-      await state(page, testInfo, screen, '1-before');
+      await expect(own).toHaveText(screen.label, { useInnerText: true });
+      // the widths every later state must keep
+      await page.evaluate(() => document.fonts.ready);
+      const initial = await widths(page);
+      await state(page, testInfo, screen, '1-before', initial);
 
       // the real API: sent, with its two minutes
       await own.click();
       await expect(page.getByText(screen.sent).first()).toBeVisible();
       await expectWaiting(page, screen, /^Reenviar em (2:00|1:5\d)$/);
       await expect(own).toBeFocused();
-      await state(page, testInfo, screen, '2-sent');
+      await state(page, testInfo, screen, '2-sent', initial);
 
       // zero on the browser's clock
       await page.clock.fastForward('02:01');
       await expectReady(page, screen);
       await expect(page.getByText(screen.sent).first()).toBeVisible();
-      await state(page, testInfo, screen, '3-sent-at-zero');
+      await state(page, testInfo, screen, '3-sent-at-zero', initial);
 
       // the API's clock has not moved: it refuses, and its seconds start the count again
       await own.click();
       await expect(page.getByText(REFUSED).first()).toBeVisible();
       await expectWaiting(page, screen, /^Reenviar em (2:00|1:\d\d|0:\d\d)$/);
-      await state(page, testInfo, screen, '4-refused');
+      await state(page, testInfo, screen, '4-refused', initial);
 
       // nothing is persisted: a reload starts enabled, and the API refuses again
       await page.reload();
@@ -190,12 +205,12 @@ test.describe('confirmation resend countdown (BR-001-06)', () => {
       await page.clock.fastForward('02:01');
       await expectReady(page, screen);
       await expect(page.getByText(REFUSED)).toHaveCount(0);
-      await state(page, testInfo, screen, '5-normal-again');
+      await state(page, testInfo, screen, '5-normal-again', initial);
 
       await answerResend(page, 429, 'CONFIRMATION_RESEND_LIMITED', { retryAfterSeconds: 2830 });
       await own.click();
       await expectWaiting(page, screen, /^Reenviar em 47:(10|0\d)$/);
-      await state(page, testInfo, screen, '6-hourly-limit');
+      await state(page, testInfo, screen, '6-hourly-limit', initial);
       await page.clock.fastForward('47:11');
       await expectReady(page, screen);
 
@@ -203,13 +218,27 @@ test.describe('confirmation resend countdown (BR-001-06)', () => {
       await own.click();
       await expect(page.getByText(FAILED)).toBeVisible();
       await expectReady(page, screen);
-      await state(page, testInfo, screen, '7-failed-send');
+      await state(page, testInfo, screen, '7-failed-send', initial);
 
       await answerResend(page, 429, 'TOO_MANY_REQUESTS');
       await own.click();
       await expect(page.getByText(PER_ADDRESS)).toBeVisible();
       await expectReady(page, screen);
-      await state(page, testInfo, screen, '8-per-address-limit');
+      await state(page, testInfo, screen, '8-per-address-limit', initial);
+
+      // a request held open, to see the button while it runs, then the longest wait taken
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route(RESEND, async (route) => {
+        await held;
+        await route.fulfill({ status: 200, json: { message: 'ok', retryAfterSeconds: 7200 } });
+      });
+      await own.click();
+      await expect(own).toHaveAttribute('aria-busy', 'true');
+      await state(page, testInfo, screen, '9-sending', initial);
+      release();
+      await expectWaiting(page, screen, /^Reenviar em (120:00|119:5\d)$/);
+      await state(page, testInfo, screen, '10-longest-wait', initial);
     });
   }
 
@@ -217,11 +246,15 @@ test.describe('confirmation resend countdown (BR-001-06)', () => {
     await signUp(page, testInfo, 'navigation');
     await page.goto('/reminders');
     await resendButtons(page).click();
-    await expect(resendButtons(page)).toHaveText(/^Reenviar em (2:00|1:5\d)$/);
+    await expect(resendButtons(page)).toHaveText(/^Reenviar em (2:00|1:5\d)$/, {
+      useInnerText: true,
+    });
 
     // client navigations only: a reload would forget it
     await page.getByRole('link', { name: 'preferências de notificação' }).click();
     await expect(page).toHaveURL(/\/profile\/notifications$/);
-    await expect(resendButtons(page)).toHaveText([/^Reenviar em 1:\d\d$/, /^Reenviar em 1:\d\d$/]);
+    await expect(resendButtons(page)).toHaveText([/^Reenviar em 1:\d\d$/, /^Reenviar em 1:\d\d$/], {
+      useInnerText: true,
+    });
   });
 });
