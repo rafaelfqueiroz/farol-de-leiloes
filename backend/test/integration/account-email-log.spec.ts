@@ -180,11 +180,7 @@ describe('BR-008-33: account e-mails in the notification log', () => {
 
   // BR-001-21, BR-001-22: the log sits inside the per-account recovery limit.
   describe('with the recovery e-mail limit', () => {
-    let origin = 0;
-    const askAgain = (email: string) =>
-      recover(email)
-        .set('X-Forwarded-For', `198.51.100.${(origin += 1)}`)
-        .expect(200);
+    const askAgain = (email: string) => recover(email).expect(200);
     const ask = async (email: string) => {
       await askAgain(email);
       await flush();
@@ -233,9 +229,12 @@ describe('BR-008-33: account e-mails in the notification log', () => {
     });
 
     describe.each(['fails', 'hangs'] as const)('when the log write %s', (trouble) => {
+      let release: () => void = () => undefined;
+      // Also after a failed assertion: the app's shutdown waits for the writes still held.
+      afterEach(() => release());
+
       /** Every write from here on is refused, or is not answered until `release`. */
       function breakLog() {
-        let release: () => void = () => undefined;
         const held = new Promise<void>((resolve) => (release = resolve));
         const write = vi.spyOn(logs, 'create');
         if (trouble === 'fails') {

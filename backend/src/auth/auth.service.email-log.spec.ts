@@ -397,11 +397,14 @@ describe('the recovery e-mail limit and the delivery log', () => {
 
   it('BR-008-33: a link that cannot be written is no send attempt and writes no row', async () => {
     const ctx = start();
-    vi.spyOn(ctx.tokenRepo, 'insert').mockRejectedValueOnce(new Error('db'));
+    const insert = vi.spyOn(ctx.tokenRepo, 'insert').mockRejectedValueOnce(new Error('db'));
     spyOnLogger();
 
     await ask(ctx);
 
+    expect(insert).toHaveBeenCalledTimes(1); // the request was claimed and reached the link
+    expect(ctx.email.passwordResetEmails).toEqual([]);
+    expect(waits(ctx)).toEqual([true]);
     expect(ctx.logs.calls).toBe(0);
   });
 
