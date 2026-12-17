@@ -839,7 +839,19 @@ export class AuthService implements BeforeApplicationShutdown {
     return { retryAfterSeconds: accountEmailRetryAfterSeconds(entries, this.clock.now()) };
   }
 
+  /**
+   * Why the claim refused. It also refuses an account that is no longer active (closed or
+   * deactivated since the request was authenticated), answered as the session guard answers it
+   * (BR-001-16, SPEC-009 BR-009-20); only an active account has reached the limit.
+   */
   private async confirmationResendRefusal(userId: string): Promise<DomainError> {
+    const account = await this.usersService.findById(userId);
+    if (!account || !isAccountActive(account)) {
+      return new DomainError(
+        'UNAUTHENTICATED',
+        account?.status === 'deactivated' ? { reason: 'ACCOUNT_DEACTIVATED' } : {},
+      );
+    }
     const held = await this.usersService.accountEmailRequests(
       userId,
       LIMITED_LINKS.confirmation.limit,
