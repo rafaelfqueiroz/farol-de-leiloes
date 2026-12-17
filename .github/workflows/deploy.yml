@@ -311,7 +311,7 @@ jobs:
 
       # #302: some runners cannot open the connection. deploy/connect.sh retries that, running only
       # `true`, before anything changes on the server. Later steps run their command once.
-      - name: Open the SSH connection
+      - name: Check the SSH connection
         timeout-minutes: 5
         run: bash deploy/connect.sh
 
@@ -402,7 +402,7 @@ jobs:
           fi
           echo "::warning::Release $RELEASE_SHA failed; rolling back to $PREVIOUS_SHA without migrations (DV-33, AR-28)"
           if ! bash deploy/connect.sh; then
-            echo "::error::Release $RELEASE_SHA failed and the rollback could not start: no SSH connection. The site may be down; roll back by hand (runbook)"
+            echo "::error::Release $RELEASE_SHA failed and the rollback could not start: no SSH connection. The site may be down; do not re-run the job, see The job cannot connect in docs/runbooks/deploy-and-rollback.md"
             exit 1
           fi
           # release.sh refuses (exit 3, nothing touched) when this release applied a contract

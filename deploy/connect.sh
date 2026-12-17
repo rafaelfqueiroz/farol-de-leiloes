@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Opens the deploy job's SSH connection before a step that changes the server (#302, DEVELOPMENT
+# Checks that the deploy job can open its SSH connection, before a step that changes the server (#302, DEVELOPMENT
 # §12). Some GitHub runners cannot open it at all. It runs only `true` there, so trying again is
 # safe; no release.sh command is ever run or repeated here.
 #
@@ -48,6 +48,8 @@ attempt_once() {
       reason="the server's host key is not the pinned one (DEPLOY_KNOWN_HOSTS)"
       ;;
     *"Permission denied"*) reason="the server refused the key (DEPLOY_SSH_KEY)" ;;
+    *"during banner exchange"*) reason="the port answered, but no SSH banner in time" ;;
+    *"kex_exchange_identification"*) reason="the connection was closed before the SSH banner" ;;
     *) reason="ssh failed, and not a connection that never opened" ;;
   esac
   return 2

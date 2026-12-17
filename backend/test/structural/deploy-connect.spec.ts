@@ -2,7 +2,15 @@
 // that changes nothing (`true`). deploy/connect.sh runs here against a stub `ssh` and `curl`.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { spawnSync } from 'child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -25,7 +33,11 @@ exit "\${line%%|*}"
 `;
 const CURL_STUB = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$STUB_DIR/curl.log"
-printf '200'
+printf '%s' "\${STUB_HTTP:-200}"
+[ "\${STUB_HTTP:-200}" != 000 ] || exit 28
+`;
+const SLEEP_STUB = `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$STUB_DIR/sleep.log"
 `;
 
 const connectFailure = (reason: string): string =>
@@ -41,6 +53,7 @@ describe('deploy/connect.sh', () => {
     for (const [name, body] of [
       ['ssh', SSH_STUB],
       ['curl', CURL_STUB],
+      ['sleep', SLEEP_STUB],
     ] as const) {
       writeFileSync(join(stubDir, name), body);
       chmodSync(join(stubDir, name), 0o755);
@@ -49,7 +62,7 @@ describe('deploy/connect.sh', () => {
 
   afterEach(() => rmSync(stubDir, { recursive: true, force: true }));
 
-  const connect = (plan: string[]) => {
+  const connect = (plan: string[], env: Record<string, string> = {}) => {
     writeFileSync(join(stubDir, 'plan'), `${plan.join('\n')}\n`);
     const result = spawnSync('bash', [CONNECT], {
       env: {
@@ -57,7 +70,7 @@ describe('deploy/connect.sh', () => {
         STUB_DIR: stubDir,
         SSH_CONFIG: '/tmp/ssh-config',
         API_URL: 'https://api.example.test',
-        CONNECT_DELAYS: '0 0 0',
+        ...env,
       },
       encoding: 'utf8',
     });
@@ -65,6 +78,9 @@ describe('deploy/connect.sh', () => {
     return {
       status: result.status,
       output: `${result.stdout}${result.stderr}`,
+      sleeps: existsSync(join(stubDir, 'sleep.log'))
+        ? readFileSync(join(stubDir, 'sleep.log'), 'utf8').trim().split('\n')
+        : [],
       attempts: existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [],
       curl: existsSync(join(stubDir, 'curl.log'))
         ? readFileSync(join(stubDir, 'curl.log'), 'utf8')
@@ -125,12 +141,30 @@ describe('deploy/connect.sh', () => {
     expect(run.output).not.toContain(ADDRESS);
   });
 
-  it('waits 15, 30 and 60 seconds between attempts by default', () => {
-    expect(readFileSync(CONNECT, 'utf8')).toContain('CONNECT_DELAYS:-15 30 60}');
+  it('waits 15, 30 and 60 seconds between attempts', () => {
+    expect(connect([TIMED_OUT]).sleeps).toEqual(['15', '30', '60']);
+  });
+
+  it('says when HTTPS had no answer either', () => {
+    const run = connect([TIMED_OUT], { STUB_HTTP: '000' });
+    expect(run.output).toContain('HTTPS (port 443) from this runner over IPv4: no answer');
+  });
+
+  it.each([
+    ['Connection timed out during banner exchange', 'no SSH banner in time'],
+    [
+      `kex_exchange_identification: Connection closed by remote host`,
+      'closed before the SSH banner',
+    ],
+  ])('names what happened after the port answered, without retrying: %s', (message, reason) => {
+    const run = connect([`255|${message}`, OK]);
+    expect(run.status).toBe(1);
+    expect(run.attempts).toHaveLength(1);
+    expect(run.output).toContain(reason);
   });
 });
 
-describe('deploy.yml opens the connection before it changes the server (#302)', () => {
+describe('deploy.yml checks the connection before it changes the server (#302)', () => {
   const step = (name: string): string => {
     const start = WORKFLOW.indexOf(`- name: ${name}`);
     expect(start, name).toBeGreaterThan(-1);
@@ -139,21 +173,55 @@ describe('deploy.yml opens the connection before it changes the server (#302)', 
   };
 
   it('has a connect step before the first step that uses the connection', () => {
-    expect(step('Open the SSH connection')).toContain('run: bash deploy/connect.sh');
-    expect(WORKFLOW.indexOf('- name: Open the SSH connection')).toBeLessThan(
+    expect(step('Check the SSH connection')).toContain('run: bash deploy/connect.sh');
+    expect(WORKFLOW.indexOf('- name: Check the SSH connection')).toBeLessThan(
       WORKFLOW.indexOf('- name: Record the running release'),
     );
   });
 
-  it('does not roll back a deploy whose connection never opened', () => {
-    const deploy = step('Deploy ${{ github.sha }}');
-    const probe = deploy.indexOf('bash deploy/connect.sh');
-    const release = deploy.indexOf('bash -s -- deploy');
-    expect(probe).toBeGreaterThan(-1);
-    expect(probe).toBeLessThan(release);
-    const failure = deploy.slice(probe, release);
-    expect(failure).toContain('replaced=false');
-    expect(failure).toContain('exit 1');
+  /** Runs the "Deploy" step's script with `deploy/connect.sh` exiting `probe`, and a stub ssh. */
+  const runDeploy = (probe: number) => {
+    const dir = mkdtempSync(join(tmpdir(), 'deploy-step-'));
+    try {
+      mkdirSync(join(dir, 'deploy'));
+      writeFileSync(join(dir, 'deploy', 'connect.sh'), `exit ${probe}\n`);
+      writeFileSync(join(dir, 'deploy', 'release.sh'), '');
+      writeFileSync(join(dir, 'ssh'), '#!/usr/bin/env bash\necho "$*" >> ssh.log\n');
+      chmodSync(join(dir, 'ssh'), 0o755);
+      const script = step('Deploy ${{ github.sha }}')
+        .split('        run: |\n')[1]
+        .split('\n')
+        .filter((line) => line === '' || line.startsWith(' '.repeat(10)))
+        .join('\n');
+      const result = spawnSync('bash', ['-eo', 'pipefail', '-c', script], {
+        cwd: dir,
+        env: {
+          PATH: `${dir}:${process.env.PATH ?? ''}`,
+          GITHUB_OUTPUT: join(dir, 'output'),
+          SSH_CONFIG: 'config',
+          RELEASE_SHA: 'a'.repeat(40),
+        },
+      });
+      const read = (name: string): string =>
+        existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : '';
+      return { status: result.status, output: read('output'), ssh: read('ssh.log') };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('does not release, nor roll back, when the connection never opened', () => {
+    const run = runDeploy(1);
+    expect(run.status).toBe(1);
+    expect(run.output).toBe('replaced=false\n');
+    expect(run.ssh).toBe('');
+  });
+
+  it('releases once when the connection is open', () => {
+    const run = runDeploy(0);
+    expect(run.status).toBe(0);
+    expect(run.ssh).toContain(`bash -s -- deploy ${'a'.repeat(40)}`);
+    expect(run.output).toContain('replaced=true');
   });
 
   it('retries the connection, never the rollback command', () => {
@@ -170,7 +238,7 @@ describe('deploy.yml opens the connection before it changes the server (#302)', 
     const minutes = (name: string): number =>
       Number(/timeout-minutes: (\d+)/.exec(step(name))?.[1]);
     const bounded = [
-      'Open the SSH connection',
+      'Check the SSH connection',
       'Record the running release',
       'Deploy ${{ github.sha }}',
       'Health check',
