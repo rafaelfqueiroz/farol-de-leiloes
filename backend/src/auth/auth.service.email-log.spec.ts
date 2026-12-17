@@ -22,7 +22,7 @@ import { spyOnLogger } from '../../test/support/logger-spy.js';
 import type { AccountTokenRepository } from './tokens/account-token.repository.js';
 import type { SessionsRepository } from './sessions/sessions.repository.js';
 import type { LoginAttemptsRepository } from './login-attempts/login-attempts.repository.js';
-import { AccountTokenService, hashAccountToken } from './tokens/account-token.service.js';
+import { AccountTokenService } from './tokens/account-token.service.js';
 import { SessionsService } from './sessions/sessions.service.js';
 import { LoginAttemptsService } from './login-attempts/login-attempts.service.js';
 
@@ -44,11 +44,15 @@ function build() {
   const logs = new FakeNotificationLogsRepository();
   const tokenRepo = new FakeAccountTokenRepository();
   const privacy = wirePrivacy(clock, users as unknown as UsersService);
+  const accountTokens = new AccountTokenService(
+    tokenRepo as unknown as AccountTokenRepository,
+    clock,
+  );
   const service = new AuthService(
     users as unknown as UsersService,
     { sign: () => 'signed-token' } as unknown as ServiceDeps[1],
     email as unknown as EmailService,
-    new AccountTokenService(tokenRepo as unknown as AccountTokenRepository, clock),
+    accountTokens,
     new SessionsService(new FakeSessionsRepository() as unknown as SessionsRepository, clock),
     new LoginAttemptsService(
       new FakeLoginAttemptsRepository() as unknown as LoginAttemptsRepository,
@@ -59,7 +63,7 @@ function build() {
     clock,
     new NotificationLogService(logs as unknown as NotificationLogsRepository),
   );
-  return { service, users, email, logs, clock, tokenRepo };
+  return { service, users, email, logs, clock, tokenRepo, accountTokens };
 }
 
 function localAccount(overrides: Partial<FakeAccount> = {}): FakeAccount {
@@ -343,10 +347,14 @@ describe('the recovery e-mail limit and the delivery log', () => {
   const row = sent('PASSWORD_RECOVERY', ADDRESS);
   const failedRow = { ...row, success: false, errorMessage: 'ETIMEDOUT' };
   const links = (ctx: Ctx) =>
-    ctx.tokenRepo.stored
-      .filter((token) => token.purpose === 'account_recovery' && !token.usedAt)
-      .map((token) => token.tokenHash);
-  const hashOf = (token: string | undefined) => hashAccountToken(token ?? '');
+    ctx.tokenRepo.stored.filter((token) => token.purpose === 'account_recovery' && !token.usedAt);
+  /** Whether a mailed link is still accepted; asking spends that link and no other. */
+  const works = async (ctx: Ctx, token = '') =>
+    (await ctx.accountTokens.consume(token, 'account_recovery')) !== null;
+  const reset = (ctx: Ctx, token = '') => ctx.service.resetPassword(token, 'new-password');
+  async function expectRefused(ctx: Ctx, token?: string) {
+    await expect(reset(ctx, token)).rejects.toMatchObject({ code: 'INVALID_RESET_TOKEN' });
+  }
   const waits = (ctx: Ctx) =>
     ctx.users.accounts.get(ID)?.recoveryEmailSentAt?.map((entry) => entry.waitReleased);
   /** The next send, and only it, is refused; answers the token it was handed. */
@@ -451,35 +459,55 @@ describe('the recovery e-mail limit and the delivery log', () => {
 
       await expect(ctx.service.requestPasswordReset(ADDRESS)).resolves.toBeUndefined();
 
-      await vi.waitFor(() =>
-        expect(links(ctx)).toEqual([hashOf(ctx.email.passwordResetEmails[1]?.token)]),
-      );
+      await vi.waitFor(() => {
+        expect(ctx.email.passwordResetEmails).toHaveLength(2);
+        expect(links(ctx)).toHaveLength(1);
+      });
       expect(waits(ctx)).toEqual([false, false]);
       expect(log.write).toHaveBeenCalledTimes(1);
+      const [older, newest] = ctx.email.passwordResetEmails;
+      await expectRefused(ctx, older?.token);
+      await expect(reset(ctx, newest?.token)).resolves.toBeUndefined();
       log.release();
       await ask(ctx);
       expect(ctx.email.passwordResetEmails).toHaveLength(2);
     });
 
-    it('BR-001-22: a failed send still releases its wait and keeps the earlier link', async () => {
-      const ctx = start();
+    /** A second request whose send is refused while the log is in trouble. */
+    async function failSecondSend(ctx: Ctx) {
       await ask(ctx);
       ctx.clock.advance(2 * MINUTE);
       const log = breakLog(ctx);
       const unsent = failNextSend(ctx);
-
       await expect(ctx.service.requestPasswordReset(ADDRESS)).resolves.toBeUndefined();
-
       await vi.waitFor(() => expect(waits(ctx)).toEqual([false, true]));
-      expect(links(ctx)).toEqual([
-        hashOf(ctx.email.passwordResetEmails[0]?.token),
-        hashOf(unsent()),
-      ]);
       expect(log.write).toHaveBeenCalledTimes(1);
+      return { log, earlier: ctx.email.passwordResetEmails[0]?.token, unsent: unsent() };
+    }
+
+    it('BR-001-22: a failed send releases its wait and both links still work', async () => {
+      const ctx = start();
+
+      const { log, earlier, unsent } = await failSecondSend(ctx);
+
+      expect(links(ctx)).toHaveLength(2);
+      expect(await works(ctx, earlier)).toBe(true);
+      expect(await works(ctx, unsent)).toBe(true);
       log.release();
+    });
+
+    it('BR-001-22: after a failed send the next one goes at once and only its link works', async () => {
+      const ctx = start();
+      const { log, earlier, unsent } = await failSecondSend(ctx);
+      log.release();
+
       await ask(ctx); // the same instant
+
       expect(ctx.email.passwordResetEmails).toHaveLength(2);
-      expect(links(ctx)).toEqual([hashOf(ctx.email.passwordResetEmails[1]?.token)]);
+      expect(links(ctx)).toHaveLength(1);
+      await expectRefused(ctx, earlier);
+      await expectRefused(ctx, unsent);
+      await expect(reset(ctx, ctx.email.passwordResetEmails[1]?.token)).resolves.toBeUndefined();
     });
   });
 });

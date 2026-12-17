@@ -2,12 +2,12 @@
 // STORED in `notificationlogs` after real requests (real AuthModule and MongoDB; the clock and the
 // mailer are fakes). The collection, the schema and its indexes are the existing ones.
 import { getModelToken } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
+import { type Model, Types } from 'mongoose';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AuthService } from '../../src/auth/auth.service.js';
 import { NotificationLog } from '../../src/reminders/schemas/notification-log.schema.js';
-import { hashAccountToken } from '../../src/auth/tokens/account-token.service.js';
+import { AccountTokenService } from '../../src/auth/tokens/account-token.service.js';
 import { UserEntity, type UserDocument } from '../../src/users/schemas/user.schema.js';
 import { MINUTE } from '../fakes/fake-clock.js';
 import { createAuthTestApp, type AuthTestApp } from '../support/auth-test-app.js';
@@ -189,22 +189,21 @@ describe('BR-008-33: account e-mails in the notification log', () => {
       (await rowsOf(userId)).filter((row) => row['eventType'] === 'PASSWORD_RECOVERY');
     const mailsTo = (email: string) =>
       harness.mailbox.passwordResetEmails.filter((mail) => mail.email === email);
-    const linksOf = async (userId: string) =>
-      (
-        await users.db
-          .collection('accountTokens')
-          .find({ purpose: 'account_recovery', usedAt: null })
-          .sort({ _id: 1 })
-          .toArray()
-      )
-        .filter((link) => String(link['userId']) === userId)
-        .map((link) => link['tokenHash'] as string);
+    const unusedLinks = (userId: string) =>
+      users.db.collection('accountTokens').countDocuments({
+        userId: new Types.ObjectId(userId),
+        purpose: 'account_recovery',
+        usedAt: null,
+      });
+    /** Whether a mailed link is still accepted; asking spends that link and no other. */
+    const works = async (token = '') =>
+      (await harness.moduleRef.get(AccountTokenService).consume(token, 'account_recovery')) !==
+      null;
     const waitsOf = async (email: string) => {
       const user = await users.collection.findOne({ email });
       const entries = user?.['recoveryEmailSentAt'] as { waitReleased: boolean }[] | undefined;
       return entries?.map((entry) => entry.waitReleased);
     };
-    const hashOf = (token: string | undefined) => hashAccountToken(token ?? '');
     const failNextSend = () =>
       vi
         .spyOn(harness.mailbox, 'sendPasswordResetEmail')
@@ -216,7 +215,7 @@ describe('BR-008-33: account e-mails in the notification log', () => {
       await ask(account.email);
       await ask(account.email); // within the wait
       harness.clock.advance(2 * MINUTE);
-      failNextSend();
+      const failing = failNextSend();
       await ask(account.email);
       await ask(account.email); // the failed send released its wait
       await ask(account.email); // within the wait again
@@ -225,7 +224,11 @@ describe('BR-008-33: account e-mails in the notification log', () => {
       expect(rows.map((row) => row['success'])).toEqual([true, false, true]);
       expect(mailsTo(account.email)).toHaveLength(2);
       expect(await waitsOf(account.email)).toEqual([false, true, false]);
-      expect(await linksOf(account.id)).toEqual([hashOf(mailsTo(account.email)[1]?.token)]);
+      expect(await unusedLinks(account.id)).toBe(1);
+      const [older, newest] = mailsTo(account.email);
+      expect(await works(older?.token)).toBe(false);
+      expect(await works(failing.mock.calls[0]?.[1])).toBe(false);
+      expect(await works(newest?.token)).toBe(true);
     });
 
     describe.each(['fails', 'hangs'] as const)('when the log write %s', (trouble) => {
@@ -253,34 +256,53 @@ describe('BR-008-33: account e-mails in the notification log', () => {
 
         await askAgain(account.email);
 
-        await vi.waitFor(async () =>
-          expect(await linksOf(account.id)).toEqual([hashOf(mailsTo(account.email)[1]?.token)]),
-        );
+        await vi.waitFor(async () => {
+          expect(mailsTo(account.email)).toHaveLength(2);
+          expect(await unusedLinks(account.id)).toBe(1);
+        });
         expect(await waitsOf(account.email)).toEqual([false, false]);
         expect(log.write).toHaveBeenCalledTimes(1);
+        const [older, newest] = mailsTo(account.email);
+        expect(await works(older?.token)).toBe(false);
+        expect(await works(newest?.token)).toBe(true);
         log.release();
         await ask(account.email);
         expect(mailsTo(account.email)).toHaveLength(2);
       });
 
-      it('a failed send still releases its wait and keeps the earlier link', async () => {
+      /** A second request whose send is refused while the log is in trouble. */
+      async function failSecondSend() {
         const account = await signUp();
         await ask(account.email);
         harness.clock.advance(2 * MINUTE);
         const log = breakLog();
         const failing = failNextSend();
-
         await askAgain(account.email);
-
         await vi.waitFor(async () => expect(await waitsOf(account.email)).toEqual([false, true]));
-        expect(await linksOf(account.id)).toEqual([
-          hashOf(mailsTo(account.email)[0]?.token),
-          hashOf(failing.mock.calls[0]?.[1]),
-        ]);
         expect(log.write).toHaveBeenCalledTimes(1);
+        const earlier = mailsTo(account.email)[0]?.token;
+        return { account, log, earlier, unsent: failing.mock.calls[0]?.[1] };
+      }
+
+      it('a failed send releases its wait and both links still work', async () => {
+        const { account, earlier, unsent } = await failSecondSend();
+
+        expect(await unusedLinks(account.id)).toBe(2);
+        expect(await works(earlier)).toBe(true);
+        expect(await works(unsent)).toBe(true);
+      });
+
+      it('after a failed send the next one goes at once and only its link works', async () => {
+        const { account, log, earlier, unsent } = await failSecondSend();
         log.release();
+
         await ask(account.email); // at once
+
         expect(mailsTo(account.email)).toHaveLength(2);
+        expect(await unusedLinks(account.id)).toBe(1);
+        expect(await works(earlier)).toBe(false);
+        expect(await works(unsent)).toBe(false);
+        expect(await works(mailsTo(account.email)[1]?.token)).toBe(true);
       });
     });
   });
