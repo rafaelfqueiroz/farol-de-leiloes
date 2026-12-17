@@ -66,6 +66,19 @@ describe('AuthProvider', () => {
     expect(error).toMatchObject({ code: 'UNKNOWN', status: 500 });
   });
 
+  it.each([
+    [{ message: 'Verification email sent', retryAfterSeconds: 120 }, 120],
+    [{ message: 'Verification email sent' }, null],
+  ])(
+    'answers a resend with the seconds the API gives before another (%o)',
+    async (body, seconds) => {
+      answerWith(200, body);
+      const { result } = renderHook(() => useAuth(), { wrapper });
+
+      await expect(act(() => result.current.resendVerificationEmail())).resolves.toBe(seconds);
+    },
+  );
+
   it('rejects UNAUTHENTICATED when the API says nobody is signed in on a resend', async () => {
     answerWith(401, { code: 'UNAUTHENTICATED', context: {} });
     const { result } = renderHook(() => useAuth(), { wrapper });

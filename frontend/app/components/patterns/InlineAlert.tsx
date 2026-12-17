@@ -53,7 +53,8 @@ export default function InlineAlert({
           gap: { xs: 1.5, sm: 2 },
         }}
       >
-        <Box sx={{ minWidth: 0 }}>
+        {/* an e-mail address is one long word: it wraps rather than be cut off at 360 px */}
+        <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
           {title ? <AlertTitle sx={{ mb: children ? 0.5 : 0 }}>{title}</AlertTitle> : null}
           {children}
         </Box>

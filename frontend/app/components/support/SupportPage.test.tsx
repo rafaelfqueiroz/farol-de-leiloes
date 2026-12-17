@@ -1,15 +1,25 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ResendVerificationProvider } from '@/app/contexts/ResendVerificationContext';
 import { ApiError } from '@/lib/api-error';
 import messages from '@/messages/pt-BR.json';
 import { axe, renderWithProviders as render } from '@/test/render';
 import { THROTTLE_PAUSE_MS } from './RequestForm';
-import SupportPage from './SupportPage';
+import Page from './SupportPage';
 import { fakeBff, pageOf, refusal, SUPPORT_ADDRESS } from './support-test-support';
 
 // SPEC-009 BR-009-01..BR-009-08 (frames of /support, approved on #9): the public questions and
 // contact, and every state of the request form.
+// the root layout's provider of the wait between confirmation links
+function SupportPage() {
+  return (
+    <ResendVerificationProvider>
+      <Page />
+    </ResendVerificationProvider>
+  );
+}
+
 const env = vi.hoisted(() => ({ auth: {} as Record<string, unknown> }));
 vi.mock('@/app/contexts/AuthContext', () => ({ useAuth: () => env.auth }));
 vi.mock('@/lib/report-client-error', () => ({ reportClientError: vi.fn() }));
@@ -231,8 +241,9 @@ describe('the states of the account (frames 2, 11 and 12)', () => {
     },
   );
 
-  it('BR-001-04: sends the link again, and says so', async () => {
+  it('BR-001-04: sends the link again, says so and makes the button wait', async () => {
     env.auth = authAs({ user: { ...account, emailVerified: false } });
+    resend.mockResolvedValue(120);
     const user = userEvent.setup();
     page();
 
@@ -240,6 +251,10 @@ describe('the states of the account (frames 2, 11 and 12)', () => {
 
     expect(resend).toHaveBeenCalledTimes(1);
     expect(screen.getByText(`Enviamos um novo link para ${account.email}.`)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Reenviar em 2:00' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 
   it('shows why the link could not be sent again, and reads the account when it is confirmed already', async () => {

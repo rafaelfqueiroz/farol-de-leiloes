@@ -1,10 +1,19 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ResendVerificationProvider } from '@/app/contexts/ResendVerificationContext';
 import { ApiError } from '@/lib/api-error';
 import messages from '@/messages/pt-BR.json';
 import { axe, renderWithProviders as render } from '@/test/render';
-import VerifyEmailPage from './page';
+import Page from './page';
+
+function VerifyEmailPage() {
+  return (
+    <ResendVerificationProvider>
+      <Page />
+    </ResendVerificationProvider>
+  );
+}
 
 // SPEC-001: the holding page of an account that has not confirmed its email yet.
 const env = vi.hoisted(() => ({
@@ -147,10 +156,15 @@ describe('VerifyEmailPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Reenviar e-mail de verificação' }));
 
-    expect(screen.getByRole('button', { name: 'Enviando...' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Enviando...' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     finish();
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Reenviar e-mail de verificação' })).toBeEnabled(),
+      expect(
+        screen.getByRole('button', { name: 'Reenviar e-mail de verificação' }),
+      ).not.toHaveAttribute('aria-disabled'),
     );
   });
 

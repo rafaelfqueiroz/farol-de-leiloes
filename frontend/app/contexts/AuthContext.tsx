@@ -80,7 +80,11 @@ interface AuthContextType {
   isAdmin: boolean;
   personas: string[];
   hasSubscription: boolean;
-  resendVerificationEmail: () => Promise<void>;
+  /**
+   * Sends the confirmation link again. Resolves with the seconds the API gives before another one
+   * can be asked, or null when it gives none (SC-04).
+   */
+  resendVerificationEmail: () => Promise<number | null>;
   checkVerificationStatus: () => Promise<void>;
   /**
    * The last `GET /api/auth/me` could not say who is signed in (the API or the network failed), so
@@ -326,7 +330,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const resendVerificationEmail = async () => {
-    await apiJson('/api/auth/resend-verification', { method: 'POST' });
+    const answer = await apiJson<{ retryAfterSeconds?: number }>('/api/auth/resend-verification', {
+      method: 'POST',
+    });
+    return answer.retryAfterSeconds ?? null;
   };
 
   const checkVerificationStatus = async () => {

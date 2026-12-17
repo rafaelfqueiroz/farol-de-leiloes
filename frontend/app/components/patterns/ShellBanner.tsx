@@ -13,8 +13,11 @@ export interface ShellBannerProps {
   children?: ReactNode;
   /** The one action, usually a `Button`; the banner has no close button (DESIGN.md §6). */
   action?: ReactNode;
-  /** `alert` for the billing notices that must be heard once on load; default `status`. */
-  role?: 'status' | 'alert';
+  /**
+   * `alert` for the billing notices that must be heard once on load; default `status`. `note` when
+   * only part of what it holds is a live region, which the caller marks.
+   */
+  role?: 'status' | 'alert' | 'note';
 }
 
 /**
