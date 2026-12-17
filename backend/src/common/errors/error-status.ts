@@ -46,6 +46,9 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   INVALID_GOOGLE_CODE: HttpStatus.BAD_REQUEST,
   // BR-001-15: too many failed sign-ins; the throttle answers even when the password is right.
   TOO_MANY_ATTEMPTS: HttpStatus.TOO_MANY_REQUESTS,
+  // SC-04: this account asked for a confirmation e-mail within the last 2 minutes, or 5 times within
+  // the hour; the context has the seconds to wait.
+  CONFIRMATION_RESEND_LIMITED: HttpStatus.TOO_MANY_REQUESTS,
   // SPEC-009 BR-009-20: the credentials (or the Google identity) are right and the account is
   // deactivated; the frontend shows the support address. 403, not 401: 401 means "not signed in" to
   // the frontend, and this is a sign-in that was understood and refused.

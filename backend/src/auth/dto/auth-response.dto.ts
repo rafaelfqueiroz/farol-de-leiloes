@@ -9,6 +9,7 @@ import {
 } from '../interfaces/auth.interface.js';
 import { SUBSCRIPTION_STATUSES } from '../../users/subscription-status.js';
 import type { AccessContext } from '../../access/access-context.js';
+import { MessageResponseDto } from '../../common/dto/message-response.dto.js';
 import { type Persona, PERSONAS } from '../../access/domain/personas.js';
 import type { LegalDocumentRef } from '../../privacy/domain/legal-versions.js';
 import { LegalDocumentRefDto } from '../../privacy/dto/legal-document-ref.dto.js';
@@ -216,5 +217,20 @@ export class VerificationStatusResponseDto {
   constructor(status: { emailVerified: boolean; providers: string[] }) {
     this.emailVerified = status.emailVerified;
     this.providers = status.providers;
+  }
+}
+
+export class ResendVerificationResponseDto extends MessageResponseDto {
+  @ApiProperty({
+    type: Number,
+    description:
+      'Whole seconds until this account may ask for another confirmation e-mail: the longer of ' +
+      'the 2-minute wait and the hourly one (SC-04)',
+  })
+  retryAfterSeconds: number;
+
+  constructor(message: string, retryAfterSeconds: number) {
+    super(message);
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }

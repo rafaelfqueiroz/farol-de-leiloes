@@ -16,6 +16,7 @@ import { DomainError } from '../common/errors/domain-error.js';
 import { Clock } from '../common/clock/clock.js';
 import { normalizeEmail } from '../common/normalize-email.js';
 import { AccountTokenService } from './tokens/account-token.service.js';
+import type { UserTokenPurpose } from './tokens/account-token-purposes.js';
 import { SessionsService } from './sessions/sessions.service.js';
 import { LoginAttemptsService } from './login-attempts/login-attempts.service.js';
 import { credentialVersionOf } from '../users/domain/credential-version.js';
@@ -27,6 +28,27 @@ import {
   type AccountEmailEvent,
   NotificationLogService,
 } from '../reminders/notification-log.service.js';
+import {
+  accountEmailRetryAfterSeconds,
+  type AccountEmailEntry,
+  type AccountEmailLimitField,
+} from '../users/domain/account-email-limit.js';
+
+/**
+ * An account link that is e-mailed on request: its token, the allowance it is limited by (SC-04,
+ * BR-001-21) and its name in a log line.
+ */
+const LIMITED_LINKS = {
+  recovery: { purpose: 'account_recovery', limit: 'recoveryEmailSentAt', label: 'Recovery' },
+  confirmation: {
+    purpose: 'email_confirmation',
+    limit: 'confirmationEmailSentAt',
+    label: 'Verification',
+  },
+} as const satisfies Record<
+  string,
+  { purpose: UserTokenPurpose; limit: AccountEmailLimitField; label: string }
+>;
 
 /**
  * SPEC-009 BR-009-20: why a Google sign-in of an account that is not active is refused: a DEACTIVATED
@@ -469,7 +491,7 @@ export class AuthService implements BeforeApplicationShutdown {
     // new token replaces older ones, once it has been sent.
     this.detach('Password reset email', async () => {
       const userId = idOf(user);
-      await this.withRecoveryLink(userId, (token) =>
+      await this.withLimitedLink(userId, LIMITED_LINKS.recovery, (token) =>
         this.recorded(userId, user.email, 'PASSWORD_RECOVERY', () =>
           this.emailService.sendPasswordResetEmail(user.email, token, user.name),
         ),
@@ -478,41 +500,46 @@ export class AuthService implements BeforeApplicationShutdown {
   }
 
   /**
-   * BR-001-21, BR-001-22: issues a recovery link and hands it to `send`, at most once every 2 minutes
-   * and 5 times an hour for each account; over that it does nothing. The claim comes first, so an
-   * e-mail that is not going out writes and removes no token. The earlier links stop working only
-   * after a send that succeeded. When it fails no link is removed, because a send can report a
-   * failure after the mail server took the message: the 2-minute wait is released (the hour still
-   * counts it) and the failure is rethrown.
+   * BR-001-21, BR-001-22, SC-04: issues a link of one kind and hands it to `send`, at most once every
+   * 2 minutes and 5 times an hour for each account; over that it does nothing and answers null. The
+   * claim comes first, so an e-mail that is not going out writes and removes no token. The earlier
+   * links stop working only after a send that succeeded. When it fails no link is removed, because a
+   * send can report a failure after the mail server took the message: the 2-minute wait is released
+   * (the hour still counts it) and the failure is rethrown. Answers the entries of the allowance.
    */
-  private async withRecoveryLink(
+  private async withLimitedLink(
     userId: string,
+    { purpose, limit, label }: (typeof LIMITED_LINKS)[keyof typeof LIMITED_LINKS],
     send: (token: string) => Promise<void>,
-  ): Promise<void> {
+    options: { newEmail?: string } = {},
+  ): Promise<readonly AccountEmailEntry[] | null> {
     const claimedAt = this.clock.now();
-    if (!(await this.usersService.claimRecoveryEmail(userId, claimedAt))) return;
+    const entries = await this.usersService.claimAccountEmail(userId, limit, claimedAt);
+    if (!entries) return null;
 
     let linkId: string;
     try {
-      const link = await this.accountTokens.issueKeepingEarlier(userId, 'account_recovery');
+      const link = await this.accountTokens.issueKeepingEarlier(userId, purpose, options);
       linkId = link.id;
       await send(link.token);
     } catch (error) {
-      await this.cleanUpRecovery(this.usersService.releaseRecoveryEmailWait(userId, claimedAt));
+      await this.cleanUpLink(
+        label,
+        this.usersService.releaseAccountEmailWait(userId, limit, claimedAt),
+      );
       throw error;
     }
-    await this.cleanUpRecovery(
-      this.accountTokens.supersedeOlder(userId, 'account_recovery', linkId),
-    );
+    await this.cleanUpLink(label, this.accountTokens.supersedeOlder(userId, purpose, linkId));
+    return entries;
   }
 
   /** A clean-up that fails is logged by kind only (SC-15) and changes no outcome. */
-  private async cleanUpRecovery(step: Promise<void>): Promise<void> {
+  private async cleanUpLink(label: string, step: Promise<void>): Promise<void> {
     try {
       await step;
     } catch (error) {
       this.logger.warn(
-        `Recovery link clean-up incomplete (${error instanceof Error ? error.name : 'error'})`,
+        `${label} link clean-up incomplete (${error instanceof Error ? error.name : 'error'})`,
       );
     }
   }
@@ -666,7 +693,10 @@ export class AuthService implements BeforeApplicationShutdown {
     };
   }
 
-  /** BR-001-05, BR-001-23: a fresh 24-hour link replaces any earlier one. */
+  /**
+   * BR-001-05, BR-001-23: the confirmation e-mail of a sign-up, with a fresh 24-hour link. It is not
+   * a resend: it uses none of that allowance (SC-04), and a send that fails fails nothing.
+   */
   private async sendConfirmationEmail(user: UserAccount): Promise<void> {
     const userId = typeof user._id === 'string' ? user._id : user._id.toHexString();
     // Bound to the address it goes to: see verifyEmail.
@@ -684,7 +714,7 @@ export class AuthService implements BeforeApplicationShutdown {
    * SPEC-008 BR-008-33: sends an account e-mail and records the attempt with its outcome. The write
    * is not awaited, so no answer waits for it or depends on it (SC-05); the log keeps only a code of
    * the failure (SC-15), and the failure itself is rethrown to the caller, so a recovery send that
-   * failed still releases its wait (`withRecoveryLink`) before `deliver` logs it.
+   * failed still releases its wait (`withLimitedLink`) before it is logged.
    */
   private async recorded(
     accountId: string,
@@ -745,10 +775,14 @@ export class AuthService implements BeforeApplicationShutdown {
     try {
       await send();
     } catch (error) {
-      this.logger.warn(
-        `${kind} could not be sent (${error instanceof Error ? error.name : 'error'})`,
-      );
+      this.warnNotSent(kind, error);
     }
+  }
+
+  private warnNotSent(kind: string, error: unknown): void {
+    this.logger.warn(
+      `${kind} could not be sent (${error instanceof Error ? error.name : 'error'})`,
+    );
   }
 
   async verifyEmail(token: string): Promise<void> {
@@ -768,7 +802,7 @@ export class AuthService implements BeforeApplicationShutdown {
     }
   }
 
-  async resendVerification(userId: string): Promise<void> {
+  async resendVerification(userId: string): Promise<{ retryAfterSeconds: number }> {
     const user = await this.usersService.findById(userId);
     if (!user) {
       throw new DomainError('USER_NOT_FOUND');
@@ -782,8 +816,38 @@ export class AuthService implements BeforeApplicationShutdown {
       throw new DomainError('EMAIL_ALREADY_VERIFIED');
     }
 
-    // BR-001-05/06: a new link makes the earlier unused ones stop working.
-    await this.sendConfirmationEmail(user);
+    // BR-001-05/06: a new link makes the earlier unused ones stop working, once it has been sent.
+    // SC-04: limited per account, claimed after the checks above and before anything is written.
+    const entries = await this.withLimitedLink(
+      userId,
+      LIMITED_LINKS.confirmation,
+      async (token) => {
+        try {
+          await this.recorded(userId, user.email, 'EMAIL_CONFIRMATION', () =>
+            this.emailService.sendVerificationEmail(user.email, token, user.name),
+          );
+        } catch (error) {
+          // The answer must not say it was sent; the provider's message stays out of it (SC-15).
+          this.warnNotSent('Verification email', error);
+          throw new DomainError('INTERNAL_ERROR');
+        }
+      },
+      // Bound to the address it goes to: see verifyEmail.
+      { newEmail: user.email },
+    );
+    if (!entries) throw await this.confirmationResendRefusal(userId);
+    return { retryAfterSeconds: accountEmailRetryAfterSeconds(entries, this.clock.now()) };
+  }
+
+  private async confirmationResendRefusal(userId: string): Promise<DomainError> {
+    const held = await this.usersService.accountEmailRequests(
+      userId,
+      LIMITED_LINKS.confirmation.limit,
+    );
+    // At least a second: the wait that refused may have been released since.
+    return new DomainError('CONFIRMATION_RESEND_LIMITED', {
+      retryAfterSeconds: Math.max(1, accountEmailRetryAfterSeconds(held, this.clock.now())),
+    });
   }
 
   async getVerificationStatus(

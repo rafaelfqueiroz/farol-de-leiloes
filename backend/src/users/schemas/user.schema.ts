@@ -3,12 +3,12 @@ import { Document, Schema as MongooseSchema, Types } from 'mongoose';
 import { SUBSCRIPTION_STATUSES, SubscriptionStatus } from '../subscription-status.js';
 import { ACCOUNT_STATUSES, type AccountStatus, type UserAccount } from '../user-account.js';
 import { markIsolation } from '../../access/isolation-mark.js';
-import type { RecoveryEmailEntry } from '../domain/recovery-email-limit.js';
+import type { AccountEmailEntry } from '../domain/account-email-limit.js';
 
 export type UserDocument = UserEntity & Document;
 
-// BR-001-22: one entry of `recoveryEmailSentAt` (domain/recovery-email-limit.ts).
-const RecoveryEmailEntrySchema = new MongooseSchema<RecoveryEmailEntry>(
+// BR-001-22, SC-04: one entry of an e-mail limit (domain/account-email-limit.ts).
+const AccountEmailEntrySchema = new MongooseSchema<AccountEmailEntry>(
   {
     at: { type: Date, required: true },
     waitReleased: { type: Boolean, required: true },
@@ -122,11 +122,17 @@ export class UserEntity extends Document implements UserAccount {
   residueSweptAt?: Date;
 
   // BR-001-21, BR-001-22: the recovery e-mails of the last hour, at most 5, so that they are limited
-  // per account (UsersService.claimRecoveryEmail). `select: false`: no read of the account carries
+  // per account (UsersService.claimAccountEmail). `select: false`: no read of the account carries
   // it unless it asks. No default: absent until the first one. Older entries are dropped at the next
   // claim, and the purge removes the field. Instants only; inventoried in SECURITY.md §9.
-  @Prop({ type: [RecoveryEmailEntrySchema], required: false, default: undefined, select: false })
-  recoveryEmailSentAt?: RecoveryEmailEntry[];
+  @Prop({ type: [AccountEmailEntrySchema], required: false, default: undefined, select: false })
+  recoveryEmailSentAt?: AccountEmailEntry[];
+
+  // SC-04, BR-001-06: the confirmation e-mail resends of the last hour, at most 5: the same limit
+  // with an allowance of its own, and the same handling as `recoveryEmailSentAt` above. The sign-up
+  // e-mail is not one of them.
+  @Prop({ type: [AccountEmailEntrySchema], required: false, default: undefined, select: false })
+  confirmationEmailSentAt?: AccountEmailEntry[];
 
   // Legacy plan tier. SPEC-012 moved plans to the office (BR-012-06) and nothing writes this any
   // more (BR-012-14); it stays in the schema and in the auth answers (the frontend still reads

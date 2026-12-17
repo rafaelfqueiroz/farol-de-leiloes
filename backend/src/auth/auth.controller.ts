@@ -35,6 +35,7 @@ import {
   AuthResponseDto,
   CurrentUserResponseDto,
   GoogleExchangeResponseDto,
+  ResendVerificationResponseDto,
   UserProfileResponseDto,
   VerificationStatusResponseDto,
 } from './dto/auth-response.dto.js';
@@ -374,13 +375,23 @@ export class AuthController {
   @ApiJwtAuth()
   @ApiOperation({
     summary: 'Send the verification email again',
-    description: 'The new link replaces any earlier unused one (BR-001-05, BR-001-06).',
+    description:
+      'The new link replaces any earlier unused one once it has been sent (BR-001-05, BR-001-06). ' +
+      'Limited per account to one every 2 minutes and 5 per hour (SC-04), the sign-up e-mail not ' +
+      'counted: over it CONFIRMATION_RESEND_LIMITED (429) with `retryAfterSeconds`, and nothing is ' +
+      'sent or changed. An e-mail that cannot be sent is INTERNAL_ERROR (500): no link is removed ' +
+      'and the 2-minute wait is released.',
   })
-  @ApiOkResponse({ type: MessageResponseDto })
-  @ApiTooManyRequestsResponse({ description: 'TOO_MANY_REQUESTS', type: ErrorResponseDto })
-  async resendVerification(@CurrentUser() user: AuthenticatedUser): Promise<MessageResponseDto> {
-    await this.authService.resendVerification(user.userId);
-    return new MessageResponseDto('Verification email sent');
+  @ApiOkResponse({ type: ResendVerificationResponseDto })
+  @ApiTooManyRequestsResponse({
+    description: 'CONFIRMATION_RESEND_LIMITED or TOO_MANY_REQUESTS',
+    type: ErrorResponseDto,
+  })
+  async resendVerification(
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ResendVerificationResponseDto> {
+    const { retryAfterSeconds } = await this.authService.resendVerification(user.userId);
+    return new ResendVerificationResponseDto('Verification email sent', retryAfterSeconds);
   }
 
   @Get('verification-status')
