@@ -58,4 +58,12 @@ describe('InlineAlert', () => {
     expect(screen.getByTestId('icon')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it('wraps a word too long for the box, such as an e-mail address, instead of cutting it', () => {
+    renderWithProviders(
+      <InlineAlert severity="info">Enviamos um novo link para ana@exemplo.test.</InlineAlert>,
+    );
+
+    expect(screen.getByText(/ana@exemplo/)).toHaveStyle({ overflowWrap: 'anywhere' });
+  });
 });
