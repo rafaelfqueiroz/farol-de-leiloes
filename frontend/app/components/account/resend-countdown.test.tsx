@@ -437,6 +437,47 @@ describe('one countdown per account', () => {
     expect(button(messages.account.emailBanner.resend)).not.toHaveAttribute('aria-disabled');
   });
 
+  // the API's longest wait is an hour: a value far past it is not a wait, and must not reach the
+  // screen (the countdown is drawn by the root provider, so a throw would take down every page)
+  const UNUSABLE = [1e16, Number.MAX_SAFE_INTEGER, 7_201, 7_200.5, Infinity, NaN, -1, 0];
+
+  it.each(UNUSABLE)(
+    'shows no countdown for a sent link answered with %d seconds',
+    async (seconds) => {
+      env.resend.mockResolvedValue(seconds);
+      open(banner());
+
+      await press(button(messages.account.emailBanner.resend));
+
+      expect(screen.getByText(RESENT)).toBeVisible();
+      expect(button(messages.account.emailBanner.resend)).not.toHaveAttribute('aria-disabled');
+      expect(document.body).not.toHaveTextContent('Reenviar em');
+    },
+  );
+
+  it.each(UNUSABLE)(
+    'shows no countdown for a refusal answered with %d seconds',
+    async (seconds) => {
+      env.resend.mockRejectedValue(limited(seconds));
+      open(banner());
+
+      await press(button(messages.account.emailBanner.resend));
+
+      expect(screen.getByText(REFUSED)).toBeVisible();
+      expect(button(messages.account.emailBanner.resend)).not.toHaveAttribute('aria-disabled');
+      expect(document.body).not.toHaveTextContent('Reenviar em');
+    },
+  );
+
+  it.each([7_200, 7_199.2])('still counts down a wait of %d seconds', async (seconds) => {
+    env.resend.mockResolvedValue(seconds);
+    open(banner());
+
+    await press(button(messages.account.emailBanner.resend));
+
+    expect(button('Reenviar em 120:00')).toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('never renders the account id', async () => {
     env.auth = {
       ...env.auth,
