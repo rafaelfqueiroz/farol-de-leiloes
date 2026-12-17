@@ -38,6 +38,9 @@ function Layer({ hidden = false, children }: { hidden?: boolean; children: React
         alignItems: 'center',
         gap: 1,
         visibility: hidden ? 'hidden' : undefined,
+        // room is measured with the figures a countdown is shown with; on the whole button they
+        // would also space out the hyphen of "e-mail"
+        fontVariantNumeric: hidden ? 'tabular-nums' : undefined,
       }}
     >
       {children}
@@ -76,11 +79,7 @@ export default function BusyButton({
       startIcon={busy ? (reserve ? undefined : spinner) : startIcon}
       {...(waiting ? { disableRipple: true } : {})}
       sx={[
-        {
-          cursor: busy ? 'progress' : undefined,
-          // the room kept for a countdown is measured with the digits it will be shown with
-          fontVariantNumeric: reserve ? 'tabular-nums' : undefined,
-        },
+        { cursor: busy ? 'progress' : undefined },
         // the label carries information, so it keeps a readable ink, not `text.disabled` (DS-08)
         waiting && {
           cursor: 'default',
