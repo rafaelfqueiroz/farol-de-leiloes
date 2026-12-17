@@ -22,7 +22,7 @@ import { spyOnLogger } from '../../test/support/logger-spy.js';
 import type { AccountTokenRepository } from './tokens/account-token.repository.js';
 import type { SessionsRepository } from './sessions/sessions.repository.js';
 import type { LoginAttemptsRepository } from './login-attempts/login-attempts.repository.js';
-import { AccountTokenService } from './tokens/account-token.service.js';
+import { AccountTokenService, hashAccountToken } from './tokens/account-token.service.js';
 import { SessionsService } from './sessions/sessions.service.js';
 import { LoginAttemptsService } from './login-attempts/login-attempts.service.js';
 
@@ -323,5 +323,160 @@ describe('account e-mails are recorded in the notification log (BR-008-33)', () 
     await service.flushDeliveries();
 
     expect(logs.calls).toBe(0);
+  });
+});
+
+// BR-001-21, BR-001-22 with SPEC-008 BR-008-33: the delivery log sits inside the recovery limit.
+// It records send attempts only, and its writes change nothing about the limit or the links.
+describe('the recovery e-mail limit and the delivery log', () => {
+  function start() {
+    const ctx = build();
+    ctx.users.seed(localAccount());
+    return ctx;
+  }
+  type Ctx = ReturnType<typeof start>;
+
+  async function ask(ctx: Ctx) {
+    await ctx.service.requestPasswordReset(ADDRESS);
+    await ctx.service.flushDeliveries();
+  }
+  const row = sent('PASSWORD_RECOVERY', ADDRESS);
+  const failedRow = { ...row, success: false, errorMessage: 'ETIMEDOUT' };
+  const links = (ctx: Ctx) =>
+    ctx.tokenRepo.stored
+      .filter((token) => token.purpose === 'account_recovery' && !token.usedAt)
+      .map((token) => token.tokenHash);
+  const hashOf = (token: string | undefined) => hashAccountToken(token ?? '');
+  const waits = (ctx: Ctx) =>
+    ctx.users.accounts.get(ID)?.recoveryEmailSentAt?.map((entry) => entry.waitReleased);
+  /** The next send, and only it, is refused; answers the token it was handed. */
+  function failNextSend(ctx: Ctx) {
+    const failing = vi
+      .spyOn(ctx.email, 'sendPasswordResetEmail')
+      .mockRejectedValueOnce(smtpError('ETIMEDOUT'));
+    return () => failing.mock.calls[0]?.[1];
+  }
+
+  it('BR-001-21: a request within the 2-minute wait sends nothing and writes no row', async () => {
+    const ctx = start();
+    await ask(ctx);
+    ctx.clock.advance(2 * MINUTE - 1);
+
+    await ask(ctx);
+
+    expect(ctx.email.passwordResetEmails).toHaveLength(1);
+    expect(ctx.logs.stored).toEqual([row]);
+    expect(ctx.logs.calls).toBe(1);
+  });
+
+  it('BR-001-21: the 6th request of an hour sends nothing and writes no row', async () => {
+    const ctx = start();
+    for (let request = 0; request < 6; request += 1) {
+      await ask(ctx);
+      ctx.clock.advance(10 * MINUTE);
+    }
+
+    expect(ctx.email.passwordResetEmails).toHaveLength(5);
+    expect(ctx.logs.stored).toEqual(Array.from({ length: 5 }, () => row));
+    expect(ctx.logs.calls).toBe(5);
+  });
+
+  it('BR-008-33: each send attempt is one row, the one after a released wait included', async () => {
+    const ctx = start();
+    await ask(ctx);
+    ctx.clock.advance(2 * MINUTE);
+    failNextSend(ctx);
+    await ask(ctx);
+
+    await ask(ctx); // the same instant: the failed send released its wait
+    await ask(ctx); // within the wait of the one just sent: no attempt
+
+    expect(ctx.logs.stored).toEqual([row, failedRow, row]);
+    expect(ctx.logs.calls).toBe(3);
+  });
+
+  it('BR-008-33: a link that cannot be written is no send attempt and writes no row', async () => {
+    const ctx = start();
+    vi.spyOn(ctx.tokenRepo, 'insert').mockRejectedValueOnce(new Error('db'));
+    spyOnLogger();
+
+    await ask(ctx);
+
+    expect(ctx.logs.calls).toBe(0);
+  });
+
+  it('BR-001-22: a late failure is logged and releases its own wait only', async () => {
+    const ctx = start();
+    spyOnLogger();
+    let fail: (error: Error) => void = () => undefined;
+    vi.spyOn(ctx.email, 'sendPasswordResetEmail').mockImplementationOnce(
+      () => new Promise((_resolve, reject) => (fail = reject)),
+    );
+    await ctx.service.requestPasswordReset(ADDRESS); // stalls in the send
+    await vi.waitFor(() => expect(links(ctx)).toHaveLength(1));
+    ctx.clock.advance(2 * MINUTE);
+    await ctx.service.requestPasswordReset(ADDRESS);
+    await vi.waitFor(() => expect(ctx.logs.calls).toBe(1));
+
+    fail(smtpError('ETIMEDOUT'));
+    await ctx.service.flushDeliveries();
+    await ask(ctx); // still within the later request's wait
+
+    expect(waits(ctx)).toEqual([true, false]);
+    expect(ctx.email.passwordResetEmails).toHaveLength(1);
+    expect(ctx.logs.stored).toEqual([row, failedRow]);
+  });
+
+  // A write in trouble: refused, or never answered until the test ends. Everything below is looked
+  // at before `release`, so a hanging write is still hanging then.
+  describe.each(['fails', 'hangs'] as const)('when the log write %s', (trouble) => {
+    function breakLog(ctx: Ctx) {
+      spyOnLogger();
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      if (trouble === 'fails') ctx.logs.failWith = new Error('the database is down');
+      const write = vi.spyOn(ctx.logs, 'recordAccountEmailByJob');
+      if (trouble === 'hangs') write.mockImplementation(() => held);
+      return { write, release };
+    }
+
+    it('BR-001-22: a sent link still replaces the older ones and the wait holds', async () => {
+      const ctx = start();
+      await ask(ctx);
+      ctx.clock.advance(2 * MINUTE);
+      const log = breakLog(ctx);
+
+      await expect(ctx.service.requestPasswordReset(ADDRESS)).resolves.toBeUndefined();
+
+      await vi.waitFor(() =>
+        expect(links(ctx)).toEqual([hashOf(ctx.email.passwordResetEmails[1]?.token)]),
+      );
+      expect(waits(ctx)).toEqual([false, false]);
+      expect(log.write).toHaveBeenCalledTimes(1);
+      log.release();
+      await ask(ctx);
+      expect(ctx.email.passwordResetEmails).toHaveLength(2);
+    });
+
+    it('BR-001-22: a failed send still releases its wait and keeps the earlier link', async () => {
+      const ctx = start();
+      await ask(ctx);
+      ctx.clock.advance(2 * MINUTE);
+      const log = breakLog(ctx);
+      const unsent = failNextSend(ctx);
+
+      await expect(ctx.service.requestPasswordReset(ADDRESS)).resolves.toBeUndefined();
+
+      await vi.waitFor(() => expect(waits(ctx)).toEqual([false, true]));
+      expect(links(ctx)).toEqual([
+        hashOf(ctx.email.passwordResetEmails[0]?.token),
+        hashOf(unsent()),
+      ]);
+      expect(log.write).toHaveBeenCalledTimes(1);
+      log.release();
+      await ask(ctx); // the same instant
+      expect(ctx.email.passwordResetEmails).toHaveLength(2);
+      expect(links(ctx)).toEqual([hashOf(ctx.email.passwordResetEmails[1]?.token)]);
+    });
   });
 });

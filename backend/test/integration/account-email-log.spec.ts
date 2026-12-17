@@ -7,7 +7,9 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AuthService } from '../../src/auth/auth.service.js';
 import { NotificationLog } from '../../src/reminders/schemas/notification-log.schema.js';
+import { hashAccountToken } from '../../src/auth/tokens/account-token.service.js';
 import { UserEntity, type UserDocument } from '../../src/users/schemas/user.schema.js';
+import { MINUTE } from '../fakes/fake-clock.js';
 import { createAuthTestApp, type AuthTestApp } from '../support/auth-test-app.js';
 import { captureAllLogOutput } from '../support/logger-spy.js';
 import { useTestDatabase } from '../support/test-database.js';
@@ -174,5 +176,113 @@ describe('BR-008-33: account e-mails in the notification log', () => {
     );
     expect(logged).toContain('not logged');
     expect(logged).not.toContain(email);
+  });
+
+  // BR-001-21, BR-001-22: the log sits inside the per-account recovery limit.
+  describe('with the recovery e-mail limit', () => {
+    let origin = 0;
+    const askAgain = (email: string) =>
+      recover(email)
+        .set('X-Forwarded-For', `198.51.100.${(origin += 1)}`)
+        .expect(200);
+    const ask = async (email: string) => {
+      await askAgain(email);
+      await flush();
+    };
+    const recoveryRowsOf = async (userId: string) =>
+      (await rowsOf(userId)).filter((row) => row['eventType'] === 'PASSWORD_RECOVERY');
+    const mailsTo = (email: string) =>
+      harness.mailbox.passwordResetEmails.filter((mail) => mail.email === email);
+    const linksOf = async (userId: string) =>
+      (
+        await users.db
+          .collection('accountTokens')
+          .find({ purpose: 'account_recovery', usedAt: null })
+          .sort({ _id: 1 })
+          .toArray()
+      )
+        .filter((link) => String(link['userId']) === userId)
+        .map((link) => link['tokenHash'] as string);
+    const waitsOf = async (email: string) => {
+      const user = await users.collection.findOne({ email });
+      const entries = user?.['recoveryEmailSentAt'] as { waitReleased: boolean }[] | undefined;
+      return entries?.map((entry) => entry.waitReleased);
+    };
+    const hashOf = (token: string | undefined) => hashAccountToken(token ?? '');
+    const failNextSend = () =>
+      vi
+        .spyOn(harness.mailbox, 'sendPasswordResetEmail')
+        .mockRejectedValueOnce(new Error('smtp down'));
+
+    it('stores one row per send attempt and none for a request over the limit', async () => {
+      const account = await signUp();
+
+      await ask(account.email);
+      await ask(account.email); // within the wait
+      harness.clock.advance(2 * MINUTE);
+      failNextSend();
+      await ask(account.email);
+      await ask(account.email); // the failed send released its wait
+      await ask(account.email); // within the wait again
+
+      const rows = await recoveryRowsOf(account.id);
+      expect(rows.map((row) => row['success'])).toEqual([true, false, true]);
+      expect(mailsTo(account.email)).toHaveLength(2);
+      expect(await waitsOf(account.email)).toEqual([false, true, false]);
+      expect(await linksOf(account.id)).toEqual([hashOf(mailsTo(account.email)[1]?.token)]);
+    });
+
+    describe.each(['fails', 'hangs'] as const)('when the log write %s', (trouble) => {
+      /** Every write from here on is refused, or is not answered until `release`. */
+      function breakLog() {
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => (release = resolve));
+        const write = vi.spyOn(logs, 'create');
+        if (trouble === 'fails') {
+          write.mockRejectedValue(new Error('the database is down') as never);
+        } else {
+          write.mockReturnValue(held as never);
+        }
+        return { write, release };
+      }
+
+      it('a sent link still replaces the older ones and the wait holds', async () => {
+        const account = await signUp();
+        await ask(account.email);
+        harness.clock.advance(2 * MINUTE);
+        const log = breakLog();
+
+        await askAgain(account.email);
+
+        await vi.waitFor(async () =>
+          expect(await linksOf(account.id)).toEqual([hashOf(mailsTo(account.email)[1]?.token)]),
+        );
+        expect(await waitsOf(account.email)).toEqual([false, false]);
+        expect(log.write).toHaveBeenCalledTimes(1);
+        log.release();
+        await ask(account.email);
+        expect(mailsTo(account.email)).toHaveLength(2);
+      });
+
+      it('a failed send still releases its wait and keeps the earlier link', async () => {
+        const account = await signUp();
+        await ask(account.email);
+        harness.clock.advance(2 * MINUTE);
+        const log = breakLog();
+        const failing = failNextSend();
+
+        await askAgain(account.email);
+
+        await vi.waitFor(async () => expect(await waitsOf(account.email)).toEqual([false, true]));
+        expect(await linksOf(account.id)).toEqual([
+          hashOf(mailsTo(account.email)[0]?.token),
+          hashOf(failing.mock.calls[0]?.[1]),
+        ]);
+        expect(log.write).toHaveBeenCalledTimes(1);
+        log.release();
+        await ask(account.email); // at once
+        expect(mailsTo(account.email)).toHaveLength(2);
+      });
+    });
   });
 });
