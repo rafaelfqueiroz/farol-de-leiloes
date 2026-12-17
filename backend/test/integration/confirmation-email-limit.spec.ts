@@ -1,7 +1,7 @@
 // SC-04, BR-001-06: confirmation e-mail resends are limited per account (one every 2 minutes, 5 per
 // hour), through the real API on a real MongoDB (TS-02): the atomic claim, what survives a restart,
 // the answers, and who can see the stored instants. Time is the harness's FakeClock (TS-06), the
-// mailer a fake (TS-07). The claim's rule itself is the recovery limit's (recovery-email-limit.spec).
+// mailer a fake (TS-07). The claim's rule itself is shared with recovery (account-email-limit.spec).
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { getModelToken, MongooseModule } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';

@@ -812,9 +812,19 @@ describe('AuthService with fake collaborators', () => {
       await expect(resend(ctx)).rejects.toMatchObject(refusal(1));
       ctx.clock.advance(1);
 
-      await expect(resend(ctx)).resolves.toMatchObject({});
+      // held: the sends at 10, 20, 30, 40 and 60 minutes; the oldest leaves the hour in 10
+      await expect(resend(ctx)).resolves.toEqual({ retryAfterSeconds: 600 });
 
       expect(sent(ctx)).toHaveLength(6);
+    });
+
+    it('counts the seconds from the answer, not from the claim: a 10 s send leaves 110', async () => {
+      const ctx = start();
+      vi.spyOn(ctx.email, 'sendVerificationEmail').mockImplementationOnce(async () => {
+        ctx.clock.advance(10 * SECOND);
+      });
+
+      await expect(resend(ctx)).resolves.toEqual({ retryAfterSeconds: 110 });
     });
 
     it('the sign-up e-mail does not count and sign-up claims nothing', async () => {
