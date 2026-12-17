@@ -17,6 +17,12 @@ import { PersonalDataRegistry } from '../privacy/registry/personal-data-registry
 import type { PersonalDataProvider } from '../privacy/registry/personal-data-provider.js';
 import { UserEntity } from './schemas/user.schema.js';
 import { UsersService } from './users.service.js';
+import type { AccountEmailEntry } from './domain/account-email-limit.js';
+
+/** The export's view of one e-mail limit (BR-001-22, SC-04): each request, and if its send failed. */
+function emailRequests(entries: readonly AccountEmailEntry[]) {
+  return entries.map(({ at, waitReleased }) => ({ at, sendFailed: waitReleased }));
+}
 
 @Injectable()
 export class UsersPersonalData implements PersonalDataProvider {
@@ -34,7 +40,14 @@ export class UsersPersonalData implements PersonalDataProvider {
     const user = await this.users.findByIdFull(ctx.accountId);
     if (!user) throw new DomainError('USER_NOT_FOUND');
     const providers = Array.from(user.providers ?? []);
-    const recoveryEmails = await this.users.recoveryEmailRequests(ctx.accountId);
+    const recoveryEmails = await this.users.accountEmailRequests(
+      ctx.accountId,
+      'recoveryEmailSentAt',
+    );
+    const confirmationEmails = await this.users.accountEmailRequests(
+      ctx.accountId,
+      'confirmationEmailSentAt',
+    );
     return {
       id: user._id.toHexString(),
       email: user.email,
@@ -55,11 +68,9 @@ export class UsersPersonalData implements PersonalDataProvider {
       // BR-010-27, DL-001-02: instants about the consent records, not their content.
       whatsappPromptAnsweredAt: user.whatsappPromptAnsweredAt ?? null,
       consentResetAt: user.consentResetAt ?? null,
-      // BR-001-22: the recovery e-mail limit: each request held, and whether its send failed.
-      recoveryEmailRequests: recoveryEmails.map(({ at, waitReleased }) => ({
-        at,
-        sendFailed: waitReleased,
-      })),
+      // BR-001-22, SC-04: the e-mail limits: each request held, and whether its send failed.
+      recoveryEmailRequests: emailRequests(recoveryEmails),
+      confirmationEmailRequests: emailRequests(confirmationEmails),
       // Superseded by the office subscription (SPEC-012 BR-012-14); stored, never written now.
       legacyBilling: {
         role: user.role ?? null,

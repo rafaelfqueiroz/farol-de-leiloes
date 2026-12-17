@@ -305,7 +305,7 @@ describe('the account document', () => {
   it('shows the profile, how it signs in and the legacy billing fields, never the hash', async () => {
     const provider = new UsersPersonalData(new PersonalDataRegistry(), {
       findByIdFull: async () => user({ password: '$2b$10$hash', role: 'free' }),
-      recoveryEmailRequests: async () => [],
+      accountEmailRequests: async () => [],
     } as never);
 
     const data = await provider.collect(ctx);
@@ -322,17 +322,19 @@ describe('the account document', () => {
     expect(JSON.stringify(data)).not.toContain('$2b$');
   });
 
-  it('BR-010-08: shows each recovery e-mail asked for, and whether it failed to send', async () => {
+  it('BR-010-08: shows each recovery and confirmation e-mail asked for, and whether it failed to send', async () => {
     const later = new Date(AT.getTime() + 60_000);
+    const held: Record<string, { at: Date; waitReleased: boolean }[]> = {
+      recoveryEmailSentAt: [
+        { at: AT, waitReleased: true },
+        { at: later, waitReleased: false },
+      ],
+      confirmationEmailSentAt: [{ at: later, waitReleased: true }],
+    };
     const provider = new UsersPersonalData(new PersonalDataRegistry(), {
       findByIdFull: async () => user({ role: 'free' }),
-      recoveryEmailRequests: async (id: string) =>
-        id === ID
-          ? [
-              { at: AT, waitReleased: true },
-              { at: later, waitReleased: false },
-            ]
-          : [],
+      accountEmailRequests: async (id: string, field: string) =>
+        id === ID ? (held[field] ?? []) : [],
     } as never);
 
     const data = await provider.collect(ctx);
@@ -341,12 +343,13 @@ describe('the account document', () => {
       { at: AT, sendFailed: true },
       { at: later, sendFailed: false },
     ]);
+    expect(data.confirmationEmailRequests).toEqual([{ at: later, sendFailed: true }]);
   });
 
   it('SC-26: holds no cpf, date of birth, sex or address any more, so the export carries none', async () => {
     const provider = new UsersPersonalData(new PersonalDataRegistry(), {
       findByIdFull: async () => user({ role: 'free' }),
-      recoveryEmailRequests: async () => [],
+      accountEmailRequests: async () => [],
     } as never);
 
     const data = await provider.collect(ctx);
@@ -360,7 +363,7 @@ describe('the account document', () => {
   it('a Google-only account lists only Google; an unknown account is USER_NOT_FOUND', async () => {
     const googleOnly = new UsersPersonalData(new PersonalDataRegistry(), {
       findByIdFull: async () => user({ providers: ['google'] }),
-      recoveryEmailRequests: async () => [],
+      accountEmailRequests: async () => [],
     } as never);
     const missing = new UsersPersonalData(new PersonalDataRegistry(), {
       findByIdFull: async () => null,

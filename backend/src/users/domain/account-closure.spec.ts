@@ -30,6 +30,7 @@ describe('BR-010-15: what the purge removes from the account document', () => {
         'stripeSubscriptionId',
         'subscriptionStatus',
         'recoveryEmailSentAt',
+        'confirmationEmailSentAt',
       ].sort(),
     );
     for (const kept of ['_id', 'email', 'status', 'closedAt', 'purgedAt', 'credentialVersion']) {

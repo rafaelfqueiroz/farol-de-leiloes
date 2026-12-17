@@ -7,10 +7,11 @@ import {
 } from '../../src/users/domain/google-link.js';
 import { credentialVersionOf } from '../../src/users/domain/credential-version.js';
 import {
-  claimRecoveryEmail,
-  type RecoveryEmailEntry,
-  releaseRecoveryEmailWait,
-} from '../../src/users/domain/recovery-email-limit.js';
+  type AccountEmailEntry,
+  type AccountEmailLimitField,
+  claimAccountEmail,
+  releaseAccountEmailWait,
+} from '../../src/users/domain/account-email-limit.js';
 import {
   abandonedPendingCutoff,
   isAccountActive,
@@ -22,7 +23,8 @@ import type { UsersService } from '../../src/users/users.service.js';
 export type FakeAccount = UserAccount & {
   password?: string;
   googleId?: string;
-  recoveryEmailSentAt?: RecoveryEmailEntry[];
+  recoveryEmailSentAt?: AccountEmailEntry[];
+  confirmationEmailSentAt?: AccountEmailEntry[];
 };
 
 type FakeLinkOutcome =
@@ -53,8 +55,9 @@ interface UsersPort {
   discardAbandonedPending(...args: Args<'discardAbandonedPending'>): Promise<number>;
   namesOf(...args: Args<'namesOf'>): Promise<Map<string, string>>;
   contactsOf(...args: Args<'contactsOf'>): Promise<Map<string, { name: string; email: string }>>;
-  claimRecoveryEmail(...args: Args<'claimRecoveryEmail'>): Promise<boolean>;
-  releaseRecoveryEmailWait(...args: Args<'releaseRecoveryEmailWait'>): Promise<void>;
+  claimAccountEmail(...args: Args<'claimAccountEmail'>): Promise<AccountEmailEntry[] | null>;
+  releaseAccountEmailWait(...args: Args<'releaseAccountEmailWait'>): Promise<void>;
+  accountEmailRequests(...args: Args<'accountEmailRequests'>): Promise<AccountEmailEntry[]>;
 }
 
 /**
@@ -118,18 +121,34 @@ export class FakeUsersService implements UsersPort {
     });
   }
 
-  async claimRecoveryEmail(userId: string, now: Date): Promise<boolean> {
+  async claimAccountEmail(
+    userId: string,
+    field: AccountEmailLimitField,
+    now: Date,
+  ): Promise<AccountEmailEntry[] | null> {
     const account = this.accounts.get(userId);
-    if (!account || !isAccountActive(account)) return false;
-    const claimed = claimRecoveryEmail(account.recoveryEmailSentAt ?? [], now);
-    if (claimed) account.recoveryEmailSentAt = claimed;
-    return claimed !== null;
+    if (!account || !isAccountActive(account)) return null;
+    const claimed = claimAccountEmail(account[field] ?? [], now);
+    if (claimed) account[field] = claimed;
+    return claimed;
   }
 
-  async releaseRecoveryEmailWait(userId: string, claimedAt: Date): Promise<void> {
+  async releaseAccountEmailWait(
+    userId: string,
+    field: AccountEmailLimitField,
+    claimedAt: Date,
+  ): Promise<void> {
     const account = this.accounts.get(userId);
-    if (!account?.recoveryEmailSentAt) return;
-    account.recoveryEmailSentAt = releaseRecoveryEmailWait(account.recoveryEmailSentAt, claimedAt);
+    const entries = account?.[field];
+    if (!account || !entries) return;
+    account[field] = releaseAccountEmailWait(entries, claimedAt);
+  }
+
+  async accountEmailRequests(
+    userId: string,
+    field: AccountEmailLimitField,
+  ): Promise<AccountEmailEntry[]> {
+    return [...(this.accounts.get(userId)?.[field] ?? [])];
   }
 
   async findByGoogleId(googleId: string): Promise<FakeAccount | null> {

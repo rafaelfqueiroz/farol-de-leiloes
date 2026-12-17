@@ -13,10 +13,11 @@ import { serverOperators } from '../common/mongo/query-safety.js';
 import { skipOf, type PageRequest } from '../common/pagination/paginated.js';
 import { decideGoogleLink } from './domain/google-link.js';
 import {
-  recoveryEmailCutoffs,
-  type RecoveryEmailEntry,
-  RECOVERY_EMAILS_PER_WINDOW,
-} from './domain/recovery-email-limit.js';
+  accountEmailCutoffs,
+  type AccountEmailEntry,
+  type AccountEmailLimitField,
+  ACCOUNT_EMAILS_PER_WINDOW,
+} from './domain/account-email-limit.js';
 import {
   CLOSABLE_STATUSES,
   PURGE_CLAIM_FIELDS,
@@ -93,6 +94,11 @@ export interface AccountStatusChangeOptions {
 
 /** SPEC-009 BR-009-13: the statuses an admin's account search and record show; never `pending`. */
 const ADMIN_VISIBLE_STATUSES = ['active', 'deactivated', 'closed'] as const;
+
+/** The entries of an e-mail limit as plain values, whatever the read returned them in. */
+function heldEntries(entries: readonly AccountEmailEntry[] | undefined): AccountEmailEntry[] {
+  return (entries ?? []).map(({ at, waitReleased }) => ({ at, waitReleased }));
+}
 
 @Injectable()
 export class UsersService {
@@ -644,15 +650,20 @@ export class UsersService {
   }
 
   /**
-   * BR-001-21, BR-001-22: takes the right to send one recovery e-mail to this account at `now`, in
-   * ONE conditional update: of requests at the same moment exactly one wins, and the answer lives in
-   * the database, not in this process. Refused (false, nothing written) within 2 minutes of an entry
-   * that still waits, with 5 entries in the last hour, or for an account that is not active. The same
-   * update drops the entries older than an hour. `updatedAt` is left alone.
+   * BR-001-21, BR-001-22, SC-04: takes the right to send one e-mail of the kind `field` holds to this
+   * account at `now`, in ONE conditional update: of requests at the same moment exactly one wins, and
+   * the answer lives in the database, not in this process. Answers the entries now held, or null,
+   * with nothing written, within 2 minutes of an entry that still waits, with 5 entries in the last
+   * hour, or for an account that is not active. The same update drops the entries older than an hour.
+   * `updatedAt` is left alone.
    */
-  async claimRecoveryEmail(userId: string, now: Date): Promise<boolean> {
-    const { waitAfter, windowAfter } = recoveryEmailCutoffs(now);
-    const entries = { $ifNull: ['$recoveryEmailSentAt', []] };
+  async claimAccountEmail(
+    userId: string,
+    field: AccountEmailLimitField,
+    now: Date,
+  ): Promise<AccountEmailEntry[] | null> {
+    const { waitAfter, windowAfter } = accountEmailCutoffs(now);
+    const entries = { $ifNull: [`$${field}`, []] };
     const recent = { $filter: { input: entries, cond: { $gt: ['$$this.at', windowAfter] } } };
     const waiting = {
       $filter: {
@@ -662,15 +673,15 @@ export class UsersService {
         },
       },
     };
-    const result = await this.userRepository
-      .updateOne(
+    const row = await this.userRepository
+      .findOneAndUpdate(
         {
           _id: { $eq: userId },
           status: activeStatusFilter(),
           // SC-10: server-written operators; the only values are ids and instants of this server.
           $expr: serverOperators({
             $and: [
-              { $lt: [{ $size: recent }, RECOVERY_EMAILS_PER_WINDOW] },
+              { $lt: [{ $size: recent }, ACCOUNT_EMAILS_PER_WINDOW] },
               { $eq: [{ $size: waiting }, 0] },
             ],
           }),
@@ -678,46 +689,53 @@ export class UsersService {
         [
           {
             $set: {
-              recoveryEmailSentAt: {
+              [field]: {
                 $concatArrays: [recent, [{ $literal: { at: now, waitReleased: false } }]],
               },
             },
           },
         ],
-        { updatePipeline: true, timestamps: false },
+        { returnDocument: 'after', updatePipeline: true, timestamps: false },
       )
+      .select(field)
+      .lean()
       .exec();
-    return result.matchedCount > 0;
+    return row ? heldEntries(row[field]) : null;
   }
 
   /**
    * The e-mail claimed at `claimedAt` was not sent: that claim no longer makes the next one wait, and
-   * still counts for the hour. Only its own entry is matched (domain/recovery-email-limit.ts).
+   * still counts for the hour. Only its own entry is matched (domain/account-email-limit.ts).
    */
-  async releaseRecoveryEmailWait(userId: string, claimedAt: Date): Promise<void> {
+  async releaseAccountEmailWait(
+    userId: string,
+    field: AccountEmailLimitField,
+    claimedAt: Date,
+  ): Promise<void> {
     await this.userRepository
       .updateOne(
         {
           _id: { $eq: userId },
           status: activeStatusFilter(),
-          recoveryEmailSentAt: serverOperators({
-            $elemMatch: { at: claimedAt, waitReleased: false },
-          }),
+          [field]: serverOperators({ $elemMatch: { at: claimedAt, waitReleased: false } }),
         },
-        { $set: { 'recoveryEmailSentAt.$.waitReleased': true } },
+        { $set: { [`${field}.$.waitReleased`]: true } },
         { timestamps: false },
       )
       .exec();
   }
 
-  /** SPEC-010 BR-010-08: the entries of the account's recovery e-mail limit, as they are held. */
-  async recoveryEmailRequests(userId: string): Promise<RecoveryEmailEntry[]> {
+  /** SPEC-010 BR-010-08: the entries of one of the account's e-mail limits, as they are held. */
+  async accountEmailRequests(
+    userId: string,
+    field: AccountEmailLimitField,
+  ): Promise<AccountEmailEntry[]> {
     const row = await this.userRepository
       .findOne({ _id: { $eq: userId } })
-      .select('recoveryEmailSentAt')
+      .select(field)
       .lean()
       .exec();
-    return (row?.recoveryEmailSentAt ?? []).map(({ at, waitReleased }) => ({ at, waitReleased }));
+    return heldEntries(row?.[field]);
   }
 
   /**

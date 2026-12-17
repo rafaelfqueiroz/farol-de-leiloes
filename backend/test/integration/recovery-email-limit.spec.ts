@@ -9,10 +9,10 @@ import request from 'supertest';
 import { AuthService } from '../../src/auth/auth.service.js';
 import { AccountTokenService } from '../../src/auth/tokens/account-token.service.js';
 import {
-  claimRecoveryEmail,
-  type RecoveryEmailEntry,
-  releaseRecoveryEmailWait,
-} from '../../src/users/domain/recovery-email-limit.js';
+  type AccountEmailEntry,
+  claimAccountEmail,
+  releaseAccountEmailWait,
+} from '../../src/users/domain/account-email-limit.js';
 import { UserEntity, UserSchema, type UserDocument } from '../../src/users/schemas/user.schema.js';
 import { UsersService } from '../../src/users/users.service.js';
 import { HOUR, MINUTE } from '../fakes/fake-clock.js';
@@ -21,6 +21,8 @@ import { useTestDatabase } from '../support/test-database.js';
 
 const PASSWORD = 'correct horse battery';
 const FIELD = 'recoveryEmailSentAt';
+const claim = async (users: UsersService, id: string, now: Date): Promise<boolean> =>
+  (await users.claimAccountEmail(id, FIELD, now)) !== null;
 
 interface Stored {
   updatedAt: Date;
@@ -83,9 +85,7 @@ describe('recovery e-mails per account (BR-001-21, BR-001-22)', () => {
       const { id } = await account();
       const now = ctx.clock.now();
 
-      const results = await Promise.all(
-        Array.from({ length: 25 }, () => users.claimRecoveryEmail(id, now)),
-      );
+      const results = await Promise.all(Array.from({ length: 25 }, () => claim(users, id, now)));
 
       expect(results.filter(Boolean)).toHaveLength(1);
       expect((await stored(id)).recoveryEmailSentAt).toEqual([{ at: now, waitReleased: false }]);
@@ -96,29 +96,27 @@ describe('recovery e-mails per account (BR-001-21, BR-001-22)', () => {
       const start = ctx.clock.now().getTime();
       const at = (minutes: number) => new Date(start + minutes * MINUTE);
       for (const minute of [0, 2, 4, 6]) {
-        await expect(users.claimRecoveryEmail(id, at(minute))).resolves.toBe(true);
+        await expect(claim(users, id, at(minute))).resolves.toBe(true);
       }
 
-      const fifth = await Promise.all(
-        Array.from({ length: 25 }, () => users.claimRecoveryEmail(id, at(8))),
-      );
+      const fifth = await Promise.all(Array.from({ length: 25 }, () => claim(users, id, at(8))));
 
       expect(fifth.filter(Boolean)).toHaveLength(1);
-      await expect(users.claimRecoveryEmail(id, at(10))).resolves.toBe(false);
+      await expect(claim(users, id, at(10))).resolves.toBe(false);
       expect((await stored(id)).recoveryEmailSentAt).toHaveLength(5);
     });
 
     it('holds for 2 minutes to the millisecond and counts an entry for 1 hour', async () => {
       const { id } = await account();
       const start = ctx.clock.now().getTime();
-      const claim = (ms: number) => users.claimRecoveryEmail(id, new Date(start + ms));
+      const claimAt = (ms: number) => claim(users, id, new Date(start + ms));
 
-      await expect(claim(0)).resolves.toBe(true);
-      await expect(claim(2 * MINUTE - 1)).resolves.toBe(false);
-      await expect(claim(2 * MINUTE)).resolves.toBe(true);
-      for (const minute of [10, 20, 30]) await expect(claim(minute * MINUTE)).resolves.toBe(true);
-      await expect(claim(HOUR - 1)).resolves.toBe(false);
-      await expect(claim(HOUR)).resolves.toBe(true);
+      await expect(claimAt(0)).resolves.toBe(true);
+      await expect(claimAt(2 * MINUTE - 1)).resolves.toBe(false);
+      await expect(claimAt(2 * MINUTE)).resolves.toBe(true);
+      for (const minute of [10, 20, 30]) await expect(claimAt(minute * MINUTE)).resolves.toBe(true);
+      await expect(claimAt(HOUR - 1)).resolves.toBe(false);
+      await expect(claimAt(HOUR)).resolves.toBe(true);
 
       const entries = (await stored(id)).recoveryEmailSentAt ?? [];
       expect(entries.map((entry) => entry.at.getTime() - start)).toEqual(
@@ -129,34 +127,34 @@ describe('recovery e-mails per account (BR-001-21, BR-001-22)', () => {
     it('a release marks only the entry of that claim, and it still counts', async () => {
       const { id } = await account();
       const now = ctx.clock.now();
-      await users.claimRecoveryEmail(id, now);
-      await users.releaseRecoveryEmailWait(id, now);
-      await expect(users.claimRecoveryEmail(id, now)).resolves.toBe(true); // the same instant
-      await users.releaseRecoveryEmailWait(id, new Date(now.getTime() - 1));
+      await claim(users, id, now);
+      await users.releaseAccountEmailWait(id, FIELD, now);
+      await expect(claim(users, id, now)).resolves.toBe(true); // the same instant
+      await users.releaseAccountEmailWait(id, FIELD, new Date(now.getTime() - 1));
 
       expect((await stored(id)).recoveryEmailSentAt).toEqual([
         { at: now, waitReleased: true },
         { at: now, waitReleased: false },
       ]);
-      await expect(users.claimRecoveryEmail(id, now)).resolves.toBe(false);
+      await expect(claim(users, id, now)).resolves.toBe(false);
     });
 
     it('failed sends count toward the 5 per hour', async () => {
       const { id } = await account();
       const now = ctx.clock.now();
       for (let request = 0; request < 5; request += 1) {
-        await expect(users.claimRecoveryEmail(id, now)).resolves.toBe(true);
-        await users.releaseRecoveryEmailWait(id, now);
+        await expect(claim(users, id, now)).resolves.toBe(true);
+        await users.releaseAccountEmailWait(id, FIELD, now);
       }
 
-      await expect(users.claimRecoveryEmail(id, now)).resolves.toBe(false);
+      await expect(claim(users, id, now)).resolves.toBe(false);
 
       expect((await stored(id)).recoveryEmailSentAt).toEqual(
         Array.from({ length: 5 }, () => ({ at: now, waitReleased: true })),
       );
     });
 
-    // The query and the pure functions (domain/recovery-email-limit.ts, which the unit fake uses)
+    // The query and the pure functions (domain/account-email-limit.ts, which the unit fake uses)
     // are one rule written twice: the same steps must give the same answers and entries.
     it('answers and stores what the domain functions do, step by step', async () => {
       const { id } = await account();
@@ -182,20 +180,18 @@ describe('recovery e-mails per account (BR-001-21, BR-001-22)', () => {
         ['claim', HOUR + 10 * MINUTE], // exactly 1 hour after one more, with room to spare
         ['claim', 3 * HOUR],
       ];
-      let entries: readonly RecoveryEmailEntry[] = [];
+      let entries: readonly AccountEmailEntry[] = [];
       const answers: boolean[] = [];
 
       for (const [step, ms] of steps) {
         if (step === 'claim') {
-          const claimed = claimRecoveryEmail(entries, at(ms));
+          const claimed = claimAccountEmail(entries, at(ms));
           entries = claimed ?? entries;
           answers.push(claimed !== null);
-          await expect(users.claimRecoveryEmail(id, at(ms)), `claim at ${ms}`).resolves.toBe(
-            claimed !== null,
-          );
+          await expect(claim(users, id, at(ms)), `claim at ${ms}`).resolves.toBe(claimed !== null);
         } else {
-          entries = releaseRecoveryEmailWait(entries, at(ms));
-          await users.releaseRecoveryEmailWait(id, at(ms));
+          entries = releaseAccountEmailWait(entries, at(ms));
+          await users.releaseAccountEmailWait(id, FIELD, at(ms));
         }
         expect((await stored(id)).recoveryEmailSentAt, `${step} at ${ms}`).toEqual(entries);
       }
@@ -206,8 +202,8 @@ describe('recovery e-mails per account (BR-001-21, BR-001-22)', () => {
     it('writes nothing for an account that is not active, and does not touch updatedAt', async () => {
       const { id } = await account();
       const before = (await stored(id)).updatedAt;
-      await users.claimRecoveryEmail(id, ctx.clock.now());
-      await users.releaseRecoveryEmailWait(id, ctx.clock.now());
+      await claim(users, id, ctx.clock.now());
+      await users.releaseAccountEmailWait(id, FIELD, ctx.clock.now());
       expect((await stored(id)).updatedAt).toEqual(before);
 
       const closed = await account();
@@ -216,7 +212,7 @@ describe('recovery e-mails per account (BR-001-21, BR-001-22)', () => {
         { $set: { status: 'closed' } },
       );
 
-      await expect(users.claimRecoveryEmail(closed.id, ctx.clock.now())).resolves.toBe(false);
+      await expect(claim(users, closed.id, ctx.clock.now())).resolves.toBe(false);
       expect(await stored(closed.id)).not.toHaveProperty(FIELD);
     });
   });
@@ -258,7 +254,7 @@ describe('recovery e-mails per account (BR-001-21, BR-001-22)', () => {
       }).compile();
       try {
         const fresh = restarted.get(UsersService);
-        await expect(fresh.claimRecoveryEmail(id, ctx.clock.now())).resolves.toBe(false);
+        await expect(claim(fresh, id, ctx.clock.now())).resolves.toBe(false);
       } finally {
         await restarted.close();
       }
@@ -308,7 +304,7 @@ describe('recovery e-mails per account (BR-001-21, BR-001-22)', () => {
   describe('who sees the stored instants', () => {
     async function claimed() {
       const who = await account();
-      await users.claimRecoveryEmail(who.id, ctx.clock.now());
+      await claim(users, who.id, ctx.clock.now());
       return who;
     }
 
@@ -354,15 +350,17 @@ describe('recovery e-mails per account (BR-001-21, BR-001-22)', () => {
     it('the privacy export reads every entry as it is held (BR-010-08)', async () => {
       const { id } = await claimed();
       const now = ctx.clock.now();
-      await users.releaseRecoveryEmailWait(id, now);
-      await users.claimRecoveryEmail(id, now);
+      await users.releaseAccountEmailWait(id, FIELD, now);
+      await claim(users, id, now);
 
-      await expect(users.recoveryEmailRequests(id)).resolves.toEqual([
+      await expect(users.accountEmailRequests(id, FIELD)).resolves.toEqual([
         { at: now, waitReleased: true },
         { at: now, waitReleased: false },
       ]);
-      await expect(users.recoveryEmailRequests((await account()).id)).resolves.toEqual([]);
-      await expect(users.recoveryEmailRequests('64b0000000000000000000ff')).resolves.toEqual([]);
+      await expect(users.accountEmailRequests((await account()).id, FIELD)).resolves.toEqual([]);
+      await expect(users.accountEmailRequests('64b0000000000000000000ff', FIELD)).resolves.toEqual(
+        [],
+      );
     });
 
     it('the purge removes them with the rest (BR-010-15)', async () => {
@@ -387,7 +385,7 @@ describe('recovery e-mails per account (BR-001-21, BR-001-22)', () => {
   // AR-28: a release without this field reads and saves the same documents.
   it('a schema without the field loads and saves a document and leaves it in place', async () => {
     const { id } = await account();
-    await users.claimRecoveryEmail(id, ctx.clock.now());
+    await claim(users, id, ctx.clock.now());
     const earlier = model.db.model(
       'EarlierUser',
       new Schema({ email: String, name: String }, { collection: 'users', strict: true }),

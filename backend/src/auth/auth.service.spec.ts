@@ -7,7 +7,7 @@ import type { UserAccount } from '../users/user-account.js';
 import type { UsersService } from '../users/users.service.js';
 import { FakeEmailSender } from '../../test/fakes/fake-email-sender.js';
 import { FakeUsersService, type FakeAccount } from '../../test/fakes/fake-users-service.js';
-import { FakeClock, HOUR, MINUTE } from '../../test/fakes/fake-clock.js';
+import { FakeClock, HOUR, MINUTE, SECOND } from '../../test/fakes/fake-clock.js';
 import {
   FakeAccountTokenRepository,
   FakeLoginAttemptsRepository,
@@ -662,6 +662,7 @@ describe('AuthService with fake collaborators', () => {
       const ctx = build();
       ctx.users.seed(localAccount());
       const first = await confirmationFor(ctx);
+      ctx.clock.advance(2 * MINUTE); // the wait between two resends of one account (SC-04)
       const second = await confirmationFor(ctx);
 
       await expectDomainError(ctx.service.verifyEmail(first), 'INVALID_VERIFICATION_TOKEN');
@@ -734,6 +735,250 @@ describe('AuthService with fake collaborators', () => {
       const { service } = build();
 
       await expectDomainError(service.getVerificationStatus(ID), 'USER_NOT_FOUND');
+    });
+  });
+
+  describe('the confirmation resend limit (BR-001-06, SC-04)', () => {
+    const address = 'local@example.test';
+
+    function start() {
+      const ctx = build();
+      ctx.users.seed(localAccount());
+      return ctx;
+    }
+    type Ctx = ReturnType<typeof start>;
+    const resend = (ctx: Ctx) => ctx.service.resendVerification(ID);
+    const sent = (ctx: Ctx) => ctx.email.verificationEmails;
+    const links = (ctx: Ctx) =>
+      ctx.tokenRepo.stored.filter(
+        (token) => token.purpose === 'email_confirmation' && !token.usedAt,
+      );
+    const failSends = (ctx: Ctx) =>
+      vi.spyOn(ctx.email, 'sendVerificationEmail').mockRejectedValue(new Error('smtp down'));
+    /** Whether a mailed link is still accepted; asking spends that link and no other. */
+    const works = async (ctx: Ctx, token = '') =>
+      (await new AccountTokenService(
+        ctx.tokenRepo as unknown as AccountTokenRepository,
+        ctx.clock,
+      ).consume(token, 'email_confirmation')) !== null;
+    const refusal = (retryAfterSeconds: number) => ({
+      code: 'CONFIRMATION_RESEND_LIMITED',
+      context: { retryAfterSeconds },
+    });
+
+    it('answers the 2-minute wait after a send', async () => {
+      const ctx = start();
+
+      await expect(resend(ctx)).resolves.toEqual({ retryAfterSeconds: 120 });
+
+      expect(sent(ctx)).toHaveLength(1);
+    });
+
+    it('over the limit: refuses with the seconds left, sends nothing, writes and removes no link', async () => {
+      const ctx = start();
+      await resend(ctx);
+      const stored = structuredClone(ctx.tokenRepo.stored);
+      ctx.clock.advance(SECOND + 1);
+
+      await expect(resend(ctx)).rejects.toMatchObject(refusal(119)); // 118,999 ms, rounded up
+
+      expect(sent(ctx)).toHaveLength(1);
+      expect(ctx.tokenRepo.stored).toEqual(stored);
+    });
+
+    it('sends again at exactly 2 minutes, not a millisecond before', async () => {
+      const ctx = start();
+      await resend(ctx);
+      ctx.clock.advance(2 * MINUTE - 1);
+      await expect(resend(ctx)).rejects.toMatchObject(refusal(1));
+      ctx.clock.advance(1);
+
+      await expect(resend(ctx)).resolves.toEqual({ retryAfterSeconds: 120 });
+
+      expect(sent(ctx)).toHaveLength(2);
+    });
+
+    it('5 an hour: the 5th answer carries the hourly wait and the 6th is refused until 1 hour after the first', async () => {
+      const ctx = start();
+      for (let request = 0; request < 4; request += 1) {
+        await resend(ctx);
+        ctx.clock.advance(10 * MINUTE);
+      }
+      // 40 minutes after the first: the first leaves the hour in 20 minutes
+      await expect(resend(ctx)).resolves.toEqual({ retryAfterSeconds: 1200 });
+      ctx.clock.advance(10 * MINUTE);
+      await expect(resend(ctx)).rejects.toMatchObject(refusal(600));
+      ctx.clock.advance(10 * MINUTE - 1);
+      await expect(resend(ctx)).rejects.toMatchObject(refusal(1));
+      ctx.clock.advance(1);
+
+      // held: the sends at 10, 20, 30, 40 and 60 minutes; the oldest leaves the hour in 10
+      await expect(resend(ctx)).resolves.toEqual({ retryAfterSeconds: 600 });
+
+      expect(sent(ctx)).toHaveLength(6);
+    });
+
+    it('counts the seconds from the answer, not from the claim: a 10 s send leaves 110', async () => {
+      const ctx = start();
+      vi.spyOn(ctx.email, 'sendVerificationEmail').mockImplementationOnce(async () => {
+        ctx.clock.advance(10 * SECOND);
+      });
+
+      await expect(resend(ctx)).resolves.toEqual({ retryAfterSeconds: 110 });
+    });
+
+    it('the sign-up e-mail does not count and sign-up claims nothing', async () => {
+      const ctx = build();
+      const claim = vi.spyOn(ctx.users, 'claimAccountEmail');
+      const registered = await ctx.service.register({
+        email: 'new@example.test',
+        password: 'a-password',
+        name: 'New User',
+        acceptTerms: true,
+      });
+
+      await expect(ctx.service.resendVerification(registered.user._id)).resolves.toEqual({
+        retryAfterSeconds: 120,
+      });
+
+      expect(claim).toHaveBeenCalledTimes(1); // the resend's
+      expect(sent(ctx)).toHaveLength(2);
+    });
+
+    it('recovery and confirmation each have an allowance of their own', async () => {
+      const ctx = start();
+      await resend(ctx);
+      await ctx.service.requestPasswordReset(address);
+      await ctx.service.flushDeliveries();
+
+      expect(sent(ctx)).toHaveLength(1);
+      expect(ctx.email.recoveryEmails).toHaveLength(1);
+      await expect(resend(ctx)).rejects.toMatchObject(refusal(120));
+      ctx.clock.advance(2 * MINUTE);
+      await expect(resend(ctx)).resolves.toEqual({ retryAfterSeconds: 120 });
+    });
+
+    it('limits each account on its own', async () => {
+      const ctx = start();
+      ctx.users.seed(localAccount({ _id: OTHER_ID, email: 'other@example.test' }));
+      await resend(ctx);
+
+      await expect(ctx.service.resendVerification(OTHER_ID)).resolves.toEqual({
+        retryAfterSeconds: 120,
+      });
+    });
+
+    it('keeps the earlier link until the new one has been sent', async () => {
+      const ctx = start();
+      await resend(ctx);
+      const first = sent(ctx)[0]?.token ?? '';
+      ctx.clock.advance(2 * MINUTE);
+      let during = 0;
+      vi.spyOn(ctx.email, 'sendVerificationEmail').mockImplementation(async () => {
+        during = links(ctx).length;
+      });
+
+      await resend(ctx);
+
+      expect(during).toBe(2);
+      expect(links(ctx)).toHaveLength(1);
+      expect(await works(ctx, first)).toBe(false);
+    });
+
+    it('a failed send is not answered as sent, removes no link and releases only its wait (SC-15)', async () => {
+      const ctx = start();
+      await resend(ctx);
+      const earlier = sent(ctx)[0]?.token ?? '';
+      ctx.clock.advance(2 * MINUTE);
+      const logged = spyOnLogger();
+      const failing = vi
+        .spyOn(ctx.email, 'sendVerificationEmail')
+        .mockRejectedValueOnce(new TypeError(`refused ${address}`));
+
+      await expect(resend(ctx)).rejects.toMatchObject({ code: 'INTERNAL_ERROR', context: {} });
+      const unsent = failing.mock.calls[0]?.[1] ?? '';
+
+      expect(logged.loggedText()).toContain('Verification email could not be sent (TypeError)');
+      expect(logged.loggedText()).not.toContain(address);
+      expect(links(ctx)).toHaveLength(2);
+      expect(await works(ctx, earlier)).toBe(true);
+      expect(await works(ctx, unsent)).toBe(true);
+      await expect(resend(ctx)).resolves.toEqual({ retryAfterSeconds: 120 }); // at once
+    });
+
+    it('failed sends still count toward the 5 per hour', async () => {
+      const ctx = start();
+      const failing = failSends(ctx);
+      for (let request = 0; request < 5; request += 1) {
+        await expect(resend(ctx)).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+      }
+
+      await expect(resend(ctx)).rejects.toMatchObject(refusal(3600));
+
+      expect(failing).toHaveBeenCalledTimes(5);
+    });
+
+    it('a link that cannot be written releases the wait and stays the fault it was', async () => {
+      const ctx = start();
+      vi.spyOn(ctx.tokenRepo, 'insert').mockRejectedValueOnce(new Error('db'));
+
+      await expect(resend(ctx)).rejects.toThrow('db');
+      await expect(resend(ctx)).resolves.toEqual({ retryAfterSeconds: 120 });
+
+      expect(sent(ctx)).toHaveLength(1);
+    });
+
+    it('a clean-up that fails after a sent e-mail changes no answer (SC-15)', async () => {
+      const ctx = start();
+      const logged = spyOnLogger();
+      vi.spyOn(ctx.tokenRepo, 'deleteUnusedOlderThan').mockRejectedValue(
+        new TypeError(`boom ${address}`),
+      );
+
+      await expect(resend(ctx)).resolves.toEqual({ retryAfterSeconds: 120 });
+
+      expect(logged.loggedText()).toContain('Verification link clean-up incomplete (TypeError)');
+      expect(logged.loggedText()).not.toContain(address);
+    });
+
+    // BR-001-16: the claim also refuses an account that is no longer active, and that is not the
+    // limit: the answer is the one the session guard gives such an account.
+    it.each([
+      ['deactivated', { reason: 'ACCOUNT_DEACTIVATED' }],
+      ['closed', {}],
+    ] as const)(
+      'an account %s just before the claim is answered UNAUTHENTICATED, not the limit',
+      async (status, context) => {
+        const ctx = start();
+        const claim = ctx.users.claimAccountEmail.bind(ctx.users);
+        vi.spyOn(ctx.users, 'claimAccountEmail').mockImplementationOnce((id, field, now) => {
+          const account = ctx.users.accounts.get(ID);
+          if (account) account.status = status;
+          return claim(id, field, now);
+        });
+
+        await expect(resend(ctx)).rejects.toMatchObject({ code: 'UNAUTHENTICATED', context });
+
+        expect(sent(ctx)).toEqual([]);
+        expect(links(ctx)).toEqual([]);
+      },
+    );
+
+    it('an account that is gone when the claim refuses is answered UNAUTHENTICATED', async () => {
+      const ctx = start();
+      vi.spyOn(ctx.users, 'claimAccountEmail').mockImplementationOnce(() => {
+        ctx.users.accounts.delete(ID);
+        return Promise.resolve(null);
+      });
+
+      await expect(resend(ctx)).rejects.toMatchObject({ code: 'UNAUTHENTICATED', context: {} });
+    });
+
+    it('a refusal never says 0 seconds, even when the wait was released meanwhile', async () => {
+      const ctx = start();
+      vi.spyOn(ctx.users, 'claimAccountEmail').mockResolvedValueOnce(null);
+
+      await expect(resend(ctx)).rejects.toMatchObject(refusal(1));
     });
   });
 
@@ -947,7 +1192,7 @@ describe('AuthService with fake collaborators', () => {
 
     it('the answer does not wait for the claim (SC-05)', async () => {
       const ctx = start();
-      vi.spyOn(ctx.users, 'claimRecoveryEmail').mockReturnValue(new Promise(() => undefined));
+      vi.spyOn(ctx.users, 'claimAccountEmail').mockReturnValue(new Promise(() => undefined));
 
       await expect(ctx.service.requestPasswordReset(address)).resolves.toBeUndefined();
     });
@@ -1077,7 +1322,7 @@ describe('AuthService with fake collaborators', () => {
       const ctx = start();
       const logged = spyOnLogger();
       failSends(ctx);
-      vi.spyOn(ctx.users, 'releaseRecoveryEmailWait').mockRejectedValue(
+      vi.spyOn(ctx.users, 'releaseAccountEmailWait').mockRejectedValue(
         new TypeError(`boom ${address}`),
       );
 

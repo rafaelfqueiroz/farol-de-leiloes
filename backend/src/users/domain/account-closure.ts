@@ -29,6 +29,7 @@ export const PURGE_REMOVED_FIELDS = [
   'stripeSubscriptionId',
   'subscriptionStatus',
   'recoveryEmailSentAt',
+  'confirmationEmailSentAt',
 ] as const;
 
 /**

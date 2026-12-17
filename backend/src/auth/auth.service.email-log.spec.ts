@@ -103,10 +103,11 @@ describe('account e-mails are recorded in the notification log (BR-008-33)', () 
   });
 
   it('records every resend of the confirmation e-mail', async () => {
-    const { service, users, email, logs } = build();
+    const { service, users, email, logs, clock } = build();
     users.seed(localAccount());
 
     await service.resendVerification(ID);
+    clock.advance(2 * MINUTE); // the wait between two resends of one account (SC-04)
     await service.resendVerification(ID);
     await service.flushDeliveries();
 
@@ -194,8 +195,12 @@ describe('account e-mails are recorded in the notification log (BR-008-33)', () 
         email.sendVerificationEmail = reject;
         email.sendPasswordResetEmail = reject;
 
-        if (eventType === 'EMAIL_CONFIRMATION') await service.resendVerification(ID);
-        else await service.requestPasswordReset(ADDRESS);
+        // a resend that could not send says so (SC-04); a recovery request answers as always (SC-05)
+        if (eventType === 'EMAIL_CONFIRMATION') {
+          await expect(service.resendVerification(ID)).rejects.toMatchObject({
+            code: 'INTERNAL_ERROR',
+          });
+        } else await service.requestPasswordReset(ADDRESS);
         await service.flushDeliveries();
 
         expect(logs.stored).toHaveLength(1);
@@ -240,7 +245,7 @@ describe('account e-mails are recorded in the notification log (BR-008-33)', () 
     logs.failWith = new Error(`E11000 duplicate key { recipient: "${ADDRESS}" }`);
     const logged = spyOnLogger();
 
-    await expect(service.resendVerification(ID)).resolves.toBeUndefined();
+    await expect(service.resendVerification(ID)).resolves.toEqual({ retryAfterSeconds: 120 });
     await expect(service.requestPasswordReset(ADDRESS)).resolves.toBeUndefined();
     await service.flushDeliveries();
 
@@ -264,7 +269,9 @@ describe('account e-mails are recorded in the notification log (BR-008-33)', () 
     logs.hang = true;
 
     await expect(service.register(registration)).resolves.toHaveProperty('accessToken');
-    await expect(service.resendVerification('64b000000000000000000099')).resolves.toBeUndefined();
+    await expect(service.resendVerification('64b000000000000000000099')).resolves.toEqual({
+      retryAfterSeconds: 120,
+    });
     await expect(service.requestPasswordReset('other@example.test')).resolves.toBeUndefined();
 
     await vi.waitFor(() => expect(logs.calls).toBe(3));
@@ -509,5 +516,43 @@ describe('the recovery e-mail limit and the delivery log', () => {
       await expectRefused(ctx, unsent);
       await expect(reset(ctx, ctx.email.recoveryEmails[1]?.token)).resolves.toBeUndefined();
     });
+  });
+});
+
+// SC-04 with SPEC-008 BR-008-33: the delivery log sits inside the resend limit too.
+describe('the confirmation resend limit and the delivery log', () => {
+  const row = sent('EMAIL_CONFIRMATION', ADDRESS);
+
+  it('one row per attempt with its outcome, and none for a refused request', async () => {
+    const { service, users, email, logs, clock } = build();
+    users.seed(localAccount());
+    spyOnLogger();
+
+    await service.resendVerification(ID);
+    await expect(service.resendVerification(ID)).rejects.toMatchObject({
+      code: 'CONFIRMATION_RESEND_LIMITED',
+    });
+    clock.advance(2 * MINUTE);
+    vi.spyOn(email, 'sendVerificationEmail').mockRejectedValueOnce(smtpError('ETIMEDOUT'));
+    await expect(service.resendVerification(ID)).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+    await service.flushDeliveries();
+
+    expect(logs.stored).toEqual([row, { ...row, success: false, errorMessage: 'ETIMEDOUT' }]);
+    expect(logs.calls).toBe(2);
+  });
+
+  it('a log write that fails changes neither the answer nor the limit', async () => {
+    const { service, users, email, logs } = build();
+    users.seed(localAccount());
+    logs.failWith = new Error('the database is down');
+    spyOnLogger();
+
+    await expect(service.resendVerification(ID)).resolves.toEqual({ retryAfterSeconds: 120 });
+    await expect(service.resendVerification(ID)).rejects.toMatchObject({
+      code: 'CONFIRMATION_RESEND_LIMITED',
+    });
+    await service.flushDeliveries();
+
+    expect(email.verificationEmails).toHaveLength(1);
   });
 });
