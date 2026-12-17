@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatArea, formatCount } from './numbers';
+import { formatArea, formatCount, formatCountdown } from './numbers';
 
 describe('formatArea', () => {
   it('groups thousands in pt-BR and appends m² after a non-breaking space', () => {
@@ -41,5 +41,19 @@ describe('formatCount', () => {
 
   it('rejects a fraction', () => {
     expect(() => formatCount(1.5)).toThrow(RangeError);
+  });
+});
+
+// SPEC-001 BR-001-06: the time left before another confirmation link can be asked
+describe('formatCountdown', () => {
+  it.each([
+    [1, '0:01'],
+    [59, '0:59'],
+    [102, '1:42'],
+    [120, '2:00'],
+    [2_830, '47:10'],
+    [3_600, '60:00'],
+  ])('%d seconds read %s', (seconds, text) => {
+    expect(formatCountdown(seconds)).toBe(text);
   });
 });

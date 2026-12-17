@@ -1,9 +1,10 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ResendVerificationProvider } from '@/app/contexts/ResendVerificationContext';
 import { ApiError } from '@/lib/api-error';
 import { renderWithProviders } from '@/test/render';
-import NotificationPreferencesPage from './NotificationPreferencesPage';
+import Page from './NotificationPreferencesPage';
 import {
   PREFERENCES,
   SWITCHES,
@@ -13,6 +14,15 @@ import {
   withEvent,
   type PreferenceFixture,
 } from './notifications-test-support';
+
+// the root layout's provider of the wait between confirmation links
+function NotificationPreferencesPage() {
+  return (
+    <ResendVerificationProvider>
+      <Page />
+    </ResendVerificationProvider>
+  );
+}
 
 const env = vi.hoisted(() => ({
   auth: {} as Record<string, unknown>,
@@ -34,7 +44,7 @@ const signedIn = (emailVerified = true) => ({
 
 beforeEach(() => {
   env.auth = signedIn();
-  resend.mockReset().mockResolvedValue(undefined);
+  resend.mockReset().mockResolvedValue(120);
   refreshUser.mockReset().mockResolvedValue(undefined);
   env.reportClientError.mockReset();
   vi.stubGlobal('fetch', fetchMock);
@@ -709,7 +719,10 @@ describe('NotificationPreferencesPage: an e-mail that is not confirmed (BR-008-0
 
     expect(resend).toHaveBeenCalledTimes(1);
     expect(await screen.findByText('Enviamos um novo link para ana@exemplo.com.br.')).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Reenviar link' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reenviar em 2:00' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 
   it('still saves a switch while the e-mail is unconfirmed', async () => {

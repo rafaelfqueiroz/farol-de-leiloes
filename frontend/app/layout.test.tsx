@@ -98,5 +98,8 @@ describe('RootLayout', () => {
     expect(inside[0]).toBe(page);
     // SPEC-010: the consent dialogs are decided in one place, inside the providers, after the page
     expect(find(reminders, named('AccountConsentGate'))).toBeDefined();
+    // the wait between confirmation links is one for the whole app, across navigation
+    const resend = find(auth, named('ResendVerificationProvider'));
+    expect(find(resend, named('FavoritesProvider'))).toBeDefined();
   });
 });

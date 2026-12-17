@@ -1,11 +1,21 @@
 import { screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ResendVerificationProvider } from '@/app/contexts/ResendVerificationContext';
 import { axe, renderWithProviders } from '@/test/render';
-import NotificationPreferencesPage from './NotificationPreferencesPage';
+import Page from './NotificationPreferencesPage';
 import { PREFERENCES, SWITCHES, answer, json } from './notifications-test-support';
 
 // TS-19, DS-22: axe in both schemes, kept apart from the behaviour tests (the runner is slow under
 // coverage). Contrast is the E2E's and the token test's; jsdom cannot measure it (TESTING §5).
+// the root layout's provider of the wait between confirmation links
+function NotificationPreferencesPage() {
+  return (
+    <ResendVerificationProvider>
+      <Page />
+    </ResendVerificationProvider>
+  );
+}
+
 const env = vi.hoisted(() => ({ auth: {} as Record<string, unknown> }));
 vi.mock('@/app/contexts/AuthContext', () => ({ useAuth: () => env.auth }));
 vi.mock('@/lib/report-client-error', () => ({ reportClientError: vi.fn() }));

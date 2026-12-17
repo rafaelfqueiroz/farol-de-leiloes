@@ -69,6 +69,36 @@ describe('BusyButton', () => {
     expect(button).not.toHaveAttribute('aria-disabled');
   });
 
+  it.each(['light', 'dark'] as const)(
+    'while waiting it keeps focus, ignores clicks, submits nothing and lines up its digits (%s)',
+    async (scheme) => {
+      const user = userEvent.setup();
+      const onClick = vi.fn();
+      const onSubmit = vi.fn((event: React.FormEvent) => event.preventDefault());
+      const { container } = renderWithProviders(
+        <form onSubmit={onSubmit}>
+          <BusyButton type="submit" waiting busyLabel="Mudando…" onClick={onClick}>
+            Reenviar em 1:42
+          </BusyButton>
+        </form>,
+        { scheme },
+      );
+      const button = screen.getByRole('button', { name: 'Reenviar em 1:42' });
+
+      await user.click(button);
+      await user.keyboard('{Enter}');
+
+      expect(button).toHaveFocus();
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      expect(button).not.toHaveAttribute('aria-busy');
+      expect(button).not.toBeDisabled();
+      expect(button).toHaveStyle({ fontVariantNumeric: 'tabular-nums' });
+      expect(onClick).not.toHaveBeenCalled();
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(await axe(container)).toHaveNoViolations();
+    },
+  );
+
   it('can still be disabled outright', () => {
     renderWithProviders(
       <BusyButton disabled busyLabel="Mudando…">
