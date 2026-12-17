@@ -281,6 +281,7 @@ jobs:
           cat >"$ssh_dir/config" <<EOF
           Host farol
             HostName $DEPLOY_HOST
+            AddressFamily inet
             User deploy
             IdentityFile $ssh_dir/id
             IdentitiesOnly yes
@@ -306,6 +307,12 @@ jobs:
             exit 1
           fi
           echo "SSH_CONFIG=$ssh_dir/config" >>"$GITHUB_ENV"
+
+      # #302: some runners cannot open the connection. deploy/connect.sh retries that, running only
+      # `true`, before anything changes on the server. Later steps run their command once.
+      - name: Open the SSH connection
+        timeout-minutes: 5
+        run: bash deploy/connect.sh
 
       # Runbook step 1: the running SHA, to roll back to. The server copy of release.sh is never
       # used: the script travels on stdin with each call. The env files travel inside the SSH
@@ -336,6 +343,11 @@ jobs:
         id: deploy
         timeout-minutes: 15
         run: |
+          # No connection: release.sh never started, so there is nothing to roll back.
+          if ! bash deploy/connect.sh; then
+            echo "replaced=false" >>"$GITHUB_OUTPUT"
+            exit 1
+          fi
           rc=0
           ssh -F "$SSH_CONFIG" farol bash -s -- deploy "$RELEASE_SHA" <deploy/release.sh || rc=$?
           echo "rc=$rc" >>"$GITHUB_OUTPUT"
@@ -387,6 +399,10 @@ jobs:
             exit 1
           fi
           echo "::warning::Release $RELEASE_SHA failed; rolling back to $PREVIOUS_SHA without migrations (DV-33, AR-28)"
+          if ! bash deploy/connect.sh; then
+            echo "::error::Release $RELEASE_SHA failed and the rollback could not start: no SSH connection. The site may be down; roll back by hand (runbook)"
+            exit 1
+          fi
           # release.sh refuses (exit 3, nothing touched) when this release applied a contract
           # migration: the previous code cannot run on that data (AR-28, #280). The job then stops
           # here and fails; the site stays on what runs now.

@@ -69,13 +69,26 @@
 Once [turned on](#turn-on-the-deploy-job), every push to `main` deploys itself after the images are published, and a `workflow_dispatch` run on `main` deploys on demand. `preflight` first checks that every deploy secret and every required runtime value is set (DV-36). The `deploy` job runs in the `deploy-production` environment, connects over SSH as `deploy` with the pinned host key, and runs the steps above through [`deploy/release.sh`](../../deploy/release.sh), which it sends over SSH on each run (the server never runs a stored copy):
 
 1. **Render the env files on the runner** from the environment's secrets and variables ([`deploy/render-env.sh`](../../deploy/render-env.sh)), into a directory only the runner user can read, deleted at the end of the job.
-2. **Record the running SHA:** the backend container's image tag while it is healthy, else `/srv/farol/.release` (the last successful release).
+2. **Open the SSH connection** ([`deploy/connect.sh`](../../deploy/connect.sh), see [The job cannot connect](#the-job-cannot-connect)), then **record the running SHA:** the backend container's image tag while it is healthy, else `/srv/farol/.release` (the last successful release).
 3. **Copy this commit's `compose.production.yml` and `Caddyfile`, and the env files,** over SSH, to `/srv/farol` (the env files to `/srv/farol/env`, mode 600), keeping the running release's copies, env files included, in `/srv/farol/.previous/`. They are installed before the migration, which reads them too.
 4. **Pull, then migrate (DV-34).** A failed pull or migration stops the job with the running version untouched and the previous files, env files included, put back; nothing is rolled back because nothing changed.
 5. **Replace the backend (one instance), recreate any container whose env file changed (Caddy included: a reload does not re-read its environment), start frontend and Caddy, reload Caddy's configuration,** and wait up to 5 minutes for the backend's Docker health check. Once it is healthy, the SHA is written to `/srv/farol/.release` and the files to `/srv/farol/.released/`.
 6. **Health check from the runner (AR-48):** `GET <NEXT_PUBLIC_AUCTIONS_API_URL>/api/health` and the site must answer 200, retried for about 2 minutes ([`deploy/check-health.sh`](../../deploy/check-health.sh)).
 7. **Remove old images (best effort):** only after step 6 passed, a separate step runs `release.sh prune <this SHA> <the SHA recorded in step 2>` with its own 10-minute timeout and `continue-on-error`, so a slow cleanup, a killed step or a dropped connection shows as a warning, never fails the job and never triggers step 8 ([below](#old-images-on-the-server)).
 8. **Roll back on failure after step 5** (or a dropped connection during it), **unless the release applied a contract migration** ([Contract releases](#contract-releases-ar-28)): the job restores the previous files and env files, redeploys the previous SHA without migrations (AR-28), checks health again, and **fails** with an error naming both SHAs. On the first deploy there is no previous SHA: the job fails and the site may be down; fix the cause and run the job again.
+
+### The job cannot connect
+
+Some GitHub runners cannot open the SSH connection to the server (#302); why is not known. `deploy/connect.sh` runs only `true` over SSH before "Record the running release", again at the start of the deploy and of the rollback. It retries only a connection that never opened (port not reached, name not resolved), 4 attempts with 15, 30 and 60 s pauses, about 3 minutes at most. A refused key, a changed host key or a connection cut off is not retried, and no `release.sh` command is ever repeated.
+
+The log has one line per attempt (`SSH attempt 2 of 4 over IPv4: Connection timed out`) and, after the last one, what port 443 answered to the same runner. The connection is IPv4 only: the runners have no IPv6 route.
+
+**The run failed there:**
+
+1. **Before "Deploy"** (step "Open the SSH connection"): nothing changed on the server, and `main` is ahead of production. Re-run the failed job (`gh run rerun <run id> --failed`): it gets a new runner with another address.
+2. **In "Deploy"**, at its connection check: release.sh did not start and nothing is rolled back. Re-run the failed job.
+3. **In "Roll back to the previous release"**: the new release is what runs and it failed. Look at the site, then [roll back by hand](#roll-back-dv-33) or re-run the job.
+4. **It keeps failing, or HTTPS had no answer either:** check that the server is up (hPanel, `/api/health`) and that port 22 answers from your own network. Write the attempt lines and the run's time into an issue.
 
 ### Contract releases (AR-28)
 
