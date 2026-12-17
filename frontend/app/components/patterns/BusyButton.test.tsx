@@ -124,6 +124,26 @@ describe('BusyButton', () => {
     }
   });
 
+  // tabular figures widen the hyphen of "e-mail" too: only a countdown and its room use them
+  it('with `reserve`, spaces its own words as any button does until it waits', () => {
+    const { rerender } = renderWithProviders(
+      <BusyButton reserve={['Reenviar em 120:00']} busyLabel="Enviando…">
+        Reenviar e-mail
+      </BusyButton>,
+    );
+    const element = screen.getByRole('button', { name: 'Reenviar e-mail' });
+    const room = screen.getByText('Reenviar em 120:00');
+
+    expect(element).not.toHaveStyle({ fontVariantNumeric: 'tabular-nums' });
+    expect(room).toHaveStyle({ fontVariantNumeric: 'tabular-nums' });
+    rerender(
+      <BusyButton waiting reserve={['Reenviar em 120:00']} busyLabel="Enviando…">
+        Reenviar em 1:42
+      </BusyButton>,
+    );
+    expect(element).toHaveStyle({ fontVariantNumeric: 'tabular-nums' });
+  });
+
   it('can still be disabled outright', () => {
     renderWithProviders(
       <BusyButton disabled busyLabel="Mudando…">
