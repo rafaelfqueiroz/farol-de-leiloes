@@ -1386,6 +1386,9 @@
         "action": "Ler as novas versões"
       }
     },
+    "resend": {
+      "wait": "Reenviar em {time}"
+    },
     "emailBanner": {
       "unconfirmed": "Confirme seu e-mail para usar favoritos, filtros, lembretes e a calculadora.",
       "resend": "Reenviar link",

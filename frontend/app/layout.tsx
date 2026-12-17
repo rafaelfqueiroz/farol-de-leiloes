@@ -7,6 +7,7 @@ import ReauthReturnCapture from './components/account/ReauthReturnCapture';
 import { AuthProvider } from './contexts/AuthContext';
 import { FavoritesProvider } from './contexts/FavoritesContext';
 import { RemindersProvider } from './contexts/RemindersContext';
+import { ResendVerificationProvider } from './contexts/ResendVerificationContext';
 import AppThemeProvider from './theme/AppThemeProvider';
 import { inter } from './theme/fonts';
 
@@ -33,13 +34,15 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <ReauthReturnCapture />
         <AppThemeProvider locale={locale} timeZone={timeZone} messages={messages} nonce={nonce}>
           <AuthProvider>
-            <FavoritesProvider>
-              <RemindersProvider>
-                {children}
-                {/* SPEC-010: the re-acceptance and WhatsApp dialogs, decided in one place */}
-                <AccountConsentGate />
-              </RemindersProvider>
-            </FavoritesProvider>
+            <ResendVerificationProvider>
+              <FavoritesProvider>
+                <RemindersProvider>
+                  {children}
+                  {/* SPEC-010: the re-acceptance and WhatsApp dialogs, decided in one place */}
+                  <AccountConsentGate />
+                </RemindersProvider>
+              </FavoritesProvider>
+            </ResendVerificationProvider>
           </AuthProvider>
         </AppThemeProvider>
       </body>

@@ -1,25 +1,22 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Typography, Button, Alert } from '@mui/material';
 import MailOutlineIcon from '@mui/icons-material/MailOutline';
+import ResendLinkButton from '@/app/components/account/ResendLinkButton';
 import { LoadingScreen, ResultScreen } from '@/app/components/patterns/PublicScreens';
 import { useAuth } from '../contexts/AuthContext';
-import { useApiErrorMessage } from '@/lib/api-error';
+import { useResendVerification } from '../contexts/ResendVerificationContext';
 import { safeNextPath } from '@/lib/safe-redirect';
 
 export default function VerifyEmailPage() {
   const router = useRouter();
-  const { user, loading, isAuthenticated, emailVerified, resendVerificationEmail, logout } =
-    useAuth();
-  const [sending, setSending] = useState(false);
+  const { user, loading, isAuthenticated, emailVerified, logout } = useAuth();
   const t = useTranslations('verifyEmail.pending');
   const tCommon = useTranslations('common');
-  const apiErrorMessage = useApiErrorMessage();
-  const [sent, setSent] = useState(false);
-  const [error, setError] = useState('');
+  const { resend, announces, sendLink } = useResendVerification('show');
 
   useEffect(() => {
     if (!loading) {
@@ -31,21 +28,6 @@ export default function VerifyEmailPage() {
       }
     }
   }, [loading, isAuthenticated, emailVerified, router]);
-
-  const handleResend = async () => {
-    setSending(true);
-    setError('');
-    setSent(false);
-
-    try {
-      await resendVerificationEmail();
-      setSent(true);
-    } catch (err: unknown) {
-      setError(apiErrorMessage(err));
-    } finally {
-      setSending(false);
-    }
-  };
 
   const handleLogout = async () => {
     await logout();
@@ -70,13 +52,26 @@ export default function VerifyEmailPage() {
         strong: (chunks) => <strong>{chunks}</strong>,
       })}
     >
-      {sent && <Alert severity="success">{t('sent')}</Alert>}
+      {resend.name === 'sent' && (
+        <Alert severity="success" role={announces ? 'alert' : 'note'}>
+          {t('sent')}
+        </Alert>
+      )}
 
-      {error && <Alert severity="error">{error}</Alert>}
+      {(resend.name === 'limited' || resend.name === 'failed') && (
+        <Alert severity="error" role={announces ? 'alert' : 'note'}>
+          {resend.message}
+        </Alert>
+      )}
 
-      <Button fullWidth size="large" variant="contained" onClick={handleResend} disabled={sending}>
-        {sending ? t('sending') : t('resend')}
-      </Button>
+      <ResendLinkButton
+        fullWidth
+        size="large"
+        variant="contained"
+        label={t('resend')}
+        busyLabel={t('sending')}
+        onClick={() => void sendLink()}
+      />
 
       <Button fullWidth size="large" variant="outlined" onClick={handleLogout}>
         {tCommon('signOut')}

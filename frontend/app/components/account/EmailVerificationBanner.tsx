@@ -1,17 +1,18 @@
 'use client';
 
-import Button from '@mui/material/Button';
+import Box from '@mui/material/Box';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef } from 'react';
 import ShellBanner from '@/app/components/patterns/ShellBanner';
 import { useAuth } from '@/app/contexts/AuthContext';
+import { useResendVerification } from '@/app/contexts/ResendVerificationContext';
 import { reportClientError } from '@/lib/report-client-error';
-import { useResendVerification } from './use-resend-verification';
+import ResendLinkButton from './ResendLinkButton';
 
 function UnconfirmedNotice({ email }: { email: string }) {
   const t = useTranslations('account.emailBanner');
   const { checkVerificationStatus } = useAuth();
-  const { resend, sendLink } = useResendVerification();
+  const { resend, announces, sendLink } = useResendVerification();
 
   // BR-001-04: the person confirms from the e-mail in another tab and comes back to this one:
   // ask again when it is shown or focused, so the warning goes without a reload. The latest
@@ -38,28 +39,35 @@ function UnconfirmedNotice({ email }: { email: string }) {
     };
   }, []);
 
-  // frame 5.3: once sent, the notice turns informative and the action goes, so links are not
-  // requested in a row
+  // frame 5.3: once sent the notice turns informative and the action waits; frame 5, error: the
+  // error text takes the place of the warning in the same banner
+  let severity: 'warning' | 'info' | 'error' = 'warning';
+  let message = t('unconfirmed');
   if (resend.name === 'sent') {
-    return <ShellBanner severity="info">{t('sent', { email })}</ShellBanner>;
+    severity = 'info';
+    message = t('sent', { email });
+  } else if (resend.name === 'limited' || resend.name === 'failed') {
+    severity = 'error';
+    message = resend.message;
   }
 
-  const action = (
-    <Button color="inherit" onClick={() => void sendLink()} disabled={resend.name === 'sending'}>
-      {resend.name === 'sending' ? t('resending') : t('resend')}
-    </Button>
-  );
-  // frame 5, error: the error text takes the place of the warning in the same banner
-  if (resend.name === 'failed') {
-    return (
-      <ShellBanner severity="error" action={action}>
-        {resend.message}
-      </ShellBanner>
-    );
-  }
   return (
-    <ShellBanner severity="warning" action={action}>
-      {t('unconfirmed')}
+    // the message alone is the live region: the button's countdown must not be read every second
+    <ShellBanner
+      severity={severity}
+      role="note"
+      action={
+        <ResendLinkButton
+          color="inherit"
+          label={t('resend')}
+          busyLabel={t('resending')}
+          onClick={() => void sendLink()}
+        />
+      }
+    >
+      <Box component="span" role={announces ? 'status' : undefined}>
+        {message}
+      </Box>
     </ShellBanner>
   );
 }
@@ -73,6 +81,5 @@ function UnconfirmedNotice({ email }: { email: string }) {
 export default function EmailVerificationBanner() {
   const { user } = useAuth();
   if (!user || user.emailVerified !== false) return null;
-  // one resend state per account: a different person signing in starts clean
   return <UnconfirmedNotice key={user._id} email={user.email} />;
 }

@@ -11,6 +11,11 @@ export interface BusyButtonProps extends Omit<ButtonProps, 'disabled'> {
   busyLabel: string;
   /** Not available at all (not the same as busy). */
   disabled?: boolean;
+  /**
+   * Not usable for a while, and the label says how long: like `busy` it keeps focus and ignores
+   * clicks, with no spinner; it is drawn as off and its digits stand in columns.
+   */
+  waiting?: boolean;
 }
 
 /**
@@ -18,10 +23,11 @@ export interface BusyButtonProps extends Omit<ButtonProps, 'disabled'> {
  * `aria-busy` and `aria-disabled` rather than `disabled`, so focus stays on it and a screen reader
  * hears the new label; clicks are ignored; the spinner is decorative and the label carries the
  * state (DS-10, DS-21). It never gets narrower than it was (the width is measured as it goes
- * busy), so the layout does not jump.
+ * busy or waiting), so the layout does not jump.
  */
 export default function BusyButton({
   busy = false,
+  waiting = false,
   busyLabel,
   children,
   startIcon,
@@ -32,21 +38,32 @@ export default function BusyButton({
   const ref = useRef<HTMLButtonElement>(null);
   const [width, setWidth] = useState<number | null>(null);
 
-  // measured before paint, while the idle label is still on screen
+  // measured before paint; a button that goes from busy to waiting keeps what it had
   useLayoutEffect(() => {
-    setWidth(busy ? (ref.current?.offsetWidth ?? null) : null);
-  }, [busy]);
+    setWidth(busy || waiting ? (ref.current?.offsetWidth ?? null) : null);
+  }, [busy, waiting]);
 
   return (
     <Button
       {...rest}
       ref={ref}
       aria-busy={busy || undefined}
-      aria-disabled={busy || undefined}
-      onClick={busy ? undefined : onClick}
+      aria-disabled={busy || waiting || undefined}
+      // `aria-disabled` alone would still submit a form
+      onClick={busy || waiting ? (event) => event.preventDefault() : onClick}
       startIcon={busy ? <CircularProgress size="1em" color="inherit" aria-hidden /> : startIcon}
+      {...(waiting ? { disableRipple: true } : {})}
       sx={[
         { minWidth: width ?? undefined, cursor: busy ? 'progress' : undefined },
+        // the label carries information, so it keeps a readable ink, not `text.disabled` (DS-08)
+        waiting && {
+          cursor: 'default',
+          fontVariantNumeric: 'tabular-nums',
+          color: 'text.secondary',
+          bgcolor: 'background.muted',
+          borderColor: 'divider',
+          '&:hover': { bgcolor: 'background.muted', borderColor: 'divider' },
+        },
         ...(Array.isArray(sx) ? sx : [sx]),
       ]}
     >

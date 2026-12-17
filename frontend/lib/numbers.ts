@@ -20,3 +20,11 @@ export function formatCount(value: number): string {
   if (!Number.isSafeInteger(value)) throw new RangeError('Count must be a safe integer');
   return `${value < 0 ? '-' : ''}${groupPtBr(String(Math.abs(value)))}`;
 }
+
+/** `1:42`: whole seconds left as minutes and seconds; an hour reads `60:00`. */
+export function formatCountdown(seconds: number): string {
+  if (!Number.isSafeInteger(seconds) || seconds < 0) {
+    throw new RangeError('Countdown must be a whole number of seconds');
+  }
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}

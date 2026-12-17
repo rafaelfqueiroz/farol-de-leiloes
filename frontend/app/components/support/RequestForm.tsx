@@ -12,11 +12,13 @@ import { visuallyHidden } from '@mui/utils';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import ResendLinkButton from '@/app/components/account/ResendLinkButton';
 import BusyButton from '@/app/components/patterns/BusyButton';
 import CountedTextField from '@/app/components/patterns/CountedTextField';
 import ExplainedCheckbox from '@/app/components/patterns/ExplainedCheckbox';
 import InlineAlert from '@/app/components/patterns/InlineAlert';
 import { useAuth } from '@/app/contexts/AuthContext';
+import { useResendVerification } from '@/app/contexts/ResendVerificationContext';
 import { apiJson } from '@/lib/api-client';
 import { ApiError, useApiErrorMessage } from '@/lib/api-error';
 import {
@@ -82,23 +84,7 @@ function Visitor({ email }: { email: string }) {
 /** BR-009-04: no fields until the address is confirmed; the link can be sent again from here. */
 function Unconfirmed({ accountEmail, email }: { accountEmail: string; email: string }) {
   const t = useTranslations('support.form.unconfirmed');
-  const apiErrorMessage = useApiErrorMessage();
-  const { resendVerificationEmail, refreshUser } = useAuth();
-  const [resend, setResend] = useState<Send | { name: 'sent' }>({ name: 'idle' });
-
-  const sendLink = async () => {
-    setResend({ name: 'sending' });
-    try {
-      await resendVerificationEmail();
-      setResend({ name: 'sent' });
-    } catch (error: unknown) {
-      if (error instanceof ApiError && error.code === 'EMAIL_ALREADY_VERIFIED') {
-        await refreshUser();
-        return;
-      }
-      setResend({ name: 'failed', message: apiErrorMessage(error) });
-    }
-  };
+  const { resend, announces, sendLink } = useResendVerification();
 
   return (
     <>
@@ -107,23 +93,20 @@ function Unconfirmed({ accountEmail, email }: { accountEmail: string; email: str
         {t('text', { email: accountEmail })}
       </InlineAlert>
       {resend.name === 'sent' ? (
-        <InlineAlert severity="success" role="status">
+        <InlineAlert severity="success" role={announces ? 'status' : 'note'}>
           {t('resent', { email: accountEmail })}
         </InlineAlert>
-      ) : (
-        <Box>
-          <BusyButton
-            variant="outlined"
-            busy={resend.name === 'sending'}
-            busyLabel={t('resending')}
-            onClick={() => void sendLink()}
-          >
-            {t('resend')}
-          </BusyButton>
-        </Box>
-      )}
-      {resend.name === 'failed' ? (
-        <InlineAlert severity="error" role="alert">
+      ) : null}
+      <Box>
+        <ResendLinkButton
+          variant="outlined"
+          label={t('resend')}
+          busyLabel={t('resending')}
+          onClick={() => void sendLink()}
+        />
+      </Box>
+      {resend.name === 'limited' || resend.name === 'failed' ? (
+        <InlineAlert severity="error" role={announces ? 'alert' : 'note'}>
           {resend.message}
         </InlineAlert>
       ) : null}
