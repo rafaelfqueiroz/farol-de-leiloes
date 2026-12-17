@@ -230,8 +230,9 @@ jobs:
     needs: preflight
     runs-on: ubuntu-latest
     # Deploy, health check and rollback each have their own bound below; the rollback's includes
-    # the 10 minutes release.sh waits for a deploy that is still running (its lock).
-    timeout-minutes: 55
+    # the 10 minutes release.sh waits for a deploy that is still running (its lock). The deploy's
+    # and the rollback's also include up to 4 minutes of deploy/connect.sh.
+    timeout-minutes: 70
     environment:
       name: deploy-production
       url: ${{ vars.NEXT_PUBLIC_SITE_URL }}
@@ -319,6 +320,7 @@ jobs:
       # connection (scp), never on a command line, into /srv/farol/.incoming/env (mode 700).
       - name: Record the running release
         id: prepare
+        timeout-minutes: 5
         run: |
           previous="$(ssh -F "$SSH_CONFIG" farol bash -s -- prepare <deploy/release.sh)"
           if [ -n "$previous" ] && ! [[ "$previous" =~ ^[0-9a-f]{40}$ ]]; then
@@ -341,7 +343,7 @@ jobs:
       # the rollback too), because the client can die while the container goes on.
       - name: Deploy ${{ github.sha }}
         id: deploy
-        timeout-minutes: 15
+        timeout-minutes: 19
         run: |
           # No connection: release.sh never started, so there is nothing to roll back.
           if ! bash deploy/connect.sh; then
@@ -384,7 +386,7 @@ jobs:
         if: >-
           ${{ failure() && (steps.health.outcome == 'failure'
           || (steps.deploy.outcome == 'failure' && steps.deploy.outputs.replaced != 'false')) }}
-        timeout-minutes: 25
+        timeout-minutes: 29
         env:
           PREVIOUS_SHA: ${{ steps.prepare.outputs.previous }}
           DEPLOY_RC: ${{ steps.deploy.outputs.rc }}

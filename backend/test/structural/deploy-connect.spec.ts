@@ -165,6 +165,25 @@ describe('deploy.yml opens the connection before it changes the server (#302)', 
     expect(rollback.match(/bash -s -- rollback/g)).toHaveLength(1);
   });
 
+  // the probe takes up to about 4 minutes of whichever step runs it: the bounds make room for it
+  it('leaves the deploy, the rollback and the job their time on top of the probe', () => {
+    const minutes = (name: string): number =>
+      Number(/timeout-minutes: (\d+)/.exec(step(name))?.[1]);
+    const bounded = [
+      'Open the SSH connection',
+      'Record the running release',
+      'Deploy ${{ github.sha }}',
+      'Health check',
+      'Roll back to the previous release',
+    ].map(minutes);
+    const job = WORKFLOW.slice(WORKFLOW.indexOf('\n  deploy:\n'));
+    expect(minutes('Deploy ${{ github.sha }}')).toBeGreaterThanOrEqual(15 + 4);
+    expect(minutes('Roll back to the previous release')).toBeGreaterThanOrEqual(25 + 4);
+    expect(Number(/timeout-minutes: (\d+)/.exec(job)?.[1])).toBeGreaterThanOrEqual(
+      bounded.reduce((total, value) => total + value) + 5,
+    );
+  });
+
   it('connects over IPv4 with the pinned host key', () => {
     const setUp = step('Set up SSH');
     expect(setUp).toContain('AddressFamily inet');
