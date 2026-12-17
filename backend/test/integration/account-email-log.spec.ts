@@ -97,10 +97,7 @@ describe('BR-008-33: account e-mails in the notification log', () => {
       expect(row['createdAt']).toBeInstanceOf(Date);
     }
     const stored = JSON.stringify(rows);
-    for (const mail of [
-      ...harness.mailbox.verificationEmails,
-      ...harness.mailbox.passwordResetEmails,
-    ]) {
+    for (const mail of [...harness.mailbox.verificationEmails, ...harness.mailbox.recoveryEmails]) {
       expect(stored).not.toContain(mail.token);
     }
   });
@@ -108,13 +105,13 @@ describe('BR-008-33: account e-mails in the notification log', () => {
   it('SC-05: an address with no account answers like a known one, sends nothing and stores no row', async () => {
     const account = await signUp();
     const before = await logs.countDocuments();
-    const mails = harness.mailbox.passwordResetEmails.length;
+    const mails = harness.mailbox.recoveryEmails.length;
 
     const unknown = await recover('nobody@example.test').expect(200);
     await flush();
 
     expect(await logs.countDocuments()).toBe(before);
-    expect(harness.mailbox.passwordResetEmails).toHaveLength(mails);
+    expect(harness.mailbox.recoveryEmails).toHaveLength(mails);
     const known = await recover(account.email).expect(200);
     await flush();
     expect(unknown.body).toEqual(known.body);
@@ -171,9 +168,7 @@ describe('BR-008-33: account e-mails in the notification log', () => {
     expect(harness.mailbox.verificationEmails.filter((mail) => mail.email === email)).toHaveLength(
       2,
     );
-    expect(harness.mailbox.passwordResetEmails.filter((mail) => mail.email === email)).toHaveLength(
-      1,
-    );
+    expect(harness.mailbox.recoveryEmails.filter((mail) => mail.email === email)).toHaveLength(1);
     expect(logged).toContain('not logged');
     expect(logged).not.toContain(email);
   });
@@ -188,7 +183,7 @@ describe('BR-008-33: account e-mails in the notification log', () => {
     const recoveryRowsOf = async (userId: string) =>
       (await rowsOf(userId)).filter((row) => row['eventType'] === 'PASSWORD_RECOVERY');
     const mailsTo = (email: string) =>
-      harness.mailbox.passwordResetEmails.filter((mail) => mail.email === email);
+      harness.mailbox.recoveryEmails.filter((mail) => mail.email === email);
     const unusedLinks = (userId: string) =>
       users.db.collection('accountTokens').countDocuments({
         userId: new Types.ObjectId(userId),

@@ -74,7 +74,7 @@ describe('SPEC-001 sessions, tokens and sign-in (integration)', () => {
     request(server()).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
 
   const lastConfirmation = () => mailbox.verificationEmails.slice(-1)[0]?.token ?? '';
-  const lastRecovery = () => mailbox.passwordResetEmails.slice(-1)[0]?.token ?? '';
+  const lastRecovery = () => mailbox.recoveryEmails.slice(-1)[0]?.token ?? '';
 
   /** The mail work of a recovery request is detached from the response (SC-05): wait for it. */
   async function requestRecovery(email: string) {
@@ -319,15 +319,15 @@ describe('SPEC-001 sessions, tokens and sign-in (integration)', () => {
     it('BR-001-21: an unknown email gets the same response as a known one, and no email is sent', async () => {
       const known = freshEmail('known');
       await signUp(known);
-      const before = mailbox.passwordResetEmails.length;
+      const before = mailbox.recoveryEmails.length;
 
       const forKnown = await requestRecovery(known);
-      expect(mailbox.passwordResetEmails).toHaveLength(before + 1);
+      expect(mailbox.recoveryEmails).toHaveLength(before + 1);
       const forUnknown = await requestRecovery(freshEmail('nobody'));
 
       expect(forUnknown.body).toEqual(forKnown.body);
       expect(forUnknown.status).toBe(forKnown.status);
-      expect(mailbox.passwordResetEmails).toHaveLength(before + 1);
+      expect(mailbox.recoveryEmails).toHaveLength(before + 1);
     });
 
     it('BR-001-22: a recovery link works once; the second use fails and the password stays', async () => {
@@ -417,11 +417,11 @@ describe('SPEC-001 sessions, tokens and sign-in (integration)', () => {
       const email = freshEmail('off');
       await signUp(email);
       await users.updateOne({ email }, { $set: { status: 'deactivated' } });
-      const before = mailbox.passwordResetEmails.length;
+      const before = mailbox.recoveryEmails.length;
 
       await requestRecovery(email);
 
-      expect(mailbox.passwordResetEmails).toHaveLength(before);
+      expect(mailbox.recoveryEmails).toHaveLength(before);
     });
   });
 

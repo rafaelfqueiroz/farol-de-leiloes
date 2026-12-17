@@ -144,7 +144,7 @@ describe('account e-mails are recorded in the notification log (BR-008-33)', () 
     const stored = JSON.stringify(logs.stored);
     expect(logs.stored).toHaveLength(2);
     expect(stored).not.toContain(email.verificationEmails[0]?.token);
-    expect(stored).not.toContain(email.passwordResetEmails[0]?.token);
+    expect(stored).not.toContain(email.recoveryEmails[0]?.token);
     expect(stored).not.toContain('http');
   });
 
@@ -245,14 +245,14 @@ describe('account e-mails are recorded in the notification log (BR-008-33)', () 
     await service.flushDeliveries();
 
     expect(email.verificationEmails).toHaveLength(1);
-    expect(email.passwordResetEmails).toHaveLength(1);
+    expect(email.recoveryEmails).toHaveLength(1);
     expect(logs.calls).toBe(2);
     const text = logged.loggedText();
     expect(text).toContain('not logged');
     for (const secret of [
       ADDRESS,
       email.verificationEmails[0]?.token ?? '',
-      email.passwordResetEmails[0]?.token ?? '',
+      email.recoveryEmails[0]?.token ?? '',
     ]) {
       expect(text).not.toContain(secret);
     }
@@ -269,7 +269,7 @@ describe('account e-mails are recorded in the notification log (BR-008-33)', () 
 
     await vi.waitFor(() => expect(logs.calls).toBe(3));
     expect(email.verificationEmails).toHaveLength(2);
-    expect(email.passwordResetEmails).toHaveLength(1);
+    expect(email.recoveryEmails).toHaveLength(1);
   });
 
   it('flushDeliveries also waits for a log write that starts while it is draining', async () => {
@@ -315,7 +315,7 @@ describe('account e-mails are recorded in the notification log (BR-008-33)', () 
     await expect(service.requestPasswordReset(ADDRESS)).resolves.toBeUndefined();
     await service.flushDeliveries();
 
-    expect(email.passwordResetEmails).toEqual([]);
+    expect(email.recoveryEmails).toEqual([]);
     expect(logs.calls).toBe(0);
   });
 
@@ -372,7 +372,7 @@ describe('the recovery e-mail limit and the delivery log', () => {
 
     await ask(ctx);
 
-    expect(ctx.email.passwordResetEmails).toHaveLength(1);
+    expect(ctx.email.recoveryEmails).toHaveLength(1);
     expect(ctx.logs.stored).toEqual([row]);
     expect(ctx.logs.calls).toBe(1);
   });
@@ -384,7 +384,7 @@ describe('the recovery e-mail limit and the delivery log', () => {
       ctx.clock.advance(10 * MINUTE);
     }
 
-    expect(ctx.email.passwordResetEmails).toHaveLength(5);
+    expect(ctx.email.recoveryEmails).toHaveLength(5);
     expect(ctx.logs.stored).toEqual(Array.from({ length: 5 }, () => row));
     expect(ctx.logs.calls).toBe(5);
   });
@@ -411,7 +411,7 @@ describe('the recovery e-mail limit and the delivery log', () => {
     await ask(ctx);
 
     expect(insert).toHaveBeenCalledTimes(1); // the request was claimed and reached the link
-    expect(ctx.email.passwordResetEmails).toEqual([]);
+    expect(ctx.email.recoveryEmails).toEqual([]);
     expect(waits(ctx)).toEqual([true]);
     expect(ctx.logs.calls).toBe(0);
   });
@@ -434,7 +434,7 @@ describe('the recovery e-mail limit and the delivery log', () => {
     await ask(ctx); // still within the later request's wait
 
     expect(waits(ctx)).toEqual([true, false]);
-    expect(ctx.email.passwordResetEmails).toHaveLength(1);
+    expect(ctx.email.recoveryEmails).toHaveLength(1);
     expect(ctx.logs.stored).toEqual([row, failedRow]);
   });
 
@@ -460,17 +460,17 @@ describe('the recovery e-mail limit and the delivery log', () => {
       await expect(ctx.service.requestPasswordReset(ADDRESS)).resolves.toBeUndefined();
 
       await vi.waitFor(() => {
-        expect(ctx.email.passwordResetEmails).toHaveLength(2);
+        expect(ctx.email.recoveryEmails).toHaveLength(2);
         expect(links(ctx)).toHaveLength(1);
       });
       expect(waits(ctx)).toEqual([false, false]);
       expect(log.write).toHaveBeenCalledTimes(1);
-      const [older, newest] = ctx.email.passwordResetEmails;
+      const [older, newest] = ctx.email.recoveryEmails;
       await expectRefused(ctx, older?.token);
       await expect(reset(ctx, newest?.token)).resolves.toBeUndefined();
       log.release();
       await ask(ctx);
-      expect(ctx.email.passwordResetEmails).toHaveLength(2);
+      expect(ctx.email.recoveryEmails).toHaveLength(2);
     });
 
     /** A second request whose send is refused while the log is in trouble. */
@@ -482,7 +482,7 @@ describe('the recovery e-mail limit and the delivery log', () => {
       await expect(ctx.service.requestPasswordReset(ADDRESS)).resolves.toBeUndefined();
       await vi.waitFor(() => expect(waits(ctx)).toEqual([false, true]));
       expect(log.write).toHaveBeenCalledTimes(1);
-      return { log, earlier: ctx.email.passwordResetEmails[0]?.token, unsent: unsent() };
+      return { log, earlier: ctx.email.recoveryEmails[0]?.token, unsent: unsent() };
     }
 
     it('BR-001-22: a failed send releases its wait and both links still work', async () => {
@@ -503,11 +503,11 @@ describe('the recovery e-mail limit and the delivery log', () => {
 
       await ask(ctx); // the same instant
 
-      expect(ctx.email.passwordResetEmails).toHaveLength(2);
+      expect(ctx.email.recoveryEmails).toHaveLength(2);
       expect(links(ctx)).toHaveLength(1);
       await expectRefused(ctx, earlier);
       await expectRefused(ctx, unsent);
-      await expect(reset(ctx, ctx.email.passwordResetEmails[1]?.token)).resolves.toBeUndefined();
+      await expect(reset(ctx, ctx.email.recoveryEmails[1]?.token)).resolves.toBeUndefined();
     });
   });
 });

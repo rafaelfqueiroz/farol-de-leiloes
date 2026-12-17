@@ -38,7 +38,7 @@ function deferred(): Deferred {
  */
 export class FakeEmailSender implements EmailPort {
   readonly verificationEmails: Array<{ email: string; token: string; name: string }> = [];
-  readonly passwordResetEmails: Array<{ email: string; token: string; name: string }> = [];
+  readonly recoveryEmails: Array<{ email: string; token: string; name: string }> = [];
   readonly reminderEmails: Array<{ email: string; payload: Args<'sendReminderEmail'>[1] }> = [];
   /** SPEC-009 BR-009-07: the confirmations delivered to requesters. */
   readonly supportConfirmations: Array<Args<'sendSupportConfirmationEmail'>[0]> = [];
@@ -85,7 +85,7 @@ export class FakeEmailSender implements EmailPort {
   }
 
   async sendPasswordResetEmail(email: string, token: string, name: string): Promise<void> {
-    this.passwordResetEmails.push({ email, token, name });
+    this.recoveryEmails.push({ email, token, name });
   }
 
   async sendReminderEmail(...[email, payload]: Args<'sendReminderEmail'>): Promise<void> {

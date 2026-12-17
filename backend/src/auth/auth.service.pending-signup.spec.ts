@@ -177,7 +177,7 @@ describe('BR-010-01: an e-mail sign-up in flight cannot be signed in to, reset o
     ).toEqual(new DomainError('GOOGLE_SIGN_IN_FAILED'));
     await ctx.service.requestPasswordReset(registration.email);
     await ctx.service.flushDeliveries();
-    expect(ctx.email.passwordResetEmails).toEqual([]);
+    expect(ctx.email.recoveryEmails).toEqual([]);
     expect(ctx.sessionRepo.stored).toEqual([]);
 
     ctx.privacy.consentsRepo.failInsertsWith = new Error('db down');

@@ -250,10 +250,10 @@ describe('SPEC-010 closing the account (BR-010-13, BR-010-14)', () => {
         code: 'GOOGLE_SIGN_IN_FAILED',
       });
       // Reset: no e-mail goes out, and a token that was outstanding does not work.
-      const emails = app.harness.mailbox.passwordResetEmails.length;
+      const emails = app.harness.mailbox.recoveryEmails.length;
       await app.authService.requestPasswordReset(ana.email);
       await app.authService.flushDeliveries();
-      expect(app.harness.mailbox.passwordResetEmails).toHaveLength(emails);
+      expect(app.harness.mailbox.recoveryEmails).toHaveLength(emails);
       await expect(
         app.authService.resetPassword('a-token-from-before', 'New password 123'),
       ).rejects.toMatchObject({
