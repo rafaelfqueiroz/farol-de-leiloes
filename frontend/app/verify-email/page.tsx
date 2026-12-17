@@ -16,7 +16,7 @@ export default function VerifyEmailPage() {
   const { user, loading, isAuthenticated, emailVerified, logout } = useAuth();
   const t = useTranslations('verifyEmail.pending');
   const tCommon = useTranslations('common');
-  const { resend, announces, sendLink } = useResendVerification('show');
+  const { resend, round, announces, sendLink } = useResendVerification('show');
 
   useEffect(() => {
     if (!loading) {
@@ -54,13 +54,13 @@ export default function VerifyEmailPage() {
     >
       {resend.name === 'sent' && (
         <Alert severity="success" role={announces ? 'alert' : 'note'}>
-          {t('sent')}
+          <span key={round}>{t('sent')}</span>
         </Alert>
       )}
 
       {(resend.name === 'limited' || resend.name === 'failed') && (
         <Alert severity="error" role={announces ? 'alert' : 'note'}>
-          {resend.message}
+          <span key={round}>{resend.message}</span>
         </Alert>
       )}
 

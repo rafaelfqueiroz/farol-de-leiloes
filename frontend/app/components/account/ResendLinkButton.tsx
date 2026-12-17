@@ -3,12 +3,12 @@
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import BusyButton, { type BusyButtonProps } from '@/app/components/patterns/BusyButton';
-import { useResendWait } from '@/app/contexts/ResendVerificationContext';
+import { MAX_WAIT_SECONDS, useResendWait } from '@/app/contexts/ResendVerificationContext';
 import { formatCountdown } from '@/lib/numbers';
 
 export interface ResendLinkButtonProps extends Omit<
   BusyButtonProps,
-  'busy' | 'waiting' | 'children' | 'onFocus' | 'onBlur'
+  'busy' | 'waiting' | 'reserve' | 'children' | 'onFocus' | 'onBlur'
 > {
   /** The screen's own words for the action, from the catalogue. */
   label: string;
@@ -16,7 +16,8 @@ export interface ResendLinkButtonProps extends Omit<
 
 /**
  * The "Reenviar" button of every screen that offers a new confirmation link (BR-001-06): busy while
- * a request runs, then off with "Reenviar em 1:42" counting down, the same on all of them.
+ * a request runs, then off with "Reenviar em 1:42" counting down, the same on all of them. It has
+ * one width in every state: room is kept for its label, the busy one and the longest countdown.
  */
 export default function ResendLinkButton({ label, ...button }: ResendLinkButtonProps) {
   const t = useTranslations('account.resend');
@@ -37,6 +38,7 @@ export default function ResendLinkButton({ label, ...button }: ResendLinkButtonP
       {...button}
       busy={busy}
       waiting={wait !== null}
+      reserve={[label, countdown(MAX_WAIT_SECONDS)]}
       aria-label={wait && heard?.id === wait.id ? countdown(heard.seconds) : undefined}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}

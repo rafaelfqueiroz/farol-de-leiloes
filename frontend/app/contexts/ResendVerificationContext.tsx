@@ -30,18 +30,23 @@ export interface ResendWait {
   startedAtWall: number;
 }
 
-// `askedBy` names the place that made the request
-type Shared =
+// What a request came to, kept on screen until the next one comes to something. `askedBy` names
+// the place that made it, `round` tells one result from another with the same words.
+type Result =
   | { name: 'idle' }
-  | { name: 'sending'; askedBy: string }
-  | { name: 'sent'; askedBy: string; wait: ResendWait | null }
-  | { name: 'limited'; askedBy: string; wait: ResendWait; error: unknown }
-  | { name: 'failed'; askedBy: string; error: unknown };
+  | { name: 'sent'; askedBy: string; round: number; wait: ResendWait | null }
+  | { name: 'limited'; askedBy: string; round: number; wait: ResendWait; error: unknown }
+  | { name: 'failed'; askedBy: string; round: number; error: unknown };
 
-const IDLE: Shared = { name: 'idle' };
+type Shared = Result | { name: 'sending'; askedBy: string; previous: Result };
+
+const IDLE: Result = { name: 'idle' };
 
 /** The longest wait taken as one: the API's longest is an hour (SC-04). */
-const MAX_WAIT_SECONDS = 2 * 60 * 60;
+export const MAX_WAIT_SECONDS = 2 * 60 * 60;
+
+/** How long the spoken wait stays on the page: long enough to be read, then it is taken off. */
+const SPOKEN_MS = 5_000;
 
 /** How often the time left is read again; several times a second, so no second is skipped. */
 const TICK_MS = 250;
@@ -97,6 +102,7 @@ export function ResendVerificationProvider({ children }: { children: ReactNode }
   // bumped on a change of account: the answer of an earlier one is dropped
   const generation = useRef(0);
   const waits = useRef(0);
+  const rounds = useRef(0);
 
   const clear = useCallback(() => {
     generation.current += 1;
@@ -125,11 +131,17 @@ export function ResendVerificationProvider({ children }: { children: ReactNode }
     inFlight.current = true;
     const startedUnder = generation.current;
     const stale = () => generation.current !== startedUnder;
-    setShared({ name: 'sending', askedBy });
+    setShared((current) => ({
+      name: 'sending',
+      askedBy,
+      previous: current.name === 'sending' ? current.previous : current,
+    }));
+    rounds.current += 1;
+    const round = rounds.current;
     try {
       const seconds = await resendVerificationEmail();
       if (stale()) return;
-      setShared({ name: 'sent', askedBy, wait: startWait(seconds) });
+      setShared({ name: 'sent', askedBy, round, wait: startWait(seconds) });
     } catch (error: unknown) {
       if (stale()) return;
       const refusal = error instanceof ApiError ? error : null;
@@ -143,7 +155,9 @@ export function ResendVerificationProvider({ children }: { children: ReactNode }
           ? startWait(refusal.context.retryAfterSeconds)
           : null;
       setShared(
-        wait ? { name: 'limited', askedBy, wait, error } : { name: 'failed', askedBy, error },
+        wait
+          ? { name: 'limited', askedBy, round, wait, error }
+          : { name: 'failed', askedBy, round, error },
       );
     } finally {
       if (!stale()) inFlight.current = false;
@@ -164,14 +178,23 @@ export function ResendVerificationProvider({ children }: { children: ReactNode }
     };
   }, [waitId]);
 
+  // the wait already said and taken off the page
+  const [spoken, setSpoken] = useState<number>();
+  useEffect(() => {
+    if (waitId === undefined) return;
+    const timer = setTimeout(() => setSpoken(waitId), SPOKEN_MS);
+    return () => clearTimeout(timer);
+  }, [waitId]);
+
   return (
     <ResendVerificationContext.Provider value={{ shared, send }}>
       {children}
-      {/* DS-21: the wait is said once, as it starts; the ticking buttons are not live. It is on
-          the page before there is anything to say, or a screen reader would not hear it. */}
+      {/* DS-21: the wait is said once, as it starts, and then taken off the page; the ticking
+          buttons are not live. The region is there before there is anything to say, or a screen
+          reader would not hear it. */}
       {user?.emailVerified === false ? (
         <Box component="span" role="status" sx={visuallyHidden}>
-          {wait ? t('wait', { time: formatCountdown(wait.seconds) }) : ''}
+          {wait && wait.id !== spoken ? t('wait', { time: formatCountdown(wait.seconds) }) : ''}
         </Box>
       ) : null}
     </ResendVerificationContext.Provider>
@@ -187,15 +210,17 @@ function useResendContext(): ResendVerificationContextType {
 }
 
 export type ResendState =
-  { name: 'idle' | 'sending' | 'sent' } | { name: 'limited' | 'failed'; message: string };
+  { name: 'idle' | 'sent' } | { name: 'limited' | 'failed'; message: string };
 
 /**
  * For a place that offers "Reenviar": what there is to show and the request itself. A sent link and
  * a refusal by the account's limit are shown by every such place; any other failure only by the one
- * that asked. `announces` is false where another place asked, so a result is read once.
+ * that asked. While another request runs, what was shown stays. `announces` is false where another
+ * place asked, so a result is read once; `round` keys the text, so the same words are read again.
  */
 export function useResendVerification(whenVerified: WhenVerified = 'refresh'): {
   resend: ResendState;
+  round: number;
   announces: boolean;
   sendLink: () => Promise<void>;
 } {
@@ -203,15 +228,19 @@ export function useResendVerification(whenVerified: WhenVerified = 'refresh'): {
   const apiErrorMessage = useApiErrorMessage();
   const { shared, send } = useResendContext();
   const announces = shared.name === 'idle' || shared.askedBy === id;
+  const result = shared.name === 'sending' ? shared.previous : shared;
 
-  let resend: ResendState;
-  if (shared.name === 'limited' || (shared.name === 'failed' && announces)) {
-    resend = { name: shared.name, message: apiErrorMessage(shared.error) };
-  } else {
-    resend = { name: shared.name === 'failed' ? 'idle' : shared.name };
+  let resend: ResendState = { name: 'idle' };
+  let round = 0;
+  if (result.name === 'sent') {
+    resend = { name: 'sent' };
+    round = result.round;
+  } else if (result.name === 'limited' || (result.name === 'failed' && result.askedBy === id)) {
+    resend = { name: result.name, message: apiErrorMessage(result.error) };
+    round = result.round;
   }
 
-  return { resend, announces, sendLink: () => send(id, whenVerified) };
+  return { resend, round, announces, sendLink: () => send(id, whenVerified) };
 }
 
 /** For the button itself: whether a request is running, and the wait after it. */

@@ -259,9 +259,7 @@ export default function NotificationPreferencesPage() {
   return (
     <PageShell width="reading">
       <PageHeader title={t('title')} summary={t('summary')} />
-      {user?.emailVerified === false ? (
-        <UnconfirmedEmailAlert key={user._id} email={user.email} />
-      ) : null}
+      {user?.emailVerified === false ? <UnconfirmedEmailAlert email={user.email} /> : null}
       {tooMany ? (
         <InlineAlert severity="info" role="alert">
           {t('tooManyChanges')}

@@ -84,7 +84,7 @@ function Visitor({ email }: { email: string }) {
 /** BR-009-04: no fields until the address is confirmed; the link can be sent again from here. */
 function Unconfirmed({ accountEmail, email }: { accountEmail: string; email: string }) {
   const t = useTranslations('support.form.unconfirmed');
-  const { resend, announces, sendLink } = useResendVerification();
+  const { resend, round, announces, sendLink } = useResendVerification();
 
   return (
     <>
@@ -94,7 +94,7 @@ function Unconfirmed({ accountEmail, email }: { accountEmail: string; email: str
       </InlineAlert>
       {resend.name === 'sent' ? (
         <InlineAlert severity="success" role={announces ? 'status' : 'note'}>
-          {t('resent', { email: accountEmail })}
+          <span key={round}>{t('resent', { email: accountEmail })}</span>
         </InlineAlert>
       ) : null}
       <Box>
@@ -107,7 +107,7 @@ function Unconfirmed({ accountEmail, email }: { accountEmail: string; email: str
       </Box>
       {resend.name === 'limited' || resend.name === 'failed' ? (
         <InlineAlert severity="error" role={announces ? 'alert' : 'note'}>
-          {resend.message}
+          <span key={round}>{resend.message}</span>
         </InlineAlert>
       ) : null}
       <Typography variant="caption" sx={{ color: 'text.secondary', overflowWrap: 'anywhere' }}>

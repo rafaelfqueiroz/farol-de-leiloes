@@ -12,7 +12,7 @@ import ResendLinkButton from './ResendLinkButton';
 function UnconfirmedNotice({ email }: { email: string }) {
   const t = useTranslations('account.emailBanner');
   const { checkVerificationStatus } = useAuth();
-  const { resend, announces, sendLink } = useResendVerification();
+  const { resend, round, announces, sendLink } = useResendVerification();
 
   // BR-001-04: the person confirms from the e-mail in another tab and comes back to this one:
   // ask again when it is shown or focused, so the warning goes without a reload. The latest
@@ -66,7 +66,8 @@ function UnconfirmedNotice({ email }: { email: string }) {
       }
     >
       <Box component="span" role={announces ? 'status' : undefined}>
-        {message}
+        {/* a new node for each result, so the same words are read again */}
+        <span key={round}>{message}</span>
       </Box>
     </ShellBanner>
   );
@@ -81,5 +82,5 @@ function UnconfirmedNotice({ email }: { email: string }) {
 export default function EmailVerificationBanner() {
   const { user } = useAuth();
   if (!user || user.emailVerified !== false) return null;
-  return <UnconfirmedNotice key={user._id} email={user.email} />;
+  return <UnconfirmedNotice email={user.email} />;
 }
