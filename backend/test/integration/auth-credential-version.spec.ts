@@ -20,7 +20,7 @@ import { applyMongooseDefaults } from '../../src/common/mongo/query-safety.js';
 import { EmailService } from '../../src/email/email.service.js';
 import { UserEntity, type UserDocument } from '../../src/users/schemas/user.schema.js';
 import { UsersService } from '../../src/users/users.service.js';
-import { FakeClock } from '../fakes/fake-clock.js';
+import { FakeClock, MINUTE } from '../fakes/fake-clock.js';
 import { FakeEmailSender } from '../fakes/fake-email-sender.js';
 import { useTestDatabase } from '../support/test-database.js';
 import { testEnv } from '../support/test-env.js';
@@ -85,6 +85,7 @@ describe('SPEC-001 credential version (integration)', () => {
 
   /** Requests a recovery link and spends it: the whole reset, through the public API. */
   async function completeReset(email: string, newPassword: string) {
+    clock.advance(2 * MINUTE); // the wait between two recovery e-mails of one account
     await request(server()).post('/api/auth/reset-password-request').send({ email }).expect(200);
     await authService.flushDeliveries();
     const token = mailbox.passwordResetEmails.slice(-1)[0]?.token ?? '';

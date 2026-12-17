@@ -50,6 +50,8 @@ export const PROTECTED = [
   'purgeAttempts',
   'residueSweepDueAt',
   'residueSweptAt',
+  // BR-001-22: the recovery e-mail limit of the account, written by the recovery request only.
+  'recoveryEmailSentAt',
 ] as const;
 
 /** Mongoose bookkeeping, not account attributes. */
@@ -91,4 +93,5 @@ export const HOSTILE_VALUES: Record<string, unknown> = {
   purgeAttempts: 0,
   residueSweepDueAt: '2000-01-01T00:00:00.000Z',
   residueSweptAt: '2000-01-01T00:00:00.000Z',
+  recoveryEmailSentAt: [{ at: '2999-01-01T00:00:00.000Z', waitReleased: false }],
 };

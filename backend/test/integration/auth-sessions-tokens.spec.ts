@@ -363,6 +363,7 @@ describe('SPEC-001 sessions, tokens and sign-in (integration)', () => {
       await signUp(email);
       await requestRecovery(email);
       const first = lastRecovery();
+      clock.advance(2 * MINUTE); // the wait between two recovery e-mails of one account
       await requestRecovery(email);
       const second = lastRecovery();
 

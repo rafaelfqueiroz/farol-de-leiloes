@@ -461,11 +461,52 @@ export class AuthService implements BeforeApplicationShutdown {
     // Everything after the lookup runs detached: the token's writes and the real send would
     // otherwise tell a known address from an unknown one by their delay (SC-05). A failure is
     // logged by kind only (SC-15). BR-001-24: works for Google-only accounts too. BR-001-22: the
-    // new token replaces older ones.
+    // new token replaces older ones, once it has been sent.
     this.detach('Password reset email', async () => {
-      const token = await this.accountTokens.issue(user._id.toString(), 'account_recovery');
-      await this.emailService.sendPasswordResetEmail(user.email, token, user.name);
+      await this.withRecoveryLink(idOf(user), async (token) => {
+        await this.emailService.sendPasswordResetEmail(user.email, token, user.name);
+      });
     });
+  }
+
+  /**
+   * BR-001-21, BR-001-22: issues a recovery link and hands it to `send`, at most once every 2 minutes
+   * and 5 times an hour for each account; over that it does nothing. The claim comes first, so an
+   * e-mail that is not going out writes and removes no token. The earlier links stop working only
+   * after a send that succeeded. When it fails no link is removed, because a send can report a
+   * failure after the mail server took the message: the 2-minute wait is released (the hour still
+   * counts it) and the failure is rethrown.
+   */
+  private async withRecoveryLink(
+    userId: string,
+    send: (token: string) => Promise<void>,
+  ): Promise<void> {
+    const claimedAt = this.clock.now();
+    if (!(await this.usersService.claimRecoveryEmail(userId, claimedAt))) return;
+
+    let linkId: string;
+    try {
+      const link = await this.accountTokens.issueKeepingEarlier(userId, 'account_recovery');
+      linkId = link.id;
+      await send(link.token);
+    } catch (error) {
+      await this.cleanUpRecovery(this.usersService.releaseRecoveryEmailWait(userId, claimedAt));
+      throw error;
+    }
+    await this.cleanUpRecovery(
+      this.accountTokens.supersedeOlder(userId, 'account_recovery', linkId),
+    );
+  }
+
+  /** A clean-up that fails is logged by kind only (SC-15) and changes no outcome. */
+  private async cleanUpRecovery(step: Promise<void>): Promise<void> {
+    try {
+      await step;
+    } catch (error) {
+      this.logger.warn(
+        `Recovery link clean-up incomplete (${error instanceof Error ? error.name : 'error'})`,
+      );
+    }
   }
 
   async resetPassword(token: string, newPassword: string): Promise<void> {

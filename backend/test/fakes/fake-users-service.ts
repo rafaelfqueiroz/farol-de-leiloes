@@ -7,6 +7,11 @@ import {
 } from '../../src/users/domain/google-link.js';
 import { credentialVersionOf } from '../../src/users/domain/credential-version.js';
 import {
+  claimRecoveryEmail,
+  type RecoveryEmailEntry,
+  releaseRecoveryEmailWait,
+} from '../../src/users/domain/recovery-email-limit.js';
+import {
   abandonedPendingCutoff,
   isAccountActive,
   type UserAccount,
@@ -14,7 +19,11 @@ import {
 import type { UsersService } from '../../src/users/users.service.js';
 
 /** An account as the fake stores it: the public contract plus the secrets the real document holds. */
-export type FakeAccount = UserAccount & { password?: string; googleId?: string };
+export type FakeAccount = UserAccount & {
+  password?: string;
+  googleId?: string;
+  recoveryEmailSentAt?: RecoveryEmailEntry[];
+};
 
 type FakeLinkOutcome =
   | { result: 'linked_confirmed' | 'linked_unconfirmed'; account: FakeAccount }
@@ -44,6 +53,8 @@ interface UsersPort {
   discardAbandonedPending(...args: Args<'discardAbandonedPending'>): Promise<number>;
   namesOf(...args: Args<'namesOf'>): Promise<Map<string, string>>;
   contactsOf(...args: Args<'contactsOf'>): Promise<Map<string, { name: string; email: string }>>;
+  claimRecoveryEmail(...args: Args<'claimRecoveryEmail'>): Promise<boolean>;
+  releaseRecoveryEmailWait(...args: Args<'releaseRecoveryEmailWait'>): Promise<void>;
 }
 
 /**
@@ -105,6 +116,20 @@ export class FakeUsersService implements UsersPort {
       createdAt: now,
       updatedAt: now,
     });
+  }
+
+  async claimRecoveryEmail(userId: string, now: Date): Promise<boolean> {
+    const account = this.accounts.get(userId);
+    if (!account || !isAccountActive(account)) return false;
+    const claimed = claimRecoveryEmail(account.recoveryEmailSentAt ?? [], now);
+    if (claimed) account.recoveryEmailSentAt = claimed;
+    return claimed !== null;
+  }
+
+  async releaseRecoveryEmailWait(userId: string, claimedAt: Date): Promise<void> {
+    const account = this.accounts.get(userId);
+    if (!account?.recoveryEmailSentAt) return;
+    account.recoveryEmailSentAt = releaseRecoveryEmailWait(account.recoveryEmailSentAt, claimedAt);
   }
 
   async findByGoogleId(googleId: string): Promise<FakeAccount | null> {
