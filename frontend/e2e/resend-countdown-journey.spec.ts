@@ -87,6 +87,15 @@ async function state(page: Page, testInfo: TestInfo, screen: Screen, name: strin
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
     await expect(page.locator('html')).toHaveClass(new RegExp(colorScheme));
+    // the colours of the new scheme arrive by transitions, an inherited one level by level: read
+    // the page once none is left
+    await page.evaluate(async () => {
+      const running = () =>
+        document.getAnimations().filter((animation) => animation instanceof CSSTransition);
+      for (let left = running(); left.length > 0; left = running()) {
+        await Promise.all(left.map((each) => each.finished.catch(() => undefined)));
+      }
+    });
     const axe = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
       .analyze();
@@ -143,8 +152,6 @@ function answerResend(page: Page, status: number, code: string, context: object 
 test.describe('confirmation resend countdown (BR-001-06)', () => {
   for (const screen of SCREENS) {
     test(`goes through every state on ${screen.name}`, async ({ page }, testInfo) => {
-      // no colour transition half way through when the scheme changes (DS-21 honours this)
-      await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.clock.install();
       await signUp(page, testInfo, screen.name);
       await page.goto(screen.path);
@@ -206,7 +213,7 @@ test.describe('confirmation resend countdown (BR-001-06)', () => {
     });
   }
 
-  test('is one wait across the app, until the person signs out', async ({ page }, testInfo) => {
+  test('is one wait across the app, kept through navigation', async ({ page }, testInfo) => {
     await signUp(page, testInfo, 'navigation');
     await page.goto('/reminders');
     await resendButtons(page).click();
