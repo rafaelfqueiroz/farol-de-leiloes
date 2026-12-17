@@ -1067,6 +1067,21 @@ describe('AuthService with fake collaborators', () => {
       expect(sent(ctx)).toHaveLength(1);
     });
 
+    it('a release that fails after a failed send is logged, and the send failure still is (SC-15)', async () => {
+      const ctx = start();
+      const logged = spyOnLogger();
+      failSends(ctx);
+      vi.spyOn(ctx.users, 'releaseRecoveryEmailWait').mockRejectedValue(
+        new TypeError(`boom ${address}`),
+      );
+
+      await ask(ctx);
+
+      expect(logged.loggedText()).toContain('Recovery link clean-up incomplete (TypeError)');
+      expect(logged.loggedText()).toContain('Password reset email could not be sent (Error)');
+      expect(logged.loggedText()).not.toContain(address);
+    });
+
     it('a clean-up that fails after a sent e-mail keeps the new link and the wait (SC-15)', async () => {
       const ctx = start();
       const logged = spyOnLogger();

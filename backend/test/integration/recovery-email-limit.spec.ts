@@ -8,6 +8,11 @@ import { type Model, Schema, Types } from 'mongoose';
 import request from 'supertest';
 import { AuthService } from '../../src/auth/auth.service.js';
 import { AccountTokenService } from '../../src/auth/tokens/account-token.service.js';
+import {
+  claimRecoveryEmail,
+  type RecoveryEmailEntry,
+  releaseRecoveryEmailWait,
+} from '../../src/users/domain/recovery-email-limit.js';
 import { UserEntity, UserSchema, type UserDocument } from '../../src/users/schemas/user.schema.js';
 import { UsersService } from '../../src/users/users.service.js';
 import { HOUR, MINUTE } from '../fakes/fake-clock.js';
@@ -134,6 +139,68 @@ describe('recovery e-mails per account (BR-001-21, BR-001-22)', () => {
         { at: now, waitReleased: false },
       ]);
       await expect(users.claimRecoveryEmail(id, now)).resolves.toBe(false);
+    });
+
+    it('failed sends count toward the 5 per hour', async () => {
+      const { id } = await account();
+      const now = ctx.clock.now();
+      for (let request = 0; request < 5; request += 1) {
+        await expect(users.claimRecoveryEmail(id, now)).resolves.toBe(true);
+        await users.releaseRecoveryEmailWait(id, now);
+      }
+
+      await expect(users.claimRecoveryEmail(id, now)).resolves.toBe(false);
+
+      expect((await stored(id)).recoveryEmailSentAt).toEqual(
+        Array.from({ length: 5 }, () => ({ at: now, waitReleased: true })),
+      );
+    });
+
+    // The query and the pure functions (domain/recovery-email-limit.ts, which the unit fake uses)
+    // are one rule written twice: the same steps must give the same answers and entries.
+    it('answers and stores what the domain functions do, step by step', async () => {
+      const { id } = await account();
+      const start = ctx.clock.now().getTime();
+      const at = (ms: number) => new Date(start + ms);
+      type Step = ['claim' | 'release', number];
+      const steps: Step[] = [
+        ['claim', 0],
+        ['claim', 2 * MINUTE - 1],
+        ['claim', 2 * MINUTE], // exactly 2 minutes
+        ['release', 2 * MINUTE],
+        ['claim', 2 * MINUTE], // released: the same instant
+        ['release', 7 * MINUTE], // no claim of that instant
+        ['claim', 10 * MINUTE],
+        ['claim', 20 * MINUTE],
+        ['claim', 30 * MINUTE], // 5 entries held
+        ['claim', HOUR - 1],
+        ['claim', HOUR], // exactly 1 hour after the first
+        ['claim', HOUR + 2 * MINUTE - 1],
+        ['claim', HOUR + 2 * MINUTE], // exactly 1 hour after the next two
+        ['release', HOUR + 2 * MINUTE],
+        ['claim', HOUR + 2 * MINUTE],
+        ['claim', HOUR + 10 * MINUTE], // exactly 1 hour after one more, with room to spare
+        ['claim', 3 * HOUR],
+      ];
+      let entries: readonly RecoveryEmailEntry[] = [];
+      const answers: boolean[] = [];
+
+      for (const [step, ms] of steps) {
+        if (step === 'claim') {
+          const claimed = claimRecoveryEmail(entries, at(ms));
+          entries = claimed ?? entries;
+          answers.push(claimed !== null);
+          await expect(users.claimRecoveryEmail(id, at(ms)), `claim at ${ms}`).resolves.toBe(
+            claimed !== null,
+          );
+        } else {
+          entries = releaseRecoveryEmailWait(entries, at(ms));
+          await users.releaseRecoveryEmailWait(id, at(ms));
+        }
+        expect((await stored(id)).recoveryEmailSentAt, `${step} at ${ms}`).toEqual(entries);
+      }
+      // Both answers occur, so the comparison is not of two rules that only say yes.
+      expect(new Set(answers)).toEqual(new Set([true, false]));
     });
 
     it('writes nothing for an account that is not active, and does not touch updatedAt', async () => {
