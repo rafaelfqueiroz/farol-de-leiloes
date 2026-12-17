@@ -931,6 +931,39 @@ describe('AuthService with fake collaborators', () => {
       expect(logged.loggedText()).not.toContain(address);
     });
 
+    // BR-001-16: the claim also refuses an account that is no longer active, and that is not the
+    // limit: the answer is the one the session guard gives such an account.
+    it.each([
+      ['deactivated', { reason: 'ACCOUNT_DEACTIVATED' }],
+      ['closed', {}],
+    ] as const)(
+      'an account %s just before the claim is answered UNAUTHENTICATED, not the limit',
+      async (status, context) => {
+        const ctx = start();
+        const claim = ctx.users.claimAccountEmail.bind(ctx.users);
+        vi.spyOn(ctx.users, 'claimAccountEmail').mockImplementationOnce((id, field, now) => {
+          const account = ctx.users.accounts.get(ID);
+          if (account) account.status = status;
+          return claim(id, field, now);
+        });
+
+        await expect(resend(ctx)).rejects.toMatchObject({ code: 'UNAUTHENTICATED', context });
+
+        expect(sent(ctx)).toEqual([]);
+        expect(links(ctx)).toEqual([]);
+      },
+    );
+
+    it('an account that is gone when the claim refuses is answered UNAUTHENTICATED', async () => {
+      const ctx = start();
+      vi.spyOn(ctx.users, 'claimAccountEmail').mockImplementationOnce(() => {
+        ctx.users.accounts.delete(ID);
+        return Promise.resolve(null);
+      });
+
+      await expect(resend(ctx)).rejects.toMatchObject({ code: 'UNAUTHENTICATED', context: {} });
+    });
+
     it('a refusal never says 0 seconds, even when the wait was released meanwhile', async () => {
       const ctx = start();
       vi.spyOn(ctx.users, 'claimAccountEmail').mockResolvedValueOnce(null);
