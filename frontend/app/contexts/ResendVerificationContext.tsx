@@ -40,6 +40,9 @@ type Shared =
 
 const IDLE: Shared = { name: 'idle' };
 
+/** The longest wait taken as one: the API's longest is an hour (SC-04). */
+const MAX_WAIT_SECONDS = 2 * 60 * 60;
+
 /** How often the time left is read again; several times a second, so no second is skipped. */
 const TICK_MS = 250;
 
@@ -103,8 +106,10 @@ export function ResendVerificationProvider({ children }: { children: ReactNode }
   useReloadOnUserChange(nothingToLoad, clear);
 
   const startWait = (seconds: unknown): ResendWait | null => {
-    if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return null;
+    // `!(seconds > 0)` refuses NaN too; the ceiling refuses Infinity and numbers too big to count
+    if (typeof seconds !== 'number' || !(seconds > 0)) return null;
     const whole = Math.ceil(seconds);
+    if (whole > MAX_WAIT_SECONDS) return null;
     waits.current += 1;
     return {
       id: waits.current,
