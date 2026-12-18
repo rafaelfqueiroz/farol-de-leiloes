@@ -1,9 +1,8 @@
 // SPEC-008 / AR-35: one page of the digest's account ids costs about its size in index reads, however
-// many records lie after the cursor. Over a real MongoDB (Testcontainers), measured with its
-// profiler on the queries the repositories really send: 40 accounts with 3 records each, so 120
-// records, 90 of them after the 10th account. The commands the repositories really send are read from
-// the driver as they leave and then explained: the database profiler is not used, because it drops
-// entries when the server is busy (#297).
+// many records lie after the cursor. Over a real MongoDB (Testcontainers): 40 accounts with 3 records
+// each, so 120 records, 90 of them after the 10th account. The commands the repositories really send
+// are read from the driver as they leave and then explained; the database profiler is not used,
+// because it drops entries when the server is busy (#297).
 import { getConnectionToken, getModelToken, MongooseModule } from '@nestjs/mongoose';
 import { Test, type TestingModule } from '@nestjs/testing';
 import type { mongo } from 'mongoose';
