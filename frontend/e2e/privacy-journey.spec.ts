@@ -12,6 +12,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { NO_REUSE } from './support/api';
 
 const PASSWORD = 'Farol-E2E-privacidade-2026';
 
@@ -221,7 +222,7 @@ test.describe('journey 6: export my data and delete my account (BR-010-08..14)',
     ).toBeVisible();
     await shoot(page, 'account-closed', 'light', project);
     await shoot(page, 'account-closed', 'dark', project);
-    const closed = await page.request.get('/api/auth/me');
+    const closed = await page.request.get('/api/auth/me', { headers: NO_REUSE });
     expect(closed.status()).toBe(401);
 
     // every way back in is refused

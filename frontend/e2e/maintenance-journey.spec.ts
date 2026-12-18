@@ -4,6 +4,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { ACCOUNTS } from './support/accounts';
+import { NO_REUSE } from './support/api';
 
 const API = `http://localhost:${process.env.E2E_API_PORT ?? '38100'}/api`;
 const HOUR = 3_600_000;
@@ -116,7 +117,7 @@ test('an announced maintenance window is shown, closed, reopened and ends', asyn
     // and it is part of the first paint of the next load: the server's HTML, which no script has
     // run on, already holds the date as the notice words it (the data handed to the browser holds
     // instants only)
-    const html = await (await page.request.get('/plans')).text();
+    const html = await (await page.request.get('/plans', { headers: NO_REUSE })).text();
     expect(html).toContain(`>${brasiliaDate(planned)}</time>`);
 
     // above the page's title

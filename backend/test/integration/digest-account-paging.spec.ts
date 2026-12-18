@@ -5,8 +5,7 @@
 // because it drops entries when the server is busy (#297).
 import { getConnectionToken, getModelToken, MongooseModule } from '@nestjs/mongoose';
 import { Test, type TestingModule } from '@nestjs/testing';
-import type { mongo } from 'mongoose';
-import { type Connection, type Model, Types } from 'mongoose';
+import { type Connection, type Model, type mongo, Types } from 'mongoose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { applyMongooseDefaults } from '../../src/common/mongo/query-safety.js';
 import { FavoritesRepository } from '../../src/favorites/favorites.repository.js';

@@ -7,6 +7,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ACCOUNTS, FIXTURE_AUCTIONS, type E2eAccount } from './support/accounts';
+import { NO_REUSE } from './support/api';
 
 const open = (code: string) => `/auction/${code}`;
 
@@ -16,7 +17,7 @@ async function signIn(page: Page, account: E2eAccount) {
   if (!baseURL) throw new Error('playwright.config.ts must set use.baseURL');
   const response = await page.request.post('/api/auth/login', {
     data: account,
-    headers: { Origin: new URL(baseURL).origin },
+    headers: { ...NO_REUSE, Origin: new URL(baseURL).origin },
   });
   expect(response.status()).toBe(200);
 }

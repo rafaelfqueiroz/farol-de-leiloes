@@ -5,6 +5,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { ACCOUNTS, type E2eAccount } from './support/accounts';
+import { NO_REUSE } from './support/api';
 
 const CAPTION = 'Importações diárias da lista da Caixa, da mais recente para a mais antiga';
 const REGION = 'Lista de importações, role para o lado para ver todas as colunas';
@@ -14,7 +15,7 @@ async function signIn(page: Page, account: E2eAccount) {
   if (!baseURL) throw new Error('playwright.config.ts must set use.baseURL');
   const response = await page.request.post('/api/auth/login', {
     data: account,
-    headers: { Origin: new URL(baseURL).origin },
+    headers: { ...NO_REUSE, Origin: new URL(baseURL).origin },
   });
   expect(response.status()).toBe(200);
 }
@@ -120,14 +121,14 @@ test.describe('BR-004-28: the admin reads the Import Runs', () => {
 
 test.describe('BR-004-28: anyone else is refused', () => {
   test('on screen and by a direct request to the server', async ({ page }) => {
-    const anonymous = await page.request.get('/api/admin/import-runs');
+    const anonymous = await page.request.get('/api/admin/import-runs', { headers: NO_REUSE });
     expect(anonymous.status()).toBe(401);
 
     await signIn(page, ACCOUNTS.investor);
     await page.goto('/admin/imports');
     await expect(page.getByRole('heading', { level: 1, name: 'Acesso restrito' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Importações' })).toHaveCount(0);
-    const refused = await page.request.get('/api/admin/import-runs');
+    const refused = await page.request.get('/api/admin/import-runs', { headers: NO_REUSE });
     expect(refused.status()).toBe(403);
     expect(await refused.json()).toEqual({ code: 'FORBIDDEN', context: {} });
     await check(page);
