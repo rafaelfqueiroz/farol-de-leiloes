@@ -11,6 +11,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { ACCOUNTS, FIXTURE_AUCTIONS } from './support/accounts';
+import { NO_REUSE } from './support/api';
 
 // two rounds, 10 and 25 days after the seed's reference day, both at 10h00 in Brasília
 const CODE = FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING;
@@ -36,13 +37,15 @@ function origin(): string {
 async function signIn(page: Page) {
   const response = await page.request.post('/api/auth/login', {
     data: ACCOUNTS.investor,
-    headers: { Origin: origin() },
+    headers: { ...NO_REUSE, Origin: origin() },
   });
   expect(response.status()).toBe(200);
 }
 
 async function remindersOfAccount(page: Page): Promise<ReminderBody[]> {
-  const response = await page.request.get('/api/reminders?page=1&pageSize=100');
+  const response = await page.request.get('/api/reminders?page=1&pageSize=100', {
+    headers: NO_REUSE,
+  });
   expect(response.ok()).toBe(true);
   return ((await response.json()) as { items: ReminderBody[] }).items;
 }
@@ -50,7 +53,7 @@ async function remindersOfAccount(page: Page): Promise<ReminderBody[]> {
 async function clearReminders(page: Page) {
   for (const reminder of await remindersOfAccount(page)) {
     await page.request.delete(`/api/reminders/${reminder._id}`, {
-      headers: { Origin: origin() },
+      headers: { ...NO_REUSE, Origin: origin() },
     });
   }
 }

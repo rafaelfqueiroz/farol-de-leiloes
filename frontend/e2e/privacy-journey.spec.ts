@@ -52,6 +52,9 @@ test.describe('the public documents (BR-010-02)', () => {
     page,
   }) => {
     await page.goto('/plans');
+    // #305: the plan cards replace their skeletons after the page loads and push the footer down;
+    // a click sent before that can miss the link
+    await expect(page.getByRole('link', { name: 'Entrar para assinar' }).first()).toBeVisible();
     const footer = page.getByRole('contentinfo');
 
     await footer.getByRole('link', { name: 'Termos de uso' }).click();

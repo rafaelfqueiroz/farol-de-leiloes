@@ -11,6 +11,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ACCOUNTS, FIXTURE_AUCTIONS } from './support/accounts';
+import { NO_REUSE } from './support/api';
 
 const PAIR = {
   active: FIXTURE_AUCTIONS.RN_NATAL_FGTS_FINANCING,
@@ -27,7 +28,7 @@ function origin(): string {
 async function signIn(page: Page) {
   const response = await page.request.post('/api/auth/login', {
     data: ACCOUNTS.investor,
-    headers: { Origin: origin() },
+    headers: { ...NO_REUSE, Origin: origin() },
   });
   expect(response.status()).toBe(200);
 }
@@ -35,13 +36,15 @@ async function signIn(page: Page) {
 async function favorite(page: Page, code: string) {
   const response = await page.request.post('/api/favorites', {
     data: { code },
-    headers: { Origin: origin() },
+    headers: { ...NO_REUSE, Origin: origin() },
   });
   expect(response.ok(), `saving ${code} as a favourite`).toBe(true);
 }
 
 async function unfavorite(page: Page, code: string) {
-  await page.request.delete(`/api/favorites/${code}`, { headers: { Origin: origin() } });
+  await page.request.delete(`/api/favorites/${code}`, {
+    headers: { ...NO_REUSE, Origin: origin() },
+  });
 }
 
 /** TS-23, BR-003-12: axe (WCAG 2.1 AA) and no horizontal page scroll, where we are. */
