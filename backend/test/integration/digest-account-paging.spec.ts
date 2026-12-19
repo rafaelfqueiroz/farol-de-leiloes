@@ -1,10 +1,11 @@
 // SPEC-008 / AR-35: one page of the digest's account ids costs about its size in index reads, however
-// many records lie after the cursor. Over a real MongoDB (Testcontainers), measured with its
-// profiler on the queries the repositories really send: 40 accounts with 3 records each, so 120
-// records, 90 of them after the 10th account.
+// many records lie after the cursor. Over a real MongoDB (Testcontainers): 40 accounts with 3 records
+// each, so 120 records, 90 of them after the 10th account. The commands the repositories really send
+// are read from the driver as they leave and then explained; the database profiler is not used,
+// because it drops entries when the server is busy (#297).
 import { getConnectionToken, getModelToken, MongooseModule } from '@nestjs/mongoose';
 import { Test, type TestingModule } from '@nestjs/testing';
-import { type Connection, type Model, Types } from 'mongoose';
+import { type Connection, type Model, type mongo, Types } from 'mongoose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { applyMongooseDefaults } from '../../src/common/mongo/query-safety.js';
 import { FavoritesRepository } from '../../src/favorites/favorites.repository.js';
@@ -36,7 +37,7 @@ describe('paging the accounts of the digest (integration)', () => {
     applyMongooseDefaults(); // as in production (SC-10): the operators must survive sanitizeFilter
     moduleRef = await Test.createTestingModule({
       imports: [
-        MongooseModule.forRoot(db.uri),
+        MongooseModule.forRoot(db.uri, { monitorCommands: true }),
         MongooseModule.forFeature([
           { name: FavoriteEntity.name, schema: FavoriteSchema },
           { name: SavedFilterAlertEntity.name, schema: SavedFilterAlertSchema },
@@ -75,26 +76,44 @@ describe('paging the accounts of the digest (integration)', () => {
     await moduleRef.close();
   });
 
-  /** Runs `work` with the profiler on and adds up what its queries of `collection` examined. */
+  /** Runs `work` and adds up what its queries of `collection` examine, one explain each. */
   async function examinedBy<T>(collection: string, work: () => Promise<T>) {
     const database = connection.db;
     if (!database) throw new Error('not connected');
-    await database.command({ profile: 2 });
-    const result = await work();
-    await database.command({ profile: 0 });
-    const profile = database.collection('system.profile');
-    const operations = await profile
-      .find({ ns: `${database.databaseName}.${collection}` })
-      .toArray();
-    await profile.drop();
-    const sum = (field: string) =>
-      operations.reduce((total, operation) => total + Number(operation[field] ?? 0), 0);
-    return {
-      result,
-      operations: operations.length,
-      keys: sum('keysExamined'),
-      docs: sum('docsExamined'),
+    const sent: mongo.Document[] = [];
+    const record = (event: mongo.CommandStartedEvent) => {
+      const command = event.command;
+      if (['find', 'aggregate', 'distinct', 'count'].some((name) => command[name] === collection)) {
+        sent.push(command);
+      }
     };
+    const client = connection.getClient();
+    client.on('commandStarted', record);
+    let result: T;
+    try {
+      result = await work();
+    } finally {
+      client.off('commandStarted', record);
+    }
+
+    let keys = 0;
+    let docs = 0;
+    for (const command of sent) {
+      // the session and routing fields the driver adds are not part of the query
+      const query = Object.fromEntries(
+        Object.entries(command).filter(
+          ([field]) => !['lsid', 'txnNumber'].includes(field) && !field.startsWith('$'),
+        ),
+      );
+      const explained = await database.command({ explain: query, verbosity: 'executionStats' });
+      const stats = explained['executionStats'] as {
+        totalKeysExamined: number;
+        totalDocsExamined: number;
+      };
+      keys += stats.totalKeysExamined;
+      docs += stats.totalDocsExamined;
+    }
+    return { result, operations: sent.length, keys, docs };
   }
 
   describe.each([
@@ -110,7 +129,7 @@ describe('paging the accounts of the digest (integration)', () => {
       );
 
       expect(measured.result).toEqual({ accountIds: expected, next: expected[4] });
-      expect(measured.operations).toBeGreaterThan(0); // the profiler saw the queries
+      expect(measured.operations).toBe(5); // one seek per account answered, all of them seen
       expect(measured.keys).toBeLessThanOrEqual(10);
       expect(measured.docs).toBeLessThanOrEqual(5);
     });

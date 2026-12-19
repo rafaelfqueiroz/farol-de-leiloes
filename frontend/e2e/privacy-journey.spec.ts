@@ -12,6 +12,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { NO_REUSE } from './support/api';
 
 const PASSWORD = 'Farol-E2E-privacidade-2026';
 
@@ -52,6 +53,9 @@ test.describe('the public documents (BR-010-02)', () => {
     page,
   }) => {
     await page.goto('/plans');
+    // #305: the plan cards replace their skeletons after the page loads and push the footer down;
+    // a click sent before that can miss the link
+    await expect(page.getByRole('link', { name: 'Entrar para assinar' }).first()).toBeVisible();
     const footer = page.getByRole('contentinfo');
 
     await footer.getByRole('link', { name: 'Termos de uso' }).click();
@@ -218,7 +222,7 @@ test.describe('journey 6: export my data and delete my account (BR-010-08..14)',
     ).toBeVisible();
     await shoot(page, 'account-closed', 'light', project);
     await shoot(page, 'account-closed', 'dark', project);
-    const closed = await page.request.get('/api/auth/me');
+    const closed = await page.request.get('/api/auth/me', { headers: NO_REUSE });
     expect(closed.status()).toBe(401);
 
     // every way back in is refused

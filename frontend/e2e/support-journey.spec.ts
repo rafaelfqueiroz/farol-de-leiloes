@@ -5,6 +5,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { ACCOUNTS, type E2eAccount } from './support/accounts';
+import { NO_REUSE } from './support/api';
 
 const SUPPORT_ADDRESS = 'suporte@farol.test';
 const PASSWORD = 'Farol-E2E-suporte-2026';
@@ -18,7 +19,10 @@ function unique(label: string): string {
 async function post(page: Page, path: string, data: unknown) {
   const baseURL = test.info().project.use.baseURL;
   if (!baseURL) throw new Error('playwright.config.ts must set use.baseURL');
-  return page.request.post(path, { data, headers: { Origin: new URL(baseURL).origin } });
+  return page.request.post(path, {
+    data,
+    headers: { ...NO_REUSE, Origin: new URL(baseURL).origin },
+  });
 }
 
 async function signIn(page: Page, account: E2eAccount) {
@@ -230,7 +234,7 @@ test.describe('BR-009-13..BR-009-20: deactivating an account', () => {
     const notice = person.getByRole('alert').filter({ hasText: 'Sua conta está desativada' });
     await expect(notice).toBeVisible();
     await expect(notice.getByRole('link', { name: SUPPORT_ADDRESS })).toBeVisible();
-    expect((await person.request.get('/api/auth/me')).status()).toBe(401);
+    expect((await person.request.get('/api/auth/me', { headers: NO_REUSE })).status()).toBe(401);
 
     // BR-009-20: and after the right password, from a clean sign-in page
     await person.goto('/login');

@@ -18,6 +18,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { ACCOUNTS } from './support/accounts';
+import { NO_REUSE } from './support/api';
 
 // the project is `saved-filters-phone-360` (playwright.config.ts)
 const isPhone = () => test.info().project.name.endsWith('phone-360');
@@ -32,18 +33,20 @@ function origin(): string {
 async function signIn(page: Page) {
   const response = await page.request.post('/api/auth/login', {
     data: ACCOUNTS.investor,
-    headers: { Origin: origin() },
+    headers: { ...NO_REUSE, Origin: origin() },
   });
   expect(response.status()).toBe(200);
 }
 
 /** Removes every saved filter of the account: what the cases made, and nothing else is there. */
 async function clearFilters(page: Page) {
-  const list = await page.request.get('/api/saved-filters');
+  const list = await page.request.get('/api/saved-filters', { headers: NO_REUSE });
   expect(list.ok()).toBe(true);
   const { items } = (await list.json()) as { items: { _id: string }[] };
   for (const { _id } of items) {
-    await page.request.delete(`/api/saved-filters/${_id}`, { headers: { Origin: origin() } });
+    await page.request.delete(`/api/saved-filters/${_id}`, {
+      headers: { ...NO_REUSE, Origin: origin() },
+    });
   }
 }
 
@@ -53,7 +56,7 @@ const NEW_PROPERTIES = 'SAVED_FILTER_NEW_PROPERTIES';
 async function setNewPropertiesEmail(page: Page, enabled: boolean) {
   const response = await page.request.put('/api/notifications/preferences', {
     data: { preferences: [{ eventType: NEW_PROPERTIES, channel: 'EMAIL', enabled }] },
-    headers: { Origin: origin() },
+    headers: { ...NO_REUSE, Origin: origin() },
   });
   expect(response.ok(), 'saving the preference').toBe(true);
 }
@@ -61,7 +64,7 @@ async function setNewPropertiesEmail(page: Page, enabled: boolean) {
 async function createFilter(page: Page, name: string, filters: Record<string, unknown>) {
   const response = await page.request.post('/api/saved-filters', {
     data: { name, filters },
-    headers: { Origin: origin() },
+    headers: { ...NO_REUSE, Origin: origin() },
   });
   expect(response.ok(), `saving ${name}`).toBe(true);
 }
