@@ -10,10 +10,14 @@ const API = `http://localhost:${process.env.E2E_API_PORT ?? '38100'}/api`;
 const HOUR = 3_600_000;
 
 async function adminHeaders(request: APIRequestContext) {
-  const response = await request.post(`${API}/auth/login`, { data: ACCOUNTS.admin });
+  const response = await request.post(`${API}/auth/login`, {
+    data: ACCOUNTS.admin,
+    headers: NO_REUSE,
+  });
   expect(response.status(), 'sign-in of the seeded admin').toBe(200);
   const { accessToken } = (await response.json()) as { accessToken: string };
-  return { Authorization: `Bearer ${accessToken}` };
+  // #300: every request sent with these headers leaves no connection behind to reuse
+  return { ...NO_REUSE, Authorization: `Bearer ${accessToken}` };
 }
 
 async function announce(
