@@ -59,7 +59,11 @@ describe('RemindersScheduler.processReminder', () => {
 
     await scheduler['processReminder'](reminder);
 
-    expect(remindersService.logNotification.mock.calls[0]?.slice(4)).toEqual([false, 'TypeError']);
+    expect(remindersService.logNotification.mock.calls[0]?.slice(4)).toEqual([
+      false,
+      'TypeError',
+      undefined,
+    ]);
     expect(logger.loggedText()).toContain('TypeError');
     expectNoneLogged(logger.loggedText(), ['fulana.ficticia@example.test']);
   });

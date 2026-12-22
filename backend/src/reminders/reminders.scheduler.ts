@@ -17,6 +17,13 @@ import { InJobContext } from '../common/observability/job-context.js';
 
 export const REMINDERS_JOB = 'reminders-processor';
 
+/** How one reminder's send ended, as it goes into the delivery log. */
+interface SendResult {
+  success: boolean;
+  errorMessage?: string;
+  senderMessageId?: string;
+}
+
 @Injectable()
 export class RemindersScheduler implements OnModuleInit {
   private readonly logger = new Logger(RemindersScheduler.name);
@@ -208,7 +215,7 @@ export class RemindersScheduler implements OnModuleInit {
   private async recordAttempt(
     id: string,
     user: { _id: unknown; email: string },
-    result: { success: boolean; errorMessage?: string },
+    result: SendResult,
   ): Promise<void> {
     try {
       await this.remindersService.logNotification(
@@ -218,6 +225,7 @@ export class RemindersScheduler implements OnModuleInit {
         user.email,
         result.success,
         result.errorMessage,
+        result.senderMessageId,
       );
     } catch (error) {
       this.logger.error(`Reminder ${id} attempt not logged: ${jobErrorCode(error)}`);
@@ -249,7 +257,7 @@ export class RemindersScheduler implements OnModuleInit {
     user: { name: string; email: string },
     reminder: PopulatedReminder,
     movedDateAt: Date | undefined,
-  ): Promise<{ success: boolean; errorMessage?: string }> {
+  ): Promise<SendResult> {
     const auction = reminder.auction;
     try {
       // BR-007-13, BR-003-23: the round's label and its date travel together, shown in Brasília time.
@@ -267,8 +275,9 @@ export class RemindersScheduler implements OnModuleInit {
         sendAt: reminder.sendAt,
       };
 
-      await this.emailService.sendReminderEmail(user.email, payload);
-      return { success: true };
+      const receipt = await this.emailService.sendReminderEmail(user.email, payload);
+      // `?.`: nothing may throw here, or an e-mail that left would count as a failed attempt.
+      return { success: true, senderMessageId: receipt?.messageId };
     } catch (error) {
       return { success: false, errorMessage: logSafeError(error) }; // SC-15: SMTP errors quote addresses
     }

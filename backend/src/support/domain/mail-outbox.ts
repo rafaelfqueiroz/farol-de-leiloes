@@ -55,8 +55,9 @@ export const MAIL_CLAIM_LEASE_MS = 2 * 60 * 1000;
 /**
  * The longest one send may take before the worker counts it as failed and goes on. Two sends of one
  * round (40 s) end well inside the lease (2 minutes), so a worker that is working normally never has
- * its claim taken over; the transport's own timeouts (EmailService.SMTP_TIMEOUTS, 35 s at the very
- * most for one send) bound the send underneath.
+ * its claim taken over; underneath, the adapter bounds its wait for the send rate
+ * (MAX_SEND_WAIT_MS, 5 s) and the transport its connection (SmtpMailer's SMTP_TIMEOUTS, 35 s at the
+ * very most).
  */
 export const MAIL_SEND_TIMEOUT_MS = 20 * 1000;
 

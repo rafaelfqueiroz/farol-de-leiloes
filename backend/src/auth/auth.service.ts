@@ -2,6 +2,7 @@ import { type BeforeApplicationShutdown, Injectable, Logger } from '@nestjs/comm
 import { JwtService } from '@nestjs/jwt';
 import { UsersService } from '../users/users.service.js';
 import { EmailService } from '../email/email.service.js';
+import type { MailReceipt } from '../email/mailer.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
@@ -721,9 +722,11 @@ export class AuthService implements BeforeApplicationShutdown {
     accountId: string,
     recipient: string,
     eventType: AccountEmailEvent,
-    send: () => Promise<void>,
+    send: () => Promise<MailReceipt | void>,
   ): Promise<void> {
-    const record = (outcome: { success: true } | { success: false; error: unknown }) =>
+    const record = (
+      outcome: { success: true; senderMessageId?: string } | { success: false; error: unknown },
+    ) =>
       this.track(
         this.notificationLog.recordAccountEmailByJob(accountId, {
           eventType,
@@ -731,13 +734,14 @@ export class AuthService implements BeforeApplicationShutdown {
           ...outcome,
         }),
       );
+    let receipt: MailReceipt | void;
     try {
-      await send();
+      receipt = await send();
     } catch (error) {
       record({ success: false, error });
       throw error;
     }
-    record({ success: true });
+    record({ success: true, senderMessageId: receipt?.messageId });
   }
 
   /**

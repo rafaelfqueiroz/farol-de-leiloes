@@ -146,7 +146,8 @@ describe('SmtpMailer over SMTP', () => {
     const { name, code, message: text, stack, ...rest } = failure as MailError;
     expect({ name, code }).toEqual({ name: 'PermanentMailError', code: 'EENVELOPE' });
     expect(`${text} ${stack} ${JSON.stringify(rest)}`).not.toContain(ADDRESS);
-    expect((failure as MailError).cause).toBeUndefined();
+    expect(Object.keys(failure as MailError)).not.toContain('cause');
+    expect('cause' in (failure as MailError)).toBe(false);
     expectNoneLogged(logger.loggedText(), [ADDRESS]);
   });
 

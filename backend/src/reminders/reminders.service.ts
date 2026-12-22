@@ -451,6 +451,7 @@ export class RemindersService {
     recipient: string,
     success: boolean,
     errorMessage?: string,
+    senderMessageId?: string,
   ): Promise<void> {
     await this.notificationLog.recordReminderDeliveryByJob(userId, {
       reminderId,
@@ -459,6 +460,7 @@ export class RemindersService {
       recipient,
       success,
       errorMessage,
+      senderMessageId,
     });
   }
 }

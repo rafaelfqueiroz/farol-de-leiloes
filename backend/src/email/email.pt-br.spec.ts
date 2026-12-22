@@ -190,7 +190,7 @@ function decodeQuotedPrintable(data: string): Buffer {
 }
 
 /** Sends through the real service and a real nodemailer composer; returns the raw MIME message. */
-async function compose(send: (service: EmailService) => Promise<void>): Promise<string> {
+async function compose(send: (service: EmailService) => Promise<unknown>): Promise<string> {
   const composer = nodemailer.createTransport({
     streamTransport: true,
     buffer: true,
@@ -235,7 +235,7 @@ function textParts(raw: string): { type: string; charset: string; body: string }
   });
 }
 
-const WIRE: [string, (service: EmailService) => Promise<void>, string, string[], string][] = [
+const WIRE: [string, (service: EmailService) => Promise<unknown>, string, string[], string][] = [
   [
     'verification',
     (service) => service.sendVerificationEmail(ADDRESS, 'token-ficticio', NAME),

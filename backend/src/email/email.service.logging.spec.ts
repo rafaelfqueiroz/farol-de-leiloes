@@ -49,7 +49,6 @@ async function sendAll(service: EmailService) {
   await service.sendPasswordResetEmail(EMAIL, TOKEN, NAME);
   await service.sendSupportConfirmationEmail({
     to: EMAIL,
-    requestId: '64b7f00000000000000a0001',
     protocol: 'FL-2026-000001',
     subject: TITLE,
     message: TEXT,

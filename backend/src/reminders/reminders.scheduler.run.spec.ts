@@ -336,7 +336,11 @@ describe('RemindersScheduler delivery', () => {
 
     await deliver(aReminder({ attempts: 2 }));
 
-    expect(remindersService.logNotification.mock.calls[0]?.slice(4)).toEqual([false, 'TypeError']);
+    expect(remindersService.logNotification.mock.calls[0]?.slice(4)).toEqual([
+      false,
+      'TypeError',
+      undefined,
+    ]);
     expect(settled(remindersService)).toEqual([{ kind: 'RELEASE', afterSend: true }]);
     expect(logger.loggedText()).toContain('reminder-1 failed');
     expect(logger.loggedText()).not.toContain('fulana');

@@ -17,7 +17,7 @@ export type AccountEmailSend = {
   /** The address the message went to: the account's own data (BR-010-08). */
   readonly recipient: string;
 } & (
-  | { readonly success: true }
+  | { readonly success: true; readonly senderMessageId?: string }
   /** `error` is what the send rejected with; only a code taken from it is stored. */
   | { readonly success: false; readonly error: unknown }
 );
@@ -63,6 +63,7 @@ export class NotificationLogService {
         channel: NotificationChannel.EMAIL,
         success: send.success,
         errorMessage: send.success ? undefined : failureCode(send.error),
+        senderMessageId: send.success ? send.senderMessageId : undefined,
       });
     } catch (error) {
       this.logger.error(
