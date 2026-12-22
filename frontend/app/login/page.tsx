@@ -105,6 +105,23 @@ export default function LoginPage() {
           autoComplete="current-password"
         />
 
+        {/* #199: the SPEC-009 sign-in frame draws the link under the password field */}
+        <MuiLink
+          component={Link}
+          href="/reset-password"
+          variant="subtitle2"
+          sx={(theme) => ({
+            alignSelf: 'flex-start',
+            display: 'inline-flex',
+            alignItems: 'center',
+            minHeight: 24,
+            // the frame's gap: the Stack's 16, less 4, so the link stays with its field
+            mt: `${theme.spacing(1.5)} !important`,
+          })}
+        >
+          {t('forgotPassword')}
+        </MuiLink>
+
         <Button
           fullWidth
           size="large"
