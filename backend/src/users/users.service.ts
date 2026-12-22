@@ -64,6 +64,7 @@ function activeStatusFilter() {
  * SPEC-009 BR-009-19: THE condition "is an active admin": the capability flag, a confirmed email (the
  * bar of `AdminGuard`, SC-09: an admin it refuses cannot be the one who remains) and an active status.
  * `recordAdminAction` and `ensureAnotherActiveAdmin` both write under it, so the rule exists once.
+ * `findAdminEmails` reads with it too: a change here changes who receives admin alerts (BR-004-29).
  */
 function activeAdminFilter() {
   return { isAdmin: { $eq: true }, emailVerified: { $eq: true }, status: activeStatusFilter() };
