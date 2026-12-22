@@ -9,7 +9,7 @@ Overview
 Requirements
 
 - Node.js 24.22.2 (pinned in `.node-version`; DV-05)
-- MongoDB running locally or a connection string (to run the app), **as a replica set**: account deactivation and reactivation use a transaction, and a standalone server answers them with 500. Atlas (production) is a replica set. A single-node one is enough locally: start `mongod` with `--replSet rs0`, run `rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] })` once in `mongosh`, and add `?replicaSet=rs0` to `MONGODB_URI`
+- MongoDB running locally or a connection string (to run the app), **as a replica set**: account deactivation, reactivation and closure and `grant-admin --revoke` use a transaction, which a standalone server refuses (500 on the routes). Atlas (production) is a replica set. A single-node one is enough locally: start `mongod` with `--replSet rs0`, run `rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] })` once in `mongosh`, and add `?replicaSet=rs0` to `MONGODB_URI`
 - Docker running, for `test:integration` and `test:isolation` (Testcontainers starts MongoDB; DV-17)
 - No browser is needed to collect from Caixa: the detail pages go through the `CaixaAccess` port (plain HTTP). The `puppeteer` dependency and the Chromium of the image are no longer used by `src/` (follow-up: remove them, or keep them for the outcome of #108)
 

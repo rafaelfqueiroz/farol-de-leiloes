@@ -14,6 +14,8 @@
 // The rules live here, framework-free, behind small ports, so they are unit-tested (TS-03); run.ts
 // only wires them to UsersService and the access sources and prints the outcome.
 
+import type { RevokeResult } from '../../users/user-account.js';
+
 export type AdminCapabilityChange = 'grant' | 'revoke';
 
 export type GrantAdminOutcome =
@@ -43,8 +45,7 @@ export type GrantAdminOutcome =
    */
   | 'refused_last_admin';
 
-/** What a guarded revoke did: written, matched nothing, or refused as the last active admin. */
-export type RevokeResult = 'revoked' | 'no_match' | 'last_admin';
+export type { RevokeResult };
 
 export interface AdminAccount {
   readonly id: string;

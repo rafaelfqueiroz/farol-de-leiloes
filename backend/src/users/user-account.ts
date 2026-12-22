@@ -20,6 +20,9 @@ export function isAccountActive(account: { status?: string | null }): boolean {
   return (account.status ?? 'active') === 'active';
 }
 
+/** What a revoke of the admin capability did; `last_admin` = refused, nothing written (BR-009-19). */
+export type RevokeResult = 'revoked' | 'no_match' | 'last_admin';
+
 /**
  * SPEC-010 BR-010-01: how long a `pending` account may live before a sign-up that collides with it
  * (same email or Google identity) may delete it as abandoned (a crash between creating it and

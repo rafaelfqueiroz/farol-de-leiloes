@@ -83,7 +83,7 @@ One approved choice per concern. Adding a dependency that overlaps one of these 
 cp backend/.env.example backend/.env           # every value is required (AR-41): the API refuses to boot otherwise; optional ones are marked
 cp frontend/.env.example frontend/.env.local
 # MongoDB 8 on localhost:27017, as a replica set (transactions: a standalone server answers
-# account deactivation with 500). A local install started with --replSet rs0, or
+# account deactivation and closure with 500). A local install started with --replSet rs0, or
 # `docker run -d --name farol-mongo -p 27017:27017 mongo:8 --replSet rs0`; then once, in mongosh
 # (`docker exec farol-mongo mongosh --eval "..."`):
 #   rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] })

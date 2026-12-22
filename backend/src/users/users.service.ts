@@ -32,6 +32,7 @@ import {
   type AccountSummaryFacts,
   abandonedPendingCutoff,
   isAccountActive,
+  type RevokeResult,
 } from './user-account.js';
 
 // SC-10: the only text fields UsersService.update writes (UpdateUserDto, AR-34). Nothing that
@@ -796,18 +797,14 @@ export class UsersService {
   }
 
   /**
-   * SPEC-004 BR-004-29: the addresses every platform admin is alerted at: accounts with the admin
-   * capability, a confirmed email and an active status (SC-09: the same bar as AdminGuard, so an
-   * unconfirmed or closed account is never told anything). Addresses only, nothing else of the
+   * SPEC-004 BR-004-29: the addresses every platform admin is alerted at: the active admins
+   * (`activeAdminFilter`: SC-09, the same bar as AdminGuard, so an unconfirmed or closed account is
+   * never told anything). Addresses only, nothing else of the
    * account leaves; callers must never log them (SC-15).
    */
   async findAdminEmails(): Promise<string[]> {
     const admins = await this.userRepository
-      .find({
-        isAdmin: { $eq: true },
-        emailVerified: { $eq: true },
-        status: activeStatusFilter(),
-      })
+      .find(activeAdminFilter())
       .select('email')
       .lean()
       .exec();
@@ -1145,8 +1142,8 @@ export class UsersService {
    * SPEC-009 BR-009-19: a write on the ACTING admin's own account, inside the transaction of the change
    * they make, only while it is still an active admin; false when it is not (nothing written). It exists
    * to be a WRITE: two transactions that each change the other admin then touch the same documents, so
-   * one of them conflicts, retries and meets the other's result. It counts the admin's account changes
-   * and leaves `updatedAt` alone. A read would not do: transactions that only read each other's admin
+   * one of them conflicts, retries and meets the other's result. What it writes is the conflict marker
+   * `adminActionCount`, and it leaves `updatedAt` alone. A read would not do: transactions that only read each other's admin
    * both commit.
    */
   async recordAdminAction(
@@ -1215,9 +1212,7 @@ export class UsersService {
    * The revoke of `setAdminCapability`, refused (`last_admin`, nothing written) when it would take
    * the capability from the platform's last active admin (BR-009-19, #194).
    */
-  revokeAdminCapabilityKeepingAnAdmin(
-    userId: string,
-  ): Promise<'revoked' | 'no_match' | 'last_admin'> {
+  revokeAdminCapabilityKeepingAnAdmin(userId: string): Promise<RevokeResult> {
     return this.keepingAnActiveAdmin(userId, async (session) =>
       (await this.setAdminCapability(userId, false, { session })) ? 'revoked' : 'no_match',
     );

@@ -4,7 +4,6 @@
 //
 //   1. proof of identity again: the current password (counted like a sign-in attempt, SC-04) or a
 //      fresh Google sign-in's one-time code, of THIS account (BR-010-13);
-//      (an active admin is refused when no other active admin would remain, LAST_ADMIN, #194);
 //   2. ONE conditional update `active | deactivated -> closed`, fenced on the credential version the
 //      proof was given for (a reset or takeover that landed meanwhile makes the request stale: it
 //      closes nothing and answers UNAUTHENTICATED, DL-001-02), that also sets `closedAt` (Clock)
@@ -12,6 +11,8 @@
 //      sign-in method is refused, a session is refused on its next request (status AND credential
 //      version, so a sign-in that passed its checks a moment before cannot keep one), and a second
 //      closure is not a transition. Of two closures at once exactly one wins this update;
+//      The last active admin is refused instead (LAST_ADMIN, BR-009-19): the check that another one
+//      remains and that update are one transaction (UsersService.closeAccountKeepingAnAdmin);
 //   3. the effects, each attempted, idempotent and repeatable: every session revoked and the
 //      outstanding one-time links removed, the account's queued or ready exports cancelled, its
 //      pending reminders cancelled, and the
