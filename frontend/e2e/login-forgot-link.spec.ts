@@ -36,6 +36,8 @@ test('pictures of the sign-in page, light and dark', async ({ page }, info) => {
     await page.screenshot({
       path: join(dir, `login.${info.project.name}.${scheme}.png`),
       fullPage: true,
+      // finishes the button's and the scheme switch's fades, which a picture would catch half-way
+      animations: 'disabled',
     });
   }
 });
