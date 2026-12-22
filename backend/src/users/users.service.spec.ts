@@ -260,6 +260,7 @@ describe('UsersService.setAdminCapability', () => {
         status: serverOperators({ $in: ['active', null] }),
       },
       { $set: { isAdmin: true } },
+      {},
     );
   });
 
@@ -277,6 +278,7 @@ describe('UsersService.setAdminCapability', () => {
     expect(updateOne).toHaveBeenCalledWith(
       { _id: { $eq: 'u1' }, role: { $eq: 'admin' } },
       { $set: { isAdmin: false, role: 'free' } },
+      {},
     );
   });
 
@@ -287,6 +289,16 @@ describe('UsersService.setAdminCapability', () => {
     expect(updateOne).toHaveBeenLastCalledWith(
       { _id: { $eq: 'u1' } },
       { $set: { isAdmin: false } },
+      {},
     );
+  });
+
+  it('#194: inside a transaction every write carries its session', async () => {
+    const { service, updateOne } = withUpdates(1);
+    const session = { id: 'session' } as never;
+
+    await service.setAdminCapability('u1', false, { session });
+
+    expect(updateOne).toHaveBeenCalledWith(expect.anything(), expect.anything(), { session });
   });
 });

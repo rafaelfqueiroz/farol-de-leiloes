@@ -53,9 +53,11 @@ export class UserEntity extends Document implements UserAccount {
   @Prop({ type: Number, required: false, default: 0, min: 0 })
   credentialVersion?: number;
 
-  // SPEC-009 BR-009-19: how many account status changes this admin has made. Written inside each
-  // change's transaction (UsersService.recordAdminAction) so that two admins acting on each other
-  // conflict; no request reaches it (BR-001-30). A count, no personal content.
+  // SPEC-009 BR-009-19: a CONFLICT MARKER, not a record of what the admin did. A transaction that
+  // relies on this account staying an active admin writes it, so that a concurrent change of this
+  // account conflicts: the admin's own status changes (UsersService.recordAdminAction) and another
+  // admin closing their account or losing the capability (ensureAnotherActiveAdmin). No request
+  // reaches it (BR-001-30). A number, no personal content.
   @Prop({ type: Number, required: false, min: 0 })
   adminActionCount?: number;
 

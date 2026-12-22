@@ -32,7 +32,8 @@ export const PROTECTED = [
   'credentialVersion',
   // SPEC-002 BR-002-21: only the grant-admin script sets it (UsersService.setAdminCapability).
   'isAdmin',
-  // SPEC-009 BR-009-19: counted by UsersService.recordAdminAction inside an account status change.
+  // SPEC-009 BR-009-19: a conflict marker, written by UsersService.recordAdminAction and
+  // ensureAnotherActiveAdmin inside their transactions.
   'adminActionCount',
   // SPEC-010 BR-010-27: set by sign-up and the privacy routes (WhatsappConsentService) only.
   'whatsappPromptAnsweredAt',

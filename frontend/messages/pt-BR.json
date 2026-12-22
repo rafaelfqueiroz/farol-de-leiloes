@@ -246,6 +246,7 @@
     "SUPPORT_REQUEST_CLOSED": "Esta solicitação já foi encerrada. Abra uma nova solicitação se precisar de ajuda.",
     "ACCOUNT_STATE_CONFLICT": "A conta não está mais no estado esperado para esta ação. Atualize a página e confira a situação atual.",
     "CANNOT_DEACTIVATE_OWN_ACCOUNT": "Você não pode desativar a conta com a qual está conectado.",
+    "LAST_ADMIN": "Você é o único administrador ativo. Dê a função de administrador a outra conta antes de encerrar a sua.",
     "NOTIFICATION_EVENT_UNKNOWN": "Esse tipo de notificação não existe. Atualize a página e tente de novo.",
     "NOTIFICATION_EVENT_NOT_OFFERED": "Essa notificação não está disponível para a sua conta.",
     "NOTIFICATION_EVENT_LOCKED": "Essa notificação é sobre a sua conta e não pode ser desativada.",
