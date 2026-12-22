@@ -60,11 +60,12 @@ function activeStatusFilter() {
 }
 
 /**
- * SPEC-009 BR-009-19: THE condition "is an active admin" (the capability flag and an active status), the
- * one `recordAdminAction` and `ensureAnotherActiveAdmin` both write under, so the rule exists once.
+ * SPEC-009 BR-009-19: THE condition "is an active admin": the capability flag, a confirmed email (the
+ * bar of `AdminGuard`, SC-09: an admin it refuses cannot be the one who remains) and an active status.
+ * `recordAdminAction` and `ensureAnotherActiveAdmin` both write under it, so the rule exists once.
  */
 function activeAdminFilter() {
-  return { isAdmin: { $eq: true }, status: activeStatusFilter() };
+  return { isAdmin: { $eq: true }, emailVerified: { $eq: true }, status: activeStatusFilter() };
 }
 
 /**

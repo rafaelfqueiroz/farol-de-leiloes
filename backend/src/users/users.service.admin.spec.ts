@@ -126,7 +126,11 @@ describe('an active admin remains (BR-009-19, #194)', () => {
 
     expect(await service.ensureAnotherActiveAdmin(ID, { session: session as never })).toBe(true);
 
-    expect(updateOne.mock.calls[0]?.[0]).toMatchObject({ isAdmin: { $eq: true } });
+    // SC-09: the bar of AdminGuard, confirmed email included.
+    expect(updateOne.mock.calls[0]?.[0]).toMatchObject({
+      isAdmin: { $eq: true },
+      emailVerified: { $eq: true },
+    });
     expect(updateOne.mock.calls[0]?.slice(1)).toEqual([
       { $inc: { adminActionCount: 1 } },
       { timestamps: false, session },

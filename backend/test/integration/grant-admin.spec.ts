@@ -150,6 +150,16 @@ describe('grant-admin (integration, SPEC-002 DL-002-05)', () => {
       expect(await stored(email)).toMatchObject({ isAdmin: true });
     });
 
+    it('does not count an admin whose email is not confirmed: AdminGuard would refuse it (SC-09)', async () => {
+      const { email } = await seed({ emailVerified: true, isAdmin: true });
+      await seed({ emailVerified: false, isAdmin: true });
+      await seed({ isAdmin: true });
+
+      await expect(command.run(email, 'revoke')).resolves.toBe('refused_last_admin');
+
+      expect(await stored(email)).toMatchObject({ isAdmin: true });
+    });
+
     it('revokes an admin when another active admin remains, and leaves that one an admin', async () => {
       const { email } = await seed({ emailVerified: true, isAdmin: true });
       const other = await seed({ emailVerified: true, isAdmin: true });
