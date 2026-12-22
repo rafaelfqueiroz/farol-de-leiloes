@@ -76,8 +76,11 @@ export const accountRecordSchema = accountSummarySchema.extend({
 export type AccountRecord = z.infer<typeof accountRecordSchema>;
 
 /**
- * BR-009-22: a subscription that has not lapsed. Closing the account does not cancel it (no billing
- * step runs on closure, #320), so the dialog warns the admin to cancel the charge first.
+ * BR-009-22: a subscription that has not lapsed, as far as the record shows it. The record carries the
+ * one plan chosen for display, which never is a `PENDING` one today and may hide another subscription
+ * once offices are listed, so this is a warning and not a guarantee. Closing the account does not
+ * cancel the subscription (no billing step runs on closure, #320), so the dialog warns the admin to
+ * cancel the charge first.
  */
 const LIVE_SUBSCRIPTION = ['PENDING', 'ACTIVE', 'PAST_DUE', 'CANCELING'] as const;
 export function hasLiveSubscription(plan: { status: string } | null): boolean {
