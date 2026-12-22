@@ -14,6 +14,7 @@ import { RemindersRepository } from '../../src/reminders/reminders.repository.js
 import { RemindersScheduler } from '../../src/reminders/reminders.scheduler.js';
 import { RemindersService } from '../../src/reminders/reminders.service.js';
 import { ReminderEntity } from '../../src/reminders/schemas/reminder.schema.js';
+import { NotificationLog } from '../../src/reminders/schemas/notification-log.schema.js';
 import { UserEntity } from '../../src/users/schemas/user.schema.js';
 import { PropertyChangeEntity } from '../../src/auctions/changes/property-change.schema.js';
 import { AUTH_TEST_START } from '../support/auth-test-app.js';
@@ -259,6 +260,26 @@ describe('reminder delivery and date sync (integration)', () => {
       await run(); // over: nothing more is tried
       expect(await stored(id)).toMatchObject({ state: 'FAILED', attempts: 3 });
       expect(mailsTo(fabi)).toEqual([]);
+    });
+
+    it('SPEC-008 BR-008-33: the delivery log keeps the message id the sender answered with', async () => {
+      const hugo = await app.signUp('hugo-id');
+      const code = await property([{ label: '2º Leilão', date: MAR_09 }]);
+      const id = await seed(hugo, code, { sendAt: new Date(AUTH_TEST_START.getTime() - MIN) });
+      const logs = app.harness.moduleRef.get<Model<NotificationLog>>(
+        getModelToken(NotificationLog.name),
+      );
+      app.harness.mailbox.senderMessageId = 'mensagem-ficticia-9';
+      try {
+        await run();
+      } finally {
+        app.harness.mailbox.senderMessageId = undefined;
+      }
+
+      const rows = await logs.collection
+        .find({ reminderId: new Types.ObjectId(String(id)) })
+        .toArray();
+      expect(rows.map((row) => row['senderMessageId'])).toEqual(['mensagem-ficticia-9']);
     });
 
     it('a provider that comes back is served on the retry', async () => {

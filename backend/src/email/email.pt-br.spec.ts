@@ -8,6 +8,9 @@ import * as nodemailer from 'nodemailer';
 import { describe, expect, it } from 'vitest';
 import { testConfigService } from '../../test/support/test-env.js';
 import { EmailService } from './email.service.js';
+import { SmtpMailer } from './smtp-mailer.js';
+import { FakeClock } from '../../test/fakes/fake-clock.js';
+import { InstantSleeper } from '../../test/fakes/instant-sleeper.js';
 import { getImportAlertEmailTemplate } from './templates/import-alert.template.js';
 import { getPaymentFailedEmailTemplate } from './templates/payment-failed.template.js';
 import {
@@ -194,13 +197,16 @@ async function compose(send: (service: EmailService) => Promise<void>): Promise<
     newline: 'unix',
   });
   let raw = '';
-  const service = new EmailService(testConfigService());
-  (service as unknown as { transporter: unknown }).transporter = {
+  const clock = new FakeClock();
+  const config = testConfigService();
+  const mailer = new SmtpMailer(config, clock, new InstantSleeper(clock));
+  (mailer as unknown as { transporter: unknown }).transporter = {
     sendMail: async (mail: nodemailer.SendMailOptions) => {
       const info = await composer.sendMail(mail);
       raw = (info.message as Buffer).toString('utf8');
     },
   };
+  const service = new EmailService(config, mailer);
   await send(service);
   return raw;
 }
@@ -250,7 +256,6 @@ const WIRE: [string, (service: EmailService) => Promise<void>, string, string[],
       service.sendSupportConfirmationEmail({
         ...support,
         to: ADDRESS,
-        requestId: '64b7f00000000000000a0001',
       }),
     'Recebemos sua solicitação de suporte FL-2026-000001 - Farol dos Leilões',
     ['text/plain', 'text/html'],

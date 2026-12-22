@@ -51,7 +51,9 @@ function build(reminders: { enabled: boolean; maxAttempts?: number } = { enabled
     logNotification: vi.fn().mockResolvedValue(undefined),
   };
   const usersService = { findByIdFull: vi.fn().mockResolvedValue(USER) };
-  const emailService = { sendReminderEmail: vi.fn().mockResolvedValue(undefined) };
+  const emailService = {
+    sendReminderEmail: vi.fn().mockResolvedValue({ messageId: 'mensagem-ficticia-1' }),
+  };
   const jobExecutionService = { recordExecution: vi.fn().mockResolvedValue(undefined) };
   const scheduler = new RemindersScheduler(
     remindersService as unknown as Deps[0],
@@ -284,6 +286,7 @@ describe('RemindersScheduler delivery', () => {
       'fulana.ficticia@example.test',
       true,
       undefined,
+      'mensagem-ficticia-1',
     );
     expect(settled(remindersService)).toEqual([{ kind: 'SENT', move: undefined }]);
   });

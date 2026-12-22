@@ -698,3 +698,31 @@ describe('the detail-collection budget (SPEC-004 BR-004-18, SC-24)', () => {
     );
   });
 });
+
+describe('SPEC-008 (#8): the mail settings, both optional', () => {
+  it('are unset by default: no configuration set and no send-rate limit', () => {
+    expect(testEnv().MAIL_CONFIGURATION_SET).toBeUndefined();
+    expect(testEnv().MAIL_MAX_PER_SECOND).toBeUndefined();
+    // As the deploy writes an unset variable: empty.
+    const empty = testEnv({ MAIL_CONFIGURATION_SET: '', MAIL_MAX_PER_SECOND: '' });
+    expect(empty.MAIL_CONFIGURATION_SET).toBeUndefined();
+    expect(empty.MAIL_MAX_PER_SECOND).toBeUndefined();
+  });
+
+  it('read a configuration set name and a whole rate per second', () => {
+    const env = testEnv({ MAIL_CONFIGURATION_SET: 'farol-mail_1', MAIL_MAX_PER_SECOND: '14' });
+    expect(env.MAIL_CONFIGURATION_SET).toBe('farol-mail_1');
+    expect(env.MAIL_MAX_PER_SECOND).toBe(14);
+  });
+
+  it('refuse a name that could not be a header value, and a rate that is not 1 to 1000', () => {
+    for (const name of ['with space', 'x\r\nBcc: a@example.test', 'a'.repeat(65)]) {
+      expect(errorOf({ ...TEST_ENV, MAIL_CONFIGURATION_SET: name })).toContain(
+        'MAIL_CONFIGURATION_SET:',
+      );
+    }
+    for (const rate of ['0', '1.5', '-1', '1001', 'muitos']) {
+      expect(errorOf({ ...TEST_ENV, MAIL_MAX_PER_SECOND: rate })).toContain('MAIL_MAX_PER_SECOND:');
+    }
+  });
+});
