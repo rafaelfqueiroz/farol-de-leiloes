@@ -33,7 +33,10 @@ export const SMTP_TIMEOUTS = {
   socketTimeout: 15_000,
 } as const;
 
-/** The nodemailer transport options for the configured SMTP account, with the bounded timeouts. */
+/**
+ * The nodemailer transport options for the configured SMTP account, with the bounded timeouts. The
+ * transport requires TLS: implicit when `secure`, STARTTLS otherwise, with the certificate verified.
+ */
 export function smtpTransportOptions(account: {
   host: string;
   port: number;
@@ -45,6 +48,8 @@ export function smtpTransportOptions(account: {
     host: account.host,
     port: account.port,
     secure: account.secure,
+    requireTLS: true,
+    tls: { rejectUnauthorized: true, minVersion: 'TLSv1.2' as const },
     auth: { user: account.user, pass: account.pass },
     ...SMTP_TIMEOUTS,
   };
