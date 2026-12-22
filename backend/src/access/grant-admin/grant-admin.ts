@@ -14,6 +14,8 @@
 // The rules live here, framework-free, behind small ports, so they are unit-tested (TS-03); run.ts
 // only wires them to UsersService and the access sources and prints the outcome.
 
+import type { RevokeResult } from '../../users/user-account.js';
+
 export type AdminCapabilityChange = 'grant' | 'revoke';
 
 export type GrantAdminOutcome =
@@ -36,7 +38,14 @@ export type GrantAdminOutcome =
    */
   | 'refused_unconfirmed_email'
   /** SC-09 / BR-001-16: the account is deactivated or closed; nothing was written. */
-  | 'refused_inactive';
+  | 'refused_inactive'
+  /**
+   * SPEC-009 BR-009-19 (#194): the revoke would leave the platform with no active admin; nothing was
+   * written. Not overridable here: giving the capability to another account first is the way.
+   */
+  | 'refused_last_admin';
+
+export type { RevokeResult };
 
 export interface AdminAccount {
   readonly id: string;
@@ -60,6 +69,11 @@ export interface GrantAdminPorts {
    * clears the flag and resets a legacy `role: 'admin'`. Returns whether the write matched.
    */
   setAdminCapability(accountId: string, isAdmin: boolean): Promise<boolean>;
+  /**
+   * The revoke: the same write as `setAdminCapability(id, false)`, in one transaction with the
+   * "another active admin remains" check, which two revokes at once cannot both pass (#194).
+   */
+  revokeAdminCapability(accountId: string): Promise<RevokeResult>;
   /** BR-002-21, from the SPEC-002 sources: memberships, any client link, journeys, self-advised. */
   hasClientRelationships(accountId: string): Promise<boolean>;
 }
@@ -78,19 +92,25 @@ export async function changeAdminCapability(
     if (!account.active) return 'refused_inactive';
     if (!account.emailVerified) return 'refused_unconfirmed_email';
     if (account.isAdmin) return 'unchanged';
-    // BR-002-21: checked before granting only. Taking the capability away is always allowed.
+    // BR-002-21: checked before granting only. Taking it away needs no relationship check, but
+    // never leaves the platform without an active admin (#194).
     if (await ports.hasClientRelationships(account.id)) return 'refused_client_relationships';
   } else if (!account.isAdmin && !account.legacyAdminRole) {
     return 'unchanged';
   }
 
-  if (!(await ports.setAdminCapability(account.id, wanted))) return 'account_changed';
-  if (wanted && (await ports.hasClientRelationships(account.id))) {
+  if (!wanted) {
+    const revoked = await ports.revokeAdminCapability(account.id);
+    if (revoked === 'last_admin') return 'refused_last_admin';
+    return revoked === 'revoked' ? 'revoked' : 'account_changed';
+  }
+  if (!(await ports.setAdminCapability(account.id, true))) return 'account_changed';
+  if (await ports.hasClientRelationships(account.id)) {
     // BR-002-21 TOCTOU: a relationship was created between the check and the write: undo.
     await ports.setAdminCapability(account.id, false);
     return 'refused_client_relationships';
   }
-  return wanted ? 'granted' : 'revoked';
+  return 'granted';
 }
 
 export type GrantAdminArgs =

@@ -33,6 +33,7 @@ This replaces only the "no transactions" statement of ADR-002. Its hosting decis
 
 - A status change and its history cannot drift apart.
 - A standalone MongoDB answers deactivation and reactivation with 500. Atlas is a replica set; a local server is started with `--replSet` and initiated once ([DEVELOPMENT](../guidelines/DEVELOPMENT.md), local setup). A self-hosted database would have to be a replica set too.
+- Later addition (#194): account closure and `grant-admin --revoke` use a transaction too, to keep an active admin (BR-009-19).
 - The driver runs a transaction's callback again on a transient error, so everything inside it must use the session and have no effect outside the database. E-mails, provider calls and logs of success stay outside.
 - Work that is not part of the atomic change stays outside and must be safe to repeat, as the cancelling of due reminders at reactivation is (BR-009-17).
 - ADR-005's design is unchanged. It names a replica set as a reason to reopen some of its choices; this record does not reopen them.

@@ -84,7 +84,7 @@ export default function LoginPage() {
         </Alert>
       )}
 
-      <Stack component="form" spacing={2} onSubmit={handleSubmit}>
+      <Stack component="form" spacing={2} useFlexGap onSubmit={handleSubmit}>
         <TextField
           fullWidth
           label={t('email')}
@@ -104,6 +104,26 @@ export default function LoginPage() {
           required
           autoComplete="current-password"
         />
+
+        {/* #199: the SPEC-009 sign-in frame draws the link under the password field */}
+        <MuiLink
+          component={Link}
+          href="/reset-password"
+          variant="subtitle2"
+          sx={{
+            alignSelf: 'flex-start',
+            display: 'inline-flex',
+            alignItems: 'center',
+            // DS-16: a 44px target. The margins cancel the Stack's gap above it and most of the one
+            // below, so the text keeps the frame's rhythm (12px under the field, 16px above the
+            // button) and the target overlaps neither
+            minHeight: 44,
+            mt: -2,
+            mb: -1.5,
+          }}
+        >
+          {t('forgotPassword')}
+        </MuiLink>
 
         <Button
           fullWidth

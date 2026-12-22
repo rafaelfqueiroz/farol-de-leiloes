@@ -8,7 +8,10 @@ import { AccountClosureService, type AccountClosureHook } from './account-closur
 const ID = '64b000000000000000000001';
 
 function build(hooks: AccountClosureHook[] = []) {
-  const state = { status: 'active' as string, closeOutcome: 'closed' as string };
+  const state = {
+    status: 'active' as string,
+    closeOutcome: 'closed' as string,
+  };
   const auth = {
     // The credential version the proof was given for (DL-001-02): closure is fenced on it.
     reauthenticate: vi.fn().mockResolvedValue({ credentialVersion: 3 }),
@@ -16,7 +19,8 @@ function build(hooks: AccountClosureHook[] = []) {
   };
   const users = {
     findById: vi.fn(() => Promise.resolve({ status: state.status })),
-    closeAccount: vi.fn(() => Promise.resolve(state.closeOutcome)),
+    // BR-009-19 / #194: answers 'last_admin' when the account is the only active admin.
+    closeAccountKeepingAnAdmin: vi.fn(() => Promise.resolve(state.closeOutcome)),
   };
   const exports = { cancelLiveOf: vi.fn().mockResolvedValue(1) };
   const reminders = { cancelPendingOfAccount: vi.fn().mockResolvedValue(2) };
@@ -33,6 +37,21 @@ function build(hooks: AccountClosureHook[] = []) {
 }
 
 describe('closeOwnAccount', () => {
+  it('#194: the last active admin cannot close their account: LAST_ADMIN, no effect run', async () => {
+    const hook = { name: 'links', onAccountClosed: vi.fn() };
+    const { service, state, auth, exports, reminders } = build([hook]);
+    state.closeOutcome = 'last_admin';
+
+    await expect(service.closeOwnAccount(ID, { password: 'p' }, 'ip')).rejects.toMatchObject({
+      code: 'LAST_ADMIN',
+    });
+
+    expect(auth.endAllSessionsAndLinks).not.toHaveBeenCalled();
+    expect(exports.cancelLiveOf).not.toHaveBeenCalled();
+    expect(reminders.cancelPendingOfAccount).not.toHaveBeenCalled();
+    expect(hook.onAccountClosed).not.toHaveBeenCalled();
+  });
+
   it('re-authenticates, closes at the Clock instant and runs the effects once', async () => {
     const hook = { name: 'links', onAccountClosed: vi.fn().mockResolvedValue(undefined) };
     const { service, auth, users, exports, reminders, clock } = build([hook]);
@@ -41,7 +60,7 @@ describe('closeOwnAccount', () => {
 
     expect(auth.reauthenticate).toHaveBeenCalledWith(ID, { password: 'p' }, '203.0.113.1');
     // Fenced on the version the proof was given for.
-    expect(users.closeAccount).toHaveBeenCalledWith(ID, clock.now(), 3);
+    expect(users.closeAccountKeepingAnAdmin).toHaveBeenCalledWith(ID, clock.now(), 3);
     expect(auth.endAllSessionsAndLinks).toHaveBeenCalledWith(ID);
     expect(exports.cancelLiveOf).toHaveBeenCalledWith(ID);
     expect(reminders.cancelPendingOfAccount).toHaveBeenCalledWith(ID);
@@ -55,7 +74,7 @@ describe('closeOwnAccount', () => {
     await expect(service.closeOwnAccount(ID, { password: 'p' }, 'ip')).resolves.toBeUndefined();
 
     expect(auth.reauthenticate).not.toHaveBeenCalled();
-    expect(users.closeAccount).not.toHaveBeenCalled();
+    expect(users.closeAccountKeepingAnAdmin).not.toHaveBeenCalled();
   });
 
   it('a proof that fails because a concurrent closure just closed the account is success', async () => {
@@ -66,7 +85,7 @@ describe('closeOwnAccount', () => {
     });
 
     await expect(service.closeOwnAccount(ID, { password: 'p' }, 'ip')).resolves.toBeUndefined();
-    expect(users.closeAccount).not.toHaveBeenCalled();
+    expect(users.closeAccountKeepingAnAdmin).not.toHaveBeenCalled();
   });
 
   it('a proof that fails on an active account is the refusal, and nothing is closed', async () => {
@@ -76,7 +95,7 @@ describe('closeOwnAccount', () => {
     await expect(service.closeOwnAccount(ID, { password: 'p' }, 'ip')).rejects.toMatchObject({
       code: 'CURRENT_PASSWORD_INCORRECT',
     });
-    expect(users.closeAccount).not.toHaveBeenCalled();
+    expect(users.closeAccountKeepingAnAdmin).not.toHaveBeenCalled();
   });
 
   it('the loser of two closures does none of the effects', async () => {

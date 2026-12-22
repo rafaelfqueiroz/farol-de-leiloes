@@ -12,6 +12,7 @@ import {
   changeAdminCapability,
   type GrantAdminOutcome,
   type GrantAdminPorts,
+  type RevokeResult,
 } from './grant-admin.js';
 
 /** GrantAdminPorts over UsersService and the access sources. */
@@ -43,6 +44,10 @@ export class GrantAdminCommand implements GrantAdminPorts {
 
   setAdminCapability(accountId: string, isAdmin: boolean): Promise<boolean> {
     return this.users.setAdminCapability(accountId, isAdmin);
+  }
+
+  revokeAdminCapability(accountId: string): Promise<RevokeResult> {
+    return this.users.revokeAdminCapabilityKeepingAnAdmin(accountId);
   }
 
   /** BR-002-21: any membership, any client link (active or ended), any journey, self-advised. */

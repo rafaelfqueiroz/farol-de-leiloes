@@ -32,6 +32,7 @@ import {
   type AccountSummaryFacts,
   abandonedPendingCutoff,
   isAccountActive,
+  type RevokeResult,
 } from './user-account.js';
 
 // SC-10: the only text fields UsersService.update writes (UpdateUserDto, AR-34). Nothing that
@@ -57,6 +58,16 @@ const TOMBSTONE_EMAIL_ATTEMPTS = 3;
  */
 function activeStatusFilter() {
   return serverOperators({ $in: ['active' as const, null] });
+}
+
+/**
+ * SPEC-009 BR-009-19: THE condition "is an active admin": the capability flag, a confirmed email (the
+ * bar of `AdminGuard`, SC-09: an admin it refuses cannot be the one who remains) and an active status.
+ * `recordAdminAction` and `ensureAnotherActiveAdmin` both write under it, so the rule exists once.
+ * `findAdminEmails` reads with it too: a change here changes who receives admin alerts (BR-004-29).
+ */
+function activeAdminFilter() {
+  return { isAdmin: { $eq: true }, emailVerified: { $eq: true }, status: activeStatusFilter() };
 }
 
 /**
@@ -750,7 +761,12 @@ export class UsersService {
    *   migration 0004 (which copies role 'admin' to the flag) cannot re-grant it. Each of the two
    *   writes is atomic; the first matches only a legacy admin, the second any account.
    */
-  async setAdminCapability(userId: string, isAdmin: boolean): Promise<boolean> {
+  async setAdminCapability(
+    userId: string,
+    isAdmin: boolean,
+    { session }: AccountStatusChangeOptions = {},
+  ): Promise<boolean> {
+    const inSession = session ? { session } : {};
     if (isAdmin) {
       const granted = await this.userRepository
         .updateOne(
@@ -762,6 +778,7 @@ export class UsersService {
             status: activeStatusFilter(),
           },
           { $set: { isAdmin: true } },
+          inSession,
         )
         .exec();
       return granted.matchedCount > 0;
@@ -770,28 +787,25 @@ export class UsersService {
       .updateOne(
         { _id: { $eq: userId }, role: { $eq: 'admin' } },
         { $set: { isAdmin: false, role: 'free' } },
+        inSession,
       )
       .exec();
     if (legacy.matchedCount > 0) return true;
     const revoked = await this.userRepository
-      .updateOne({ _id: { $eq: userId } }, { $set: { isAdmin: false } })
+      .updateOne({ _id: { $eq: userId } }, { $set: { isAdmin: false } }, inSession)
       .exec();
     return revoked.matchedCount > 0;
   }
 
   /**
-   * SPEC-004 BR-004-29: the addresses every platform admin is alerted at: accounts with the admin
-   * capability, a confirmed email and an active status (SC-09: the same bar as AdminGuard, so an
-   * unconfirmed or closed account is never told anything). Addresses only, nothing else of the
+   * SPEC-004 BR-004-29: the addresses every platform admin is alerted at: the active admins
+   * (`activeAdminFilter`: SC-09, the same bar as AdminGuard, so an unconfirmed or closed account is
+   * never told anything). Addresses only, nothing else of the
    * account leaves; callers must never log them (SC-15).
    */
   async findAdminEmails(): Promise<string[]> {
     const admins = await this.userRepository
-      .find({
-        isAdmin: { $eq: true },
-        emailVerified: { $eq: true },
-        status: activeStatusFilter(),
-      })
+      .find(activeAdminFilter())
       .select('email')
       .lean()
       .exec();
@@ -849,7 +863,9 @@ export class UsersService {
     userId: string,
     now: Date,
     expectedCredentialVersion: number,
+    { session }: AccountStatusChangeOptions = {},
   ): Promise<'closed' | 'already_closed' | 'stale_credentials' | 'not_found'> {
+    const inSession = session ? { session } : {};
     const closed = await this.userRepository
       .findOneAndUpdate(
         {
@@ -862,7 +878,7 @@ export class UsersService {
           }),
         },
         { $set: { status: 'closed', closedAt: now }, $inc: { credentialVersion: 1 } },
-        { returnDocument: 'after' },
+        { returnDocument: 'after', ...inSession },
       )
       .select('_id')
       .lean()
@@ -870,7 +886,7 @@ export class UsersService {
     if (closed) return 'closed';
     // Nothing matched: it does not exist, it is already closed, or its credentials moved on.
     const current = await this.userRepository
-      .findOne({ _id: { $eq: userId } })
+      .findOne({ _id: { $eq: userId } }, null, inSession)
       .select('status')
       .lean()
       .exec();
@@ -1127,8 +1143,8 @@ export class UsersService {
    * SPEC-009 BR-009-19: a write on the ACTING admin's own account, inside the transaction of the change
    * they make, only while it is still an active admin; false when it is not (nothing written). It exists
    * to be a WRITE: two transactions that each change the other admin then touch the same documents, so
-   * one of them conflicts, retries and meets the other's result. It counts the admin's account changes
-   * and leaves `updatedAt` alone. A read would not do: transactions that only read each other's admin
+   * one of them conflicts, retries and meets the other's result. What it writes is the conflict marker
+   * `adminActionCount`, and it leaves `updatedAt` alone. A read would not do: transactions that only read each other's admin
    * both commit.
    */
   async recordAdminAction(
@@ -1138,12 +1154,80 @@ export class UsersService {
     if (!isObjectIdString(adminId)) return false;
     const result = await this.userRepository
       .updateOne(
-        { _id: { $eq: adminId }, isAdmin: { $eq: true }, status: activeStatusFilter() },
+        { _id: { $eq: adminId }, ...activeAdminFilter() },
         { $inc: { adminActionCount: 1 } },
         { timestamps: false, ...(session ? { session } : {}) },
       )
       .exec();
     return result.matchedCount > 0;
+  }
+
+  /**
+   * SPEC-009 BR-009-19, issue #194: the platform must keep an active admin. For a change that takes
+   * THIS account out of the active admins (closing it, revoking its capability) it answers whether
+   * another active admin remains, and it must be called inside the transaction of that change, BEFORE
+   * the change writes the account. An account that is no active admin loses nothing, so the answer is
+   * true and nothing is written. Otherwise it WRITES one other active admin (one conditional update,
+   * the same condition and the same counter as `recordAdminAction`): a read would not do, because two
+   * admins each reading the other as the one who remains would both commit. With the write, any two
+   * transactions that take out an admin and rely on that admin conflict: one commits, the other is
+   * retried by the driver, meets the result and is refused. Nothing is written when none remains.
+   */
+  async ensureAnotherActiveAdmin(
+    userId: string,
+    { session }: AccountStatusChangeOptions = {},
+  ): Promise<boolean> {
+    if (!isObjectIdString(userId)) return true;
+    const inSession = session ? { session } : {};
+    const leaving = await this.userRepository
+      .findOne({ _id: { $eq: userId }, ...activeAdminFilter() }, null, inSession)
+      .select('_id')
+      .lean()
+      .exec();
+    if (!leaving) return true;
+    const kept = await this.userRepository
+      .updateOne(
+        { _id: serverOperators({ $ne: userId }), ...activeAdminFilter() },
+        { $inc: { adminActionCount: 1 } },
+        { timestamps: false, ...inSession },
+      )
+      .exec();
+    return kept.matchedCount > 0;
+  }
+
+  /**
+   * `closeAccount`, refused (`last_admin`, nothing written) when it would close the platform's last
+   * active admin (BR-009-19, #194).
+   */
+  closeAccountKeepingAnAdmin(
+    userId: string,
+    now: Date,
+    expectedCredentialVersion: number,
+  ): Promise<Awaited<ReturnType<UsersService['closeAccount']>> | 'last_admin'> {
+    return this.keepingAnActiveAdmin(userId, (session) =>
+      this.closeAccount(userId, now, expectedCredentialVersion, { session }),
+    );
+  }
+
+  /**
+   * The revoke of `setAdminCapability`, refused (`last_admin`, nothing written) when it would take
+   * the capability from the platform's last active admin (BR-009-19, #194).
+   */
+  revokeAdminCapabilityKeepingAnAdmin(userId: string): Promise<RevokeResult> {
+    return this.keepingAnActiveAdmin(userId, async (session) =>
+      (await this.setAdminCapability(userId, false, { session })) ? 'revoked' : 'no_match',
+    );
+  }
+
+  /** One transaction of the check (first, see `ensureAnotherActiveAdmin`) and the change. */
+  private keepingAnActiveAdmin<T>(
+    userId: string,
+    change: (session: ClientSession) => Promise<T>,
+  ): Promise<T | 'last_admin'> {
+    return this.userRepository.db.transaction(async (session) => {
+      if (!(await this.ensureAnotherActiveAdmin(userId, { session }))) return 'last_admin';
+      return change(session);
+    });
   }
 
   private async transitionStatus(

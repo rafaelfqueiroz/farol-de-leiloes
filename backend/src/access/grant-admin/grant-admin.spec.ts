@@ -5,6 +5,7 @@ import {
   exitCodeOf,
   GRANT_ADMIN_USAGE,
   type GrantAdminPorts,
+  type RevokeResult,
   parseGrantAdminArgs,
 } from './grant-admin.js';
 
@@ -20,6 +21,8 @@ class FakePorts implements GrantAdminPorts {
     /** The answers of successive relationship checks; the last one repeats. */
     private readonly relationships: boolean | boolean[] = false,
     private readonly writeMatches = true,
+    /** What a revoke answers: the last-admin refusal and a lost race are the adapter's (#194). */
+    private readonly revokeResult: RevokeResult = 'revoked',
   ) {}
 
   findAccountByEmail(email: string): Promise<AdminAccount | null> {
@@ -30,6 +33,11 @@ class FakePorts implements GrantAdminPorts {
     this.writes.push({ accountId, isAdmin });
     if (this.writeMatches && this.account) this.account = { ...this.account, isAdmin };
     return Promise.resolve(this.writeMatches);
+  }
+
+  revokeAdminCapability(accountId: string): Promise<RevokeResult> {
+    if (this.revokeResult === 'revoked') this.writes.push({ accountId, isAdmin: false });
+    return Promise.resolve(this.revokeResult);
   }
 
   hasClientRelationships(): Promise<boolean> {
@@ -112,6 +120,32 @@ describe('changeAdminCapability (SPEC-002 DL-002-05)', () => {
     );
     expect(ports.writes).toEqual([{ accountId: 'u1', isAdmin: false }]);
     expect(ports.relationshipChecks).toBe(0);
+  });
+
+  it('#194: a revoke the adapter refuses as the last active admin is refused_last_admin', async () => {
+    const ports = new FakePorts(admin, false, true, 'last_admin');
+
+    await expect(changeAdminCapability(ports, { email: EMAIL, change: 'revoke' })).resolves.toBe(
+      'refused_last_admin',
+    );
+    expect(ports.writes).toEqual([]);
+  });
+
+  it('a revoke that matched nothing is account_changed', async () => {
+    const ports = new FakePorts(admin, false, true, 'no_match');
+
+    await expect(changeAdminCapability(ports, { email: EMAIL, change: 'revoke' })).resolves.toBe(
+      'account_changed',
+    );
+  });
+
+  it('#194: the undo of a grant never goes through the last-admin check', async () => {
+    const ports = new FakePorts(plain, [false, true], true, 'last_admin');
+
+    await expect(changeAdminCapability(ports, { email: EMAIL, change: 'grant' })).resolves.toBe(
+      'refused_client_relationships',
+    );
+    expect(ports.writes[ports.writes.length - 1]).toEqual({ accountId: 'u1', isAdmin: false });
   });
 
   it.each([
@@ -207,6 +241,7 @@ describe('exitCodeOf', () => {
     ['refused_client_relationships', 1],
     ['refused_unconfirmed_email', 1],
     ['refused_inactive', 1],
+    ['refused_last_admin', 1],
   ] as const)('%s exits with %i', (outcome, code) => {
     expect(exitCodeOf(outcome)).toBe(code);
   });

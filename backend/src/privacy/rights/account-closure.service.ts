@@ -11,6 +11,8 @@
 //      sign-in method is refused, a session is refused on its next request (status AND credential
 //      version, so a sign-in that passed its checks a moment before cannot keep one), and a second
 //      closure is not a transition. Of two closures at once exactly one wins this update;
+//      The last active admin is refused instead (LAST_ADMIN, BR-009-19): the check that another one
+//      remains and that update are one transaction (UsersService.closeAccountKeepingAnAdmin);
 //   3. the effects, each attempted, idempotent and repeatable: every session revoked and the
 //      outstanding one-time links removed, the account's queued or ready exports cancelled, its
 //      pending reminders cancelled, and the
@@ -94,11 +96,15 @@ export class AccountClosureService {
     // DL-001-02: fenced on the credential version the proof was given for. A password reset or a
     // Google takeover that completed while the proof was being checked leaves a stale request that
     // closes nothing: the proof was of credentials the account no longer has.
-    const outcome = await this.users.closeAccount(
+    // SPEC-009 BR-009-19 (#194): an admin cannot close the platform's last active admin account. The
+    // check and the closing write are one transaction, so two admins closing their own accounts at
+    // once cannot both pass: the loser is refused with LAST_ADMIN, its account untouched.
+    const outcome = await this.users.closeAccountKeepingAnAdmin(
       userId,
       this.clock.now(),
       proven.credentialVersion,
     );
+    if (outcome === 'last_admin') throw new DomainError('LAST_ADMIN');
     if (outcome === 'already_closed') return; // lost the race: the winner runs the effects
     if (outcome === 'not_found') throw new DomainError('USER_NOT_FOUND');
     if (outcome === 'stale_credentials') throw new DomainError('UNAUTHENTICATED');
