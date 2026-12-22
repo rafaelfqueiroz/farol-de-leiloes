@@ -65,6 +65,29 @@ describe('the account search limit through the API (SC-04)', () => {
     ).toBe(30);
   });
 
+  it('BR-009-22, SC-04: the 11th closure of one admin in a minute is 429 TOO_MANY_REQUESTS and its account stays deactivated; the search counter is a different one', async () => {
+    const as = await admin('encerra-limite');
+    const targets: { id: string; email: string }[] = [];
+    for (let i = 0; i < 11; i += 1) {
+      counter += 1;
+      const email = `alvo-${counter}@example.test`;
+      const row = await users.create({ email, name: 'Pessoa Ficticia', status: 'deactivated' });
+      targets.push({ id: row.id as string, email });
+    }
+    const close = (target: { id: string; email: string }) =>
+      request(server())
+        .post(`/api/admin/accounts/${target.id}/close`)
+        .set(as)
+        .send({ reason: 'Pedido por e-mail', confirmEmail: target.email });
+
+    for (const target of targets.slice(0, 10)) await close(target).expect(200);
+    const refused = await close(targets[10] as (typeof targets)[number]).expect(429);
+
+    expect(refused.body).toEqual({ code: 'TOO_MANY_REQUESTS', context: {} });
+    expect((await users.findById(targets[10]?.id).lean().exec())?.status).toBe('deactivated');
+    await search(await admin('busca-separada')).expect(200);
+  });
+
   it('counts admins apart: another admin is not limited by this one, and reading a record is not limited', async () => {
     const other = await admin('outra');
 

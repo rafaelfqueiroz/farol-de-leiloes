@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AccessContext } from '../access/access-context.js';
 import type { SupportGrantService } from '../admin-access/support-grant.service.js';
 import type { AuthService } from '../auth/auth.service.js';
+import type { AccountClosureService } from '../privacy/rights/account-closure.service.js';
 import type { RemindersService } from '../reminders/reminders.service.js';
 import type { AccountRecordFacts } from '../users/user-account.js';
 import type { UsersService } from '../users/users.service.js';
@@ -29,6 +30,7 @@ class World {
   /** The target's status; null when there is no such account. */
   status: Status | null = 'active';
   actingAdminActive = true;
+  email: string | null = 'pessoa@example.test';
   history: Parameters<AccountStatusEventsRepository['append']>[0][] = [];
   reasons: Parameters<AccountStatusReasonsRepository['add']>[0][] = [];
   readonly steps: string[] = [];
@@ -46,13 +48,20 @@ class World {
 
 class FakeAccounts implements Pick<
   UsersService,
-  'deactivateAccount' | 'reactivateAccount' | 'recordAdminAction' | 'findAccountRecord'
+  | 'deactivateAccount'
+  | 'reactivateAccount'
+  | 'closeDeactivatedAccount'
+  | 'recordAdminAction'
+  | 'findAccountRecord'
 > {
   constructor(private readonly world: World) {}
 
   deactivateAccount: UsersService['deactivateAccount'] = () => this.move('active', 'deactivated');
 
   reactivateAccount: UsersService['reactivateAccount'] = () => this.move('deactivated', 'active');
+
+  closeDeactivatedAccount: UsersService['closeDeactivatedAccount'] = () =>
+    this.move('deactivated', 'closed');
 
   recordAdminAction: UsersService['recordAdminAction'] = async () => {
     await this.world.run('acting-admin');
@@ -66,7 +75,7 @@ class FakeAccounts implements Pick<
     return {
       id,
       name: 'Pessoa Ficticia',
-      email: 'pessoa@example.test',
+      email: this.world.email,
       phone: null,
       createdAt: NOW,
       providers: ['local'],
@@ -136,6 +145,16 @@ function build(world = new World()) {
       return 0;
     },
   };
+  const closure: Pick<AccountClosureService, 'applyClosureEffects'> = {
+    applyClosureEffects: async () => {
+      await world.run('closure-crash');
+      const failed = await world.run('closure-effects').then(
+        () => [],
+        () => ['exports'],
+      );
+      return { failedSteps: failed, failedHooks: [] };
+    },
+  };
   const service = new AccountStatusService(
     connection as unknown as Deps[0],
     new FakeAccounts(world) as unknown as Deps[1],
@@ -145,11 +164,12 @@ function build(world = new World()) {
     grants as Deps[5],
     new FakeClock(NOW),
     new FakeReasons(world) as unknown as Deps[7],
+    closure as Deps[8],
   );
   return { service, world };
 }
 
-const entry = (action: 'deactivated' | 'reactivated', hasReason: boolean) => ({
+const entry = (action: 'deactivated' | 'reactivated' | 'closed', hasReason: boolean) => ({
   userId: TARGET,
   action,
   adminUserId: ADMIN,
@@ -358,5 +378,184 @@ describe('reactivate (BR-009-17)', () => {
     expect(world.status).toBe('active');
     expect(logger.loggedText()).toContain('Reminders due at a reactivation not all cancelled');
     expectNoneLogged(logger.loggedText(), [TARGET]);
+  });
+});
+
+describe('closeDeactivated (BR-009-22)', () => {
+  const ASKED = 'Pedido por e-mail, do endereço cadastrado';
+  const EMAIL = 'pessoa@example.test';
+  const deactivated = () => {
+    const built = build();
+    built.world.status = 'deactivated';
+    return built;
+  };
+
+  it('checks the account, closes it and writes the admin and the history in one transaction, then runs the closure effects', async () => {
+    const { service, world } = deactivated();
+
+    expect(await service.closeDeactivated(admin, TARGET, ASKED, EMAIL)).toEqual({
+      id: TARGET,
+      status: 'closed',
+      at: NOW,
+    });
+
+    expect(world.steps).toEqual([
+      'read',
+      'status',
+      'acting-admin',
+      'history',
+      'reason',
+      'closure-crash',
+      'closure-effects',
+    ]);
+    expect(world.status).toBe('closed');
+    expect(world.history).toEqual([entry('closed', true)]);
+    expect(world.reasons).toEqual([textOfFirstEntry(ASKED)]);
+  });
+
+  it('accepts the e-mail in another letter case and with spaces around it', async () => {
+    const { service, world } = deactivated();
+
+    await service.closeDeactivated(admin, TARGET, ASKED, '  PESSOA@Example.test ');
+
+    expect(world.status).toBe('closed');
+  });
+
+  it.each(['not-an-id', '', '64b7f0000000000000000a0'])(
+    'a malformed id (%s) is NOT_FOUND and nothing is read or written',
+    async (id) => {
+      const { service, world } = deactivated();
+
+      await expect(service.closeDeactivated(admin, id, ASKED, EMAIL)).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+
+      expect(world.steps).toEqual([]);
+    },
+  );
+
+  it.each([ADMIN, ADMIN.toUpperCase()])(
+    'an admin cannot close the account they are signed in with (%s): nothing is read',
+    async (id) => {
+      const { service, world } = deactivated();
+
+      await expect(service.closeDeactivated(admin, id, ASKED, EMAIL)).rejects.toMatchObject({
+        code: 'CANNOT_DEACTIVATE_OWN_ACCOUNT',
+      });
+
+      expect(world.steps).toEqual([]);
+    },
+  );
+
+  it('an unknown account is NOT_FOUND', async () => {
+    const { service, world } = build();
+    world.status = null;
+
+    await expect(service.closeDeactivated(admin, TARGET, ASKED, EMAIL)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+
+    expect(world.history).toEqual([]);
+  });
+
+  it.each(['active', 'closed'] as const)(
+    'a %s account is ACCOUNT_STATE_CONFLICT: nothing is written and no effect runs',
+    async (status) => {
+      const { service, world } = build();
+      world.status = status;
+
+      await expect(service.closeDeactivated(admin, TARGET, ASKED, EMAIL)).rejects.toMatchObject({
+        code: 'ACCOUNT_STATE_CONFLICT',
+      });
+
+      expect(world.status).toBe(status);
+      expect(world.steps).toEqual(['read']);
+    },
+  );
+
+  it.each(['outra@example.test', '', 'pessoa@example'])(
+    "an e-mail that is not the account's (%j) is ACCOUNT_EMAIL_MISMATCH: nothing is written",
+    async (typed) => {
+      const { service, world } = deactivated();
+
+      await expect(service.closeDeactivated(admin, TARGET, ASKED, typed)).rejects.toMatchObject({
+        code: 'ACCOUNT_EMAIL_MISMATCH',
+      });
+
+      expect(world.status).toBe('deactivated');
+      expect(world.steps).toEqual(['read']);
+    },
+  );
+
+  it('BR-009-19: an acting admin who is no longer an active admin when it commits closes nothing', async () => {
+    const { service, world } = deactivated();
+    world.actingAdminActive = false;
+
+    await expect(service.closeDeactivated(admin, TARGET, ASKED, EMAIL)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+
+    expect(world.status).toBe('deactivated');
+    expect(world.history).toEqual([]);
+    expect(world.steps).not.toContain('closure-effects');
+  });
+
+  it.each(['history', 'reason'])(
+    'a failure writing the %s leaves the account deactivated, with no entry or text',
+    async (step) => {
+      const { service, world } = deactivated();
+      world.failures.push(step);
+
+      await expect(service.closeDeactivated(admin, TARGET, ASKED, EMAIL)).rejects.toThrow(
+        TypeError,
+      );
+
+      expect(world.status).toBe('deactivated');
+      expect(world.history).toEqual([]);
+      expect(world.reasons).toEqual([]);
+    },
+  );
+
+  it('the account that changed state between the read and the write is ACCOUNT_STATE_CONFLICT', async () => {
+    const { service, world } = deactivated();
+    // The conditional update is the decider: it runs after the read, and finds it reactivated.
+    const read = world.run.bind(world);
+    world.run = async (step) => {
+      await read(step);
+      if (step === 'read') world.status = 'active';
+    };
+
+    await expect(service.closeDeactivated(admin, TARGET, ASKED, EMAIL)).rejects.toMatchObject({
+      code: 'ACCOUNT_STATE_CONFLICT',
+    });
+
+    expect(world.history).toEqual([]);
+  });
+
+  it('SC-15, BR-009-22: a closure effect that fails is logged by its name and the closure stands', async () => {
+    const { service, world } = deactivated();
+    const logs = spyOnLogger();
+    world.failures.push('closure-effects');
+
+    expect(await service.closeDeactivated(admin, TARGET, ASKED, EMAIL)).toMatchObject({
+      status: 'closed',
+    });
+
+    expect(world.status).toBe('closed');
+    expect(logs.loggedText()).toContain('exports');
+    expectNoneLogged(logs.loggedText(), [TARGET, ADMIN, EMAIL, ASKED]);
+  });
+
+  it('SC-15: closure effects that crash outright are logged without their error text, and the closure stands', async () => {
+    const { service, world } = deactivated();
+    const logs = spyOnLogger();
+    world.failures.push('closure-crash');
+
+    expect(await service.closeDeactivated(admin, TARGET, ASKED, EMAIL)).toMatchObject({
+      status: 'closed',
+    });
+
+    expect(world.status).toBe('closed');
+    expectNoneLogged(logs.loggedText(), [TARGET, ADMIN, EMAIL, ASKED]);
   });
 });

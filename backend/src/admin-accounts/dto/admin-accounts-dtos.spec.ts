@@ -8,7 +8,11 @@ import { propertyPaths } from '../../app.setup.js';
 import { DomainError } from '../../common/errors/domain-error.js';
 import { signInMethodsOf } from './account-record.dto.js';
 import { AccountSearchQueryDto } from './account-search-query.dto.js';
-import { DeactivateAccountDto, ReactivateAccountDto } from './account-status-change.dto.js';
+import {
+  CloseAccountDto,
+  DeactivateAccountDto,
+  ReactivateAccountDto,
+} from './account-status-change.dto.js';
 
 const pipe = new ValidationPipe({
   whitelist: true,
@@ -102,6 +106,38 @@ describe('ReactivateAccountDto (BR-009-17, BR-009-21)', () => {
     expect(await failedFields(ReactivateAccountDto, { note: 'x', email: 'a@b.test' })).toEqual([
       'email',
     ]);
+  });
+});
+
+describe('CloseAccountDto (BR-009-22)', () => {
+  const valid = { reason: 'Pedido por e-mail', confirmEmail: 'pessoa@example.test' };
+
+  it('accepts how the person asked and the e-mail typed', async () => {
+    expect(await failedFields(CloseAccountDto, valid)).toEqual([]);
+  });
+
+  it('trims both to one line', async () => {
+    const dto = await parse(CloseAccountDto, {
+      reason: '  Pedido\npor e-mail  ',
+      confirmEmail: '  pessoa@example.test ',
+    });
+    expect(dto).toMatchObject({ reason: 'Pedido por e-mail', confirmEmail: 'pessoa@example.test' });
+  });
+
+  it.each([
+    ['reason', ''],
+    ['reason', 'ab'],
+    ['reason', 'x'.repeat(501)],
+    ['reason', 42],
+    ['confirmEmail', ''],
+    ['confirmEmail', 'a'.repeat(255)],
+    ['confirmEmail', undefined],
+  ])('refuses %s = %j', async (field, value) => {
+    expect(await failedFields(CloseAccountDto, { ...valid, [field]: value })).toEqual([field]);
+  });
+
+  it('refuses any other field (AR-34)', async () => {
+    expect(await failedFields(CloseAccountDto, { ...valid, status: 'closed' })).toEqual(['status']);
   });
 });
 

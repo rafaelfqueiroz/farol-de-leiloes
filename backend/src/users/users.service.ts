@@ -1140,6 +1140,47 @@ export class UsersService {
   }
 
   /**
+   * SPEC-009 BR-009-22: `deactivated` -> `closed`, an admin closing the account on its holder's request,
+   * in ONE conditional update that matches a DEACTIVATED account only (an active one, a closed one and
+   * a pending sign-up are a `conflict`, nothing written). Like `closeAccount` it sets `closedAt` to
+   * `now` (the injected Clock: the 30-day ceiling of BR-010-15 counts from it, though the purge
+   * does not wait and erases the account at its next daily run) and moves the credential
+   * version in the same write (SC-03), so no session survives; unlike it, it is not fenced on a proven
+   * credential version, because an admin proved nothing of the holder's: the status is the fence, and
+   * a reactivation racing it moves the status first, so exactly one of the two matches.
+   *
+   * With `options.session` it is one step of the admin's transaction (the history entry commits with
+   * it); a conflict is then the caller's to turn into an abort. Revoking sessions and the rest of the
+   * clean-up is `AccountClosureService.applyClosureEffects`.
+   */
+  async closeDeactivatedAccount(
+    userId: string,
+    now: Date,
+    { session }: AccountStatusChangeOptions = {},
+  ): Promise<AccountStatusChange> {
+    if (!isObjectIdString(userId)) return { result: 'not_found' };
+    const inSession = session ? { session } : {};
+    const closed = await this.userRepository
+      .findOneAndUpdate(
+        // SC-10: server-written operators.
+        { _id: { $eq: userId }, status: { $eq: 'deactivated' } },
+        { $set: { status: 'closed', closedAt: now }, $inc: { credentialVersion: 1 } },
+        { returnDocument: 'after', ...inSession },
+      )
+      .select('_id')
+      .lean()
+      .exec();
+    if (closed) return { result: 'changed' };
+    const current = await this.userRepository
+      .findOne({ _id: { $eq: userId } }, null, inSession)
+      .select('status')
+      .lean()
+      .exec();
+    if (!current) return { result: 'not_found' };
+    return { result: 'conflict', status: current.status ?? 'active' };
+  }
+
+  /**
    * SPEC-009 BR-009-19: a write on the ACTING admin's own account, inside the transaction of the change
    * they make, only while it is still an active admin; false when it is not (nothing written). It exists
    * to be a WRITE: two transactions that each change the other admin then touch the same documents, so
