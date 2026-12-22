@@ -84,7 +84,7 @@ export default function LoginPage() {
         </Alert>
       )}
 
-      <Stack component="form" spacing={2} onSubmit={handleSubmit}>
+      <Stack component="form" spacing={2} useFlexGap onSubmit={handleSubmit}>
         <TextField
           fullWidth
           label={t('email')}
@@ -110,14 +110,15 @@ export default function LoginPage() {
           component={Link}
           href="/reset-password"
           variant="subtitle2"
-          sx={(theme) => ({
+          sx={{
             alignSelf: 'flex-start',
             display: 'inline-flex',
             alignItems: 'center',
-            minHeight: 24,
-            // the frame's gap: the Stack's 16, less 4, so the link stays with its field
-            mt: `${theme.spacing(1.5)} !important`,
-          })}
+            // DS-16: a 44px target; with no margin above and -12px below, the text keeps the frame's
+            // rhythm (12px under the field, 16px above the button) and overlaps neither
+            minHeight: 44,
+            mb: -1.5,
+          }}
         >
           {t('forgotPassword')}
         </MuiLink>

@@ -87,6 +87,14 @@ describe('LoginPage', () => {
     ).toBeTruthy();
   });
 
+  it('DS-16: the reset-password link has a target at least 44px high', () => {
+    render(<LoginPage />);
+
+    expect(screen.getByRole('link', { name: 'Esqueci minha senha' })).toHaveStyle({
+      minHeight: '44px',
+    });
+  });
+
   it('shows the catalogue message of the error code', async () => {
     env.login.mockRejectedValue(new ApiError('INVALID_CREDENTIALS', {}, 401));
     await submit();
