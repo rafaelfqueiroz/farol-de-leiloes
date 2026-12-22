@@ -9,7 +9,12 @@ import { join } from 'node:path';
 test('the link is 44 px high (DS-16) and opens the reset-password page', async ({ page }) => {
   await page.goto('/login');
   const link = page.getByRole('link', { name: 'Esqueci minha senha' });
-  expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  const target = await link.boundingBox();
+  expect(target?.height).toBeGreaterThanOrEqual(44);
+  // the target starts where the password field ends, so the text stays with its field (frame)
+  const field = await page.locator('.MuiInputBase-root').nth(1).boundingBox();
+  const fieldBottom = (field?.y ?? Number.NaN) + (field?.height ?? Number.NaN);
+  expect(Math.abs((target?.y ?? Number.NaN) - fieldBottom)).toBeLessThanOrEqual(1);
   await link.click();
 
   await page.waitForURL('**/reset-password');

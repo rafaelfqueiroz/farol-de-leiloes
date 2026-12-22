@@ -114,9 +114,11 @@ export default function LoginPage() {
             alignSelf: 'flex-start',
             display: 'inline-flex',
             alignItems: 'center',
-            // DS-16: a 44px target; with no margin above and -12px below, the text keeps the frame's
-            // rhythm (12px under the field, 16px above the button) and overlaps neither
+            // DS-16: a 44px target. The margins cancel the Stack's gap above it and most of the one
+            // below, so the text keeps the frame's rhythm (12px under the field, 16px above the
+            // button) and the target overlaps neither
             minHeight: 44,
+            mt: -2,
             mb: -1.5,
           }}
         >
