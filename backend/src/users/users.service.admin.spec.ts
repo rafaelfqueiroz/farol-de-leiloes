@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Types } from 'mongoose';
 import { FakeQuery } from '../../test/fakes/fake-query.js';
+import { serverOperators } from '../common/mongo/query-safety.js';
 import { UsersService } from './users.service.js';
 
 type ServiceDeps = ConstructorParameters<typeof UsersService>;
@@ -126,10 +127,13 @@ describe('an active admin remains (BR-009-19, #194)', () => {
 
     expect(await service.ensureAnotherActiveAdmin(ID, { session: session as never })).toBe(true);
 
-    // SC-09: the bar of AdminGuard, confirmed email included.
-    expect(updateOne.mock.calls[0]?.[0]).toMatchObject({
+    // ANOTHER admin, and an ACTIVE one by the bar of AdminGuard (SC-09), a missing status
+    // included (AR-28).
+    expect(updateOne.mock.calls[0]?.[0]).toEqual({
+      _id: serverOperators({ $ne: ID }),
       isAdmin: { $eq: true },
       emailVerified: { $eq: true },
+      status: serverOperators({ $in: ['active', null] }),
     });
     expect(updateOne.mock.calls[0]?.slice(1)).toEqual([
       { $inc: { adminActionCount: 1 } },

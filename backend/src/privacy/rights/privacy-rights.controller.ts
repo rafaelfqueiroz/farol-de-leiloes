@@ -14,6 +14,7 @@ import {
   ApiAcceptedResponse,
   ApiExtraModels,
   ApiNotFoundResponse,
+  ApiConflictResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -80,6 +81,10 @@ export class PrivacyRightsController {
       'The only active admin cannot close their account: LAST_ADMIN (409), nothing changes (BR-009-19).',
   })
   @ApiOkResponse({ type: AccountClosureResponseDto })
+  @ApiConflictResponse({
+    description: 'LAST_ADMIN: the account is the only active admin',
+    type: ErrorResponseDto,
+  })
   @ApiTooManyRequestsResponse({
     description: 'TOO_MANY_ATTEMPTS or TOO_MANY_REQUESTS',
     type: ErrorResponseDto,

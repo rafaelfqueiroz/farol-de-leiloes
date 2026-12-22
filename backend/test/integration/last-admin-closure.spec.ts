@@ -1,10 +1,11 @@
 // SPEC-009 BR-009-19 / SPEC-010 BR-010-14, issue #194: an admin closing their own account is refused
 // when it would leave no active admin, and the check holds when two admins act at once. Real
 // MongoDB (Testcontainers): the race is the point (TESTING §2), so the loser of two overlapping
-// closures is held DETERMINISTICALLY: the first request is paused after it kept "another active
-// admin" and before it closed, the second runs against it until the database has made it conflict
-// (the driver retries it), then the first goes on.
+// closures is held in a FIXED order: the first request is paused after it kept "another active
+// admin" and before it closed, the second runs against it until the database has made it conflict,
+// and the second's retries wait for the first to finish.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createOpenApiDocument } from '../../src/openapi.js';
 import { UsersService } from '../../src/users/users.service.js';
 import {
   createRightsApp,
@@ -42,6 +43,12 @@ describe('#194 closing the account of an admin keeps an active admin', () => {
 
   afterAll(async () => {
     await app.close();
+  });
+
+  it('declares the refusal of the closure route in the OpenAPI document (AR-33)', () => {
+    const document = createOpenApiDocument(app.harness.app);
+
+    expect(document.paths['/api/privacy/delete-account']?.post?.responses).toHaveProperty('409');
   });
 
   it('refuses the only active admin: LAST_ADMIN, the account stays active and its session works', async () => {
@@ -111,35 +118,48 @@ describe('#194 closing the account of an admin keeps an active admin', () => {
         { isAdmin: true, _id: { $nin: [oid(first.id), oid(second.id)] } },
         { $set: { status: 'deactivated' } },
       );
+    // The gates go by ACCOUNT, not by call number: the driver may retry either request for a reason
+    // of its own.
     const users = app.get(UsersService);
     const real = users.ensureAnotherActiveAdmin.bind(users);
-    let calls = 0;
+    let held = false;
+    let secondAttempts = 0;
     let arrive!: () => void;
     const arrived = new Promise<void>((resolve) => (arrive = resolve));
     let release!: () => void;
     const released = new Promise<void>((resolve) => (release = resolve));
+    let finishFirst!: () => void;
+    const firstFinished = new Promise<void>((resolve) => (finishFirst = resolve));
     const spy = vi
       .spyOn(users, 'ensureAnotherActiveAdmin')
       .mockImplementation(async (...args: Parameters<typeof real>) => {
-        calls += 1;
-        const mine = calls;
-        const answer = await real(...args);
-        if (mine === 1) {
-          arrive();
-          await released;
+        if (args[0] === first.id) {
+          const answer = await real(...args);
+          if (!held) {
+            held = true;
+            arrive();
+            await released;
+          }
+          return answer;
         }
-        return answer;
+        secondAttempts += 1;
+        if (secondAttempts > 1) await firstFinished;
+        return real(...args);
       });
     try {
-      const one = close(first).then((res) => res);
+      const one = close(first)
+        .then((res) => res)
+        .finally(finishFirst);
       await arrived;
       let settled = false;
       const two = close(second).then((res) => {
         settled = true;
         return res;
       });
-      // Either the second answered, or the database made it conflict and the driver retried it.
-      await vi.waitFor(() => expect(settled || calls >= 3).toBe(true), { timeout: 20_000 });
+      // Either the second answered, or the database made it conflict and the driver is retrying it.
+      await vi.waitFor(() => expect(settled || secondAttempts >= 2).toBe(true), {
+        timeout: 20_000,
+      });
       release();
       const [a, b] = await Promise.all([one, two]);
 

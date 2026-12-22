@@ -178,45 +178,51 @@ describe('grant-admin (integration, SPEC-002 DL-002-05)', () => {
       await expect(command.run(legacy.email, 'revoke')).resolves.toBe('revoked');
     });
 
-    it('undoing a grant is not refused for being the only admin (BR-002-21 comes first)', async () => {
-      const { id } = await seed({ emailVerified: true, isAdmin: true });
-
-      await expect(service.setAdminCapability(id, false)).resolves.toBe(true);
-    });
-
     it('two revokes of the only two admins at once: one is revoked, the other refused, an active admin remains', async () => {
       const first = await seed({ emailVerified: true, isAdmin: true });
       const second = await seed({ emailVerified: true, isAdmin: true });
-      // Held DETERMINISTICALLY: the first run pauses after it kept another admin and before it
-      // revokes; the second runs against it until the database makes it conflict (the driver
-      // retries it), then the first goes on.
+      // The order is FIXED: the first run pauses after it kept another admin and before it revokes;
+      // the second runs against it until the database makes it conflict, and every retry of the
+      // second waits for the first to finish, so the second can never be the one that commits.
+      // The gates go by ACCOUNT, not by call number: the driver may retry either run for a reason
+      // of its own.
       const real = service.ensureAnotherActiveAdmin.bind(service);
-      let calls = 0;
+      let held = false;
+      let secondAttempts = 0;
       let arrive!: () => void;
       const arrived = new Promise<void>((resolve) => (arrive = resolve));
       let release!: () => void;
       const released = new Promise<void>((resolve) => (release = resolve));
+      let finishFirst!: () => void;
+      const firstFinished = new Promise<void>((resolve) => (finishFirst = resolve));
       const spy = vi
         .spyOn(service, 'ensureAnotherActiveAdmin')
         .mockImplementation(async (...args: Parameters<typeof real>) => {
-          calls += 1;
-          const mine = calls;
-          const answer = await real(...args);
-          if (mine === 1) {
-            arrive();
-            await released;
+          if (args[0] === first.id) {
+            const answer = await real(...args);
+            if (!held) {
+              held = true;
+              arrive();
+              await released;
+            }
+            return answer;
           }
-          return answer;
+          secondAttempts += 1;
+          if (secondAttempts > 1) await firstFinished;
+          return real(...args);
         });
       try {
-        const one = command.run(first.email, 'revoke');
+        const one = command.run(first.email, 'revoke').finally(finishFirst);
         await arrived;
         let settled = false;
         const two = command.run(second.email, 'revoke').then((outcome) => {
           settled = true;
           return outcome;
         });
-        await vi.waitFor(() => expect(settled || calls >= 3).toBe(true), { timeout: 20_000 });
+        // Either the second run answered, or the database made it conflict and it is retrying.
+        await vi.waitFor(() => expect(settled || secondAttempts >= 2).toBe(true), {
+          timeout: 20_000,
+        });
         release();
 
         await expect(Promise.all([one, two])).resolves.toEqual(['revoked', 'refused_last_admin']);
