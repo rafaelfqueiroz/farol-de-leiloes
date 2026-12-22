@@ -8,6 +8,7 @@ import { getConnectionToken } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
 import { AdminAccountsModule } from '../../src/admin-accounts/admin-accounts.module.js';
 import { PersonalDataRegistry } from '../../src/privacy/registry/personal-data-registry.js';
+import { RemindersService } from '../../src/reminders/reminders.service.js';
 import { UsersService } from '../../src/users/users.service.js';
 import { DAY, MINUTE } from '../fakes/fake-clock.js';
 import {
@@ -311,6 +312,68 @@ describe('BR-010-15 / BR-009-17: the purge removes the reason text and keeps the
       expect((await inFlight).status).toBe(409);
       expect(await app.scan(['Begonia-'])).toEqual([]);
       expect((await storedEvents(target.id)).map((e) => e['action'])).toEqual(['deactivated']);
+    });
+  });
+  describe('BR-009-22: an account an admin closed on its holder’s request is purged the same way', () => {
+    const ASKED = 'Cravo-pedido-por-email-do-titular';
+    const closure = (by: TestAccount, id: string, email: string, reason = ASKED) =>
+      app.as(by).post(`/api/admin/accounts/${id}/close`).send({ reason, confirmEmail: email });
+
+    it('the closure starts the 30 days; the purge then removes the text of the request, keeps who closed it and when, and frees the address', async () => {
+      const boss = await admin('chefe-encerra');
+      const target = await app.signUp('alvo-encerra', 'Pessoa Encerrada');
+      await deactivation(boss, target.id, 'Motivo-desativacao-azul').expect(200);
+      app.harness.clock.advance(MINUTE);
+      const closedAt = app.harness.clock.now();
+
+      await closure(boss, target.id, target.email).expect(200);
+
+      const closed = await app.collection('users').findOne({ _id: oid(target.id) });
+      expect(closed).toMatchObject({ status: 'closed', closedAt });
+      expect((await historyOf(boss, target.id)).map((e) => [e.action, e.reason])).toEqual([
+        ['closed', ASKED],
+        ['deactivated', 'Motivo-desativacao-azul'],
+      ]);
+      expect((await app.scan([ASKED])).length).toBeGreaterThan(0); // the scan is not vacuous
+
+      app.harness.clock.advance(30 * DAY);
+      expect(await app.purgeJob.run()).toMatchObject({ failed: 0 }); // other closed accounts are purged too
+
+      expect(await app.scan([ASKED, 'Motivo-desativacao-azul'])).toEqual([]);
+      const events = await storedEvents(target.id);
+      expect(events.map((e) => [e['action'], String(e['adminUserId'])])).toEqual([
+        ['deactivated', boss.id],
+        ['closed', boss.id],
+      ]);
+      expect(events[1]).toMatchObject({ at: closedAt, hasReason: true });
+      const purged = await app.collection('users').findOne({ _id: oid(target.id) });
+      expect(purged?.['purgedAt']).toBeInstanceOf(Date);
+      expect(String(purged?.['email'])).toMatch(/@removed\.invalid$/); // the address is free again
+    });
+
+    it('a closure effect that failed is repeated by the purge, and the closure stood', async () => {
+      const boss = await admin('chefe-repara');
+      const target = await app.signUp('alvo-repara', 'Pessoa Reparada');
+      await deactivation(boss, target.id, 'Motivo ficticio').expect(200);
+      const reminders = app.harness.moduleRef.get(RemindersService);
+      const cancel = vi
+        .spyOn(reminders, 'cancelPendingOfAccount')
+        .mockRejectedValueOnce(new Error('the database is down'));
+
+      await closure(boss, target.id, target.email).expect(200);
+
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(await app.collection('users').findOne({ _id: oid(target.id) })).toMatchObject({
+        status: 'closed',
+      });
+
+      app.harness.clock.advance(30 * DAY);
+      expect(await app.purgeJob.run()).toMatchObject({ failed: 0 }); // other closed accounts are purged too
+
+      expect(cancel).toHaveBeenCalledTimes(2); // the purge repeated the step that failed
+      expect(
+        (await app.collection('users').findOne({ _id: oid(target.id) }))?.['purgedAt'],
+      ).toBeInstanceOf(Date);
     });
   });
 });

@@ -86,6 +86,8 @@ export const ERROR_CODES = [
   'SUPPORT_REQUEST_CLOSED',
   'ACCOUNT_STATE_CONFLICT',
   'CANNOT_DEACTIVATE_OWN_ACCOUNT',
+  // SPEC-009 BR-009-22: the e-mail an admin typed to confirm closing an account is not the account's
+  'ACCOUNT_EMAIL_MISMATCH',
   // SPEC-009 BR-009-19 / SPEC-010 (#194): the change would leave the platform with no active admin
   'LAST_ADMIN',
   // Notification preferences (SPEC-008 BR-008-03, BR-008-05, BR-008-07)

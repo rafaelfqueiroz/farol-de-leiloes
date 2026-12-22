@@ -3,7 +3,7 @@
 // reason's limits. The write itself is one conditional update (UsersService.deactivateAccount /
 // reactivateAccount); these functions say what is asked of it and what its answer means.
 
-export const STATUS_ACTIONS = ['deactivated', 'reactivated'] as const;
+export const STATUS_ACTIONS = ['deactivated', 'reactivated', 'closed'] as const;
 export type StatusAction = (typeof STATUS_ACTIONS)[number];
 
 /** BR-009-15: the reason of a deactivation is required; BR-009-17: a note on a reactivation is optional. */
@@ -32,7 +32,28 @@ export function allowedChange(status: string): StatusAction | null {
  * (a conflict, no second history entry).
  */
 export function fitsStatus(action: StatusAction, status: string): boolean {
+  if (action === 'closed') return canCloseOnRequest(status);
   return allowedChange(status) === action;
+}
+
+/**
+ * SPEC-009 BR-009-22: an admin closes, and so erases, an account when its holder asked, and only a
+ * DEACTIVATED one: the holder cannot close it themselves (every sign-in is refused, BR-001-16), while an
+ * active one closes itself from its profile (SPEC-010 BR-010-13). Not part of `allowedChange`, which
+ * answers the one change of BR-009-21 each status takes: this is a second, separate action.
+ */
+export function canCloseOnRequest(status: string): boolean {
+  return status === 'deactivated';
+}
+
+/**
+ * BR-009-22: the admin confirms by typing the e-mail of the account in full. Letter case and the spaces
+ * around it do not count; an account that has no e-mail left (purged) matches nothing.
+ */
+export function emailMatches(typed: string, accountEmail: string | null): boolean {
+  if (accountEmail === null) return false;
+  const normalised = typed.trim().toLowerCase();
+  return normalised !== '' && normalised === accountEmail.trim().toLowerCase();
 }
 
 /**

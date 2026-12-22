@@ -15,6 +15,9 @@
 // conflict in MongoDB (a transient write conflict) and the driver retries the loser, which then meets
 // the winner's state: so two admins deactivating each other cannot both succeed.
 //
+// A closure on the holder's request (BR-009-22) is the same transaction with a third action; its effects
+// run after the commit through the closure service the holder's own closure uses.
+//
 // After the commit: a deactivated account's open support grants end (BR-002-26) and its sessions are
 // revoked through the auth module's exported API (both tidy-ups on top of what already refuses them, so
 // a failure is logged and does not undo the change). A reactivation ends any grant left and cancels the
@@ -24,7 +27,7 @@
 // not touched (BR-009-16).
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
-import { type Connection } from 'mongoose';
+import { type ClientSession, type Connection } from 'mongoose';
 import type { AccessContext } from '../access/access-context.js';
 import { canonicalObjectId, isObjectIdString } from '../access/owner-filter.js';
 import { SupportGrantService } from '../admin-access/support-grant.service.js';
@@ -32,16 +35,22 @@ import { AuthService } from '../auth/auth.service.js';
 import { Clock } from '../common/clock/clock.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { logSafeError } from '../common/errors/log-safe-error.js';
+import { AccountClosureService } from '../privacy/rights/account-closure.service.js';
 import { RemindersService } from '../reminders/reminders.service.js';
 import { UsersService } from '../users/users.service.js';
 import { AccountStatusEventsRepository } from './account-status-events.repository.js';
 import { AccountStatusReasonsRepository } from './account-status-reasons.repository.js';
-import { isOwnAccount, type StatusAction } from './domain/account-status-change.js';
+import {
+  emailMatches,
+  fitsStatus,
+  isOwnAccount,
+  type StatusAction,
+} from './domain/account-status-change.js';
 
 /** What a change answers: the account and the status it has now. */
 export interface AccountStatusChanged {
   readonly id: string;
-  readonly status: 'active' | 'deactivated';
+  readonly status: 'active' | 'deactivated' | 'closed';
   readonly at: Date;
 }
 
@@ -58,6 +67,7 @@ export class AccountStatusService {
     private readonly grants: SupportGrantService,
     private readonly clock: Clock, // AR-24
     private readonly reasons: AccountStatusReasonsRepository,
+    private readonly closure: AccountClosureService,
   ) {}
 
   /**
@@ -123,6 +133,59 @@ export class AccountStatusService {
     return { id: accountId, status: 'active', at };
   }
 
+  /**
+   * BR-009-22: `deactivated` -> `closed` when the account's holder asked, which also starts its erasure
+   * (the purge job deletes the personal data within 30 days, BR-010-15). The holder cannot do it: closing
+   * needs a sign-in and a deactivated account is refused every one (BR-001-16).
+   *
+   * `reason` is how the person asked (required, kept only until the purge) and `confirmEmail` is the
+   * account's e-mail typed in full, checked HERE and not in the screen. A malformed id and an unknown
+   * account are NOT_FOUND; an account that is not deactivated is ACCOUNT_STATE_CONFLICT (an active one
+   * is deactivated first: nothing here closes it); an e-mail that is not the account's is
+   * ACCOUNT_EMAIL_MISMATCH. Then ONE transaction does the conditional update (it decides a race with
+   * another admin's closure or a reactivation: exactly one matches), the write on the ACTING admin
+   * (still an active admin at commit, BR-009-19) and the history entry with its text. The target is
+   * not an active admin (it is deactivated), so closing it can never take the last one away.
+   *
+   * After the commit the effects of a closure run, the same as for a holder closing their own account
+   * (sessions and links, exports, reminders, the registered hooks). A failing step is logged by name and
+   * the purge job repeats them, so the account is closed whatever happens there.
+   */
+  async closeDeactivated(
+    admin: AccessContext,
+    requestedId: string,
+    reason: string,
+    confirmEmail: string,
+  ): Promise<AccountStatusChanged> {
+    if (!isObjectIdString(requestedId)) throw new DomainError('NOT_FOUND');
+    const accountId = canonicalObjectId(requestedId);
+    // Defensive: the target is deactivated and the acting admin is active, so they can never be the
+    // same account; this refuses it before anything is read all the same.
+    if (isOwnAccount(admin.accountId, accountId)) {
+      throw new DomainError('CANNOT_DEACTIVATE_OWN_ACCOUNT');
+    }
+    const record = await this.users.findAccountRecord(accountId);
+    if (!record) throw new DomainError('NOT_FOUND');
+    if (!fitsStatus('closed', record.status)) throw new DomainError('ACCOUNT_STATE_CONFLICT');
+    if (!emailMatches(confirmEmail, record.email)) throw new DomainError('ACCOUNT_EMAIL_MISMATCH');
+    const at = await this.change(admin, accountId, 'closed', reason);
+    try {
+      const { failedSteps, failedHooks } = await this.closure.applyClosureEffects(accountId);
+      const failed = [...failedSteps, ...failedHooks];
+      if (failed.length > 0) {
+        // SC-15: step names only. The account IS closed; the purge job repeats these.
+        this.logger.error(
+          `Account closed by an admin: ${failed.length} step(s) incomplete (${failed.join(', ')}); the purge job repeats them`,
+        );
+      }
+    } catch (error) {
+      this.logger.error(
+        `Account closed by an admin: the effects did not run (${logSafeError(error)}); the purge job repeats them`,
+      );
+    }
+    return { id: accountId, status: 'closed', at };
+  }
+
   private async change(
     admin: AccessContext,
     accountId: string,
@@ -131,10 +194,7 @@ export class AccountStatusService {
   ): Promise<Date> {
     const at = this.clock.now();
     await this.connection.transaction(async (session) => {
-      const outcome =
-        action === 'deactivated'
-          ? await this.users.deactivateAccount(accountId, { session })
-          : await this.users.reactivateAccount(accountId, { session });
+      const outcome = await this.writeStatus(accountId, action, at, session);
       if (outcome.result === 'not_found') throw new DomainError('NOT_FOUND');
       if (outcome.result === 'conflict') throw new DomainError('ACCOUNT_STATE_CONFLICT');
       // BR-009-19: the ACTING admin must still be an active admin when the change commits. The write on
@@ -157,5 +217,11 @@ export class AccountStatusService {
     // SC-15: the action only; the account and the admin are in the history, not in the log.
     this.logger.log(`Account ${action} by an admin`);
     return at;
+  }
+
+  private writeStatus(accountId: string, action: StatusAction, at: Date, session: ClientSession) {
+    if (action === 'deactivated') return this.users.deactivateAccount(accountId, { session });
+    if (action === 'reactivated') return this.users.reactivateAccount(accountId, { session });
+    return this.users.closeDeactivatedAccount(accountId, at, { session });
   }
 }

@@ -43,6 +43,7 @@ import { SupportModule } from '../../src/support/support.module.js';
 import { UserEntity, type UserDocument } from '../../src/users/schemas/user.schema.js';
 import { UsersService } from '../../src/users/users.service.js';
 import { DAY } from '../fakes/fake-clock.js';
+import { captureAllLogOutput } from '../support/logger-spy.js';
 import { createAuthTestApp, type AuthTestApp } from '../support/auth-test-app.js';
 import { useTestDatabase } from '../support/test-database.js';
 import { TEST_ENV } from '../support/test-env.js';
@@ -210,7 +211,7 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
   afterEach(() => vi.restoreAllMocks());
 
   describe('BR-009-13: who may call, and what the surface is (TS-13)', () => {
-    it('the routes of account administration and of the support queue are exactly these eight, so a new route is a decision', () => {
+    it('the routes of account administration and of the support queue are exactly these nine, so a new route is a decision', () => {
       const document = createOpenApiDocument(harness.app);
 
       const routes = Object.entries(document.paths)
@@ -225,6 +226,7 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
         'GET /api/admin/accounts/{id}',
         'GET /api/admin/support-requests',
         'GET /api/admin/support-requests/{id}',
+        'POST /api/admin/accounts/{id}/close',
         'POST /api/admin/accounts/{id}/deactivate',
         'POST /api/admin/accounts/{id}/reactivate',
         'POST /api/admin/support-requests/{id}/close',
@@ -243,11 +245,11 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
               path.replace('{id}', UNKNOWN_ID) + (path === '/api/admin/accounts' ? '?q=abc' : ''),
           })),
         );
-      expect(operations).toHaveLength(8);
+      expect(operations).toHaveLength(9);
       const ordinary = await register('comum');
       const unconfirmedAdmin = await register('adminsememail', { confirm: false });
       await users.updateOne({ _id: unconfirmedAdmin.id }, { $set: { isAdmin: true } });
-      const body = { reason: 'Motivo ficticio', subject: 'x' };
+      const body = { reason: 'Motivo ficticio', subject: 'x', confirmEmail: 'x@example.test' };
 
       for (const { method, path } of operations) {
         const visitor = await to(method, path).send(method === 'post' ? body : undefined);
@@ -1783,6 +1785,376 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
       const res = await get(boss, '/api/admin/accounts?q=%00%00%00%00').expect(400);
 
       expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+    });
+  });
+
+  describe('BR-009-22: an admin closes a deactivated account when its holder asked', () => {
+    const ASKED = 'Pedido por e-mail do endereço cadastrado';
+    const close = (by: Account, target: string, body: object) =>
+      post(by, `/api/admin/accounts/${target}/close`, body);
+    const closeAs = (by: Account, target: Account, reason = ASKED) =>
+      close(by, target.id, { reason, confirmEmail: target.email });
+
+    async function deactivated(label: string, boss: Account): Promise<Account> {
+      const target = await register(label);
+      await deactivate(boss, target.id).expect(200);
+      return target;
+    }
+
+    it('closes at once and for good: the answer, the stored status, the time the 30 days count from and the credential version', async () => {
+      const boss = await admin();
+      const target = await deactivated('encerra', boss);
+      harness.clock.advance(DAY);
+      const before = await stored(target.id);
+
+      const res = await closeAs(boss, target).expect(200);
+
+      expect(res.body).toEqual({
+        id: target.id,
+        status: 'closed',
+        at: harness.clock.now().toISOString(),
+      });
+      const after = await stored(target.id);
+      expect(after).toMatchObject({ status: 'closed', closedAt: harness.clock.now() });
+      expect(after?.credentialVersion).toBe((before?.credentialVersion ?? 0) + 1);
+    });
+
+    it('records who closed it, when and how the person asked, apart from the retained entry; the record shows it', async () => {
+      const boss = await admin('chefe');
+      const target = await deactivated('registra', boss);
+      await closeAs(boss, target).expect(200);
+
+      const entries = await eventsOf(target.id);
+
+      expect(entries.map((e) => e.action)).toEqual(['deactivated', 'closed']);
+      expect(entries[1]).toMatchObject({
+        adminUserId: new Types.ObjectId(boss.id),
+        hasReason: true,
+        reason: ASKED,
+        at: harness.clock.now(),
+      });
+      expect(Object.keys(entries[1] ?? {}).sort()).toEqual(
+        [
+          '__v',
+          '_id',
+          'action',
+          'adminUserId',
+          'at',
+          'createdAt',
+          'hasReason',
+          'reason',
+          'updatedAt',
+          'userId',
+        ].sort(),
+      ); // ids, an action, a flag and instants: the text is in the reasons collection only
+      const record = await get(boss, `/api/admin/accounts/${target.id}`).expect(200);
+      expect((record.body as RecordBody).status).toBe('closed');
+      expect((record.body as RecordBody).history[0]).toMatchObject({
+        action: 'closed',
+        adminId: boss.id,
+        reason: ASKED,
+      });
+    });
+
+    it('ends everything the account had: the old session, every sign-in method, sessions revoked, links removed, pending reminders cancelled', async () => {
+      const boss = await admin();
+      const target = await deactivated('efeitos', boss);
+      const reminder = await seedReminder(target.id, DAY);
+
+      await closeAs(boss, target).expect(200);
+
+      await me(target).expect(401);
+      const login = await signIn(target.email);
+      expect(login.status).toBe(401);
+      expect(login.body).toMatchObject({ code: 'INVALID_CREDENTIALS' }); // BR-009-20: a closed account's answer
+      const sessions = await connection.db
+        ?.collection('sessions')
+        .find({ userId: new Types.ObjectId(target.id) })
+        .toArray();
+      expect(sessions?.every((s) => s['revokedAt'] instanceof Date)).toBe(true);
+      expect((await reminders.findById(reminder).lean().exec())?.state).toBe(
+        ReminderState.CANCELLED,
+      );
+    });
+
+    it('is not mailed: no message goes to the person', async () => {
+      const boss = await admin();
+      const target = await deactivated('sem-email', boss);
+      const sentBefore = JSON.stringify(harness.mailbox);
+
+      await closeAs(boss, target).expect(200);
+
+      expect(JSON.stringify(harness.mailbox)).toBe(sentBefore);
+    });
+
+    it('the typed e-mail may differ in letter case and spaces from the account’s', async () => {
+      const boss = await admin();
+      const target = await deactivated('caixa', boss);
+
+      await close(boss, target.id, {
+        reason: ASKED,
+        confirmEmail: `  ${target.email.toUpperCase()} `,
+      }).expect(200);
+
+      expect((await stored(target.id))?.status).toBe('closed');
+    });
+
+    it('another e-mail is ACCOUNT_EMAIL_MISMATCH (400) and nothing is written', async () => {
+      const boss = await admin();
+      const target = await deactivated('outro-email', boss);
+      const before = await stored(target.id);
+
+      const res = await close(boss, target.id, {
+        reason: ASKED,
+        confirmEmail: 'outra-pessoa@example.test',
+      }).expect(400);
+
+      expect(res.body).toEqual({ code: 'ACCOUNT_EMAIL_MISMATCH', context: {} });
+      expect(await stored(target.id)).toEqual(before);
+      expect((await eventsOf(target.id)).map((e) => e.action)).toEqual(['deactivated']);
+    });
+
+    it.each([
+      ['no reason', { confirmEmail: 'a@example.test' }],
+      ['a reason of two characters', { reason: 'ab', confirmEmail: 'a@example.test' }],
+      ['no e-mail', { reason: 'Pedido por e-mail' }],
+      [
+        'another field',
+        { reason: 'Pedido por e-mail', confirmEmail: 'a@example.test', status: 'x' },
+      ],
+    ])('%s is VALIDATION_FAILED and writes nothing', async (_label, body) => {
+      const boss = await admin();
+      const target = await deactivated('validacao', boss);
+      const before = await stored(target.id);
+
+      const res = await close(boss, target.id, body).expect(400);
+
+      expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+      expect(await stored(target.id)).toEqual(before);
+    });
+
+    it('an active account is ACCOUNT_STATE_CONFLICT: an admin deactivates it first, nothing closes it from here', async () => {
+      const boss = await admin();
+      const target = await register('ativa');
+      const before = await stored(target.id);
+
+      const res = await closeAs(boss, target).expect(409);
+
+      expect(res.body).toEqual({ code: 'ACCOUNT_STATE_CONFLICT', context: {} });
+      expect(await stored(target.id)).toEqual(before);
+      await me(target).expect(200); // still signed in
+    });
+
+    it('an account already closed (by its holder or an admin) is ACCOUNT_STATE_CONFLICT and has ONE closure entry', async () => {
+      const boss = await admin();
+      const target = await deactivated('ja-encerrada', boss);
+      await closeAs(boss, target).expect(200);
+
+      await closeAs(boss, target).expect(409);
+
+      expect((await eventsOf(target.id)).map((e) => e.action)).toEqual(['deactivated', 'closed']);
+    });
+
+    it('an unknown, a malformed and a pending id are NOT_FOUND', async () => {
+      const boss = await admin();
+      const pending = await register('pendente', { confirm: false });
+      await users.updateOne({ _id: pending.id }, { $set: { status: 'pending' } });
+
+      for (const id of [UNKNOWN_ID, 'not-an-id', pending.id]) {
+        const res = await close(boss, id, { reason: ASKED, confirmEmail: 'a@example.test' });
+        expect([id, res.status]).toEqual([id, 404]);
+      }
+    });
+
+    it('BR-009-19: an admin cannot close the account they are signed in with, in any letter case: 403, nothing written', async () => {
+      const boss = await admin();
+
+      for (const id of [boss.id, boss.id.toUpperCase()]) {
+        const res = await close(boss, id, { reason: ASKED, confirmEmail: boss.email });
+        expect([res.status, res.body]).toEqual([
+          403,
+          { code: 'CANNOT_DEACTIVATE_OWN_ACCOUNT', context: {} },
+        ]);
+      }
+      expect((await stored(boss.id))?.status).toBe('active');
+      await me(boss).expect(200);
+    });
+
+    it('BR-009-19: a DEACTIVATED admin is closable, and an active admin remains', async () => {
+      const [boss, other] = [await admin('chefe-a'), await admin('chefe-b')];
+      await deactivate(boss, other.id).expect(200);
+
+      await closeAs(boss, other).expect(200);
+
+      expect((await stored(other.id))?.status).toBe('closed');
+      expect((await stored(boss.id))?.status).toBe('active');
+      await me(boss).expect(200);
+    });
+
+    it('SC-15: the log of a closure holds no id, no address and no text', async () => {
+      const boss = await admin();
+      const target = await deactivated('log', boss);
+      const captured = captureAllLogOutput();
+
+      await closeAs(boss, target).expect(200);
+
+      const output = captured.text();
+      captured.restore();
+      for (const secret of [target.id, target.email, boss.id, ASKED]) {
+        expect(output).not.toContain(secret);
+      }
+    });
+
+    describe('races (forced interleavings, TS-06)', () => {
+      /** Holds the NEXT history append of a status change inside its transaction, until `release()`. */
+      function holdAppend() {
+        const repository = harness.moduleRef.get(AccountStatusEventsRepository);
+        const original = repository.append.bind(repository);
+        let reached!: () => void;
+        const reachedIt = new Promise<void>((resolve) => (reached = resolve));
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => (release = resolve));
+        vi.spyOn(repository, 'append').mockImplementationOnce(async (entry, session) => {
+          reached();
+          await held;
+          return original(entry, session);
+        });
+        return { reachedIt, release };
+      }
+
+      /**
+       * Runs `second` while `first` is held uncommitted, lets go once the second has answered or the
+       * driver has retried it after a write conflict, then answers both.
+       */
+      async function overlapping(first: () => request.Test, second: () => request.Test) {
+        const attempts = vi.spyOn(harness.moduleRef.get(UsersService), 'closeDeactivatedAccount');
+        const reactivations = vi.spyOn(harness.moduleRef.get(UsersService), 'reactivateAccount');
+        const hold = holdAppend();
+        const one = first().then((res) => res);
+        await hold.reachedIt;
+        let settled = false;
+        const two = second().then((res) => {
+          settled = true;
+          return res;
+        });
+        await vi.waitFor(() =>
+          expect(settled || attempts.mock.calls.length + reactivations.mock.calls.length >= 3).toBe(
+            true,
+          ),
+        );
+        hold.release();
+        return Promise.all([one, two]);
+      }
+
+      it('two admins close the same account at once: exactly one 200 and one 409, ONE closure entry, the credential version moved once', async () => {
+        const [first, second] = [await admin('fecha-a'), await admin('fecha-b')];
+        const target = await deactivated('fecha-dupla', first);
+        const before = await stored(target.id);
+
+        const [a, b] = await overlapping(
+          () => closeAs(first, target),
+          () => closeAs(second, target),
+        );
+
+        expect([a.status, b.status]).toEqual([200, 409]);
+        expect(b.body).toEqual({ code: 'ACCOUNT_STATE_CONFLICT', context: {} });
+        const entries = (await eventsOf(target.id)).filter((e) => e.action === 'closed');
+        expect(entries).toHaveLength(1);
+        expect(entries[0]?.adminUserId).toEqual(new Types.ObjectId(first.id));
+        expect((await stored(target.id))?.credentialVersion).toBe(
+          (before?.credentialVersion ?? 0) + 1,
+        );
+        expect(await textsOf(target.id)).toHaveLength(2); // the deactivation's and ONE closure's
+      });
+
+      it('a reactivation against a closure in flight: the reactivation is refused, the account ends closed', async () => {
+        const boss = await admin();
+        const target = await deactivated('fecha-e-reativa', boss);
+
+        const [closing, reactivating] = await overlapping(
+          () => closeAs(boss, target),
+          () => reactivate(boss, target.id),
+        );
+
+        expect([closing.status, reactivating.status]).toEqual([200, 409]);
+        expect((await stored(target.id))?.status).toBe('closed');
+        expect((await eventsOf(target.id)).map((e) => e.action)).toEqual(['deactivated', 'closed']);
+      });
+
+      it('a closure against a reactivation in flight: the closure is refused, the account ends active and nothing is erased', async () => {
+        const boss = await admin();
+        const target = await deactivated('reativa-e-fecha', boss);
+
+        const [reactivating, closing] = await overlapping(
+          () => reactivate(boss, target.id),
+          () => closeAs(boss, target),
+        );
+
+        expect([reactivating.status, closing.status]).toEqual([200, 409]);
+        const after = await stored(target.id);
+        expect(after?.status).toBe('active');
+        expect(after?.closedAt).toBeUndefined();
+        expect((await eventsOf(target.id)).map((e) => e.action)).toEqual([
+          'deactivated',
+          'reactivated',
+        ]);
+      });
+
+      it('the purge never sees the account before the closure commits: not a candidate while it is held, a candidate once it is released', async () => {
+        const boss = await admin();
+        const target = await deactivated('fecha-purga', boss);
+        const users = harness.moduleRef.get(UsersService);
+        const hold = holdAppend();
+
+        const closing = closeAs(boss, target).then((res) => res);
+        await hold.reachedIt;
+        expect(await users.findPurgeCandidates(harness.clock.now(), 1000)).not.toContain(target.id);
+        hold.release();
+        expect((await closing).status).toBe(200);
+
+        expect(await users.findPurgeCandidates(harness.clock.now(), 1000)).toContain(target.id);
+      });
+
+      it('BR-009-19: an admin deactivated while closing an account cannot finish it: 403, the account stays deactivated', async () => {
+        const [boss, leaving] = [await admin('sai-a'), await admin('sai-b')];
+        const target = await deactivated('sai-alvo', boss);
+
+        const [a, b] = await overlapping(
+          () => deactivate(boss, leaving.id),
+          () => closeAs(leaving, target),
+        );
+
+        expect([a.status, b.status]).toEqual([200, 403]);
+        expect((await stored(target.id))?.status).toBe('deactivated');
+        expect((await eventsOf(target.id)).map((e) => e.action)).toEqual(['deactivated']);
+      });
+
+      it('atomic: a history entry that cannot be written leaves the account deactivated with its sessions as they were, and a retry works', async () => {
+        const boss = await admin();
+        const target = await deactivated('atomica', boss);
+        const repository = harness.moduleRef.get(AccountStatusEventsRepository);
+        vi.spyOn(repository, 'append').mockRejectedValueOnce(new Error('the database is down'));
+        const before = await stored(target.id);
+
+        await closeAs(boss, target).expect(500);
+
+        expect(await stored(target.id)).toEqual(before);
+        await closeAs(boss, target).expect(200);
+        expect((await stored(target.id))?.status).toBe('closed');
+      });
+
+      it('a failing closure effect leaves the account closed, answers 200, and the old session is refused all the same', async () => {
+        const boss = await admin();
+        const target = await deactivated('efeito-falha', boss);
+        vi.spyOn(harness.moduleRef.get(AuthService), 'endAllSessionsAndLinks').mockRejectedValue(
+          new Error('the database is down'),
+        );
+
+        await closeAs(boss, target).expect(200);
+
+        expect((await stored(target.id))?.status).toBe('closed');
+        await me(target).expect(401);
+      });
     });
   });
 

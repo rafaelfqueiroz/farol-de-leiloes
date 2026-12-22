@@ -81,6 +81,6 @@ import { PrivacyRightsController } from './privacy-rights.controller.js';
     AccountClosureService,
     AccountPurgeJob,
   ],
-  exports: [ActorPseudonymService],
+  exports: [ActorPseudonymService, AccountClosureService],
 })
 export class PrivacyRightsModule {}

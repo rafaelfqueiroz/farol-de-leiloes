@@ -10,7 +10,9 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiConflictResponse,
+  ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -34,14 +36,18 @@ import {
   AccountSummaryDto,
 } from './dto/account-record.dto.js';
 import { AccountSearchQueryDto } from './dto/account-search-query.dto.js';
-import { DeactivateAccountDto, ReactivateAccountDto } from './dto/account-status-change.dto.js';
+import {
+  CloseAccountDto,
+  DeactivateAccountDto,
+  ReactivateAccountDto,
+} from './dto/account-status-change.dto.js';
 
 /**
  * SPEC-009 BR-009-13..BR-009-21: account administration. Every route is `@AdminOnly()` (`users.isAdmin`
  * and a confirmed email, BR-002-23, SC-09): a non-admin is 403, an anonymous request 401, on every
  * one of them. The admin sees the ACCOUNT record and nothing the account keeps in the product
  * (RF-ADM-06), every search and every record viewed is logged (BR-009-14), and the only writes are
- * the two status changes below: there is no route that edits a name, an email, personas, memberships
+ * the status changes below (deactivate, reactivate and, on the holder's request, close: BR-009-22): there is no route that edits a name, an email, personas, memberships
  * or a plan (BR-009-21), and a body naming any other field is refused by the whitelist (AR-34).
  */
 @ApiTags('admin-accounts')
@@ -137,5 +143,40 @@ export class AdminAccountsController {
     @Body() dto: ReactivateAccountDto,
   ): Promise<AccountStatusChangedDto> {
     return new AccountStatusChangedDto(await this.status.reactivate(admin, id, dto.note ?? ''));
+  }
+
+  @Post(':id/close')
+  @AdminOnly()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Close and erase a deactivated account, when its holder asked (admin)',
+    description:
+      'BR-009-22. Only a DEACTIVATED account (an active one is deactivated first, a closed one is ' +
+      'ACCOUNT_STATE_CONFLICT): its holder cannot sign in to close it themselves. The body says how ' +
+      'the person asked (kept only until the account is erased) and repeats the account’s e-mail in ' +
+      'full (a different one is ACCOUNT_EMAIL_MISMATCH). The account is closed at once and for good: ' +
+      'no sign-in, no session, reminders and exports cancelled, links removed; its personal data is ' +
+      'deleted by the purge within 30 days (SPEC-010 BR-010-14, BR-010-15). The history keeps who ' +
+      'closed it and when. It cannot be undone and no e-mail is sent to the person.',
+  })
+  @ApiOkResponse({ type: AccountStatusChangedDto })
+  @ApiBadRequestResponse({
+    description: 'VALIDATION_FAILED, or ACCOUNT_EMAIL_MISMATCH',
+    type: ErrorResponseDto,
+  })
+  @ApiForbiddenResponse({
+    description: 'FORBIDDEN: not an admin, or no longer an active one',
+    type: ErrorResponseDto,
+  })
+  @ApiNotFoundResponse({ description: 'NOT_FOUND', type: ErrorResponseDto })
+  @ApiConflictResponse({ description: 'ACCOUNT_STATE_CONFLICT', type: ErrorResponseDto })
+  async close(
+    @Access() admin: AccessContext,
+    @Param('id') id: string,
+    @Body() dto: CloseAccountDto,
+  ): Promise<AccountStatusChangedDto> {
+    return new AccountStatusChangedDto(
+      await this.status.closeDeactivated(admin, id, dto.reason, dto.confirmEmail),
+    );
   }
 }

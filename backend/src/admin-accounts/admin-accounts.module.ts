@@ -3,6 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AdminAccessModule } from '../admin-access/admin-access.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { CommonModule } from '../common/common.module.js';
+import { PrivacyRightsModule } from '../privacy/rights/privacy-rights.module.js';
 import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-registry.module.js';
 import { RemindersModule } from '../reminders/reminders.module.js';
 import { SubscriptionsModule } from '../subscriptions/subscriptions.module.js';
@@ -52,6 +53,7 @@ import {
     CommonModule, // AR-24: the Clock
     AdminAccountsThrottlerModule, // SC-04: a per-account limit on searching
     PersonalDataRegistryModule, // SPEC-010: the purge deletes the reasons written about an account
+    PrivacyRightsModule, // AccountClosureService.applyClosureEffects: closing on the holder's request (BR-009-22)
   ],
   controllers: [AdminAccountsController],
   providers: [

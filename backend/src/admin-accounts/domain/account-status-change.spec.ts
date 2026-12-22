@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   allowedChange,
+  canCloseOnRequest,
+  emailMatches,
   fitsStatus,
   isOwnAccount,
   NOTE_LENGTH,
   REASON_LENGTH,
   shownReason,
+  STATUS_ACTIONS,
 } from './account-status-change.js';
 
 describe('BR-009-19: an admin and their own account', () => {
@@ -64,5 +67,46 @@ describe('BR-009-17, BR-010-15: what a history entry shows as its reason', () =>
 
   it('is null when one was written and is gone', () => {
     expect(shownReason(true, undefined)).toBeNull();
+  });
+});
+
+describe('BR-009-22: closing a deactivated account when its holder asked', () => {
+  it('fits a deactivated account only', () => {
+    expect(canCloseOnRequest('deactivated')).toBe(true);
+    expect(fitsStatus('closed', 'deactivated')).toBe(true);
+  });
+
+  it.each(['active', 'closed', 'pending', '', 'anything'])(
+    'does not fit a %s account (an active one is deactivated first, a closed one is done)',
+    (status) => {
+      expect(canCloseOnRequest(status)).toBe(false);
+      expect(fitsStatus('closed', status)).toBe(false);
+    },
+  );
+
+  it('does not change what the other two actions fit', () => {
+    expect(fitsStatus('deactivated', 'deactivated')).toBe(false);
+    expect(fitsStatus('reactivated', 'deactivated')).toBe(true);
+  });
+
+  it('is an action of the history', () => {
+    expect(STATUS_ACTIONS).toEqual(['deactivated', 'reactivated', 'closed']);
+  });
+});
+
+describe('BR-009-22: the e-mail the admin types to confirm', () => {
+  it('matches the account e-mail whatever the letter case and the spaces around it', () => {
+    expect(emailMatches('  Pessoa@Example.TEST ', 'pessoa@example.test')).toBe(true);
+  });
+
+  it('does not match another address, a part of it or an empty one', () => {
+    expect(emailMatches('pessoa@example.test', 'outra@example.test')).toBe(false);
+    expect(emailMatches('pessoa@example', 'pessoa@example.test')).toBe(false);
+    expect(emailMatches('', 'pessoa@example.test')).toBe(false);
+  });
+
+  it('never matches an account that has no e-mail left', () => {
+    expect(emailMatches('', null)).toBe(false);
+    expect(emailMatches('pessoa@example.test', null)).toBe(false);
   });
 });

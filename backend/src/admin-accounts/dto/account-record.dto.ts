@@ -78,7 +78,7 @@ export class AccountPlanDto {
   }
 }
 
-/** One deactivation or reactivation (BR-009-17): who, when and why. */
+/** One deactivation, reactivation or closure on the holder's request (BR-009-17, BR-009-22): who, when and why. */
 export class AccountHistoryEntryDto {
   @ApiProperty({ enum: STATUS_ACTIONS, enumName: 'AccountStatusAction' })
   action: StatusAction;
@@ -204,12 +204,12 @@ export function signInMethodsOf(providers: readonly string[]): SignInMethod[] {
   return methods;
 }
 
-/** The answer of a deactivation or a reactivation: the account and the status it has now. */
+/** The answer of a deactivation, a reactivation or a closure: the account and the status it has now. */
 export class AccountStatusChangedDto {
   @ApiProperty({ type: String })
   id: string;
 
-  @ApiProperty({ enum: ['active', 'deactivated'], enumName: 'ChangedAccountStatus' })
+  @ApiProperty({ enum: ['active', 'deactivated', 'closed'], enumName: 'ChangedAccountStatus' })
   status: string;
 
   @ApiProperty({ type: String, format: 'date-time', description: 'When the change was made' })
