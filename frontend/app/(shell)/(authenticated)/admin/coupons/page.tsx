@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import {
   Box,
@@ -33,7 +32,7 @@ import DateText from '@/app/components/patterns/DateText';
 import Money from '@/app/components/patterns/Money';
 import PageHeader from '@/app/components/patterns/PageHeader';
 import PageShell from '@/app/components/patterns/PageShell';
-import { useAuth } from '@/app/contexts/AuthContext';
+import RequireAdmin from '@/app/components/RequireAdmin';
 import { TIME_ZONE } from '@/i18n/config';
 import { parseMoneyInput } from '@/lib/money';
 import { apiJson } from '@/lib/api-client';
@@ -58,11 +57,17 @@ interface Coupon {
   createdAt: string;
 }
 
+// SPEC-002 BR-002-23: the admin capability, never the plan tier. UX only: the API refuses a
+// non-admin on its own (AR-51). RequireAdmin shows a non-admin the access-denied screen (#200).
 export default function AdminCouponsPage() {
-  const router = useRouter();
-  // SPEC-002 BR-002-23: the admin capability, never the plan tier. UX only: the API refuses a
-  // non-admin on its own (AR-51).
-  const { isAdmin, loading: authLoading } = useAuth();
+  return (
+    <RequireAdmin>
+      <AdminCoupons />
+    </RequireAdmin>
+  );
+}
+
+function AdminCoupons() {
   const t = useTranslations('adminCoupons');
   const tCommon = useTranslations('common');
   const apiErrorMessage = useApiErrorMessage();
@@ -108,15 +113,9 @@ export default function AdminCouponsPage() {
   }, [page]);
 
   useEffect(() => {
-    if (!authLoading && !isAdmin) {
-      router.push('/');
-      return;
-    }
-    if (!authLoading && isAdmin) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- fetches the page from the API (an external system); loadCoupons writes state only once the request settles
-      void loadCoupons();
-    }
-  }, [authLoading, isAdmin, router, loadCoupons]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetches the page from the API (an external system); loadCoupons writes state only once the request settles
+    void loadCoupons();
+  }, [loadCoupons]);
 
   const handleCreateCoupon = async () => {
     if (!newCode.trim() || !newDiscountValue || !newValidTo) return;
@@ -168,8 +167,6 @@ export default function AdminCouponsPage() {
 
   const isExpired = (validTo: string) => new Date(validTo) < new Date();
 
-  if (!authLoading && !isAdmin) return null;
-
   return (
     <>
       {/* DS-14: the shell owns <main>; a list page uses the app width */}
@@ -177,7 +174,7 @@ export default function AdminCouponsPage() {
         <PageHeader
           title={t('title')}
           actions={
-            authLoading || loading ? undefined : (
+            loading ? undefined : (
               <Button
                 variant="contained"
                 startIcon={<AddIcon />}
@@ -188,7 +185,7 @@ export default function AdminCouponsPage() {
             )
           }
         />
-        {authLoading || loading ? (
+        {loading ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', pt: 8 }}>
             <CircularProgress />
           </Box>

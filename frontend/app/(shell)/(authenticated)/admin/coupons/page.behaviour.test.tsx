@@ -5,7 +5,7 @@ import messages from '@/messages/pt-BR.json';
 import { renderWithProviders as render } from '@/test/render';
 import AdminCouponsPage from './page';
 
-// SPEC-012: the administrator's coupon list. Only an admin may see it (everyone else is sent home),
+// SPEC-012: the administrator's coupon list. Only an admin may see it (everyone else gets the access-denied screen),
 // the list is paged (AR-35), and an invalidation or a creation reloads it. The discount and date
 // formats and the creation payload are in page.test.tsx.
 const env = vi.hoisted(() => {
@@ -77,16 +77,24 @@ afterEach(() => {
 describe('AdminCouponsPage access', () => {
   // SPEC-002 BR-002-23: the admin capability (isAdmin), never a plan nor the legacy role 'admin'.
   it.each(['premium', 'admin'])(
-    'sends a %s account without the admin capability home, showing and loading nothing',
+    'shows a %s account without the admin capability the access-denied screen, loading nothing',
     (role) => {
       env.auth = { role, isAdmin: false, loading: false };
-      const { container } = render(<AdminCouponsPage />);
+      render(<AdminCouponsPage />);
 
-      expect(env.push).toHaveBeenCalledWith('/');
-      expect(container).toBeEmptyDOMElement();
+      expect(screen.getByRole('heading', { level: 1, name: 'Acesso restrito' })).toBeVisible();
+      expect(screen.queryByRole('heading', { name: 'Gerenciar Cupons' })).not.toBeInTheDocument();
+      expect(env.push).not.toHaveBeenCalled();
       expect(fetchMock).not.toHaveBeenCalled();
     },
   );
+
+  it('shows an admin the coupon list, not the access-denied screen', async () => {
+    render(<AdminCouponsPage />);
+
+    expect(await screen.findByText('CUPOM1')).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Acesso restrito' })).not.toBeInTheDocument();
+  });
 
   it('waits for the session before deciding, with a spinner', () => {
     env.auth = { role: 'free', isAdmin: false, loading: true };
