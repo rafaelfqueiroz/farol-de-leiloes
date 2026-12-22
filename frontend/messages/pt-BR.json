@@ -1933,6 +1933,7 @@
       "empty": "Esta conta nunca foi desativada.",
       "deactivated": "Desativada",
       "reactivated": "Reativada",
+      "closed": "Encerrada",
       "by": "por <strong>{name}</strong>",
       "unknownAdmin": "administrador não identificado",
       "reason": "Motivo:",

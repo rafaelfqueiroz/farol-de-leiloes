@@ -10,7 +10,7 @@ import StatusBadge from '@/app/components/patterns/StatusBadge';
 import type { HistoryEntry } from './accounts-api';
 
 /**
- * SPEC-009 BR-009-17 (frame "Registro: desativada"): every deactivation and reactivation, newest
+ * SPEC-009 BR-009-17 (frame "Registro: desativada"): every deactivation, reactivation and closure on the holder's request (BR-009-22), newest
  * first: who, when and why. Brasília time, said once in the card. The reason and the note are
  * text a person typed and are shown as text (BR-009-11). A text removed with the deleted account
  * (`null`, SPEC-010 BR-010-15) says so; a reactivation with no note ('') shows nothing.
@@ -49,10 +49,13 @@ export default function AccountHistory({ entries }: { entries: readonly HistoryE
                 }}
               >
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}>
-                  {entry.action === 'deactivated' ? (
-                    <StatusBadge status="late" label={t('deactivated')} />
-                  ) : (
+                  {entry.action === 'reactivated' ? (
                     <StatusBadge status="onTime" label={t('reactivated')} />
+                  ) : (
+                    <StatusBadge
+                      status="late"
+                      label={entry.action === 'closed' ? t('closed') : t('deactivated')}
+                    />
                   )}
                   <Typography variant="body2">
                     {t.rich('by', {
@@ -66,12 +69,12 @@ export default function AccountHistory({ entries }: { entries: readonly HistoryE
                 </Box>
                 {entry.reason === null ? (
                   <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                    {entry.action === 'deactivated' ? t('reasonRemoved') : t('noteRemoved')}
+                    {entry.action === 'reactivated' ? t('noteRemoved') : t('reasonRemoved')}
                   </Typography>
                 ) : entry.reason ? (
                   <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
                     <Box component="span" sx={{ color: 'text.secondary' }}>
-                      {entry.action === 'deactivated' ? t('reason') : t('note')}
+                      {entry.action === 'reactivated' ? t('note') : t('reason')}
                     </Box>{' '}
                     {entry.reason}
                   </Typography>

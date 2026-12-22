@@ -55,7 +55,7 @@ export const SUBSCRIPTION_STATUSES = [
 ] as const;
 
 export const historyEntrySchema = z.object({
-  action: z.enum(['deactivated', 'reactivated']),
+  action: z.enum(['deactivated', 'reactivated', 'closed']),
   adminName: z.string().nullable(),
   /** '' when none was written; null when it was removed because the account was deleted (BR-010-15). */
   reason: z.string().nullable(),

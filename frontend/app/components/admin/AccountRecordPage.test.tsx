@@ -221,6 +221,36 @@ describe('BR-009-13, BR-009-21: the record', () => {
     },
   );
 
+  it('BR-009-22: a closure by an admin is read, labelled "Encerrada" with who, when and the text of the request, and is never taken for a reactivation', async () => {
+    bff.routes[RECORD] = {
+      body: record({
+        status: 'closed',
+        history: [
+          {
+            action: 'closed',
+            adminId: 'a',
+            adminName: 'Admin Ficticio',
+            reason: 'Pedido por e-mail do endereço cadastrado',
+            at: '2026-12-22T18:40:00.000Z',
+          },
+          HISTORY[0],
+        ],
+      }),
+    };
+    page();
+    await loaded();
+
+    const history = await screen.findByRole('region', {
+      name: 'Histórico de desativações e reativações',
+    });
+    const [closure] = within(history).getAllByRole('listitem');
+    expect(closure).toHaveTextContent('Encerrada');
+    expect(closure).not.toHaveTextContent('Reativada');
+    expect(closure).toHaveTextContent('por Admin Ficticio');
+    expect(closure).toHaveTextContent('22/12/2026 15:40');
+    expect(closure).toHaveTextContent('Motivo: Pedido por e-mail do endereço cadastrado');
+  });
+
   it('a closed account has no action, only the reason why', async () => {
     bff.routes[RECORD] = { body: record({ status: 'closed' }) };
     page();
