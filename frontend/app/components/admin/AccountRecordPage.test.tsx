@@ -140,6 +140,14 @@ describe('BR-009-13, BR-009-21: the record', () => {
     expect(bff.calls.some((call) => call.path === '/api/plans')).toBe(false);
   });
 
+  it('shows a subscription status it does not know as stored', async () => {
+    bff.routes[RECORD] = { body: record({ plan: { code: 'e2e-profissional', status: 'OUTRO' } }) };
+    page();
+    await loaded();
+
+    expect(await screen.findByText('Profissional · OUTRO')).toBeVisible();
+  });
+
   it('shows the plan code when the catalogue does not offer it', async () => {
     bff.routes['GET /api/plans'] = { body: { items: [] } };
     bff.routes[RECORD] = { body: record({ plan: { code: 'old-plan', status: 'LAPSED' } }) };

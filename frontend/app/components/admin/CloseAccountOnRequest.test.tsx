@@ -1,12 +1,15 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBff, refusal } from '@/app/components/support/support-test-support';
 import { axe, renderWithProviders as render } from '@/test/render';
 import AccountRecordPage from './AccountRecordPage';
+import CloseAccountDialog from './CloseAccountDialog';
 
 // SPEC-009 BR-009-22 (frame "Encerrar e apagar conta desativada", #201): an admin closes a
 // deactivated account when its holder asked.
+// TS-06: the dialog's own rules are tested on the dialog alone, and a field is set with ONE change
+// event: typing key by key into the dialog inside the whole page re-renders both on every key.
 const env = vi.hoisted(() => ({ auth: { user: { _id: 'admin-1' } } }));
 vi.mock('@/app/contexts/AuthContext', () => ({ useAuth: () => env.auth }));
 vi.mock('@/lib/report-client-error', () => ({ reportClientError: vi.fn() }));
@@ -63,13 +66,35 @@ const page = (scheme: 'light' | 'dark' = 'light') =>
   );
 const loaded = () => screen.findByRole('heading', { level: 1, name: 'Joana Ficticia' });
 const posts = () => bff.calls.filter((call) => call.method === 'POST');
+const recordReads = () => bff.calls.filter((call) => `${call.method} ${call.path}` === RECORD);
 
-async function openDialog(scheme: 'light' | 'dark' = 'light') {
-  const user = userEvent.setup();
-  const view = page(scheme);
+/** The dialog alone, open, with what it tells the page. */
+function renderDialog({
+  plan = null,
+  scheme = 'light',
+}: { plan?: { status: string } | null; scheme?: 'light' | 'dark' } = {}) {
+  const told = { onClose: vi.fn(), onDone: vi.fn(), onFailed: vi.fn() };
+  render(
+    <CloseAccountDialog
+      account={{ id: ID, name: 'Joana Ficticia', email: EMAIL, plan }}
+      {...told}
+    />,
+    { scheme },
+  );
+  return {
+    ...told,
+    user: userEvent.setup({ delay: null }),
+    dialog: screen.getByRole('alertdialog'),
+  };
+}
+
+/** The dialog as the admin opens it, from the loaded record. */
+async function openFromRecord() {
+  const user = userEvent.setup({ delay: null });
+  page();
   await loaded();
   await user.click(screen.getByRole('button', { name: 'Encerrar e apagar conta' }));
-  return { user, view, dialog: screen.getByRole('alertdialog') };
+  return { user, dialog: screen.getByRole('alertdialog') };
 }
 
 const reasonField = (dialog: HTMLElement) =>
@@ -83,13 +108,15 @@ const tick = (dialog: HTMLElement) =>
 const confirmButton = (dialog: HTMLElement, name = 'Encerrar e apagar conta') =>
   within(dialog).getByRole('button', { name });
 
+const fill = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
+
 async function fillAll(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
-  await user.type(reasonField(dialog), ASKED);
+  fill(reasonField(dialog), ASKED);
   await user.click(tick(dialog));
-  await user.type(emailField(dialog), EMAIL);
+  fill(emailField(dialog), EMAIL);
 }
 
-describe('BR-009-22: the action on the record', { timeout: 30_000 }, () => {
+describe('BR-009-22: the action on the record', () => {
   it('a deactivated account offers "Encerrar e apagar conta" beside "Reativar conta"', async () => {
     page();
     await loaded();
@@ -107,49 +134,93 @@ describe('BR-009-22: the action on the record', { timeout: 30_000 }, () => {
       screen.queryByRole('button', { name: 'Encerrar e apagar conta' }),
     ).not.toBeInTheDocument();
   });
+
+  it('opens the confirmation with the account and the plan of the record, and "Cancelar" sends nothing', async () => {
+    bff.routes[RECORD] = { body: record({ plan: { code: 'pro', status: 'ACTIVE' } }) };
+    const { user, dialog } = await openFromRecord();
+
+    expect(
+      screen.getByRole('alertdialog', { name: 'Encerrar e apagar a conta de Joana Ficticia?' }),
+    ).toBe(dialog);
+    expect(dialog).toHaveTextContent(EMAIL);
+    expect(within(dialog).getByText('Esta conta tem uma assinatura')).toBeVisible();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+
+    expect(posts()).toEqual([]);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('after the closure, confirms it and reads the record again: the action and the dialog are gone', async () => {
+    const { user, dialog } = await openFromRecord();
+    await fillAll(user, dialog);
+    bff.routes[RECORD] = { body: record({ status: 'closed' }) };
+
+    await user.click(confirmButton(dialog));
+
+    expect(
+      await screen.findByText('Conta encerrada. Os dados serão apagados em até 30 dias.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Encerrar e apagar conta' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('after a refusal, reads the record again behind the open dialog', async () => {
+    bff.routes[CLOSE] = refusal('ACCOUNT_STATE_CONFLICT', 409);
+    const { user, dialog } = await openFromRecord();
+    await fillAll(user, dialog);
+
+    await user.click(confirmButton(dialog));
+
+    await within(dialog).findByRole('alert');
+    expect(recordReads()).toHaveLength(2);
+  });
 });
 
-describe('BR-009-22: the confirmation (DS-27)', { timeout: 30_000 }, () => {
-  it.each(['light', 'dark'] as const)(
-    'names the account, says what changes, what stays and that it cannot be undone, and passes axe (%s)',
-    async (scheme) => {
-      const { dialog } = await openDialog(scheme);
+describe('BR-009-22: the confirmation (DS-27)', () => {
+  it('names the account and says what changes, what stays and that it cannot be undone', () => {
+    const { dialog } = renderDialog();
 
-      expect(
-        screen.getByRole('alertdialog', { name: 'Encerrar e apagar a conta de Joana Ficticia?' }),
-      ).toBe(dialog);
-      expect(dialog).toHaveTextContent(
-        'Você vai encerrar esta conta e apagar os dados dela, a pedido da pessoa:',
-      );
-      expect(dialog).toHaveTextContent(EMAIL);
-      expect(dialog).toHaveTextContent(
-        'A pessoa não entra mais, por nenhum método. A conta é encerrada agora, para sempre.',
-      );
-      expect(dialog).toHaveTextContent('Os dados pessoais são apagados em até 30 dias.');
-      expect(dialog).toHaveTextContent(
-        'O histórico guarda quem encerrou e quando. O texto do pedido é apagado junto com a conta.',
-      );
-      expect(dialog).toHaveTextContent('Não dá para desfazer nem reativar.');
-      expect(reasonField(dialog)).toHaveAccessibleDescription(
-        /^De 3 a 500 caracteres\. Fica no histórico até a conta ser apagada\. Não escreva dados de outras pessoas\.\s*0 de 500$/,
-      );
-      expect(emailField(dialog)).toHaveAccessibleDescription('Evita encerrar a conta errada.');
-      expect(tick(dialog)).not.toBeChecked();
-      expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toHaveFocus();
-      expect(await axe(dialog)).toHaveNoViolations();
-    },
-  );
+    expect(dialog).toHaveTextContent(
+      'Você vai encerrar esta conta e apagar os dados dela, a pedido da pessoa:',
+    );
+    expect(dialog).toHaveTextContent(EMAIL);
+    expect(dialog).toHaveTextContent(
+      'A pessoa não entra mais, por nenhum método. A conta é encerrada agora, para sempre.',
+    );
+    expect(dialog).toHaveTextContent('Os dados pessoais são apagados em até 30 dias.');
+    expect(dialog).toHaveTextContent(
+      'O histórico guarda quem encerrou e quando. O texto do pedido é apagado junto com a conta.',
+    );
+    expect(dialog).toHaveTextContent('Não dá para desfazer nem reativar.');
+  });
+
+  it('describes its three controls and opens on "Cancelar"', () => {
+    const { dialog } = renderDialog();
+
+    expect(reasonField(dialog)).toHaveAccessibleDescription(
+      /^De 3 a 500 caracteres\. Fica no histórico até a conta ser apagada\. Não escreva dados de outras pessoas\.\s*0 de 500$/,
+    );
+    expect(emailField(dialog)).toHaveAccessibleDescription('Evita encerrar a conta errada.');
+    expect(tick(dialog)).not.toBeChecked();
+    expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toHaveFocus();
+  });
+
+  it.each(['light', 'dark'] as const)('passes axe (%s)', async (scheme) => {
+    const { dialog } = renderDialog({ scheme });
+
+    expect(await axe(dialog)).toHaveNoViolations();
+  });
 
   it.each(['', 'ab', '  ab  ', 'a'.repeat(501)])(
     'sends nothing for the request text %j, and says so at the field',
     async (text) => {
-      const { user, dialog } = await openDialog();
-      if (text) {
-        await user.click(reasonField(dialog));
-        await user.paste(text);
-      }
+      const { user, dialog } = renderDialog();
+      fill(reasonField(dialog), text);
       await user.click(tick(dialog));
-      await user.type(emailField(dialog), EMAIL);
+      fill(emailField(dialog), EMAIL);
 
       await user.click(confirmButton(dialog));
 
@@ -161,9 +232,9 @@ describe('BR-009-22: the confirmation (DS-27)', { timeout: 30_000 }, () => {
   );
 
   it('sends nothing without the tick, and asks to confirm', async () => {
-    const { user, dialog } = await openDialog();
-    await user.type(reasonField(dialog), ASKED);
-    await user.type(emailField(dialog), EMAIL);
+    const { user, dialog } = renderDialog();
+    fill(reasonField(dialog), ASKED);
+    fill(emailField(dialog), EMAIL);
 
     await user.click(confirmButton(dialog));
 
@@ -174,10 +245,10 @@ describe('BR-009-22: the confirmation (DS-27)', { timeout: 30_000 }, () => {
   it.each(['', 'outra@example.test', 'joana.ficticia@example'])(
     'sends nothing for the typed e-mail %j: it is not the account’s',
     async (typed) => {
-      const { user, dialog } = await openDialog();
-      await user.type(reasonField(dialog), ASKED);
+      const { user, dialog } = renderDialog();
+      fill(reasonField(dialog), ASKED);
       await user.click(tick(dialog));
-      if (typed) await user.type(emailField(dialog), typed);
+      fill(emailField(dialog), typed);
 
       await user.click(confirmButton(dialog));
 
@@ -188,16 +259,16 @@ describe('BR-009-22: the confirmation (DS-27)', { timeout: 30_000 }, () => {
     },
   );
 
-  it('sends the request as one line and the e-mail as typed, stays busy, then confirms and reads the record again', async () => {
+  it('sends the request as one line and the e-mail as typed, and stays busy until the answer', async () => {
     let finish!: () => void;
     bff.routes[CLOSE] = () =>
       new Promise((resolve) => {
         finish = () => resolve({ body: { id: ID, status: 'closed' } });
       });
-    const { user, dialog } = await openDialog();
-    await user.type(reasonField(dialog), 'Pedido por e-mail{Enter}do endereço cadastrado ');
+    const { user, dialog, onDone, onFailed } = renderDialog();
+    fill(reasonField(dialog), 'Pedido por e-mail\ndo endereço cadastrado ');
     await user.click(tick(dialog));
-    await user.type(emailField(dialog), ` ${EMAIL.toUpperCase()} `);
+    fill(emailField(dialog), ` ${EMAIL.toUpperCase()} `);
 
     await user.click(confirmButton(dialog));
 
@@ -209,29 +280,12 @@ describe('BR-009-22: the confirmation (DS-27)', { timeout: 30_000 }, () => {
       reason: 'Pedido por e-mail do endereço cadastrado',
       confirmEmail: EMAIL.toUpperCase(),
     });
-    bff.routes[RECORD] = {
-      body: record({
-        status: 'closed',
-        history: [
-          {
-            action: 'closed',
-            adminId: 'admin-1',
-            adminName: 'Admin Ficticio',
-            reason: ASKED,
-            at: '2026-12-22T18:40:00.000Z',
-          },
-        ],
-      }),
-    };
+    expect(onDone).not.toHaveBeenCalled();
+
     await act(async () => finish());
 
-    expect(
-      await screen.findByText('Conta encerrada. Os dados serão apagados em até 30 dias.'),
-    ).toBeVisible();
-    expect(
-      screen.queryByRole('button', { name: 'Encerrar e apagar conta' }),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onFailed).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -246,67 +300,64 @@ describe('BR-009-22: the confirmation (DS-27)', { timeout: 30_000 }, () => {
       refusal('ACCOUNT_EMAIL_MISMATCH', 400),
       'O e-mail digitado não é o desta conta.',
     ],
-  ])(
-    'shows %s inside the dialog, keeps the text and reads the record again',
-    async (_label, answer, text) => {
-      bff.routes[CLOSE] = answer;
-      const { user, dialog } = await openDialog();
-      await fillAll(user, dialog);
+  ])('shows %s inside the dialog and keeps the text', async (_label, answer, text) => {
+    bff.routes[CLOSE] = answer;
+    const { user, dialog, onDone, onFailed } = renderDialog();
+    await fillAll(user, dialog);
 
-      await user.click(confirmButton(dialog));
+    await user.click(confirmButton(dialog));
 
-      const alert = await within(dialog).findByRole('alert');
-      expect(alert).toHaveTextContent('Não foi possível encerrar a conta');
-      expect(alert).toHaveTextContent(text);
-      expect(reasonField(dialog)).toHaveValue(ASKED);
-      expect(reasonField(dialog)).toBeEnabled();
-      expect(bff.calls.filter((call) => `${call.method} ${call.path}` === RECORD)).toHaveLength(2);
-    },
-  );
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent('Não foi possível encerrar a conta');
+    expect(alert).toHaveTextContent(text);
+    expect(reasonField(dialog)).toHaveValue(ASKED);
+    expect(reasonField(dialog)).toBeEnabled();
+    expect(onFailed).toHaveBeenCalledTimes(1);
+    expect(onDone).not.toHaveBeenCalled();
+  });
 
-  it('closes without sending on "Cancelar"', async () => {
-    const { user, dialog } = await openDialog();
+  it('tells the page to close it on "Cancelar", sending nothing', async () => {
+    const { user, dialog, onClose } = renderDialog();
 
     await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
 
+    expect(onClose).toHaveBeenCalledTimes(1);
     expect(posts()).toEqual([]);
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 });
 
-describe(
-  'BR-009-22: the warning about a subscription that has not lapsed',
-  { timeout: 30_000 },
-  () => {
-    it.each(['PENDING', 'ACTIVE', 'PAST_DUE', 'CANCELING'])(
-      'warns when the plan is %s, without blocking',
-      async (status) => {
-        bff.routes[RECORD] = { body: record({ plan: { code: 'pro', status } }) };
-        const { dialog } = await openDialog();
+describe('BR-009-22: the warning about a subscription that has not lapsed', () => {
+  it.each(['PENDING', 'ACTIVE', 'PAST_DUE', 'CANCELING'])(
+    'warns when the plan is %s, without blocking',
+    (status) => {
+      const { dialog } = renderDialog({ plan: { status } });
 
-        const warning = within(dialog).getByText('Esta conta tem uma assinatura').closest('[role]');
-        expect(warning).toHaveTextContent(
-          'Encerrar a conta não cancela a assinatura. Cancele a cobrança antes de continuar, se for o caso.',
-        );
-        expect(confirmButton(dialog)).toBeEnabled();
-        expect(await axe(dialog)).toHaveNoViolations();
-      },
-    );
+      const warning = within(dialog).getByText('Esta conta tem uma assinatura').closest('[role]');
+      expect(warning).toHaveTextContent(
+        'Encerrar a conta não cancela a assinatura. Cancele a cobrança antes de continuar, se for o caso.',
+      );
+      expect(confirmButton(dialog)).toBeEnabled();
+    },
+  );
 
-    it.each([
-      ['a lapsed subscription', { code: 'pro', status: 'LAPSED' }],
-      ['no plan', null],
-      ['a status it does not know', { code: 'pro', status: 'OUTRO' }],
-    ])('does not warn for %s', async (_label, plan) => {
-      bff.routes[RECORD] = { body: record({ plan }) };
-      const { dialog } = await openDialog();
+  it.each(['light', 'dark'] as const)('passes axe with the warning (%s)', async (scheme) => {
+    const { dialog } = renderDialog({ plan: { status: 'ACTIVE' }, scheme });
 
-      expect(within(dialog).queryByText('Esta conta tem uma assinatura')).not.toBeInTheDocument();
-    });
-  },
-);
+    expect(await axe(dialog)).toHaveNoViolations();
+  });
 
-describe('BR-009-22: the closed record says who closed it', { timeout: 30_000 }, () => {
+  it.each([
+    ['a lapsed subscription', { status: 'LAPSED' }],
+    ['no plan', null],
+    ['a status it does not know', { status: 'OUTRO' }],
+  ])('does not warn for %s', (_label, plan) => {
+    const { dialog } = renderDialog({ plan });
+
+    expect(within(dialog).queryByText('Esta conta tem uma assinatura')).not.toBeInTheDocument();
+  });
+});
+
+describe('BR-009-22: the closed record says who closed it', () => {
   const byAdmin = record({
     status: 'closed',
     history: [
