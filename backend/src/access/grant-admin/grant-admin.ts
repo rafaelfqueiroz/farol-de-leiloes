@@ -91,7 +91,8 @@ export async function changeAdminCapability(
     if (!account.active) return 'refused_inactive';
     if (!account.emailVerified) return 'refused_unconfirmed_email';
     if (account.isAdmin) return 'unchanged';
-    // BR-002-21: checked before granting only. Taking it away needs no relationship check, but never the last active admin's (#194).
+    // BR-002-21: checked before granting only. Taking it away needs no relationship check, but
+    // never leaves the platform without an active admin (#194).
     if (await ports.hasClientRelationships(account.id)) return 'refused_client_relationships';
   } else if (!account.isAdmin && !account.legacyAdminRole) {
     return 'unchanged';
