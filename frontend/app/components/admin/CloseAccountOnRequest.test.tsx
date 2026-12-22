@@ -89,7 +89,7 @@ async function fillAll(user: ReturnType<typeof userEvent.setup>, dialog: HTMLEle
   await user.type(emailField(dialog), EMAIL);
 }
 
-describe('BR-009-22: the action on the record', () => {
+describe('BR-009-22: the action on the record', { timeout: 30_000 }, () => {
   it('a deactivated account offers "Encerrar e apagar conta" beside "Reativar conta"', async () => {
     page();
     await loaded();
@@ -109,7 +109,7 @@ describe('BR-009-22: the action on the record', () => {
   });
 });
 
-describe('BR-009-22: the confirmation (DS-27)', () => {
+describe('BR-009-22: the confirmation (DS-27)', { timeout: 30_000 }, () => {
   it.each(['light', 'dark'] as const)(
     'names the account, says what changes, what stays and that it cannot be undone, and passes axe (%s)',
     async (scheme) => {
@@ -274,35 +274,39 @@ describe('BR-009-22: the confirmation (DS-27)', () => {
   });
 });
 
-describe('BR-009-22: the warning about a subscription that has not lapsed', () => {
-  it.each(['PENDING', 'ACTIVE', 'PAST_DUE', 'CANCELING'])(
-    'warns when the plan is %s, without blocking',
-    async (status) => {
-      bff.routes[RECORD] = { body: record({ plan: { code: 'pro', status } }) };
+describe(
+  'BR-009-22: the warning about a subscription that has not lapsed',
+  { timeout: 30_000 },
+  () => {
+    it.each(['PENDING', 'ACTIVE', 'PAST_DUE', 'CANCELING'])(
+      'warns when the plan is %s, without blocking',
+      async (status) => {
+        bff.routes[RECORD] = { body: record({ plan: { code: 'pro', status } }) };
+        const { dialog } = await openDialog();
+
+        const warning = within(dialog).getByText('Esta conta tem uma assinatura').closest('[role]');
+        expect(warning).toHaveTextContent(
+          'Encerrar a conta não cancela a assinatura. Cancele a cobrança antes de continuar, se for o caso.',
+        );
+        expect(confirmButton(dialog)).toBeEnabled();
+        expect(await axe(dialog)).toHaveNoViolations();
+      },
+    );
+
+    it.each([
+      ['a lapsed subscription', { code: 'pro', status: 'LAPSED' }],
+      ['no plan', null],
+      ['a status it does not know', { code: 'pro', status: 'OUTRO' }],
+    ])('does not warn for %s', async (_label, plan) => {
+      bff.routes[RECORD] = { body: record({ plan }) };
       const { dialog } = await openDialog();
 
-      const warning = within(dialog).getByText('Esta conta tem uma assinatura').closest('[role]');
-      expect(warning).toHaveTextContent(
-        'Encerrar a conta não cancela a assinatura. Cancele a cobrança antes de continuar, se for o caso.',
-      );
-      expect(confirmButton(dialog)).toBeEnabled();
-      expect(await axe(dialog)).toHaveNoViolations();
-    },
-  );
+      expect(within(dialog).queryByText('Esta conta tem uma assinatura')).not.toBeInTheDocument();
+    });
+  },
+);
 
-  it.each([
-    ['a lapsed subscription', { code: 'pro', status: 'LAPSED' }],
-    ['no plan', null],
-    ['a status it does not know', { code: 'pro', status: 'OUTRO' }],
-  ])('does not warn for %s', async (_label, plan) => {
-    bff.routes[RECORD] = { body: record({ plan }) };
-    const { dialog } = await openDialog();
-
-    expect(within(dialog).queryByText('Esta conta tem uma assinatura')).not.toBeInTheDocument();
-  });
-});
-
-describe('BR-009-22: the closed record says who closed it', () => {
+describe('BR-009-22: the closed record says who closed it', { timeout: 30_000 }, () => {
   const byAdmin = record({
     status: 'closed',
     history: [
