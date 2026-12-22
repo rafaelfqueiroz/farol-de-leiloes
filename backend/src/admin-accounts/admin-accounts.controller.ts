@@ -9,6 +9,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
@@ -27,7 +28,11 @@ import { ApiErrorResponses } from '../common/errors/api-error-responses.decorato
 import { ErrorResponseDto } from '../common/errors/error-response.dto.js';
 import { ApiPaginatedResponse } from '../common/pagination/api-paginated-response.decorator.js';
 import { mapPage, type Paginated } from '../common/pagination/paginated.js';
-import { AccountSearchThrottlerGuard } from './admin-accounts-throttler.module.js';
+import {
+  ACCOUNT_CLOSE_RATE_LIMIT,
+  AccountCloseThrottlerGuard,
+  AccountSearchThrottlerGuard,
+} from './admin-accounts-throttler.module.js';
 import { AccountStatusService } from './account-status.service.js';
 import { AdminAccountsService } from './admin-accounts.service.js';
 import {
@@ -147,6 +152,8 @@ export class AdminAccountsController {
 
   @Post(':id/close')
   @AdminOnly()
+  @UseGuards(AccountCloseThrottlerGuard) // SC-04: 10 a minute per admin account, apart from the search's
+  @Throttle({ default: ACCOUNT_CLOSE_RATE_LIMIT })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Close and erase a deactivated account, when its holder asked (admin)',
@@ -170,6 +177,7 @@ export class AdminAccountsController {
   })
   @ApiNotFoundResponse({ description: 'NOT_FOUND', type: ErrorResponseDto })
   @ApiConflictResponse({ description: 'ACCOUNT_STATE_CONFLICT', type: ErrorResponseDto })
+  @ApiTooManyRequestsResponse({ description: 'TOO_MANY_REQUESTS', type: ErrorResponseDto })
   async close(
     @Access() admin: AccessContext,
     @Param('id') id: string,

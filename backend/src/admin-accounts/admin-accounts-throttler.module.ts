@@ -42,3 +42,21 @@ export class AccountSearchThrottlerGuard extends ThrottlerGuard {
     return `account-search-${name}-${tracker}`;
   }
 }
+
+/**
+ * SPEC-009 BR-009-22 (SC-04): closing an account erases it and cannot be undone, so one admin, or a stolen
+ * admin session, must not be able to close accounts in a loop. 10 a minute per admin account is far above
+ * what a person handling requests by e-mail needs. It has its own counter, apart from the search's.
+ */
+export const ACCOUNT_CLOSE_RATE_LIMIT = { limit: 10, ttl: 60 * 1000 } as const;
+
+@Injectable()
+export class AccountCloseThrottlerGuard extends AccountSearchThrottlerGuard {
+  protected override generateKey(
+    _context: ExecutionContext,
+    tracker: string,
+    name: string,
+  ): string {
+    return `account-close-${name}-${tracker}`;
+  }
+}

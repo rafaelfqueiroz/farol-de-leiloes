@@ -13,6 +13,7 @@ import { AccountStatusReasonsPersonalData } from './account-status-reasons.perso
 import { AccountStatusReasonsRepository } from './account-status-reasons.repository.js';
 import { AccountStatusService } from './account-status.service.js';
 import {
+  AccountCloseThrottlerGuard,
   AccountSearchThrottlerGuard,
   AdminAccountsThrottlerModule,
 } from './admin-accounts-throttler.module.js';
@@ -58,6 +59,7 @@ import {
   controllers: [AdminAccountsController],
   providers: [
     AccountSearchThrottlerGuard,
+    AccountCloseThrottlerGuard,
     AccountStatusEventsRepository,
     AccountStatusReasonsRepository,
     AccountStatusReasonsPersonalData,
