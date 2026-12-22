@@ -10,8 +10,8 @@ import StatusBadge from '@/app/components/patterns/StatusBadge';
 import type { HistoryEntry } from './accounts-api';
 
 /**
- * SPEC-009 BR-009-17 (frame "Registro: desativada"): every deactivation, reactivation and closure on the holder's request (BR-009-22), newest
- * first: who, when and why. Brasília time, said once in the card. The reason and the note are
+ * SPEC-009 BR-009-17, BR-009-22 (frame "Registro: desativada"): every deactivation, reactivation
+ * and closure on the holder's request, newest first: who, when and why. Brasília time, said once in the card. The reason and the note are
  * text a person typed and are shown as text (BR-009-11). A text removed with the deleted account
  * (`null`, SPEC-010 BR-010-15) says so; a reactivation with no note ('') shows nothing.
  */

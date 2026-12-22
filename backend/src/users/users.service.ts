@@ -1143,7 +1143,8 @@ export class UsersService {
    * SPEC-009 BR-009-22: `deactivated` -> `closed`, an admin closing the account on its holder's request,
    * in ONE conditional update that matches a DEACTIVATED account only (an active one, a closed one and
    * a pending sign-up are a `conflict`, nothing written). Like `closeAccount` it sets `closedAt` to
-   * `now` (the injected Clock, which the 30-day ceiling of BR-010-15 counts from: the purge erases the account at its next daily run, it does not wait) and moves the credential
+   * `now` (the injected Clock: the 30-day ceiling of BR-010-15 counts from it, though the purge
+   * does not wait and erases the account at its next daily run) and moves the credential
    * version in the same write (SC-03), so no session survives; unlike it, it is not fenced on a proven
    * credential version, because an admin proved nothing of the holder's: the status is the fence, and
    * a reactivation racing it moves the status first, so exactly one of the two matches.

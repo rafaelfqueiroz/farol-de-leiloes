@@ -52,8 +52,8 @@ import {
  * and a confirmed email, BR-002-23, SC-09): a non-admin is 403, an anonymous request 401, on every
  * one of them. The admin sees the ACCOUNT record and nothing the account keeps in the product
  * (RF-ADM-06), every search and every record viewed is logged (BR-009-14), and the only writes are
- * the status changes below (deactivate, reactivate and, on the holder's request, close: BR-009-22): there is no route that edits a name, an email, personas, memberships
- * or a plan (BR-009-21), and a body naming any other field is refused by the whitelist (AR-34).
+ * the three status changes below (deactivate, reactivate and, on the holder's request, close:
+ * BR-009-22): there is no route that edits a name, an email, personas, memberships or a plan (BR-009-21), and a body naming any other field is refused by the whitelist (AR-34).
  */
 @ApiTags('admin-accounts')
 @ApiErrorResponses()
