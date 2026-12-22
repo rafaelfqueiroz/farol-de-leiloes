@@ -74,6 +74,27 @@ describe('LoginPage', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('#199: "Esqueci minha senha" links to /reset-password, between the password field and the submit button (SPEC-009 frame)', () => {
+    render(<LoginPage />);
+
+    const link = screen.getByRole('link', { name: 'Esqueci minha senha' });
+    expect(link).toHaveAttribute('href', '/reset-password');
+    const password = screen.getByLabelText(/^senha/i);
+    const submitButton = screen.getByRole('button', { name: /^entrar$/i });
+    expect(password.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      link.compareDocumentPosition(submitButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('DS-16: the reset-password link has a target at least 44px high', () => {
+    render(<LoginPage />);
+
+    expect(screen.getByRole('link', { name: 'Esqueci minha senha' })).toHaveStyle({
+      minHeight: '44px',
+    });
+  });
+
   it('shows the catalogue message of the error code', async () => {
     env.login.mockRejectedValue(new ApiError('INVALID_CREDENTIALS', {}, 401));
     await submit();
