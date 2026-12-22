@@ -65,8 +65,13 @@ async function shoot(page: Page, name: string, of: 'page' | 'dialog' = 'page', s
     await page.emulateMedia({ colorScheme: scheme });
     await settled(page, spinning);
     const path = join(dir, `${name}.${project}.${scheme}.png`);
-    if (of === 'dialog') await page.getByRole('alertdialog').screenshot({ path });
-    else await page.screenshot({ path, fullPage: true });
+    if (of === 'dialog') {
+      // the dialog scrolls inside a short window: a tall one shows all of it
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: size?.width ?? 1280, height: 2600 });
+      await page.getByRole('alertdialog').screenshot({ path });
+      if (size) await page.setViewportSize(size);
+    } else await page.screenshot({ path, fullPage: true });
   }
   await page.emulateMedia({ colorScheme: 'light' });
 }
@@ -148,7 +153,7 @@ test.describe('BR-009-22: closing a deactivated account on its holder’s reques
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Encerrar e apagar conta' })).toHaveCount(0);
     const history = page.getByRole('region', { name: 'Histórico da conta' });
-    await expect(history.getByText('Encerrada')).toBeVisible();
+    await expect(history.getByText('Encerrada', { exact: true })).toBeVisible();
     await expect(history.getByText(ASKED)).toBeVisible();
     await shoot(page, '07-encerrada-por-administrador-com-aviso');
 

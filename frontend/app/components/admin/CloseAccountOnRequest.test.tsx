@@ -338,6 +338,29 @@ describe('BR-009-22: the closed record says who closed it', () => {
     },
   );
 
+  it('by an admin: the erasure day is counted in Brasília time (a closure at 02:30 UTC is still the day before there)', async () => {
+    bff.routes[RECORD] = {
+      body: record({
+        status: 'closed',
+        history: [
+          {
+            action: 'closed',
+            adminId: 'a',
+            adminName: 'Admin Ficticio',
+            reason: ASKED,
+            at: '2026-12-22T02:30:00.000Z',
+          },
+        ],
+      }),
+    };
+    page();
+    await loaded();
+
+    expect(
+      screen.getByText(/Os dados pessoais são apagados até 20\/01\/2027 \(30 dias\)/),
+    ).toBeVisible();
+  });
+
   it('by an admin: the history card is "Histórico da conta" and shows the closure with who, when and the text', async () => {
     bff.routes[RECORD] = { body: byAdmin };
     page();
