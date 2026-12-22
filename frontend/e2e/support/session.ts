@@ -7,6 +7,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ACCOUNTS } from './accounts';
 import type { AppRoute, Audience } from './routes';
+import { NO_REUSE } from './api';
 
 async function signIn(page: Page, as: Exclude<Audience, 'public'>) {
   // SC-02: the BFF refuses a state-changing request whose Origin is not the site's own
@@ -17,7 +18,7 @@ async function signIn(page: Page, as: Exclude<Audience, 'public'>) {
   const origin = new URL(baseURL).origin;
   const response = await page.request.post('/api/auth/login', {
     data: ACCOUNTS[as],
-    headers: { Origin: origin },
+    headers: { ...NO_REUSE, Origin: origin },
   });
   expect(response.status(), `sign-in of the seeded ${as}`).toBe(200);
   expect(await response.json(), 'the answer carries the user and no token').not.toHaveProperty(

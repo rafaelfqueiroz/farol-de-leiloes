@@ -4,15 +4,20 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { ACCOUNTS } from './support/accounts';
+import { NO_REUSE } from './support/api';
 
 const API = `http://localhost:${process.env.E2E_API_PORT ?? '38100'}/api`;
 const HOUR = 3_600_000;
 
 async function adminHeaders(request: APIRequestContext) {
-  const response = await request.post(`${API}/auth/login`, { data: ACCOUNTS.admin });
+  const response = await request.post(`${API}/auth/login`, {
+    data: ACCOUNTS.admin,
+    headers: NO_REUSE,
+  });
   expect(response.status(), 'sign-in of the seeded admin').toBe(200);
   const { accessToken } = (await response.json()) as { accessToken: string };
-  return { Authorization: `Bearer ${accessToken}` };
+  // #300: every request sent with these headers leaves no connection behind to reuse
+  return { ...NO_REUSE, Authorization: `Bearer ${accessToken}` };
 }
 
 async function announce(
@@ -116,7 +121,7 @@ test('an announced maintenance window is shown, closed, reopened and ends', asyn
     // and it is part of the first paint of the next load: the server's HTML, which no script has
     // run on, already holds the date as the notice words it (the data handed to the browser holds
     // instants only)
-    const html = await (await page.request.get('/plans')).text();
+    const html = await (await page.request.get('/plans', { headers: NO_REUSE })).text();
     expect(html).toContain(`>${brasiliaDate(planned)}</time>`);
 
     // above the page's title
