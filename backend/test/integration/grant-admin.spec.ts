@@ -4,7 +4,7 @@
 // relationships are fakes (TS-03). Proves the refusals of an unconfirmed or inactive account (SC-09),
 // that the grant write itself is conditional (TOCTOU), and that a revoke resets the legacy
 // `role: 'admin'` so a re-run of migration 0004 cannot re-grant it.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken, MongooseModule } from '@nestjs/mongoose';
 import { Test, type TestingModule } from '@nestjs/testing';
@@ -99,6 +99,7 @@ describe('grant-admin (integration, SPEC-002 DL-002-05)', () => {
   });
 
   it("revokes and resets the legacy role 'admin', so a re-run of migration 0004 cannot re-grant", async () => {
+    await seed({ emailVerified: true, isAdmin: true }); // another active admin remains (#194)
     const { email } = await seed({ emailVerified: true, role: 'admin', isAdmin: true });
 
     await expect(command.run(email, 'revoke')).resolves.toBe('revoked');
@@ -117,9 +118,103 @@ describe('grant-admin (integration, SPEC-002 DL-002-05)', () => {
   });
 
   it('revokes without touching a plan tier', async () => {
+    await seed({ emailVerified: true, isAdmin: true }); // another active admin remains (#194)
     const { email } = await seed({ emailVerified: true, role: 'premium', isAdmin: true });
 
     await expect(command.run(email, 'revoke')).resolves.toBe('revoked');
     expect(await stored(email)).toMatchObject({ isAdmin: false, role: 'premium' });
+  });
+
+  describe('#194: an active admin remains', () => {
+    beforeEach(async () => {
+      // These specs count the active admins of the whole database: start from none.
+      await users.collection.deleteMany({});
+    });
+
+    it('refuses to revoke the only active admin: refused_last_admin, and the account stays an admin', async () => {
+      const { email } = await seed({ emailVerified: true, isAdmin: true });
+
+      await expect(command.run(email, 'revoke')).resolves.toBe('refused_last_admin');
+
+      expect(await stored(email)).toMatchObject({ isAdmin: true });
+    });
+
+    it('does not count a deactivated, closed or pending admin as the one that remains', async () => {
+      const { email } = await seed({ emailVerified: true, isAdmin: true });
+      for (const status of ['deactivated', 'closed', 'pending']) {
+        await seed({ emailVerified: true, isAdmin: true, status });
+      }
+
+      await expect(command.run(email, 'revoke')).resolves.toBe('refused_last_admin');
+
+      expect(await stored(email)).toMatchObject({ isAdmin: true });
+    });
+
+    it('revokes an admin when another active admin remains, and leaves that one an admin', async () => {
+      const { email } = await seed({ emailVerified: true, isAdmin: true });
+      const other = await seed({ emailVerified: true, isAdmin: true });
+
+      await expect(command.run(email, 'revoke')).resolves.toBe('revoked');
+
+      expect(await stored(email)).toMatchObject({ isAdmin: false });
+      expect(await stored(other.email)).toMatchObject({ isAdmin: true });
+    });
+
+    it('is not asked when the account being revoked is no active admin (deactivated, or legacy only)', async () => {
+      const inactive = await seed({ emailVerified: true, isAdmin: true, status: 'deactivated' });
+      const legacy = await seed({ emailVerified: true, role: 'admin' });
+
+      await expect(command.run(inactive.email, 'revoke')).resolves.toBe('revoked');
+      await expect(command.run(legacy.email, 'revoke')).resolves.toBe('revoked');
+    });
+
+    it('undoing a grant is not refused for being the only admin (BR-002-21 comes first)', async () => {
+      const { id } = await seed({ emailVerified: true, isAdmin: true });
+
+      await expect(service.setAdminCapability(id, false)).resolves.toBe(true);
+    });
+
+    it('two revokes of the only two admins at once: one is revoked, the other refused, an active admin remains', async () => {
+      const first = await seed({ emailVerified: true, isAdmin: true });
+      const second = await seed({ emailVerified: true, isAdmin: true });
+      // Held DETERMINISTICALLY: the first run pauses after it kept another admin and before it
+      // revokes; the second runs against it until the database makes it conflict (the driver
+      // retries it), then the first goes on.
+      const real = service.ensureAnotherActiveAdmin.bind(service);
+      let calls = 0;
+      let arrive!: () => void;
+      const arrived = new Promise<void>((resolve) => (arrive = resolve));
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      const spy = vi
+        .spyOn(service, 'ensureAnotherActiveAdmin')
+        .mockImplementation(async (...args: Parameters<typeof real>) => {
+          calls += 1;
+          const mine = calls;
+          const answer = await real(...args);
+          if (mine === 1) {
+            arrive();
+            await released;
+          }
+          return answer;
+        });
+      try {
+        const one = command.run(first.email, 'revoke');
+        await arrived;
+        let settled = false;
+        const two = command.run(second.email, 'revoke').then((outcome) => {
+          settled = true;
+          return outcome;
+        });
+        await vi.waitFor(() => expect(settled || calls >= 3).toBe(true), { timeout: 20_000 });
+        release();
+
+        await expect(Promise.all([one, two])).resolves.toEqual(['revoked', 'refused_last_admin']);
+        expect(await stored(first.email)).toMatchObject({ isAdmin: false });
+        expect(await stored(second.email)).toMatchObject({ isAdmin: true });
+      } finally {
+        spy.mockRestore();
+      }
+    });
   });
 });

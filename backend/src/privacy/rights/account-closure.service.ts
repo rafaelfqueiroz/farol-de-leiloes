@@ -4,6 +4,7 @@
 //
 //   1. proof of identity again: the current password (counted like a sign-in attempt, SC-04) or a
 //      fresh Google sign-in's one-time code, of THIS account (BR-010-13);
+//      (an active admin is refused when no other active admin would remain, LAST_ADMIN, #194);
 //   2. ONE conditional update `active | deactivated -> closed`, fenced on the credential version the
 //      proof was given for (a reset or takeover that landed meanwhile makes the request stale: it
 //      closes nothing and answers UNAUTHENTICATED, DL-001-02), that also sets `closedAt` (Clock)
@@ -94,11 +95,15 @@ export class AccountClosureService {
     // DL-001-02: fenced on the credential version the proof was given for. A password reset or a
     // Google takeover that completed while the proof was being checked leaves a stale request that
     // closes nothing: the proof was of credentials the account no longer has.
-    const outcome = await this.users.closeAccount(
+    // SPEC-009 BR-009-19 (#194): an admin cannot close the platform's last active admin account. The
+    // check and the closing write are one transaction, so two admins closing their own accounts at
+    // once cannot both pass: the loser is refused with LAST_ADMIN, its account untouched.
+    const outcome = await this.users.closeAccountKeepingAnAdmin(
       userId,
       this.clock.now(),
       proven.credentialVersion,
     );
+    if (outcome === 'last_admin') throw new DomainError('LAST_ADMIN');
     if (outcome === 'already_closed') return; // lost the race: the winner runs the effects
     if (outcome === 'not_found') throw new DomainError('USER_NOT_FOUND');
     if (outcome === 'stale_credentials') throw new DomainError('UNAUTHENTICATED');

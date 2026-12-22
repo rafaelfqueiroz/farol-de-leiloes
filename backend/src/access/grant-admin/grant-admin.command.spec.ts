@@ -21,10 +21,15 @@ interface Stored {
 
 const CONFIRMED: Stored = { emailVerified: true, role: 'free' };
 
-function commandFor(stored: Stored | null, relationships: FakeRelationships = {}) {
+function commandFor(
+  stored: Stored | null,
+  relationships: FakeRelationships = {},
+  revokeResult: 'revoked' | 'no_match' | 'last_admin' = 'revoked',
+) {
   const users = {
     findByEmail: vi.fn().mockResolvedValue(stored && { _id: ID, ...stored }),
     setAdminCapability: vi.fn().mockResolvedValue(true),
+    revokeAdminCapabilityKeepingAnAdmin: vi.fn().mockResolvedValue(revokeResult),
   };
   const sources = fakeAccessSources(relationships);
   const command = new GrantAdminCommand(
@@ -76,7 +81,17 @@ describe('GrantAdminCommand (SPEC-002 DL-002-05)', () => {
     const { command, users } = commandFor({ ...CONFIRMED, role: 'admin' });
 
     await expect(command.run(EMAIL, 'revoke')).resolves.toBe('revoked');
-    expect(users.setAdminCapability).toHaveBeenCalledWith(ID.toHexString(), false);
+    expect(users.revokeAdminCapabilityKeepingAnAdmin).toHaveBeenCalledWith(ID.toHexString());
+  });
+
+  it.each([
+    ['last_admin', 'refused_last_admin'],
+    ['no_match', 'account_changed'],
+  ] as const)('#194: a guarded revoke answering %s is %s', async (result, outcome) => {
+    const { command, users } = commandFor({ ...CONFIRMED, isAdmin: true }, {}, result);
+
+    await expect(command.run(EMAIL, 'revoke')).resolves.toBe(outcome);
+    expect(users.setAdminCapability).not.toHaveBeenCalled();
   });
 
   it('reports an unknown email', async () => {

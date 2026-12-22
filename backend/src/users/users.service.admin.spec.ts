@@ -108,6 +108,65 @@ describe('recordAdminAction (BR-009-19)', () => {
   });
 });
 
+describe('an active admin remains (BR-009-19, #194)', () => {
+  const session = { id: 'session' };
+  function guarded(isActiveAdmin: boolean, others: number) {
+    const findOne = vi.fn().mockReturnValue(new FakeQuery(isActiveAdmin ? { _id: ID } : null));
+    const updateOne = vi.fn().mockReturnValue(new FakeQuery({ matchedCount: others }));
+    const service = build({
+      findOne,
+      updateOne,
+      db: { transaction: (work: (s: unknown) => Promise<unknown>) => work(session) },
+    });
+    return { service, findOne, updateOne };
+  }
+
+  it('writes ANOTHER active admin, in the session, when the account is an active admin', async () => {
+    const { service, updateOne } = guarded(true, 1);
+
+    expect(await service.ensureAnotherActiveAdmin(ID, { session: session as never })).toBe(true);
+
+    expect(updateOne.mock.calls[0]?.[0]).toMatchObject({ isAdmin: { $eq: true } });
+    expect(updateOne.mock.calls[0]?.slice(1)).toEqual([
+      { $inc: { adminActionCount: 1 } },
+      { timestamps: false, session },
+    ]);
+  });
+
+  it('is false when no other active admin exists', async () => {
+    expect(await guarded(true, 0).service.ensureAnotherActiveAdmin(ID)).toBe(false);
+  });
+
+  it('asks nothing of an account that is no active admin, or of a malformed id', async () => {
+    const { service, findOne, updateOne } = guarded(false, 0);
+
+    expect(await service.ensureAnotherActiveAdmin(ID)).toBe(true);
+    findOne.mockClear();
+    expect(await service.ensureAnotherActiveAdmin('x')).toBe(true);
+    expect(findOne).not.toHaveBeenCalled();
+    expect(updateOne).not.toHaveBeenCalled();
+  });
+
+  it('closing and revoking the only active admin answer last_admin and write nothing', async () => {
+    const { service, updateOne } = guarded(true, 0);
+
+    expect(await service.closeAccountKeepingAnAdmin(ID, CREATED, 0)).toBe('last_admin');
+    expect(await service.revokeAdminCapabilityKeepingAnAdmin(ID)).toBe('last_admin');
+    // Only the two checks: no revoke write followed (the close is a findOneAndUpdate, not faked).
+    expect(updateOne).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [1, 'revoked'],
+    [0, 'no_match'],
+  ])('a revoke whose write matches %i answers %s', async (matched, result) => {
+    const { service, updateOne } = guarded(false, matched);
+
+    expect(await service.revokeAdminCapabilityKeepingAnAdmin(ID)).toBe(result);
+    expect(updateOne.mock.calls[0]?.[2]).toEqual({ session });
+  });
+});
+
 describe('searchAccounts (BR-009-13, SC-10)', () => {
   const search = (rows: unknown[], total = rows.length) => {
     const query = new FakeQuery(rows);

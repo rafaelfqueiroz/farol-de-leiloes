@@ -124,6 +124,9 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   // SPEC-009 BR-009-19: an admin cannot deactivate the account they are signed in with. No record is
   // involved that the caller may not know (it is their own), so a 403 reveals nothing.
   CANNOT_DEACTIVATE_OWN_ACCOUNT: HttpStatus.FORBIDDEN,
+  // SPEC-009 BR-009-19 / SPEC-010 (#194): closing the account of the only active admin. The caller
+  // is that admin and the account is their own, so the answer reveals nothing they may not know.
+  LAST_ADMIN: HttpStatus.CONFLICT,
 
   REMINDER_ALREADY_SENT: HttpStatus.CONFLICT,
   REMINDER_DATE_IN_PAST: HttpStatus.BAD_REQUEST,

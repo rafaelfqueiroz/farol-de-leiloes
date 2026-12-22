@@ -76,7 +76,8 @@ export class PrivacyRightsController {
       'a password nor Google is REAUTHENTICATION_UNAVAILABLE. The account is closed at once and for good: ' +
       'every sign-in method is refused, every session ends, no notification is sent again (BR-010-14). ' +
       'Its personal data is deleted by a scheduled job within 30 days (BR-010-15), never inline. ' +
-      'Closing an account that is already closed answers the same success (idempotent).',
+      'Closing an account that is already closed answers the same success (idempotent). ' +
+      'The only active admin cannot close their account: LAST_ADMIN (409), nothing changes (BR-009-19).',
   })
   @ApiOkResponse({ type: AccountClosureResponseDto })
   @ApiTooManyRequestsResponse({

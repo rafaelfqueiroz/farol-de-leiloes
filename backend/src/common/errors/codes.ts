@@ -86,6 +86,8 @@ export const ERROR_CODES = [
   'SUPPORT_REQUEST_CLOSED',
   'ACCOUNT_STATE_CONFLICT',
   'CANNOT_DEACTIVATE_OWN_ACCOUNT',
+  // SPEC-009 BR-009-19 / SPEC-010 (#194): the change would leave the platform with no active admin
+  'LAST_ADMIN',
   // Notification preferences (SPEC-008 BR-008-03, BR-008-05, BR-008-07)
   'NOTIFICATION_EVENT_UNKNOWN',
   'NOTIFICATION_EVENT_NOT_OFFERED',
