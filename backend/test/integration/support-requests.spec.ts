@@ -329,7 +329,6 @@ describe('support requests through the API (SPEC-009 BR-009-03..BR-009-12)', () 
       });
       expect(last(mailbox().supportConfirmations)).toEqual({
         to: account.email,
-        requestId: created.id,
         protocol: created.protocol,
         subject: SUBJECT,
         message: MESSAGE,
