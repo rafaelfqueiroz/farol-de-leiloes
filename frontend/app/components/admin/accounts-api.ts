@@ -15,6 +15,7 @@ export const ACCOUNTS_API = {
   record,
   deactivate: (id: string) => `${record(id)}/deactivate`,
   reactivate: (id: string) => `${record(id)}/reactivate`,
+  close: (id: string) => `${record(id)}/close`,
 } as const;
 
 /** BR-009-13: no search of fewer than 3 characters, none of more than 100. */
@@ -73,3 +74,20 @@ export const accountRecordSchema = accountSummarySchema.extend({
   history: z.array(historyEntrySchema),
 });
 export type AccountRecord = z.infer<typeof accountRecordSchema>;
+
+/**
+ * BR-009-22: a subscription that has not lapsed. Closing the account does not cancel it (no billing
+ * step runs on closure, #320), so the dialog warns the admin to cancel the charge first.
+ */
+const LIVE_SUBSCRIPTION = ['PENDING', 'ACTIVE', 'PAST_DUE', 'CANCELING'] as const;
+export function hasLiveSubscription(plan: { status: string } | null): boolean {
+  return plan !== null && LIVE_SUBSCRIPTION.some((status) => status === plan.status);
+}
+
+/** BR-010-15: the day the personal data is erased by at the latest, 30 days after the closure. */
+export const ERASURE_DAYS = 30;
+
+/** BR-009-22: whether an admin closed the account (its history has the closure), and when. */
+export function closureByAdmin(history: readonly HistoryEntry[]): HistoryEntry | undefined {
+  return history.find((entry) => entry.action === 'closed');
+}

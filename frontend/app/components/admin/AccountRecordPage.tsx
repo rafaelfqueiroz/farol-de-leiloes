@@ -2,6 +2,7 @@
 
 import ArrowBackOutlined from '@mui/icons-material/ArrowBackOutlined';
 import BlockOutlined from '@mui/icons-material/BlockOutlined';
+import DeleteForeverOutlined from '@mui/icons-material/DeleteForeverOutlined';
 import CheckCircleOutlined from '@mui/icons-material/CheckCircleOutlined';
 import LockOutlined from '@mui/icons-material/LockOutlined';
 import UndoOutlined from '@mui/icons-material/UndoOutlined';
@@ -25,16 +26,20 @@ import type { PlansResponse } from '@/app/components/plans/plans-api';
 import { useApiResource } from '@/app/components/plans/use-api-resource';
 import { useAuth } from '@/app/contexts/AuthContext';
 import { ApiError, useApiErrorMessage } from '@/lib/api-error';
+import { formatDate, toUtcInstant } from '@/lib/dates';
 import { formatPhone } from '@/lib/phone';
 import AccountHistory from './AccountHistory';
 import AccountStatusBadge from './AccountStatusBadge';
 import {
   ACCOUNTS_API,
   accountRecordSchema,
+  closureByAdmin,
+  ERASURE_DAYS,
   PERSONAS,
   SUBSCRIPTION_STATUSES,
   type AccountRecord,
 } from './accounts-api';
+import CloseAccountDialog from './CloseAccountDialog';
 import StatusChangeDialog, { type StatusChange } from './StatusChangeDialog';
 
 /** The way back to a list from one of its records. */
@@ -132,6 +137,7 @@ function Record({ account, reload }: { account: AccountRecord; reload: () => voi
   const { user } = useAuth();
   const facts = useFacts();
   const [change, setChange] = useState<StatusChange | null>(null);
+  const [closing, setClosing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const top = useRef<HTMLDivElement>(null);
 
@@ -145,6 +151,22 @@ function Record({ account, reload }: { account: AccountRecord; reload: () => voi
     top.current?.focus();
     reload();
   };
+
+  const closed = () => {
+    setClosing(false);
+    setToast(tAccounts('close.done'));
+    top.current?.focus();
+    reload();
+  };
+
+  // BR-009-22: the closure entry of the history says an admin closed it; the data is erased by the
+  // 30th day after it (BR-010-15).
+  const closure = closureByAdmin(account.history);
+  const erasedBy = closure
+    ? formatDate(
+        toUtcInstant(new Date(Date.parse(closure.at) + ERASURE_DAYS * 24 * 60 * 60 * 1000)),
+      )
+    : null;
 
   let actions;
   if (account.status === 'active') {
@@ -169,14 +191,23 @@ function Record({ account, reload }: { account: AccountRecord; reload: () => voi
     );
   } else if (account.status === 'deactivated') {
     actions = (
-      <Button
-        variant="contained"
-        startIcon={<UndoOutlined />}
-        onClick={() => setChange('reactivate')}
-        sx={{ alignSelf: { xs: 'stretch', md: 'flex-start' } }}
-      >
-        {t('reactivate')}
-      </Button>
+      <Stack spacing={1.5} sx={{ alignItems: { xs: 'stretch', md: 'flex-end' } }}>
+        <Button
+          variant="contained"
+          startIcon={<UndoOutlined />}
+          onClick={() => setChange('reactivate')}
+        >
+          {t('reactivate')}
+        </Button>
+        <Button
+          variant="outlined"
+          color="destructive"
+          startIcon={<DeleteForeverOutlined />}
+          onClick={() => setClosing(true)}
+        >
+          {t('close')}
+        </Button>
+      </Stack>
     );
   } else {
     actions = (
@@ -206,8 +237,11 @@ function Record({ account, reload }: { account: AccountRecord; reload: () => voi
         </InlineAlert>
       ) : null}
       {account.status === 'closed' ? (
-        <InlineAlert severity="info" title={t('closed.title')}>
-          {t('closed.text')}
+        <InlineAlert
+          severity="info"
+          title={erasedBy ? t('closed.byAdmin.title') : t('closed.title')}
+        >
+          {erasedBy ? t('closed.byAdmin.text', { date: erasedBy }) : t('closed.text')}
         </InlineAlert>
       ) : null}
       <Card sx={{ p: 2, display: 'flex', gap: 1.5, borderColor: 'border.control' }}>
@@ -239,6 +273,14 @@ function Record({ account, reload }: { account: AccountRecord; reload: () => voi
           onFailed={reload}
         />
       ) : null}
+      {closing ? (
+        <CloseAccountDialog
+          account={{ id: account.id, name, email: account.email, plan: account.plan }}
+          onClose={() => setClosing(false)}
+          onDone={closed}
+          onFailed={reload}
+        />
+      ) : null}
       <Toast message={toast} onClose={() => setToast(null)} />
     </>
   );
@@ -248,7 +290,7 @@ function Record({ account, reload }: { account: AccountRecord; reload: () => voi
  * SPEC-009 BR-009-13..BR-009-19, BR-009-21 (frames "Registro", approved on #9): the account record,
  * read only (the API logs each view, BR-009-14). Only the fields BR-009-13 lists; nothing the
  * account keeps in the product has a place here; the only actions are deactivating and
- * reactivating.
+ * reactivating and, on the holder's request, closing a deactivated account (BR-009-22).
  */
 export default function AccountRecordPage({ id }: { id: string }) {
   const t = useTranslations('adminAccounts.record');

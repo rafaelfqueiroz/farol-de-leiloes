@@ -150,7 +150,7 @@ describe('BR-009-13, BR-009-21: the record', () => {
   });
 
   it.each(['light', 'dark'] as const)(
-    'BR-009-17: a deactivated account has its banner, history and "Reativar conta" only (%s)',
+    'BR-009-17: a deactivated account has its banner, history, "Reativar conta" and "Encerrar e apagar conta" (%s)',
     async (scheme) => {
       bff.routes[RECORD] = { body: record({ status: 'deactivated', history: HISTORY }) };
       const { baseElement } = page(scheme);
@@ -158,9 +158,10 @@ describe('BR-009-13, BR-009-21: the record', () => {
 
       expect(screen.getByText('Conta desativada')).toBeVisible();
       expect(screen.getByRole('button', { name: 'Reativar conta' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Encerrar e apagar conta' })).toBeEnabled();
       expect(screen.queryByRole('button', { name: 'Desativar conta' })).not.toBeInTheDocument();
       const history = screen.getByRole('region', {
-        name: 'Histórico de desativações e reativações',
+        name: 'Histórico da conta',
       });
       const [first, second] = within(history).getAllByRole('listitem');
       expect(first).toHaveTextContent('Desativada');
@@ -208,7 +209,7 @@ describe('BR-009-13, BR-009-21: the record', () => {
       const { baseElement } = page(scheme);
 
       const history = await screen.findByRole('region', {
-        name: 'Histórico de desativações e reativações',
+        name: 'Histórico da conta',
       });
       const [emptyNote, removedReason, removedNote] = within(history).getAllByRole('listitem');
       expect(removedReason).toHaveTextContent('Motivo removido quando a conta foi excluída.');
@@ -241,7 +242,7 @@ describe('BR-009-13, BR-009-21: the record', () => {
     await loaded();
 
     const history = await screen.findByRole('region', {
-      name: 'Histórico de desativações e reativações',
+      name: 'Histórico da conta',
     });
     const [closure] = within(history).getAllByRole('listitem');
     expect(closure).toHaveTextContent('Encerrada');
@@ -258,7 +259,7 @@ describe('BR-009-13, BR-009-21: the record', () => {
 
     expect(screen.getByText('Conta encerrada pelo titular')).toBeVisible();
     expect(
-      screen.getByText('Conta encerrada pelo titular: não há o que desativar nem reativar aqui.'),
+      screen.getByText('Conta encerrada: não há o que desativar nem reativar aqui.'),
     ).toBeVisible();
     expect(screen.queryByRole('button', { name: /desativar|reativar/i })).not.toBeInTheDocument();
   });
