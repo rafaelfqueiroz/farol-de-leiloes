@@ -15,6 +15,7 @@ import {
   rateRetryDelayMs,
 } from './domain/smtp-outcome.js';
 import {
+  MAIL_WAIT_EXCEEDED,
   type MailError,
   type MailMessage,
   type MailReceipt,
@@ -121,7 +122,7 @@ export class SmtpMailer extends Mailer {
 
     for (let retries = 0; ; retries += 1) {
       if (!(await this.limiter.acquire(priority, deadlineMs))) {
-        throw new TemporaryMailError(refusal?.code ?? 'MAIL_WAIT_EXCEEDED');
+        throw new TemporaryMailError(refusal?.code ?? MAIL_WAIT_EXCEEDED);
       }
       try {
         const info = (await transporter.sendMail(mail)) as { response?: unknown } | undefined;

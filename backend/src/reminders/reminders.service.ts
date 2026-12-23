@@ -23,6 +23,7 @@ import { type PageRequest, type Paginated, paginated } from '../common/paginatio
 import {
   CLAIM_LEASE_MINUTES,
   decideReminder,
+  canStillWait,
   decideUnconfirmed,
   type PropertyFacts,
   type ReminderDecision,
@@ -325,6 +326,14 @@ export class RemindersService {
     movedDateAt?: Date,
   ): ReturnType<typeof decideUnconfirmed> {
     return decideUnconfirmed({
+      reminder: { ...factsOf(reminder), ...(movedDateAt ? { dateAt: movedDateAt } : {}) },
+      now: this.clock.now(),
+    });
+  }
+
+  /** BR-008-32: whether a reminder that could not be sent may still wait without using an attempt. */
+  mayStillWait(reminder: ReminderTimes, movedDateAt?: Date): boolean {
+    return canStillWait({
       reminder: { ...factsOf(reminder), ...(movedDateAt ? { dateAt: movedDateAt } : {}) },
       now: this.clock.now(),
     });

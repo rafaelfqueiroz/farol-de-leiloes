@@ -20,6 +20,12 @@ export interface MailReceipt {
 }
 
 /**
+ * The code of a send that could not get its turn under the send rate in time: nothing was handed to
+ * the server.
+ */
+export const MAIL_WAIT_EXCEEDED = 'MAIL_WAIT_EXCEEDED';
+
+/**
  * SC-15: what a failed send rejects with. It carries a code and nothing the server said: no
  * address, no reply text, no `cause`.
  */
