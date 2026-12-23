@@ -191,7 +191,11 @@ function Record({ account, reload }: { account: AccountRecord; reload: () => voi
     );
   } else if (account.status === 'deactivated') {
     actions = (
-      <Stack spacing={1.5} sx={{ alignItems: { xs: 'stretch', md: 'flex-end' } }}>
+      // on a phone both are as wide as the page: `PageHeader` puts the actions in a row
+      <Stack
+        spacing={1.5}
+        sx={{ width: { xs: '100%', md: 'auto' }, alignItems: { xs: 'stretch', md: 'flex-end' } }}
+      >
         <Button
           variant="contained"
           startIcon={<UndoOutlined />}
@@ -211,7 +215,7 @@ function Record({ account, reload }: { account: AccountRecord; reload: () => voi
     );
   } else {
     actions = (
-      <Typography variant="caption" sx={{ maxWidth: '36ch' }}>
+      <Typography variant="caption" sx={{ maxWidth: '36ch', color: 'text.secondary' }}>
         {t('closedReason')}
       </Typography>
     );

@@ -7,7 +7,7 @@
 // held request); and the subscription warning, because the stack seeds no subscription for a new
 // account (the record is read for real and only its plan is replaced).
 // E2E_SCREENSHOT_DIR, when set, receives the pictures of the pull request (DS-30).
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { ACCOUNTS, type E2eAccount } from './support/accounts';
@@ -55,15 +55,43 @@ async function settled(page: Page, spinning = false) {
   }, spinning);
 }
 
+/** Switches the scheme and waits for the page to have taken it and finished fading into it. */
+async function switchScheme(page: Page, scheme: 'light' | 'dark', spinning = false) {
+  await page.emulateMedia({ colorScheme: scheme });
+  await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${scheme}\\b`));
+  await settled(page, spinning);
+}
+
+/** The computed colour of a locator's text. */
+const colorOf = (of: Locator) => of.evaluate((node) => getComputedStyle(node).color);
+
+/** DS-08: the WCAG contrast of an element's text on its own fill, as the browser computes both. */
+const contrastOf = (of: Locator) =>
+  of.evaluate((node) => {
+    const luminance = (css: string) => {
+      const [r, g, b] = (css.match(/[\d.]+/g) ?? []).slice(0, 3).map((value) => {
+        const channel = Number(value) / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
+    };
+    const style = getComputedStyle(node);
+    const [dark, light] = [luminance(style.color), luminance(style.backgroundColor)].sort(
+      (a, b) => a - b,
+    );
+    return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
+  });
+
 /** One picture per colour scheme, named for the state; a dialog is taken whole, a page full. */
 async function shoot(page: Page, name: string, of: 'page' | 'dialog' = 'page', spinning = false) {
   const dir = process.env.E2E_SCREENSHOT_DIR;
   if (!dir) return;
   mkdirSync(dir, { recursive: true });
   const project = test.info().project.name;
+  // a pointer left on a button would picture its hover colour
+  await page.mouse.move(0, 0);
   for (const scheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme: scheme });
-    await settled(page, spinning);
+    await switchScheme(page, scheme, spinning);
     const path = join(dir, `${name}.${project}.${scheme}.png`);
     if (of === 'dialog') {
       // the dialog scrolls inside a short window: a tall one shows all of it
@@ -73,7 +101,7 @@ async function shoot(page: Page, name: string, of: 'page' | 'dialog' = 'page', s
       if (size) await page.setViewportSize(size);
     } else await page.screenshot({ path, fullPage: true });
   }
-  await page.emulateMedia({ colorScheme: 'light' });
+  await switchScheme(page, 'light', spinning);
 }
 
 /** A deactivated account made through the real API; the admin is signed in on `page`. */
@@ -123,10 +151,29 @@ test.describe('BR-009-22: closing a deactivated account on its holder’s reques
   }) => {
     const { id, name, email, person } = await deactivatedAccount(page, browser);
     await expect(page.getByRole('button', { name: 'Reativar conta' })).toBeVisible();
+    // on a phone both actions are as wide as the page's cards
+    if ((page.viewportSize()?.width ?? 0) < 600) {
+      const card = await page.getByRole('region', { name: 'Dados da conta' }).boundingBox();
+      for (const action of ['Reativar conta', 'Encerrar e apagar conta']) {
+        const box = await page.getByRole('button', { name: action }).boundingBox();
+        expect(box?.width, action).toBeCloseTo(card?.width ?? 0, 0);
+      }
+    }
     await shoot(page, '01-registro-desativada');
 
     const dialog = await openDialog(page, name);
     await shoot(page, '02-dialogo-vazio', 'dialog');
+    // DS-08: the destructive button reads in both schemes, at rest and under the pointer
+    const destructive = dialog.getByRole('button', { name: 'Encerrar e apagar conta' });
+    for (const scheme of ['light', 'dark'] as const) {
+      await switchScheme(page, scheme);
+      expect(await contrastOf(destructive), `${scheme}, at rest`).toBeGreaterThanOrEqual(4.5);
+      await destructive.hover();
+      await settled(page);
+      expect(await contrastOf(destructive), `${scheme}, hovered`).toBeGreaterThanOrEqual(4.5);
+      await page.mouse.move(0, 0);
+    }
+    await switchScheme(page, 'light');
 
     // validation: nothing is sent, the errors sit at the fields
     await dialog.getByRole('textbox', { name: 'Como a pessoa pediu (obrigatório)' }).fill('ok');
@@ -139,6 +186,11 @@ test.describe('BR-009-22: closing a deactivated account on its holder’s reques
     ).toBeVisible();
     await expect(dialog.getByText('Confirme antes de continuar.')).toBeVisible();
     await expect(dialog.getByText('O e-mail digitado não é o desta conta.')).toBeVisible();
+    // the unticked box is drawn in the error colour, like the other two fields
+    await expect(dialog.getByRole('checkbox').locator('..')).toHaveCSS(
+      'color',
+      await colorOf(dialog.getByText('Confirme antes de continuar.')),
+    );
     await shoot(page, '03-dialogo-erros', 'dialog');
 
     await fillAll(dialog, email);
@@ -155,6 +207,10 @@ test.describe('BR-009-22: closing a deactivated account on its holder’s reques
     const history = page.getByRole('region', { name: 'Histórico da conta' });
     await expect(history.getByText('Encerrada', { exact: true })).toBeVisible();
     await expect(history.getByText(ASKED)).toBeVisible();
+    // muted, like the header's e-mail above it
+    await expect(
+      page.getByText('Conta encerrada: não há o que desativar nem reativar aqui.'),
+    ).toHaveCSS('color', await colorOf(page.getByText(email, { exact: true }).first()));
     await shoot(page, '07-encerrada-por-administrador-com-aviso');
 
     // the account is closed for good: its holder cannot sign in, and the API says closed

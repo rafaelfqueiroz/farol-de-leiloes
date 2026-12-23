@@ -1994,6 +1994,7 @@
         "text": "Encerrar a conta não cancela a assinatura. Cancele a cobrança antes de continuar, se for o caso."
       },
       "field": "Como a pessoa pediu (obrigatório)",
+      "placeholder": "Ex.: e-mail ao suporte em 22/12/2026, do endereço cadastrado.",
       "help": "De 3 a 500 caracteres. Fica no histórico até a conta ser apagada. Não escreva dados de outras pessoas.",
       "invalid": "Informe como o pedido chegou, de 3 a 500 caracteres.",
       "acknowledge": "Confirmei que o pedido veio do e-mail cadastrado da conta.",

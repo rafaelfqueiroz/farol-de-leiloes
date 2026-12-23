@@ -110,6 +110,16 @@ const confirmButton = (dialog: HTMLElement, name = 'Encerrar e apagar conta') =>
 
 const fill = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
 
+/** The elements a control is described by: its help or its field error. */
+const descriptionsOf = (control: HTMLElement) =>
+  (control.getAttribute('aria-describedby') ?? '')
+    .split(' ')
+    .filter(Boolean)
+    .map((id) => document.getElementById(id) as HTMLElement);
+
+const comesBefore = (first: HTMLElement, second: HTMLElement) =>
+  Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+
 async function fillAll(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
   fill(reasonField(dialog), ASKED);
   await user.click(tick(dialog));
@@ -206,6 +216,28 @@ describe('BR-009-22: the confirmation (DS-27)', () => {
     expect(emailField(dialog)).toHaveAccessibleDescription('Evita encerrar a conta errada.');
     expect(tick(dialog)).not.toBeChecked();
     expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toHaveFocus();
+  });
+
+  it('gives an example of how the request may have arrived', () => {
+    const { dialog } = renderDialog();
+
+    expect(reasonField(dialog)).toHaveAttribute(
+      'placeholder',
+      'Ex.: e-mail ao suporte em 22/12/2026, do endereço cadastrado.',
+    );
+  });
+
+  it('marks each of the three field errors with an icon, never the colour alone (DS-10)', async () => {
+    const { user, dialog } = renderDialog();
+
+    await user.click(confirmButton(dialog));
+
+    for (const control of [reasonField(dialog), tick(dialog), emailField(dialog)]) {
+      const icons = descriptionsOf(control).flatMap((description) => [
+        ...description.querySelectorAll('[data-testid="ErrorOutlineOutlinedIcon"]'),
+      ]);
+      expect(icons).toHaveLength(1);
+    }
   });
 
   it.each(['light', 'dark'] as const)('passes axe (%s)', async (scheme) => {
@@ -308,12 +340,48 @@ describe('BR-009-22: the confirmation (DS-27)', () => {
     await user.click(confirmButton(dialog));
 
     const alert = await within(dialog).findByRole('alert');
+    // the frame puts it after what the dialog says and above the fields
+    expect(comesBefore(within(dialog).getByRole('list'), alert)).toBe(true);
+    expect(comesBefore(alert, reasonField(dialog))).toBe(true);
     expect(alert).toHaveTextContent('Não foi possível encerrar a conta');
     expect(alert).toHaveTextContent(text);
     expect(reasonField(dialog)).toHaveValue(ASKED);
     expect(reasonField(dialog)).toBeEnabled();
     expect(onFailed).toHaveBeenCalledTimes(1);
     expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it('brings the failure into view: it sits above the field the admin scrolled to', async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = function (this: Element, options) {
+      scrolled(this.textContent, options);
+    };
+    bff.routes[CLOSE] = refusal('INTERNAL_ERROR', 500);
+    const { user, dialog } = renderDialog();
+    await fillAll(user, dialog);
+
+    await user.click(confirmButton(dialog));
+    await within(dialog).findByRole('alert');
+
+    expect(scrolled).toHaveBeenCalledWith(
+      expect.stringContaining('Não foi possível encerrar a conta'),
+      { block: 'nearest' },
+    );
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  });
+
+  it('keeps the subscription warning above the failure of a refused request', async () => {
+    bff.routes[CLOSE] = refusal('INTERNAL_ERROR', 500);
+    const { user, dialog } = renderDialog({ plan: { status: 'ACTIVE' } });
+    await fillAll(user, dialog);
+
+    await user.click(confirmButton(dialog));
+    const alert = await within(dialog).findByRole('alert');
+
+    expect(comesBefore(within(dialog).getByText('Esta conta tem uma assinatura'), alert)).toBe(
+      true,
+    );
+    expect(comesBefore(alert, reasonField(dialog))).toBe(true);
   });
 
   it('tells the page to close it on "Cancelar", sending nothing', async () => {
@@ -424,6 +492,11 @@ describe('BR-009-22: the closed record says who closed it', () => {
     const history = await screen.findByRole('region', { name: 'Histórico da conta' });
     const [closure] = within(history).getAllByRole('listitem');
     expect(closure).toHaveTextContent('Encerrada');
+    // the frame draws it as the account's own "Encerrada" badge: neutral, with a hollow dot
+    expect(within(closure as HTMLElement).getByText('Encerrada')).toHaveAttribute(
+      'data-status',
+      'cancelled',
+    );
     expect(closure).toHaveTextContent('por Admin Ficticio');
     expect(closure).toHaveTextContent('22/12/2026 15:40');
     expect(closure).toHaveTextContent(`Motivo: ${ASKED}`);

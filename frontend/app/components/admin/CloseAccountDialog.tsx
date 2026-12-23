@@ -1,6 +1,7 @@
 'use client';
 
 import BlockOutlined from '@mui/icons-material/BlockOutlined';
+import ErrorOutlineOutlined from '@mui/icons-material/ErrorOutlineOutlined';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
 import InboxOutlined from '@mui/icons-material/InboxOutlined';
 import LockOutlined from '@mui/icons-material/LockOutlined';
@@ -13,7 +14,7 @@ import FormHelperText from '@mui/material/FormHelperText';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import { useTranslations } from 'next-intl';
-import { useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import ConfirmDialog from '@/app/components/patterns/ConfirmDialog';
 import CountedTextField from '@/app/components/patterns/CountedTextField';
 import InlineAlert from '@/app/components/patterns/InlineAlert';
@@ -36,6 +37,16 @@ const GENERIC_FAILURES = new Set(['BACKEND_UNAVAILABLE', 'INTERNAL_ERROR', 'UNKN
 /** BR-009-22: the same comparison the server makes: no letter case, no spaces around it. */
 const sameEmail = (typed: string, email: string | null) =>
   email !== null && typed.trim().toLowerCase() === email.trim().toLowerCase();
+
+/** DS-10: a field error is an icon and words, not red alone (as `CountedTextField` shows its own). */
+function FieldError({ children }: { children: ReactNode }) {
+  return (
+    <Box component="span" sx={{ display: 'flex', gap: 0.5 }}>
+      <ErrorOutlineOutlined aria-hidden fontSize="small" />
+      <span>{children}</span>
+    </Box>
+  );
+}
 
 export interface CloseAccountDialogProps {
   account: {
@@ -74,6 +85,12 @@ export default function CloseAccountDialog({
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const failureBox = useRef<HTMLDivElement>(null);
+
+  // the admin is at the bottom of a long dialog when the answer arrives: show them the failure
+  useEffect(() => {
+    if (failure) failureBox.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [failure]);
 
   const line = singleLine(text);
   const reasonInvalid = line.length < REASON_LENGTH.min || line.length > REASON_LENGTH.max;
@@ -145,12 +162,22 @@ export default function CloseAccountDialog({
               {t('subscription.text')}
             </InlineAlert>
           ) : null}
+          {/* The frame puts the failure here, above the fields: so it is not `ConfirmDialog`'s own
+              `error` slot, which is under them */}
+          {failure ? (
+            <Box ref={failureBox}>
+              <InlineAlert severity="error" role="alert" title={t('failedTitle')}>
+                {failure}
+              </InlineAlert>
+            </Box>
+          ) : null}
           <CountedTextField
             label={t('field')}
             value={text}
             count={line.length}
             max={REASON_LENGTH.max}
             help={t('help')}
+            placeholder={t('placeholder')}
             errorText={showReasonError ? t('invalid') : null}
             disabled={busy}
             multiline
@@ -165,6 +192,7 @@ export default function CloseAccountDialog({
               control={
                 <Checkbox
                   checked={ticked}
+                  sx={showAckError ? { color: 'error.main' } : undefined}
                   onChange={(event) => setTicked(event.target.checked)}
                   slotProps={{
                     input: { 'aria-describedby': showAckError ? ackErrorId : undefined },
@@ -174,7 +202,10 @@ export default function CloseAccountDialog({
               label={t('acknowledge')}
             />
             {showAckError ? (
-              <FormHelperText id={ackErrorId}>{t('acknowledgeInvalid')}</FormHelperText>
+              // under the label's text: the box and its padding take 42px
+              <FormHelperText id={ackErrorId} sx={(theme) => ({ ml: theme.spacing(5.25) })}>
+                <FieldError>{t('acknowledgeInvalid')}</FieldError>
+              </FormHelperText>
             ) : null}
           </FormControl>
           <TextField
@@ -183,7 +214,9 @@ export default function CloseAccountDialog({
             onChange={(event) => setTyped(event.target.value)}
             disabled={busy}
             error={showEmailError}
-            helperText={showEmailError ? t('emailInvalid') : t('emailHelp')}
+            helperText={
+              showEmailError ? <FieldError>{t('emailInvalid')}</FieldError> : t('emailHelp')
+            }
             type="email"
             autoComplete="off"
             fullWidth
@@ -193,8 +226,6 @@ export default function CloseAccountDialog({
       confirmLabel={t('confirm')}
       busy={busy}
       busyLabel={t('busy')}
-      errorTitle={t('failedTitle')}
-      error={failure}
       onConfirm={() => void confirm()}
       onClose={onClose}
     />
