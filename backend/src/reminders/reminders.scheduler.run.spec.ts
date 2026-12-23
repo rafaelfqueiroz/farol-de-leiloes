@@ -364,6 +364,22 @@ describe('RemindersScheduler delivery', () => {
     expect(logger.loggedText()).toContain('reminder-1 not sent');
   });
 
+  it('BR-007-18, BR-008-32: waiting for the send rate with a moved date: judged on the new date, which is saved', async () => {
+    const { remindersService, emailService, deliver } = build();
+    const move = {
+      dateAt: new Date('2026-02-03T13:00:00.000Z'),
+      sendAt: new Date('2026-02-02T13:00:00.000Z'),
+    };
+    remindersService.decide.mockReturnValue({ action: 'MOVE', due: true, ...move });
+    emailService.sendReminderEmail.mockRejectedValue(new TemporaryMailError(MAIL_WAIT_EXCEEDED));
+    const claimed = aReminder();
+
+    await deliver(claimed);
+
+    expect(remindersService.mayStillWait).toHaveBeenCalledWith(claimed, move.dateAt);
+    expect(settled(remindersService)).toEqual([{ kind: 'RELEASE', afterSend: false, move }]);
+  });
+
   it('BR-008-32: once it may no longer wait, the wait counts as a failed attempt and is logged', async () => {
     const { remindersService, emailService, deliver } = build();
     emailService.sendReminderEmail.mockRejectedValue(new TemporaryMailError(MAIL_WAIT_EXCEEDED));

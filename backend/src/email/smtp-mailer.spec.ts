@@ -1,6 +1,7 @@
 // SPEC-008 (#8), AR-10: the SMTP adapter of the Mailer port, talking real SMTP to a server on the
 // loopback interface (TS-07). Time is a fake clock: nothing waits. Fake values only (TS-27).
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { Sleeper } from '../common/clock/sleeper.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { InstantSleeper } from '../../test/fakes/instant-sleeper.js';
 import { startFakeSmtpServer, type FakeSmtpServer } from '../../test/support/fake-smtp-server.js';
@@ -177,6 +178,114 @@ describe('SmtpMailer over SMTP', () => {
     expect(outcomes.filter((outcome) => outcome === 'sent')).toHaveLength(6);
     expect(outcomes.filter((outcome) => outcome === 'MAIL_WAIT_EXCEEDED')).toHaveLength(1);
     expect(server.received).toHaveLength(6);
+  });
+});
+
+describe('SmtpMailer under a send rate, and what it logs', () => {
+  let server: FakeSmtpServer;
+
+  const mailerWith = (clock: FakeClock, sleeper: Sleeper) =>
+    new SmtpMailer(
+      testConfigService({
+        SMTP_HOST: '127.0.0.1',
+        SMTP_PORT: String(server.port),
+        MAIL_MAX_PER_SECOND: '1',
+      }),
+      clock,
+      sleeper,
+    );
+  const instant = () => {
+    const clock = new FakeClock();
+    return mailerWith(clock, new InstantSleeper(clock));
+  };
+  const outcomeOf = (sending: Promise<unknown>) =>
+    sending.then(
+      () => 'sent',
+      (error: unknown) => (error as MailError).code,
+    );
+
+  beforeAll(async () => {
+    server = await startFakeSmtpServer();
+  });
+  afterEach(() => {
+    server.received.length = 0;
+    server.dataReplies.length = 0;
+    server.rcptReply = undefined;
+    vi.restoreAllMocks();
+  });
+  afterAll(async () => {
+    await server.close();
+  });
+
+  it('sends an account e-mail ahead of the batch ones already waiting', async () => {
+    const mailer = instant();
+    const batch = Array.from({ length: 7 }, () => outcomeOf(mailer.send(message)));
+    const account = outcomeOf(mailer.send({ ...message, type: 'verification' }));
+
+    await expect(account).resolves.toBe('sent');
+    await Promise.all(batch);
+  });
+
+  it('reports the refusal, not the wait, when the rate refusal cannot be tried again in time', async () => {
+    const clock = new FakeClock();
+    // The pause before the retry ends past the send's deadline.
+    const late = new (class extends Sleeper {
+      sleep(): Promise<void> {
+        clock.advance(6_000);
+        return Promise.resolve();
+      }
+    })();
+    server.dataReplies.push(RATE);
+
+    await expect(mailerWith(clock, late).send(message)).rejects.toMatchObject({
+      name: 'TemporaryMailError',
+      code: 'MAIL_RATE_LIMITED',
+    });
+    expect(server.received).toHaveLength(1);
+  });
+
+  describe('SC-15: one line for a failed send, with the message type and the code only', () => {
+    it.each([
+      [
+        'a refused recipient',
+        () => (server.rcptReply = `550 5.1.1 ${ADDRESS} unknown`),
+        'EENVELOPE',
+      ],
+      [
+        'a rate refusal that stays',
+        () => server.dataReplies.push(RATE, RATE, RATE),
+        'MAIL_RATE_LIMITED',
+      ],
+      ['a daily-quota refusal', () => server.dataReplies.push(QUOTA), 'MAIL_DAILY_QUOTA'],
+    ])('%s', async (_what, arrange, code) => {
+      const mailer = instant();
+      const logger = spyOnLogger();
+      arrange();
+
+      await expect(mailer.send(message)).rejects.toMatchObject({ code });
+
+      expect(logger.loggedText()).toBe(`E-mail not sent (reminder): ${code}`);
+    });
+
+    it('a send that waited past the bound', async () => {
+      const mailer = instant();
+      const first = Array.from({ length: 6 }, () => outcomeOf(mailer.send(message)));
+      const logger = spyOnLogger();
+
+      await expect(mailer.send(message)).rejects.toMatchObject({ code: 'MAIL_WAIT_EXCEEDED' });
+      await Promise.all(first);
+
+      expect(logger.loggedText()).toBe('E-mail not sent (reminder): MAIL_WAIT_EXCEEDED');
+    });
+
+    it('nothing for a send that was accepted', async () => {
+      const mailer = instant();
+      const logger = spyOnLogger();
+
+      await mailer.send(message);
+
+      expect(logger.loggedText()).toBe('');
+    });
   });
 });
 
