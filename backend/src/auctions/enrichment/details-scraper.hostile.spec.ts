@@ -5,6 +5,7 @@
 // and about 280 ms under coverage instrumentation: linear, but six parses per case add up).
 import { describe, expect, it } from 'vitest';
 import { scrapeAuctionDetails, type ScrapeResult } from './details-scraper.js';
+import { isBotProtectionPage } from '../caixa/bot-protection.js';
 
 /** Generous: the shape of the cost is asserted, not a wall-clock bound a loaded machine breaks. */
 const CI_TIMEOUT_MS = 60_000;
@@ -94,5 +95,89 @@ describe('Details Scraper: a hostile page', () => {
 
     expect(pageOf(scrapeAuctionDetails(gallery(100))).photoUrls).toHaveLength(100);
     expect(pageOf(scrapeAuctionDetails(gallery(101))).photoUrls).toHaveLength(100);
+  });
+});
+
+// Robustness: for each shape below, reading a page takes time in proportion to its size. Each case
+// reads the shape at one size and at eight times it, so the assertion does not depend on how fast
+// the machine is: linear is about 8x, a step that looks at every other element for each element
+// about 64x.
+describe('Details Scraper: reading time grows linearly for these page shapes', () => {
+  const TIMES = 8;
+  const MOST = 24;
+
+  const box = (inner: string) =>
+    `<html><body><div class="related-box">${inner}</div></body></html>`;
+  const label = '<strong>Descrição:</strong><br>';
+  const paragraph = (inner: string) => box(`<p>${label}${inner}</p>`);
+  const image = '<img src="/fotos/F1.jpg">';
+
+  /** The best of a few runs after a warm-up one: a busy machine only ever adds time. */
+  const bestOf = (work: () => void) => {
+    work();
+    let best = Infinity;
+    for (let run = 0; run < 3; run++) {
+      const started = performance.now();
+      work();
+      best = Math.min(best, performance.now() - started);
+    }
+    return best;
+  };
+
+  const growth = (read: (html: string) => unknown, page: (n: number) => string, n: number) => {
+    const small = page(n);
+    const large = page(n * TIMES);
+    // Under a millisecond the clock and the runtime are most of what is measured.
+    const base = Math.max(
+      bestOf(() => read(small)),
+      1,
+    );
+    return bestOf(() => read(large)) / base;
+  };
+
+  const many = (unit: string) => (n: number) => unit.repeat(n);
+  const nested = (tag: string) => (n: number) => `<${tag}>`.repeat(n) + 'x';
+
+  it.each<[string, (n: number) => string]>([
+    ['line breaks in the description', (n) => paragraph(many('<br>')(n))],
+    ['strong elements in the description', (n) => paragraph(many('<strong></strong>')(n))],
+    ['elements nested in the description', (n) => paragraph(nested('span')(n))],
+    ['strong elements nested in the description', (n) => paragraph(nested('strong')(n))],
+    ['children of the property box', (n) => box(many('<i></i>x')(n))],
+    ['elements nested in the property box', (n) => box(nested('div')(n))],
+    ['spans', (n) => box(many('<span>a: <strong>b</strong></span>')(n))],
+    ['images in the gallery', (n) => box(`<div class="thumbnails">${many(image)(n)}</div>`)],
+    [
+      'images deep in the gallery',
+      (n) => box(`<div class="thumbnails">${'<span>'.repeat(n)}${many(image)(n)}</div>`),
+    ],
+    [
+      'images under an element with many class names',
+      (n) => box(`<div class="${'a '.repeat(n)}">${many(image)(n)}</div>`),
+    ],
+    [
+      'labels deep outside the property box',
+      (n) => `${box('')}${'<span>'.repeat(n)}${many('<strong>Descrição:</strong>')(n)}`,
+    ],
+    [
+      'attributes on one element',
+      (n) => box(`<div ${Array.from({ length: n }, (_, i) => `a${i}`).join(' ')}>`),
+    ],
+    [
+      'elements before and inside a table',
+      (n) => box(`${many('<i></i>')(n)}<table>${many('<br>')(n)}`),
+    ],
+    ['closing tags that close nothing', (n) => box('<span>'.repeat(n) + '</p></x>'.repeat(n))],
+  ])('%s', (_, page) => {
+    expect(growth(scrapeAuctionDetails, page, 4000)).toBeLessThan(MOST);
+  });
+
+  // The challenge probe reads at most 256 KiB, so its sizes stay under that.
+  it.each<[string, (n: number) => string]>([
+    ['links', many('<a href="/a"></a>')],
+    ['resources of both kinds', many('<img src="/a"><a href="/a"></a>')],
+    ['nested links and boxes', (n) => '<div src="/a">'.repeat(n)],
+  ])('looking for a challenge among %s', (_, page) => {
+    expect(growth(isBotProtectionPage, page, 1000)).toBeLessThan(MOST);
   });
 });
