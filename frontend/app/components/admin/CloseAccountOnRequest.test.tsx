@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { fakeBff, refusal } from '@/app/components/support/support-test-support';
 import { axe, renderWithProviders as render } from '@/test/render';
 import AccountRecordPage from './AccountRecordPage';
@@ -8,7 +8,7 @@ import CloseAccountDialog from './CloseAccountDialog';
 
 // SPEC-009 BR-009-22 (frame "Encerrar e apagar conta desativada", #201): an admin closes a
 // deactivated account when its holder asked.
-// TS-06: the dialog's own rules are tested on the dialog alone, and a field is set with ONE change
+// The dialog's own rules are tested on the dialog alone, and a field is set with ONE change
 // event: typing key by key into the dialog inside the whole page re-renders both on every key.
 const env = vi.hoisted(() => ({ auth: { user: { _id: 'admin-1' } } }));
 vi.mock('@/app/contexts/AuthContext', () => ({ useAuth: () => env.auth }));
@@ -240,6 +240,24 @@ describe('BR-009-22: the confirmation (DS-27)', () => {
     }
   });
 
+  it.each([
+    ['the wrong e-mail', true, 'outra@example.test', 'O e-mail digitado não é o desta conta.'],
+    ['the missing tick', false, EMAIL, 'Confirme antes de continuar.'],
+  ])(
+    'announces %s: nothing is sent, and focus stays put (DS-21)',
+    async (_l, ticked, typed, text) => {
+      const { user, dialog } = renderDialog();
+      fill(reasonField(dialog), ASKED);
+      if (ticked) await user.click(tick(dialog));
+      fill(emailField(dialog), typed);
+
+      await user.click(confirmButton(dialog));
+
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(text);
+      expect(posts()).toEqual([]);
+    },
+  );
+
   it.each(['light', 'dark'] as const)('passes axe (%s)', async (scheme) => {
     const { dialog } = renderDialog({ scheme });
 
@@ -351,11 +369,20 @@ describe('BR-009-22: the confirmation (DS-27)', () => {
     expect(onDone).not.toHaveBeenCalled();
   });
 
-  it('brings the failure into view: it sits above the field the admin scrolled to', async () => {
+  /** jsdom scrolls nothing: the stub records what was asked into view, and goes with the test. */
+  function watchScrolling() {
     const scrolled = vi.fn();
     Element.prototype.scrollIntoView = function (this: Element, options) {
       scrolled(this.textContent, options);
     };
+    onTestFinished(() => {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+    return scrolled;
+  }
+
+  it('brings the failure into view: it sits above the field the admin scrolled to', async () => {
+    const scrolled = watchScrolling();
     bff.routes[CLOSE] = refusal('INTERNAL_ERROR', 500);
     const { user, dialog } = renderDialog();
     await fillAll(user, dialog);
@@ -367,7 +394,27 @@ describe('BR-009-22: the confirmation (DS-27)', () => {
       expect.stringContaining('Não foi possível encerrar a conta'),
       { block: 'nearest' },
     );
-    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  });
+
+  it('takes the failure away while trying again, then shows and announces it anew', async () => {
+    const scrolled = watchScrolling();
+    bff.routes[CLOSE] = refusal('INTERNAL_ERROR', 500);
+    const { user, dialog } = renderDialog();
+    await fillAll(user, dialog);
+    await user.click(confirmButton(dialog));
+    await within(dialog).findByRole('alert');
+    let finish!: () => void;
+    bff.routes[CLOSE] = () =>
+      new Promise((resolve) => {
+        finish = () => resolve(refusal('INTERNAL_ERROR', 500));
+      });
+
+    await user.click(confirmButton(dialog));
+
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    await act(async () => finish());
+    expect(await within(dialog).findByRole('alert')).toBeVisible();
+    expect(scrolled).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the subscription warning above the failure of a refused request', async () => {

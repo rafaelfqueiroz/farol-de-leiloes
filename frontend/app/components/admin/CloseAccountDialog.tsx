@@ -38,10 +38,13 @@ const GENERIC_FAILURES = new Set(['BACKEND_UNAVAILABLE', 'INTERNAL_ERROR', 'UNKN
 const sameEmail = (typed: string, email: string | null) =>
   email !== null && typed.trim().toLowerCase() === email.trim().toLowerCase();
 
-/** DS-10: a field error is an icon and words, not red alone (as `CountedTextField` shows its own). */
+/**
+ * DS-10, DS-21: a field error is an icon and words, not red alone, and it is announced: the press
+ * that raised it left focus on the button (as `CountedTextField` does with its own).
+ */
 function FieldError({ children }: { children: ReactNode }) {
   return (
-    <Box component="span" sx={{ display: 'flex', gap: 0.5 }}>
+    <Box component="span" role="alert" sx={{ display: 'flex', gap: 0.5 }}>
       <ErrorOutlineOutlined aria-hidden fontSize="small" />
       <span>{children}</span>
     </Box>

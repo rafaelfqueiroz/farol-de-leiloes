@@ -185,6 +185,21 @@ describe('BR-009-13, BR-009-21: the record', () => {
     },
   );
 
+  it('gives each history entry the tone of the status it led to', async () => {
+    bff.routes[RECORD] = { body: record({ history: HISTORY }) };
+    page();
+    await loaded();
+
+    expect(screen.getByText('Desativada', { selector: 'li [data-status]' })).toHaveAttribute(
+      'data-status',
+      'late',
+    );
+    expect(screen.getByText('Reativada', { selector: 'li [data-status]' })).toHaveAttribute(
+      'data-status',
+      'onTime',
+    );
+  });
+
   it('shows the note of a reactivation', async () => {
     bff.routes[RECORD] = {
       body: record({ history: [{ ...HISTORY[1], adminName: 'Outro', reason: 'Confirmado.' }] }),
