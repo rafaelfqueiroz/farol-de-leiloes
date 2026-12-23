@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 import { Clock } from '../common/clock/clock.js';
 import { Sleeper } from '../common/clock/sleeper.js';
+import { logSafeError } from '../common/errors/log-safe-error.js';
 import type { Env } from '../config/env.js';
 import { sendPriorityOf } from './domain/mail-type.js';
 import {
@@ -110,9 +111,18 @@ export class SmtpMailer extends Mailer {
   /**
    * Waits for the send rate (account e-mails first), sends, and tries a refusal for the rate again
    * after a short wait. All the waiting together is bounded by MAX_SEND_WAIT_MS; the send itself is
-   * bounded by SMTP_TIMEOUTS.
+   * bounded by SMTP_TIMEOUTS. A failed send is logged once, by message type and code (SC-15).
    */
   async send(message: MailMessage): Promise<MailReceipt> {
+    try {
+      return await this.sendWithinBound(message);
+    } catch (error) {
+      this.logger.warn(`E-mail not sent (${message.type}): ${logSafeError(error)}`);
+      throw error;
+    }
+  }
+
+  private async sendWithinBound(message: MailMessage): Promise<MailReceipt> {
     const transporter = this.transporter;
     if (!transporter) throw new PermanentMailError('MAIL_NOT_CONFIGURED');
     const priority = sendPriorityOf(message.type);
@@ -133,7 +143,6 @@ export class SmtpMailer extends Mailer {
         const delayMs = rateRetryDelayMs(failure, retries, this.clock.now().getTime(), deadlineMs);
         if (delayMs === undefined) throw toMailError(failure);
         refusal = failure;
-        this.logger.warn(`Mail refused for the sending rate, trying again (${message.type})`);
         await this.sleeper.sleep(delayMs);
       }
     }
