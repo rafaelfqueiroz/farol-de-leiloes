@@ -8,9 +8,9 @@ type Args<K extends keyof EmailService> = Parameters<EmailService[K]>;
  * call, with the real parameter types (TS-03).
  */
 interface EmailPort {
-  sendVerificationEmail(...args: Args<'sendVerificationEmail'>): Promise<MailReceipt | void>;
-  sendPasswordResetEmail(...args: Args<'sendPasswordResetEmail'>): Promise<MailReceipt | void>;
-  sendReminderEmail(...args: Args<'sendReminderEmail'>): Promise<MailReceipt | void>;
+  sendVerificationEmail(...args: Args<'sendVerificationEmail'>): Promise<MailReceipt>;
+  sendPasswordResetEmail(...args: Args<'sendPasswordResetEmail'>): Promise<MailReceipt>;
+  sendReminderEmail(...args: Args<'sendReminderEmail'>): Promise<MailReceipt>;
   sendSupportConfirmationEmail(...args: Args<'sendSupportConfirmationEmail'>): Promise<void>;
   sendSupportNoticeEmail(...args: Args<'sendSupportNoticeEmail'>): Promise<void>;
   sendPaymentFailedEmail(...args: Args<'sendPaymentFailedEmail'>): Promise<void>;
@@ -87,27 +87,17 @@ export class FakeEmailSender implements EmailPort {
     return this.senderMessageId === undefined ? {} : { messageId: this.senderMessageId };
   }
 
-  async sendVerificationEmail(
-    email: string,
-    token: string,
-    name: string,
-  ): Promise<MailReceipt | void> {
+  async sendVerificationEmail(email: string, token: string, name: string): Promise<MailReceipt> {
     this.verificationEmails.push({ email, token, name });
     return this.receipt();
   }
 
-  async sendPasswordResetEmail(
-    email: string,
-    token: string,
-    name: string,
-  ): Promise<MailReceipt | void> {
+  async sendPasswordResetEmail(email: string, token: string, name: string): Promise<MailReceipt> {
     this.recoveryEmails.push({ email, token, name });
     return this.receipt();
   }
 
-  async sendReminderEmail(
-    ...[email, payload]: Args<'sendReminderEmail'>
-  ): Promise<MailReceipt | void> {
+  async sendReminderEmail(...[email, payload]: Args<'sendReminderEmail'>): Promise<MailReceipt> {
     if (this.failFor.has(email)) throw new Error('mail server unreachable');
     this.reminderEmails.push({ email, payload });
     return this.receipt();

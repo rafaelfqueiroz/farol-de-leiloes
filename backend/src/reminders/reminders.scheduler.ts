@@ -288,8 +288,7 @@ export class RemindersScheduler implements OnModuleInit {
       };
 
       const receipt = await this.emailService.sendReminderEmail(user.email, payload);
-      // `?.`: nothing may throw here, or an e-mail that left would count as a failed attempt.
-      return { success: true, senderMessageId: receipt?.messageId };
+      return { success: true, senderMessageId: receipt.messageId };
     } catch (error) {
       return {
         success: false,

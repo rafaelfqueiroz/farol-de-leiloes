@@ -22,7 +22,7 @@ describe('RemindersScheduler.processReminder', () => {
         emailVerified: true,
       }),
     };
-    const emailService = { sendReminderEmail: vi.fn() };
+    const emailService = { sendReminderEmail: vi.fn().mockResolvedValue({}) };
     const scheduler = new RemindersScheduler(
       remindersService as unknown as SchedulerDeps[0],
       usersService as unknown as SchedulerDeps[1],
