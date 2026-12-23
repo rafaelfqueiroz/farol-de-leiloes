@@ -120,6 +120,22 @@ describe('the description paragraph', () => {
   });
 });
 
+describe('which element is the description’s label', () => {
+  it('is matched on its whole text, however it is split and spaced', () => {
+    expect(description('<p><strong>\n &nbsp;Descri<b></b>ção: </strong><br>a</p>')).toBe('a');
+    expect(description('<p><strong>Descrição: x</strong><br>a</p>')).toBeNull();
+    expect(description('<p><strong>Descrição :</strong><br>a</p>')).toBeNull();
+  });
+
+  it('is the first match in page order, nested or not', () => {
+    expect(description('<p><strong><strong>Descrição:</strong></strong>a</p>')).toBe('a');
+    expect(description('<p><strong>x<strong>Descrição:</strong></strong>a</p>')).toBeNull();
+    expect(
+      description('<p><strong>Descrição:</strong>a</p><p><strong>Descrição:</strong>b</p>'),
+    ).toBe('a');
+  });
+});
+
 describe('the gallery', () => {
   it('falls back to the preview when the list is empty or has no sources', () => {
     const preview = '<img id="preview" src="/fotos/P.jpg">';
@@ -145,6 +161,10 @@ describe('the gallery', () => {
         '<div class="thumbnails"><a><span><img src="/fotos/1.jpg"></span></a><template><img src="/fotos/t.jpg"></template><img src="/fotos/2.jpg"></div>',
       ),
     ).toEqual([`${SITE}/fotos/1.jpg`, `${SITE}/fotos/2.jpg`]);
+  });
+
+  it('counts an image inside the list, not one that carries the class itself', () => {
+    expect(photos('<img class="thumbnails" src="/fotos/1.jpg">')).toEqual([]);
   });
 
   it('matches class names with their case', () => {
