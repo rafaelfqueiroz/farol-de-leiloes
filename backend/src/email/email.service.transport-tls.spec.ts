@@ -136,10 +136,13 @@ async function startSmtpServer(kind: ServerKind): Promise<SmtpServer> {
   };
 }
 
-function send(port: number, secure: boolean) {
-  const transport = nodemailer.createTransport(
-    smtpTransportOptions({ host: '127.0.0.1', port, secure, ...ACCOUNT }),
-  );
+/** Sends with the service's options; `trustedCa` adds only the certificate to trust. */
+function send(port: number, secure: boolean, trustedCa?: Buffer) {
+  const options = smtpTransportOptions({ host: '127.0.0.1', port, secure, ...ACCOUNT });
+  const transport = nodemailer.createTransport({
+    ...options,
+    tls: { ...options.tls, ...(trustedCa && { ca: trustedCa }) },
+  });
   return transport.sendMail({
     from: 'noreply@example.test',
     to: 'fulana.ficticia@example.test',
@@ -193,7 +196,11 @@ describe('the mail transport requires TLS', () => {
     });
   });
 
-  describe('against a server with an untrusted certificate', () => {
+  describe('against a server with a self-signed certificate', () => {
+    const modes = [
+      { mode: 'STARTTLS', type: 'starttls', secure: false, before: ['EHLO', 'STARTTLS'] },
+      { mode: 'implicit TLS', type: 'implicit', secure: true, before: [] },
+    ] as const;
     let certificate: Certificate;
     let server: SmtpServer | undefined;
 
@@ -203,20 +210,30 @@ describe('the mail transport requires TLS', () => {
 
     afterEach(() => server?.close());
 
-    it.each([
-      { mode: 'STARTTLS', type: 'starttls', secure: false, before: ['EHLO', 'STARTTLS'] },
-      { mode: 'implicit TLS', type: 'implicit', secure: true, before: [] },
-    ] as const)(
-      'with $mode, fails without authenticating or sending',
+    it.each(modes)(
+      'with $mode, fails without authenticating or sending while it is not trusted',
       async ({ type, secure, before }) => {
         server = await startSmtpServer({ type, certificate });
 
-        await expect(send(server.port, secure)).rejects.toMatchObject({ code: 'ESOCKET' });
+        await expect(send(server.port, secure)).rejects.toMatchObject({
+          code: 'ESOCKET',
+          message: expect.stringMatching(/self.signed certificate/i),
+        });
         await server.sessionClosed;
 
         // Nothing but what precedes the certificate check: no EHLO, AUTH or MAIL over TLS.
         expect(server.commands).toEqual(before);
       },
     );
+
+    it.each(modes)('with $mode, sends once it is trusted', async ({ type, secure }) => {
+      server = await startSmtpServer({ type, certificate });
+
+      await expect(send(server.port, secure, certificate.cert)).resolves.toMatchObject({
+        response: '250 queued',
+      });
+
+      expect(server.commands).toEqual(expect.arrayContaining(['AUTH', 'MAIL', '.']));
+    });
   });
 });
