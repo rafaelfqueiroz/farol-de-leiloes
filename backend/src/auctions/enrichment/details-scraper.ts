@@ -1,12 +1,24 @@
 // SPEC-004 BR-004-11, BR-004-12, BR-004-15, BR-004-20: what a Caixa detail page says. Pure: HTML in,
-// data out. The page is UNTRUSTED (SC-24, SC-19): it is parsed with cheerio, never rendered, every
+// data out. The page is UNTRUSTED (SC-24, SC-19): it is parsed with parse5, never rendered, every
 // link it holds is resolved onto Caixa's own site before it is kept, and no text of it is ever
 // logged (a matrícula's page can name people, SC-15). The fetching is `CaixaAccess` (AR-10): nothing
 // here reaches the network.
-import * as cheerio from 'cheerio';
-import type { CheerioAPI } from 'cheerio';
 import { brasiliaWallClockToInstant } from '../../common/clock/brasilia-time.js';
 import { resolveOnCaixaSite } from '../../common/caixa-site.js';
+import {
+  attributeOf,
+  childElementsOf,
+  elementsOf,
+  elementsWithin,
+  firstElementWithText,
+  hasClass,
+  type HtmlElement,
+  innerHtmlOf,
+  ownTextOf,
+  parentElementOf,
+  parseHtml,
+  textOf,
+} from '../../common/html/html-tree.js';
 import { isBotProtectionPage } from '../caixa/bot-protection.js';
 import {
   type DetailPage,
@@ -62,27 +74,34 @@ export function scrapeAuctionDetails(html: string): ScrapeResult {
   if (html.length > MAX_PAGE_CHARS) return { kind: 'unrecognised' };
   if (isBotProtectionPage(html)) return { kind: 'blocked' };
 
-  const $ = cheerio.load(html);
-  if ($('body').text().includes(UNAVAILABLE_TEXT)) return { kind: 'unavailable' };
+  const document = parseHtml(html);
+  const elements = elementsOf(document);
+  const bodyText = elements
+    .filter((element) => element.tagName === 'body')
+    .map((body) => textOf(body))
+    .join('');
+  if (bodyText.includes(UNAVAILABLE_TEXT)) return { kind: 'unavailable' };
 
-  const relatedBox = $('.related-box');
-  if (relatedBox.length === 0 && $('#dadosImovel').length === 0) return { kind: 'unrecognised' };
-  const relatedBoxHtml = relatedBox.html() ?? '';
+  const relatedBox = elements.find((element) => hasClass(element, 'related-box'));
+  if (relatedBox === undefined && byId(elements, 'dadosImovel') === undefined) {
+    return { kind: 'unrecognised' };
+  }
+  const relatedBoxHtml = relatedBox === undefined ? '' : innerHtmlOf(relatedBox);
   // Entity-decoded, whitespace-collapsed text of the whole page: where a label and its value are
   // read from (a commented-out line, like Caixa's hidden "Situação", is not text).
-  const text = squash($('body').text());
+  const text = squash(bodyText);
 
   return {
     kind: 'page',
     page: {
-      description: extractDescription($),
-      propertyType: inertOrNull(labelledValue($, 'Tipo de imóvel'), MAX_TYPE_CHARS),
-      occupancy: occupancyOf(labelledValue($, 'Situação')),
+      description: extractDescription(document, elements),
+      propertyType: inertOrNull(labelledValue(elements, 'Tipo de imóvel'), MAX_TYPE_CHARS),
+      occupancy: occupancyOf(labelledValue(elements, 'Situação')),
       phaseDates: extractPhaseDates(html),
       prices: extractPrices(text),
       paymentMethods: extractPaymentMethods(relatedBoxHtml),
       expenseRules: extractExpenseRules(relatedBoxHtml),
-      photoUrls: extractPhotoUrls($),
+      photoUrls: extractPhotoUrls(elements),
       matriculaUrl: documentUrl(html, /ExibeDoc\(['"](\/editais\/matricula\/[^'"]+)['"]\)/i),
       editalUrl: documentUrl(html, /ExibeDoc\(['"](\/editais\/[A-Z0-9]+\.PDF)['"]\)/i),
       editalPublishedAt: extractEditalPublishedAt(text),
@@ -90,19 +109,18 @@ export function scrapeAuctionDetails(html: string): ScrapeResult {
   };
 }
 
+function byId(elements: readonly HtmlElement[], id: string): HtmlElement | undefined {
+  return elements.find((element) => attributeOf(element, 'id') === id);
+}
+
 /** "Tipo de imóvel: <strong>Apartamento </strong>" -> "Apartamento"; null when absent or empty. */
-function labelledValue($: CheerioAPI, label: string): string | null {
-  const span = $('span')
-    .filter((_, el) => {
-      // The label is the span's own text; the value sits in a <strong> child.
-      const own = $(el)
-        .contents()
-        .filter((__, node) => node.type === 'text')
-        .text();
-      return squash(own) === `${label}:`;
-    })
-    .first();
-  const value = squash(span.children('strong').first().text());
+function labelledValue(elements: readonly HtmlElement[], label: string): string | null {
+  // The label is the span's own text; the value sits in a <strong> child.
+  const span = elements.find(
+    (element) => element.tagName === 'span' && squash(ownTextOf(element)) === `${label}:`,
+  );
+  const strong = span && childElementsOf(span).find((child) => child.tagName === 'strong');
+  const value = strong === undefined ? '' : squash(textOf(strong));
   return value === '' ? null : value;
 }
 
@@ -121,25 +139,26 @@ function occupancyOf(value: string | null): Occupancy | null {
  * Extracts the "Descrição:" paragraph of the related-box as plain text, or null when the page has
  * none. The text is what the browser would show: tags are never matched by pattern.
  */
-function extractDescription($: CheerioAPI): string | null {
-  // `$('strong')` and a check that it sits in the box: cheerio's `.find` on a box with tens of
-  // thousands of children is what made a hostile page slow.
-  const label = $('strong')
-    .filter(
-      (_, el) => $(el).text().trim() === 'Descrição:' && $(el).closest('.related-box').length > 0,
-    )
-    .first();
-  const paragraph = label.parent('p').clone();
-  if (paragraph.length === 0) return null;
+function extractDescription(
+  document: Parameters<typeof firstElementWithText>[0],
+  elements: readonly HtmlElement[],
+): string | null {
+  const boxed = elementsWithin(elements, 'related-box');
+  const label = firstElementWithText(
+    document,
+    'Descrição:',
+    (element) => element.tagName === 'strong' && boxed.has(element),
+  );
+  const paragraph = label && parentElementOf(label);
+  if (paragraph?.tagName !== 'p') return null;
 
-  // SC-19: the description is what follows the label and the <br> right after it. Stripping tags
-  // with a regex leaves markup behind when the input nests one tag inside another (CodeQL
+  // SC-19: the description is the paragraph's text without its first <strong>, the label. Stripping
+  // tags with a regex leaves markup behind when the input nests one tag inside another (CodeQL
   // js/incomplete-multi-character-sanitization), so it is read as text from the parsed DOM.
-  paragraph.find('strong').first().remove();
-  paragraph.find('br').first().remove();
+  const heading = elementsOf(paragraph).find((element) => element.tagName === 'strong');
   // Kept entity-encoded (&, < and > stay "&amp;", "&lt;", "&gt;"), so text that only looks like a
   // tag after parsing is stored inert; cut to a length first.
-  return inert(paragraph.text(), MAX_DESCRIPTION_CHARS);
+  return inert(textOf(paragraph, heading), MAX_DESCRIPTION_CHARS);
 }
 
 /** Text as kept: whitespace squashed at the edges, cut to `max`, entity-encoded (SC-19). */
@@ -179,11 +198,16 @@ function extractPrices(text: string): RoundPrices {
  * The gallery: every thumbnail, else the preview, as links on Caixa's own site (SC-24), in page
  * order and without repeats.
  */
-function extractPhotoUrls($: CheerioAPI): string[] {
-  const sources = $('.thumbnails img')
-    .map((_, el) => $(el).attr('src'))
-    .get();
-  const preview = $('#preview').attr('src');
+function extractPhotoUrls(elements: readonly HtmlElement[]): string[] {
+  const thumbnails = elementsWithin(elements, 'thumbnails');
+  const sources = elements
+    .filter((element) => {
+      const parent = parentElementOf(element);
+      return element.tagName === 'img' && parent !== null && thumbnails.has(parent);
+    })
+    .flatMap((image) => attributeOf(image, 'src') ?? []);
+  const gallery = byId(elements, 'preview');
+  const preview = gallery && attributeOf(gallery, 'src');
   const raw = sources.length > 0 ? sources : preview === undefined ? [] : [preview];
   const urls: string[] = [];
   for (const source of raw) {

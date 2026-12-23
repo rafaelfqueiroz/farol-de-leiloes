@@ -22,7 +22,7 @@ const domainForbiddenModules = [
   'stripe',
   'nodemailer',
   'puppeteer',
-  'cheerio',
+  'parse5',
   'passport',
   'bcrypt',
   'cache-manager',
