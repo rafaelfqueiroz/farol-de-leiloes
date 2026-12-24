@@ -64,8 +64,11 @@ export class NotificationPreferencesService {
       const known = plan.reason !== 'UNKNOWN_EVENT_TYPE';
       throw new DomainError(REFUSALS[plan.reason], known ? { eventType: plan.eventType } : {});
     }
+    // What ends with a notice is tied to its e-mail, the one channel that exists (BR-008-03): turning
+    // another channel off ends nothing. No test can reach this today, since the plan above refuses
+    // every other channel; it holds when SPEC-025 adds WhatsApp.
     const turnedOff = plan.changes
-      .filter((change) => !change.enabled)
+      .filter((change) => !change.enabled && change.channel === DEFAULT_PREFERENCE.channel)
       .map((change) => change.eventType);
     let cancelledReminders = 0;
     await this.preferences.upsertMany(ctx, plan.changes, async (session) => {

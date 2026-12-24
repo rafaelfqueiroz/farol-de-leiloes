@@ -73,7 +73,8 @@ export class RemindersScheduler implements OnModuleInit {
     }
 
     try {
-      // AR-03: a run that found something due is recorded; an empty minute leaves no record.
+      // An exception to AR-03, which asks every run to be recorded: at one run a minute, recording the
+      // empty ones would add 1,440 rows a day that say nothing. A run that found something due is.
       if (await this.drain()) {
         await this.jobExecutionService.recordExecution(this.jobName, RunMode.AUTO);
       }
