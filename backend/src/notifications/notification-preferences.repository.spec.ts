@@ -18,6 +18,7 @@ function build(updateOne: ReturnType<typeof vi.fn>) {
   return { transaction, repository: new NotificationPreferencesRepository(model as never) };
 }
 
+const AT = new Date('2026-12-24T12:00:00.000Z');
 const writes = [
   { eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: false },
   { eventType: 'FOLLOWED_PROPERTY_CHANGE', channel: 'EMAIL', enabled: false },
@@ -28,7 +29,7 @@ describe('NotificationPreferencesRepository.upsertMany', () => {
     const updateOne = vi.fn().mockResolvedValue({});
     const { repository, transaction } = build(updateOne);
 
-    await repository.upsertMany(ctx, writes);
+    await repository.upsertMany(ctx, writes, AT);
 
     expect(transaction).toHaveBeenCalledTimes(1);
     expect(updateOne).toHaveBeenCalledTimes(2);
@@ -42,7 +43,7 @@ describe('NotificationPreferencesRepository.upsertMany', () => {
       expect(updateOne).toHaveBeenCalledTimes(2);
     });
 
-    await repository.upsertMany(ctx, writes, within);
+    await repository.upsertMany(ctx, writes, AT, within);
 
     expect(transaction).toHaveBeenCalledTimes(1);
     expect(within).toHaveBeenCalledWith(SESSION);
@@ -52,7 +53,7 @@ describe('NotificationPreferencesRepository.upsertMany', () => {
     const { repository } = build(vi.fn().mockResolvedValue({}));
 
     await expect(
-      repository.upsertMany(ctx, writes, () => Promise.reject(new Error('cancel failed'))),
+      repository.upsertMany(ctx, writes, AT, () => Promise.reject(new Error('cancel failed'))),
     ).rejects.toThrow('cancel failed');
   });
 
@@ -63,7 +64,7 @@ describe('NotificationPreferencesRepository.upsertMany', () => {
       .mockRejectedValueOnce(new Error('network down'));
     const { repository, transaction } = build(updateOne);
 
-    await expect(repository.upsertMany(ctx, writes)).rejects.toThrow('network down');
+    await expect(repository.upsertMany(ctx, writes, AT)).rejects.toThrow('network down');
 
     expect(transaction).toHaveBeenCalledTimes(1);
   });
@@ -77,7 +78,7 @@ describe('NotificationPreferencesRepository.upsertMany', () => {
       .mockResolvedValue({});
     const { repository, transaction } = build(updateOne);
 
-    await repository.upsertMany(ctx, writes);
+    await repository.upsertMany(ctx, writes, AT);
 
     expect(transaction).toHaveBeenCalledTimes(2);
   });
@@ -86,7 +87,7 @@ describe('NotificationPreferencesRepository.upsertMany', () => {
     const duplicate = Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
     const { repository, transaction } = build(vi.fn().mockRejectedValue(duplicate));
 
-    await expect(repository.upsertMany(ctx, writes)).rejects.toBe(duplicate);
+    await expect(repository.upsertMany(ctx, writes, AT)).rejects.toBe(duplicate);
 
     expect(transaction).toHaveBeenCalledTimes(3);
   });
@@ -95,7 +96,7 @@ describe('NotificationPreferencesRepository.upsertMany', () => {
     const updateOne = vi.fn();
     const { repository, transaction } = build(updateOne);
 
-    await repository.upsertMany(ctx, []);
+    await repository.upsertMany(ctx, [], AT);
 
     expect(transaction).not.toHaveBeenCalled();
     expect(updateOne).not.toHaveBeenCalled();
@@ -105,7 +106,7 @@ describe('NotificationPreferencesRepository.upsertMany', () => {
     const { repository, transaction } = build(vi.fn());
 
     await expect(
-      repository.upsertMany({ accountId: ctx.accountId, readOnly: true } as never, writes),
+      repository.upsertMany({ accountId: ctx.accountId, readOnly: true } as never, writes, AT),
     ).rejects.toThrow();
 
     expect(transaction).not.toHaveBeenCalled();

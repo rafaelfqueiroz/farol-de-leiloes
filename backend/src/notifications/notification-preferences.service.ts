@@ -2,6 +2,7 @@
 // the pure ones of domain/notification-events.ts; this adds the account's stored rows.
 import { Injectable } from '@nestjs/common';
 import type { AccessContext } from '../access/access-context.js';
+import { Clock } from '../common/clock/clock.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import type { ErrorCode } from '../common/errors/codes.js';
 import {
@@ -30,6 +31,7 @@ export class NotificationPreferencesService {
   constructor(
     private readonly preferences: NotificationPreferencesRepository,
     private readonly offEffects: PreferenceOffEffects,
+    private readonly clock: Clock,
   ) {}
 
   /** BR-008-05: the events that can reach the account's current personas, defaults applied. */
@@ -71,7 +73,7 @@ export class NotificationPreferencesService {
       .filter((change) => !change.enabled && change.channel === DEFAULT_PREFERENCE.channel)
       .map((change) => change.eventType);
     let cancelledReminders = 0;
-    await this.preferences.upsertMany(ctx, plan.changes, async (session) => {
+    await this.preferences.upsertMany(ctx, plan.changes, this.clock.now(), async (session) => {
       cancelledReminders = await this.offEffects.run(turnedOff, ctx, session);
     });
     return { preferences: await this.list(ctx), cancelledReminders };

@@ -17,6 +17,7 @@ import { LegalValidationModule } from './privacy/legal-validation/legal-validati
 import { PaymentsModule } from './payments/payments.module.js';
 import { CouponsModule } from './coupons/coupons.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { UnsubscribeModule } from './notifications/unsubscribe.module.js';
 import { RemindersModule } from './reminders/reminders.module.js';
 import { AiModule } from './ai/ai.module.js';
 import { SupportModule } from './support/support.module.js';
@@ -42,6 +43,7 @@ export const FEATURE_MODULES = [
   CouponsModule,
   RemindersModule,
   NotificationsModule,
+  UnsubscribeModule,
   AiModule,
   SupportModule,
   HealthModule,

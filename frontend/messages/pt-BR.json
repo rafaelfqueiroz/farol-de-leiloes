@@ -200,6 +200,7 @@
     "OAUTH_ACCOUNT_NEEDS_NO_VERIFICATION": "Contas do Google não precisam confirmar o e-mail.",
     "INVALID_VERIFICATION_TOKEN": "O link de confirmação é inválido ou expirou. Peça um novo e-mail de confirmação.",
     "INVALID_RESET_TOKEN": "Link usado ou expirado",
+    "UNSUBSCRIBE_LINK_INVALID": "Link inválido ou expirado",
     "GOOGLE_ACCOUNT_WITHOUT_EMAIL": "Sua conta do Google não informou um e-mail. Use outra conta ou cadastre-se com e-mail e senha.",
     "GOOGLE_EMAIL_NOT_VERIFIED": "O Google não confirmou este e-mail. Entre com e-mail e senha.",
     "GOOGLE_SIGN_IN_FAILED": "Não foi possível entrar com o Google. Tente novamente ou entre com e-mail e senha.",

@@ -72,7 +72,7 @@ export function eventsToRestore(
     const row = stored.find(
       (entry) => entry.eventType === type && entry.channel === DEFAULT_PREFERENCE.channel,
     );
-    const latest = row?.history?.at(-1);
+    const latest = row?.history?.slice(-1)[0];
     return row?.enabled === false && latest?.enabled === false && latest.link === link;
   });
 }

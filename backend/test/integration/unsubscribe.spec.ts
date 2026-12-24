@@ -297,7 +297,7 @@ describe('one-click unsubscribe (integration)', () => {
       const kept = await changes(who, REMINDER);
 
       expect(kept).toHaveLength(20);
-      expect(kept.at(-1)).toEqual([false, 'PREFERENCES_PAGE']);
+      expect(kept[kept.length - 1]).toEqual([false, 'PREFERENCES_PAGE']);
     });
 
     it('SC-27: is in the export, without the link ids', async () => {

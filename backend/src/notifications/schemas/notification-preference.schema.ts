@@ -2,6 +2,26 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { markIsolation } from '../../access/isolation-mark.js';
 import { NOTIFICATION_CHANNELS } from '../domain/notification-events.js';
+import { PREFERENCE_SOURCES, type PreferenceSource } from '../domain/unsubscribe.js';
+
+/** One change of the preference (SPEC-008 BR-008-12): when, to what and from where. No IP, no device. */
+@Schema({ _id: false })
+export class PreferenceHistoryEntity {
+  @Prop({ required: true, type: Boolean })
+  enabled!: boolean;
+
+  @Prop({ required: true, type: Date })
+  at!: Date;
+
+  @Prop({ required: true, type: String, enum: PREFERENCE_SOURCES })
+  source!: PreferenceSource;
+
+  /** Which unsubscribe link made it (its random IV); never exported, never a secret. */
+  @Prop({ required: false, type: String })
+  link?: string;
+}
+
+const PreferenceHistorySchema = SchemaFactory.createForClass(PreferenceHistoryEntity);
 
 /**
  * SPEC-008 BR-008-02, BR-008-04: one row per preference the account CHANGED, for an event type on a
@@ -23,6 +43,13 @@ export class NotificationPreferenceEntity {
 
   @Prop({ required: true, type: Boolean })
   enabled!: boolean;
+
+  /**
+   * The last MAX_PREFERENCE_HISTORY changes of the value, oldest first: the audit record, and what
+   * an unsubscribe link's undo reads. Optional: a row written before it has none (AR-28).
+   */
+  @Prop({ required: false, type: [PreferenceHistorySchema], default: undefined })
+  history?: PreferenceHistoryEntity[];
 }
 
 export type NotificationPreferenceDocument = HydratedDocument<NotificationPreferenceEntity>;

@@ -35,7 +35,7 @@ async function boot(nodeEnv: string) {
         ConfigModule.forRoot({
           isGlobal: true,
           ignoreEnvFile: true,
-          validate: () => testEnv({ NODE_ENV: nodeEnv }),
+          validate: () => testEnv({ NODE_ENV: nodeEnv, TRUST_PROXY_HOPS: '1' }),
         }),
         UnsubscribeThrottlerModule,
       ],

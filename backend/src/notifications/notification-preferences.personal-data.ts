@@ -31,6 +31,11 @@ export class NotificationPreferencesPersonalData implements PersonalDataProvider
         channel: row.channel,
         enabled: row.enabled,
         changedAt: row.updatedAt ?? null,
+        // BR-008-12: the record of changes. The link id is the server's own and says nothing of the
+        // person, so it stays out.
+        ...(row.history?.length
+          ? { history: row.history.map(({ enabled, at, source }) => ({ enabled, at, source })) }
+          : {}),
       })),
       total,
     );

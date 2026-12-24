@@ -107,9 +107,11 @@ isolationSpecFor('NotificationPreferenceEntity', () => {
     await expect(repository.findAllOfAccount(view)).rejects.toEqual(new DomainError('NOT_FOUND'));
     await expect(repository.findAllForExport(view)).rejects.toEqual(new DomainError('NOT_FOUND'));
     await expect(
-      repository.upsertMany(view, [
-        { eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: true },
-      ]),
+      repository.upsertMany(
+        view,
+        [{ eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: true }],
+        app.harness.clock.now(),
+      ),
     ).rejects.toEqual(new DomainError('FORBIDDEN'));
     const missing = await factory.forAccount({
       userId: '64b7f00000000000000ffff1',

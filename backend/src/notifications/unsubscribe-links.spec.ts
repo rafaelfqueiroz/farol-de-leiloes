@@ -32,12 +32,13 @@ describe('UnsubscribeLinks', () => {
     const service = links({ UNSUBSCRIBE_SECRET: KEY, UNSUBSCRIBE_PREVIOUS_SECRET: OLD_KEY });
 
     expect(service.read(sealUnsubscribeToken(OLD_KEY, ACCOUNT, 'reminder'))).not.toBeNull();
-    const token = service.linksFor(ACCOUNT, 'reminder')?.headerUrl.split('/').at(-1) ?? '';
+    const token = service.linksFor(ACCOUNT, 'reminder')?.headerUrl.split('/').pop() ?? '';
     expect(links({ UNSUBSCRIBE_SECRET: KEY }).read(token)).not.toBeNull();
   });
 
   it('builds and reads nothing without a current key, whatever the previous one is', () => {
-    for (const env of [{}, { UNSUBSCRIBE_PREVIOUS_SECRET: OLD_KEY }]) {
+    const settings: Record<string, string>[] = [{}, { UNSUBSCRIBE_PREVIOUS_SECRET: OLD_KEY }];
+    for (const env of settings) {
       const service = links(env);
 
       expect(service.linksFor(ACCOUNT, 'digest')).toBeUndefined();
