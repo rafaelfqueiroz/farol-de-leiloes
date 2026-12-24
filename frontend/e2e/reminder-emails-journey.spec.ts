@@ -87,9 +87,9 @@ async function reset(page: Page) {
 
 /**
  * The state on screen, in light and in dark: axe (WCAG 2.1 AA), no sideways scroll, and a picture
- * when asked. `full`: the whole page, for a list longer than the window.
+ * of the window when asked.
  */
-async function state(page: Page, testInfo: TestInfo, name: string, full = false) {
+async function state(page: Page, testInfo: TestInfo, name: string) {
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${scheme}\\b`));
@@ -118,7 +118,7 @@ async function state(page: Page, testInfo: TestInfo, name: string, full = false)
     if (!SHOTS) continue;
     const viewport = testInfo.project.name.startsWith('phone') ? 'celular' : 'desktop';
     const file = `${name}-${viewport}-${scheme === 'light' ? 'claro' : 'escuro'}.png`;
-    await page.screenshot({ path: join(SHOTS, file), fullPage: full, animations: 'disabled' });
+    await page.screenshot({ path: join(SHOTS, file), animations: 'disabled' });
   }
   await page.emulateMedia({ colorScheme: 'light' });
 }
@@ -148,11 +148,13 @@ async function answerWith(page: Page, url: string, method: string, status: numbe
   });
 }
 
-/** For the pictures only: the window of the frame's own board on the phone. */
-async function frameHeight(page: Page, testInfo: TestInfo, height: number) {
-  if (SHOTS && testInfo.project.name.startsWith('phone')) {
-    await page.setViewportSize({ width: 360, height });
-  }
+/** For the pictures only: a window as tall as the frame's own board. */
+async function boardHeight(page: Page, testInfo: TestInfo, phone: number, desktop = 800) {
+  if (!SHOTS) return;
+  const narrow = testInfo.project.name.startsWith('phone');
+  await page.setViewportSize(
+    narrow ? { width: 360, height: phone } : { width: 1280, height: desktop },
+  );
 }
 
 async function openPreferences(page: Page) {
@@ -187,7 +189,7 @@ test.describe('reminder e-mails off (BR-008-06)', () => {
     await createReminder(page, '2º Leilão', 7 * DAY, 'visitar o imóvel antes');
     // as the frame has the other two switches
     await savePreference(page, 'FOLLOWED_PROPERTY_CHANGE', false);
-    await frameHeight(page, testInfo, 752);
+    await boardHeight(page, testInfo, 752);
     await openPreferences(page);
     const toggle = page.getByRole('switch', { name: SWITCH });
 
@@ -231,6 +233,7 @@ test.describe('reminder e-mails off (BR-008-06)', () => {
     expect(cancelled.length).toBeGreaterThanOrEqual(3);
 
     // --- F4d state 10 and the list of the real API
+    await boardHeight(page, testInfo, 752);
     await page.goto('/reminders');
     await expect(
       page.getByRole('heading', { level: 2, name: 'Você não tem lembretes agendados' }),
@@ -239,12 +242,13 @@ test.describe('reminder e-mails off (BR-008-06)', () => {
     // frames F4b and F4d state 10: the count stands beside the tab's name
     const tab = await page.getByRole('tab', { name: /^Agendados/ }).boundingBox();
     expect(tab?.height).toBeLessThanOrEqual(50);
+    await boardHeight(page, testInfo, 1560, 985);
     await page.getByRole('tab', { name: /^Histórico/ }).click();
     await expect(page.getByText(REASON).first()).toBeVisible();
-    await state(page, testInfo, 'f4b-historico-api', true);
+    await state(page, testInfo, 'f4b-historico-api');
 
     // --- F4c: the form asks to turn them on first
-    await frameHeight(page, testInfo, 1100);
+    await boardHeight(page, testInfo, 1100);
     const dialog = await openReminderForm(page);
     await expect(dialog.getByText(OFF_TITLE)).toBeVisible();
     const turnOn = dialog.getByRole('button', { name: 'Ligar lembretes por e-mail' });
@@ -267,7 +271,7 @@ test.describe('reminder e-mails off (BR-008-06)', () => {
     expect(await scheduled(page)).toHaveLength(1);
 
     // --- F4d state 1: one reminder
-    await frameHeight(page, testInfo, 752);
+    await boardHeight(page, testInfo, 752);
     await openPreferences(page);
     await toggle.click();
     await expect(confirm).toContainText(
@@ -350,7 +354,7 @@ test.describe('reminder e-mails off (BR-008-06)', () => {
     page,
   }, testInfo) => {
     await savePreference(page, 'PROPERTY_DATE_REMINDER', false);
-    await frameHeight(page, testInfo, 1100);
+    await boardHeight(page, testInfo, 1100);
     const dialog = await openReminderForm(page);
     const turnOn = dialog.getByRole('button', { name: 'Ligar lembretes por e-mail' });
 
@@ -487,11 +491,14 @@ test.describe('reminder e-mails off (BR-008-06)', () => {
     await page.route('**/api/reminders?*', (route) =>
       route.fulfill({ json: { items, total: items.length, page: 1, pageSize: 100 } }),
     );
+    await boardHeight(page, testInfo, 1560, 985);
     await page.goto('/reminders');
     await page.getByRole('tab', { name: 'Histórico 4' }).click();
 
     await expect(page.getByRole('article')).toHaveCount(4);
     await expect(page.getByText(REASON)).toHaveCount(3);
-    await state(page, testInfo, 'f4b-cancelados', true);
+    // frame F4b: the two tabs fit, with no arrows to scroll between them
+    await expect(page.locator('.MuiTabs-scrollButtons')).toHaveCount(0);
+    await state(page, testInfo, 'f4b-cancelados');
   });
 });
