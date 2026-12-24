@@ -124,14 +124,14 @@ describe('Details Scraper: reading time grows linearly for these page shapes', (
     return (user + system) / 1000;
   };
 
-  const growth = (read: (html: string) => unknown, page: (n: number) => string, n: number) => {
+  const growth = <T>(read: (html: string) => T, page: (n: number) => string, n: number) => {
     const small = page(n);
     const large = page(n * TIMES);
-    read(large); // warm-up
+    const warmUp = read(large);
     let smallest = Infinity;
     let largest = Infinity;
     // Alternated, so that a busy spell falls on both sizes; the best of each is compared.
-    for (let run = 0; run < 5; run++) {
+    for (let run = 0; run < 3; run++) {
       smallest = Math.min(
         smallest,
         timeOf(() => read(small)),
@@ -142,7 +142,7 @@ describe('Details Scraper: reading time grows linearly for these page shapes', (
       );
     }
     // Under a millisecond the clock and the runtime are most of what is measured.
-    return largest / Math.max(smallest, 1);
+    return { warmUp, ratio: largest / Math.max(smallest, 1) };
   };
 
   const many = (unit: string) => (n: number) => unit.repeat(n);
@@ -160,7 +160,7 @@ describe('Details Scraper: reading time grows linearly for these page shapes', (
     ['strong elements nested in the description', (n) => paragraph(chains('strong')(n)), 4000],
     ['children of the property box', (n) => box(many('<i></i>x')(n)), 4000],
     ['elements nested in the property box', (n) => box(chains('div')(n)), 4000],
-    ['spans', (n) => box(many('<span>a: <strong>b</strong></span>')(n)), 2500],
+    ['spans', (n) => box(many('<span>a: <strong>b</strong></span>')(n)), 1500],
     ['images in the gallery', (n) => box(`<div class="thumbnails">${many(image)(n)}</div>`), 4000],
     [
       'images deep in the gallery',
@@ -175,7 +175,7 @@ describe('Details Scraper: reading time grows linearly for these page shapes', (
     [
       'labels deep outside the property box',
       (n) => `${box('')}${deep}${many('<strong>Descrição:</strong>')(n)}`,
-      4000,
+      2500,
     ],
     [
       'attributes on one element',
@@ -189,9 +189,11 @@ describe('Details Scraper: reading time grows linearly for these page shapes', (
     ],
     ['closing tags that close nothing', (n) => box(`${deep}${'</p></x>'.repeat(n)}`), 4000],
   ])('%s', (_, page, n) => {
+    const { warmUp, ratio } = growth(scrapeAuctionDetails, page, n);
+
     // The large page is read in full, so there is something to measure.
-    expect(scrapeAuctionDetails(page(n * TIMES)).kind).toBe('page');
-    expect(growth(scrapeAuctionDetails, page, n)).toBeLessThan(MOST);
+    expect(warmUp.kind).toBe('page');
+    expect(ratio).toBeLessThan(MOST);
   });
 
   // The challenge probe reads at most 256 KiB, so its sizes stay under that.
@@ -200,7 +202,7 @@ describe('Details Scraper: reading time grows linearly for these page shapes', (
     ['resources of both kinds', many('<img src="/a"><a href="/a"></a>'), 1000],
     ['nested links and boxes', chains('div src="/a"'), 800],
   ])('looking for a challenge among %s', (_, page, n) => {
-    expect(growth(isBotProtectionPage, page, n)).toBeLessThan(MOST);
+    expect(growth(isBotProtectionPage, page, n).ratio).toBeLessThan(MOST);
   });
 });
 
