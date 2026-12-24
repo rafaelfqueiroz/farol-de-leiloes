@@ -519,7 +519,10 @@ describe('ReminderDialog with reminder e-mails off', () => {
   });
 
   const turnOn = () => screen.getByRole('button', { name: 'Ligar lembretes por e-mail' });
-  const title = () => screen.findByText('Os lembretes por e-mail estão desligados');
+  // "e-mail" is in its own box, so the sentence is matched on the paragraph's whole text
+  const isTitle = (_content: string, element: Element | null) =>
+    element?.tagName === 'P' && element.textContent === 'Os lembretes por e-mail estão desligados';
+  const title = () => screen.findByText(isTitle);
 
   it('says so, with the focus on the button that turns them on, and "Criar lembrete" off', async () => {
     renderCreate();
@@ -562,7 +565,7 @@ describe('ReminderDialog with reminder e-mails off', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Lembretes por e-mail ligados. Você já pode criar este lembrete.',
     );
-    expect(screen.queryByText('Os lembretes por e-mail estão desligados')).toBeNull();
+    expect(screen.queryByText(isTitle)).toBeNull();
     expect(screen.getByText(/Você recebe este lembrete por e-mail/)).toBeVisible();
     expect(create()).toBeEnabled();
     await waitFor(() => expect(create()).toHaveFocus());
@@ -642,7 +645,7 @@ describe('ReminderDialog with reminder e-mails off', () => {
       await act(async () => undefined);
 
       expect(fetchMock).toHaveBeenCalled();
-      expect(screen.queryByText('Os lembretes por e-mail estão desligados')).toBeNull();
+      expect(screen.queryByText(isTitle)).toBeNull();
       expect(screen.getByText(/Você recebe este lembrete por e-mail/)).toBeVisible();
       expect(create()).toBeEnabled();
     },

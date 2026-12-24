@@ -832,6 +832,8 @@ describe('NotificationPreferencesPage: turning reminder e-mails off', () => {
     ).toBeVisible();
     expect(within(dialog).getByRole('button', { name: 'Manter lembretes' })).toHaveFocus();
     expect(within(dialog).getByRole('button', { name: 'Desligar e cancelar' })).toBeEnabled();
+    // "e-mail" never breaks at its hyphen in the question
+    expect(within(dialog).getByText('e-mail')).toHaveStyle({ whiteSpace: 'nowrap' });
     expect(puts()).toHaveLength(0);
   });
 

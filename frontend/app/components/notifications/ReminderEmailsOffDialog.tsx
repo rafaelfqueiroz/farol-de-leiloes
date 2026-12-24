@@ -1,5 +1,6 @@
 'use client';
 
+import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import { useTranslations } from 'next-intl';
 import ConfirmDialog from '@/app/components/patterns/ConfirmDialog';
@@ -30,7 +31,15 @@ export default function ReminderEmailsOffDialog({
   return (
     <ConfirmDialog
       open
-      title={t('title')}
+      // "e-mail" never breaks at its hyphen (frame F4a)
+      title={t.rich('title', {
+        nowrap: (chunks) => (
+          <Box component="span" sx={{ whiteSpace: 'nowrap' }}>
+            {chunks}
+          </Box>
+        ),
+      })}
+      wrapActions
       description={
         <Typography variant="body2" component="span" sx={{ display: 'block' }}>
           {t('description', { count })}

@@ -2,6 +2,7 @@
 
 import CheckOutlined from '@mui/icons-material/CheckOutlined';
 import Box from '@mui/material/Box';
+import Typography from '@mui/material/Typography';
 import { useTranslations } from 'next-intl';
 import { useId } from 'react';
 import BusyButton from '@/app/components/patterns/BusyButton';
@@ -42,7 +43,6 @@ export default function ReminderEmailsNotice({
       <InlineAlert
         severity="warning"
         role={failure ? 'status' : 'note'}
-        title={<span id={titleId}>{t('title')}</span>}
         action={
           <BusyButton
             variant="outlined"
@@ -58,7 +58,19 @@ export default function ReminderEmailsNotice({
           </BusyButton>
         }
       >
-        <span id={textId}>{t('text')}</span>
+        {/* the frame's 14 px title and line, "e-mail" never broken at its hyphen */}
+        <Typography id={titleId} variant="h6" component="p">
+          {t.rich('title', {
+            nowrap: (chunks) => (
+              <Box component="span" sx={{ whiteSpace: 'nowrap' }}>
+                {chunks}
+              </Box>
+            ),
+          })}
+        </Typography>
+        <Typography id={textId} variant="body2">
+          {t('text')}
+        </Typography>
       </InlineAlert>
       {failure ? (
         <InlineAlert severity="error" role="alert">

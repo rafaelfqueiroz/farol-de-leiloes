@@ -1001,7 +1001,7 @@
       "sendLine": "Enviaremos em <date></date>.",
       "delivery": "Você recebe este lembrete por e-mail. Para mudar, ajuste suas <preferences>preferências de notificação</preferences>.",
       "emailsOff": {
-        "title": "Os lembretes por e-mail estão desligados",
+        "title": "Os lembretes por <nowrap>e-mail</nowrap> estão desligados",
         "text": "Ligue para criar este lembrete.",
         "turnOn": "Ligar lembretes por e-mail",
         "turningOn": "Ligando…",
@@ -1653,7 +1653,7 @@
       "saved": "Preferência salva",
       "savedCancelled": "Preferência salva. {count, plural, one {# lembrete cancelado} other {# lembretes cancelados}}.",
       "remindersOff": {
-        "title": "Desligar os lembretes por e-mail?",
+        "title": "Desligar os lembretes por <nowrap>e-mail</nowrap>?",
         "description": "{count, plural, one {Você tem # lembrete agendado. Ele será cancelado e você não receberá o e-mail.} other {Você tem # lembretes agendados. Eles serão cancelados e você não receberá os e-mails.}}",
         "noRestore": "{count, plural, one {Ligar os e-mails de novo não restaura o lembrete cancelado.} other {Ligar os e-mails de novo não restaura os lembretes cancelados.}}",
         "keep": "Manter lembretes",
