@@ -13,6 +13,7 @@ import {
   firstElementWithText,
   hasClass,
   type HtmlElement,
+  type HtmlNode,
   innerHtmlOf,
   ownTextOf,
   parentElementOf,
@@ -140,10 +141,7 @@ function occupancyOf(value: string | null): Occupancy | null {
  * Extracts the "Descrição:" paragraph of the related-box as plain text, or null when the page has
  * none. The text is what the browser would show: tags are never matched by pattern.
  */
-function extractDescription(
-  document: Parameters<typeof firstElementWithText>[0],
-  elements: readonly HtmlElement[],
-): string | null {
+function extractDescription(document: HtmlNode, elements: readonly HtmlElement[]): string | null {
   const boxed = elementsWithin(elements, 'related-box');
   const label = firstElementWithText(
     document,

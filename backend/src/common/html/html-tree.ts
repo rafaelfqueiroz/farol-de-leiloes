@@ -13,19 +13,21 @@ import * as parse5 from 'parse5';
 import type { DefaultTreeAdapterTypes as Tree } from 'parse5';
 
 export type HtmlElement = Tree.Element;
+/** Any node of a page's tree, the document included. */
+export type HtmlNode = Tree.Node;
 
 // The reading limits (SC-24, BR-004-20, BR-004-21), far above any real page: the pages in
 // test/fixtures/caixa stay under 600 elements and comments, 15 deep, 20 000 attribute characters.
 
 /** Elements and comments on one page, those the parser adds by itself included. */
-export const MAX_PAGE_ELEMENTS = 50_000;
+const MAX_PAGE_ELEMENTS = 50_000;
 /** Elements open inside one another. Browsers cap their own trees at this depth. */
-export const MAX_PAGE_DEPTH = 512;
+const MAX_PAGE_DEPTH = 512;
 /**
  * Characters of attribute names and values, over all elements. What a page writes out fits, being
  * no longer than the page itself (MAX_PAGE_CHARS of the detail scraper).
  */
-export const MAX_PAGE_ATTRIBUTE_CHARS = 2 * 1024 * 1024;
+const MAX_PAGE_ATTRIBUTE_CHARS = 2 * 1024 * 1024;
 
 /** Thrown from inside the parser to stop it; never leaves this module. */
 class PastLimits extends Error {}
@@ -70,13 +72,6 @@ export function parseWithinLimits(html: string): Tree.Document | null {
     if (error instanceof PastLimits) return null;
     throw error;
   }
-}
-
-/** The tree of markup the product wrote itself: past the reading limits it is an error. */
-export function parseHtml(html: string): Tree.Document {
-  const document = parseWithinLimits(html);
-  if (document === null) throw new Error('HTML past the reading limits');
-  return document;
 }
 
 /**

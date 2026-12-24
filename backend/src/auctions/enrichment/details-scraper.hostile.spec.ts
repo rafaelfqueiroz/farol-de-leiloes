@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defaultTreeAdapter } from 'parse5';
 import { scrapeAuctionDetails, type ScrapeResult } from './details-scraper.js';
 import { isBotProtectionPage } from '../caixa/bot-protection.js';
-import { parseHtml } from '../../common/html/html-tree.js';
 
 /** Generous: the shape of the cost is asserted, not a wall-clock bound a loaded machine breaks. */
 const CI_TIMEOUT_MS = 60_000;
@@ -305,11 +304,6 @@ describe('Details Scraper: a page past the reading limits', () => {
 
     expect(page(MOST_DEPTH - 3)).toBe('page');
     expect(page(MOST_DEPTH - 2)).toBe('unrecognised');
-  });
-
-  it('is an error for markup the product wrote itself, never a part of it', () => {
-    expect(() => parseHtml(box('<br>'.repeat(MOST_NODES)))).toThrow('past the reading limits');
-    expect(parseHtml(box('')).childNodes.length).toBeGreaterThan(0);
   });
 
   it('reads attribute text as long as a page can write', () => {

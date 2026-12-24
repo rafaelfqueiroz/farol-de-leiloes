@@ -4,9 +4,10 @@
 // The reminder's html copy is covered by reminder.template.spec.ts; its subject and wire form are
 // pinned here. Fake values only (TS-27).
 import * as nodemailer from 'nodemailer';
+import { parse } from 'parse5';
 import { describe, expect, it } from 'vitest';
 import { testConfigService } from '../../test/support/test-env.js';
-import { elementsOf, parseHtml, textOf } from '../common/html/html-tree.js';
+import { elementsOf, textOf } from '../common/html/html-tree.js';
 import { EmailService } from './email.service.js';
 import { getImportAlertEmailTemplate } from './templates/import-alert.template.js';
 import { getPaymentFailedEmailTemplate } from './templates/payment-failed.template.js';
@@ -37,7 +38,7 @@ const alert = {
 
 /** The text of each heading, paragraph and link of an html body, in document order. */
 function blocks(html: string): string[] {
-  return elementsOf(parseHtml(html))
+  return elementsOf(parse(html))
     .filter((element) => ['h2', 'p', 'a'].includes(element.tagName))
     .map((element) => textOf(element).trim());
 }
