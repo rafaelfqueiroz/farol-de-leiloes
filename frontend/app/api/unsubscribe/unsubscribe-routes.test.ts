@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { publicEnv } from '@/lib/env';
 import { sessionCookie } from '@/test/bff-requests';
 import { GET, POST } from './[token]/route';
 import { POST as confirm } from './confirm/route';
@@ -130,7 +131,9 @@ describe('GET /api/unsubscribe/:token (choice 13 A)', () => {
     const response = await open(TOKEN);
 
     expect(response.status).toBe(303);
-    expect(response.headers.get('location')).toBe(`http://localhost:3001/avisos/cancelar#${TOKEN}`);
+    expect(response.headers.get('location')).toBe(
+      `${new URL(publicEnv.siteUrl).origin}/avisos/cancelar#${TOKEN}`,
+    );
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -138,7 +141,9 @@ describe('GET /api/unsubscribe/:token (choice 13 A)', () => {
   it('sends what cannot be a token to the page with none, which says the link is not good', async () => {
     const response = await open('has.dot');
 
-    expect(response.headers.get('location')).toBe('http://localhost:3001/avisos/cancelar');
+    expect(response.headers.get('location')).toBe(
+      `${new URL(publicEnv.siteUrl).origin}/avisos/cancelar`,
+    );
   });
 });
 

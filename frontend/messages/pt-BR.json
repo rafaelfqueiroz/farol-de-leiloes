@@ -259,6 +259,41 @@
     "UNKNOWN": "Algo deu errado. Tente novamente em instantes.",
     "BACKEND_UNAVAILABLE": "Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente."
   },
+  "unsubscribe": {
+    "digest": {
+      "askTitle": "Parar de receber o resumo diário?",
+      "askText": "Você deixa de receber por e-mail:",
+      "askNote": "Os lembretes e os avisos da conta não mudam.",
+      "confirm": "Parar de receber o resumo",
+      "offTitle": "Resumo diário desligado",
+      "offText": "Você não vai mais receber o resumo diário por e-mail.",
+      "undo": "Voltar a receber o resumo",
+      "restoredTitle": "Resumo diário ligado de novo",
+      "restoredText": "Seus avisos voltaram como estavam antes.",
+      "alreadyTitle": "O resumo diário já está desligado",
+      "alreadyText": "Não é preciso fazer mais nada. Para voltar a receber, entre na sua conta."
+    },
+    "reminder": {
+      "askTitle": "Parar de receber lembretes por <nowrap>e-mail</nowrap>?",
+      "askText": "Você deixa de receber os lembretes de data de leilão.",
+      "scheduled": "Os lembretes já agendados não são cancelados agora: cada um é cancelado na hora do envio, se os lembretes continuarem desligados.",
+      "askNote": "Os outros avisos não mudam.",
+      "confirm": "Parar de receber lembretes",
+      "offTitle": "Lembretes por <nowrap>e-mail</nowrap> desligados",
+      "offText": "Os lembretes já agendados continuam na sua conta. Cada um será cancelado na hora do envio, se você não ligar os lembretes antes.",
+      "undo": "Voltar a receber lembretes",
+      "restoredTitle": "Lembretes por <nowrap>e-mail</nowrap> ligados de novo",
+      "restoredText": "Os lembretes já agendados serão enviados no horário previsto.",
+      "alreadyTitle": "Os lembretes por <nowrap>e-mail</nowrap> já estão desligados",
+      "alreadyText": "Os lembretes já agendados serão cancelados na hora do envio, se você não ligar os lembretes antes. Para ligar de novo, entre na sua conta."
+    },
+    "confirming": "Desligando…",
+    "preferences": "Entrar para ajustar todas as preferências",
+    "invalidTitle": "Link inválido ou expirado",
+    "invalidText": "Nada foi alterado. Entre na sua conta para escolher quais avisos você recebe.",
+    "openFailedTitle": "Não foi possível abrir esta página",
+    "openFailedText": "Nada foi alterado. Tente novamente."
+  },
   "common": {
     "cancel": "Cancelar",
     "save": "Salvar",
@@ -913,6 +948,7 @@
   "reminders": {
     "title": "Lembretes",
     "summary": "Todos os horários são de Brasília. Você recebe os lembretes por e-mail, conforme suas <preferences>preferências de notificação</preferences>.",
+    "emailsOffScheduled": "{count, plural, one {# lembrete agendado será cancelado na hora do envio, se você não ligar os lembretes antes.} other {# lembretes agendados serão cancelados na hora do envio, se você não ligar os lembretes antes.}}",
     "tabsLabel": "Lembretes",
     "tabs": {
       "scheduled": "Agendados <count></count>",

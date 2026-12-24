@@ -119,6 +119,10 @@ function PreferencesContent() {
     busy: boolean;
     error: string | null;
   } | null>(null);
+  // frame F5e: scheduled reminders of an account whose reminder e-mails are off (a one-click
+  // unsubscribe leaves them until their send time)
+  const [waiting, setWaiting] = useState(0);
+  const tReminders = useTranslations('reminders');
   // DS-21 (frame F4d): when the confirmation closes, the focus goes back to the switch
   const focusAfterConfirm = useRef(false);
   // the events being saved right now, read by the answers of the other saves (see `toggle`)
@@ -144,6 +148,29 @@ function PreferencesContent() {
       cancelled = true;
     };
   }, [isAuthenticated, attempt]);
+
+  const remindersWereOff =
+    load.name === 'ready' &&
+    load.preferences.some(
+      (preference) => preference.eventType === 'PROPERTY_DATE_REMINDER' && !isEmailOn(preference),
+    );
+  // asked once for the list as read; after that a save says what became of them
+  const counted = useRef(false);
+  useEffect(() => {
+    if (load.name !== 'ready' || counted.current) return;
+    counted.current = true;
+    if (!remindersWereOff) return;
+    const generation = currentAuthGeneration();
+    countScheduled().then(
+      (count) => {
+        if (currentAuthGeneration() === generation) setWaiting(count);
+      },
+      (error: unknown) => {
+        if (currentAuthGeneration() !== generation) return;
+        reportClientError(error, { where: 'NotificationPreferencesPage.countReminders' });
+      },
+    );
+  }, [load.name, remindersWereOff, countScheduled]);
 
   useEffect(() => {
     for (const eventType of [...pendingFocus.current]) {
@@ -258,6 +285,7 @@ function PreferencesContent() {
       return;
     }
     release(eventType, false);
+    setWaiting(count);
     if (count === 0) await toggle(eventType, false, hadFocus);
     else setConfirm({ count, busy: false, error: null });
   };
@@ -275,6 +303,7 @@ function PreferencesContent() {
       const saved = await saveEmailPreference(eventType, false);
       setPreferences((current) => withEmail(current, eventType, false));
       applySaved(eventType, saved);
+      setWaiting(0); // the API cancelled them with the choice
       closeConfirm();
     } catch (error: unknown) {
       const message = failureOf(error, 'NotificationPreferencesPage.turnRemindersOff');
@@ -317,6 +346,11 @@ function PreferencesContent() {
         description={t(`events.${eventType}.description`)}
         {...(link ? { link } : {})}
         checked={on}
+        note={
+          eventType === 'PROPERTY_DATE_REMINDER' && !on && waiting > 0
+            ? tReminders('emailsOffScheduled', { count: waiting })
+            : null
+        }
         saving={saving.has(eventType)}
         failure={failure?.eventType === eventType ? failure.message : null}
         onChange={(enabled) => {

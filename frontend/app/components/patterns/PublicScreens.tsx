@@ -72,7 +72,7 @@ export interface ResultScreenProps {
   /** Shows a spinner in place of the icon disc while the result is not known yet. */
   loading?: boolean;
   /** The page's only <h1> in this state. */
-  title: string;
+  title: ReactNode;
   description?: ReactNode;
   /**
    * The "waiting" variant (SPEC-012 frame r1): a live region under the text that says the page is
@@ -85,6 +85,15 @@ export interface ResultScreenProps {
    * replace each other, and a keyboard or screen-reader user is told which one they are in.
    */
   focusTitle?: boolean;
+  /**
+   * Names the state for `focusTitle` when the title is more than a string: focus moves when this
+   * changes, not on every render.
+   */
+  focusKey?: string;
+  /** The logo lockup above the card, as on the form screens (frames F5a-F5c). */
+  brand?: boolean;
+  /** The legal links under the screen (BR-010-02). */
+  footer?: boolean;
   /** Alerts and the next step (DS-19). */
   children?: ReactNode;
 }
@@ -98,6 +107,9 @@ export function ResultScreen({
   description,
   liveStatus,
   focusTitle = false,
+  focusKey,
+  brand = false,
+  footer = false,
   children,
 }: ResultScreenProps) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -108,10 +120,15 @@ export function ResultScreen({
       return;
     }
     if (focusTitle) heading.current?.focus();
-  }, [title, focusTitle]);
+  }, [focusKey ?? title, focusTitle]); // eslint-disable-line react-hooks/exhaustive-deps -- one identity of the state
 
   return (
-    <Centered>
+    <Centered footer={footer}>
+      {brand ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+          <Logo variant="lockup" size={40} />
+        </Box>
+      ) : null}
       <Card>
         <CardContent sx={{ px: { xs: 2, sm: 4 }, py: { xs: 4, sm: 6 } }}>
           <Stack spacing={2} sx={{ alignItems: 'center', textAlign: 'center' }}>

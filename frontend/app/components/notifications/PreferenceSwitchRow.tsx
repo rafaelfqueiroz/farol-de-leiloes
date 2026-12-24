@@ -19,6 +19,8 @@ interface PreferenceSwitchRowProps {
   saving: boolean;
   /** The inline error of a save that failed, under the row (frame state 3). */
   failure?: string | null;
+  /** What follows from the switch as it stands (frame F5e), under the row. */
+  note?: ReactNode;
   onChange: (enabled: boolean) => void;
   inputRef?: Ref<HTMLInputElement>;
 }
@@ -34,6 +36,7 @@ export default function PreferenceSwitchRow({
   checked,
   saving,
   failure,
+  note,
   onChange,
   inputRef,
 }: PreferenceSwitchRowProps): ReactNode {
@@ -87,6 +90,13 @@ export default function PreferenceSwitchRow({
           }}
         />
       </Stack>
+      {note ? (
+        <Box sx={{ pt: 1 }}>
+          <InlineAlert severity="warning" role="note">
+            {note}
+          </InlineAlert>
+        </Box>
+      ) : null}
       {failure ? (
         <Box id={failureId} sx={{ mt: 1 }}>
           <InlineAlert severity="error" role="alert">

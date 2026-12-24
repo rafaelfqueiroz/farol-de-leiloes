@@ -981,7 +981,9 @@ describe('NotificationPreferencesPage: turning reminder e-mails off', () => {
     await user.click(reminders());
 
     expect(await screen.findByText('Preferência salva')).toBeVisible();
-    expect(countMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    // the one count is the load's, for the note of frame F5e
+    expect(countMock).toHaveBeenCalledTimes(1);
   });
 });
 
