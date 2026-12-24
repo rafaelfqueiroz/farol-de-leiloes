@@ -415,6 +415,40 @@ describe('validateEnv', () => {
     });
   });
 
+  // SPEC-008 (#8): the key of the unsubscribe links. Optional: without it no link is built and
+  // every one is answered as invalid.
+  describe('unsubscribe link keys (SC-16)', () => {
+    const KEY = 'k'.repeat(32);
+
+    it('is optional, in production too', () => {
+      const env = testEnv({ ...VERTEX_TEST_ENV, NODE_ENV: 'production' });
+
+      expect(env.UNSUBSCRIBE_SECRET).toBeUndefined();
+      expect(env.UNSUBSCRIBE_PREVIOUS_SECRET).toBeUndefined();
+    });
+
+    it.each(['UNSUBSCRIBE_SECRET', 'UNSUBSCRIBE_PREVIOUS_SECRET'] as const)(
+      'refuses a %s shorter than 32 bytes, without echoing it',
+      (name) => {
+        const short = 'short-value-that-is-not-echoed';
+
+        const message = errorOf({ ...TEST_ENV, [name]: short });
+
+        expect(message).toContain(`${name}:`);
+        expect(message).not.toContain(short);
+        expect(testEnv({ [name]: KEY })[name]).toBe(KEY);
+      },
+    );
+
+    it('counts bytes, not characters', () => {
+      // 16 two-byte characters are 32 bytes
+      expect(testEnv({ UNSUBSCRIBE_SECRET: 'é'.repeat(16) }).UNSUBSCRIBE_SECRET).toBeDefined();
+      expect(errorOf({ ...TEST_ENV, UNSUBSCRIBE_SECRET: 'é'.repeat(15) })).toContain(
+        'UNSUBSCRIBE_SECRET:',
+      );
+    });
+  });
+
   describe('the private bucket of client files (SC-18, BR-002-08)', () => {
     it('is optional, in production too (until SPEC-017)', () => {
       expect(
