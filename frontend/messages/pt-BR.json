@@ -954,7 +954,8 @@
     "failed": "Não conseguimos enviar o e-mail.",
     "cancelReason": {
       "PROPERTY_UNAVAILABLE": "Imóvel não está mais disponível",
-      "DATE_REMOVED": "A data foi retirada pela Caixa"
+      "DATE_REMOVED": "A data foi retirada pela Caixa",
+      "REMINDER_EMAILS_OFF": "Lembretes por e-mail desligados nas preferências"
     },
     "actions": {
       "edit": "Editar antecedência",
@@ -999,6 +1000,14 @@
       },
       "sendLine": "Enviaremos em <date></date>.",
       "delivery": "Você recebe este lembrete por e-mail. Para mudar, ajuste suas <preferences>preferências de notificação</preferences>.",
+      "emailsOff": {
+        "title": "Os lembretes por e-mail estão desligados",
+        "text": "Ligue para criar este lembrete.",
+        "turnOn": "Ligar lembretes por e-mail",
+        "turningOn": "Ligando…",
+        "turnedOn": "Lembretes por e-mail ligados. Você já pode criar este lembrete.",
+        "failed": "Não foi possível ligar os lembretes. Tente de novo."
+      },
       "duplicate": "Você já tem um lembrete igual a este: {round}, {lead}.",
       "create": "Criar lembrete",
       "creating": "Criando…",
@@ -1642,6 +1651,15 @@
       },
       "unconfirmed": "Confirme seu e-mail para receber estes avisos. Os avisos da conta continuam chegando.",
       "saved": "Preferência salva",
+      "savedCancelled": "Preferência salva. {count, plural, one {# lembrete cancelado} other {# lembretes cancelados}}.",
+      "remindersOff": {
+        "title": "Desligar os lembretes por e-mail?",
+        "description": "{count, plural, one {Você tem # lembrete agendado. Ele será cancelado e você não receberá o e-mail.} other {Você tem # lembretes agendados. Eles serão cancelados e você não receberá os e-mails.}}",
+        "noRestore": "{count, plural, one {Ligar os e-mails de novo não restaura o lembrete cancelado.} other {Ligar os e-mails de novo não restaura os lembretes cancelados.}}",
+        "keep": "Manter lembretes",
+        "confirm": "Desligar e cancelar",
+        "confirming": "Desligando…"
+      },
       "saveFailed": "Não foi possível salvar. Tente de novo.",
       "tooManyChanges": "Você alterou as preferências muitas vezes. Tente de novo em instantes.",
       "channel": {

@@ -14,7 +14,7 @@ import FormLabel from '@mui/material/FormLabel';
 import RadioGroup from '@mui/material/RadioGroup';
 import Typography from '@mui/material/Typography';
 import { useTranslations } from 'next-intl';
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import BusyButton from '@/app/components/patterns/BusyButton';
 import DateText from '@/app/components/patterns/DateText';
 import InlineAlert from '@/app/components/patterns/InlineAlert';
@@ -32,7 +32,9 @@ import {
   type LeadUnit,
 } from '@/lib/reminder-schedule';
 import LeadTimeField from './LeadTimeField';
+import ReminderEmailsNotice from './ReminderEmailsNotice';
 import { useLeadLabel } from './use-lead-label';
+import { useReminderEmails } from './use-reminder-emails';
 
 /** One date of a property a reminder can be for: its round label and the instant it ends. */
 export interface ReminderDateOption {
@@ -80,6 +82,10 @@ function defaultLead(dateAt: string | null, now: Date): { amount: string; unit: 
  * a past send time under the lead time, the rest as an alert. Mounted only while open, so every
  * opening starts a fresh draft. The dates offered are those ahead when it opened and stay offered:
  * one the person chose that passes meanwhile is refused with the past-time message, not dropped.
+ *
+ * SPEC-008 BR-008-06 (frames F4c and F4d): while the account's reminder e-mails are off the form
+ * says so and offers to turn them on; a reminder is created only after that. A lead time may still
+ * be changed.
  */
 export default function ReminderDialog(props: ReminderDialogProps) {
   const { onClose, onSaved } = props;
@@ -124,6 +130,15 @@ export default function ReminderDialog(props: ReminderDialogProps) {
   // the API said the send time is not in the future (REMINDER_DATE_IN_PAST)
   const [refusedAsPast, setRefusedAsPast] = useState(false);
   const [busy, setBusy] = useState(false);
+  const { emails, failure: turnOnFailure, markOff, turnOn } = useReminderEmails();
+  const turningOn = emails === 'turningOn';
+  // nothing is created while the e-mails are off; a scheduled reminder's lead time may change
+  const blocked = props.mode === 'create' && (emails === 'off' || turningOn);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  // DS-21 (frame F4d, state 8): once on, the focus goes to the form's own action
+  useEffect(() => {
+    if (emails === 'turnedOn') submitRef.current?.focus();
+  }, [emails]);
 
   const minutes = leadMinutesOf(amount, unit);
   const sendAt = minutes !== null && dateAt !== null ? sendAtOf(dateAt, minutes) : null;
@@ -137,7 +152,7 @@ export default function ReminderDialog(props: ReminderDialogProps) {
         ? apiErrorMessage(new ApiError('REMINDER_DATE_IN_PAST'))
         : null;
   const unchanged = props.mode === 'edit' && minutes === props.reminder.leadMinutes;
-  const cannotSubmit = dateAt === null || minutes === null || past || unchanged;
+  const cannotSubmit = dateAt === null || minutes === null || past || unchanged || blocked;
 
   const changeLead = (nextAmount: string, nextUnit: LeadUnit) => {
     setAmount(nextAmount);
@@ -148,7 +163,7 @@ export default function ReminderDialog(props: ReminderDialogProps) {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (cannotSubmit || busy) return;
+    if (cannotSubmit || busy || turningOn) return;
     const now = new Date();
     setClock(now);
     // time passed since the dialog opened: the error shows, nothing is sent
@@ -172,6 +187,9 @@ export default function ReminderDialog(props: ReminderDialogProps) {
     } catch (error: unknown) {
       if (error instanceof ApiError && error.code === 'REMINDER_DATE_IN_PAST') {
         setRefusedAsPast(true);
+      } else if (error instanceof ApiError && error.code === 'REMINDER_EMAILS_OFF') {
+        // turned off since the form opened: the notice says so and offers to turn them on
+        markOff();
       } else if (error instanceof ApiError && error.code === 'REMINDER_DUPLICATE') {
         setFailure(t('duplicate', { round: roundLabel, lead: lead.before(minutes) }));
       } else {
@@ -183,7 +201,7 @@ export default function ReminderDialog(props: ReminderDialogProps) {
   };
 
   const close = () => {
-    if (!busy) onClose();
+    if (!busy && !turningOn) onClose();
   };
 
   const creating = props.mode === 'create';
@@ -208,6 +226,12 @@ export default function ReminderDialog(props: ReminderDialogProps) {
                 code: creating ? props.auctionCode : props.reminder.auctionCode,
               })}
             </Typography>
+
+            <ReminderEmailsNotice
+              emails={emails}
+              failure={turnOnFailure}
+              onTurnOn={() => void turnOn()}
+            />
 
             {creating ? (
               options.length === 0 ? (
@@ -283,21 +307,24 @@ export default function ReminderDialog(props: ReminderDialogProps) {
               ) : null}
             </Box>
 
-            <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
-              <MailOutlined aria-hidden fontSize="small" sx={{ color: 'text.secondary' }} />
-              <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                {t.rich('delivery', {
-                  preferences: (chunks) => <PreferencesLink>{chunks}</PreferencesLink>,
-                })}
-              </Typography>
-            </Box>
+            {emails === 'off' || turningOn ? null : (
+              <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+                <MailOutlined aria-hidden fontSize="small" sx={{ color: 'text.secondary' }} />
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  {t.rich('delivery', {
+                    preferences: (chunks) => <PreferencesLink>{chunks}</PreferencesLink>,
+                  })}
+                </Typography>
+              </Box>
+            )}
           </Box>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button variant="outlined" onClick={close} disabled={busy}>
+          <Button variant="outlined" onClick={close} disabled={busy || turningOn}>
             {tCommon('cancel')}
           </Button>
           <BusyButton
+            ref={submitRef}
             type="submit"
             variant="contained"
             busy={busy}

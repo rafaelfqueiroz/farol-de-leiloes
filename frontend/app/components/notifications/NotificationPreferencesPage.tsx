@@ -18,22 +18,26 @@ import StatusBadge from '@/app/components/patterns/StatusBadge';
 import Toast from '@/app/components/patterns/Toast';
 import PrivacySection from '@/app/components/privacy/PrivacySection';
 import { useAuth } from '@/app/contexts/AuthContext';
-import { apiFetch } from '@/lib/api-client';
-import { ApiError, readApiError, useApiErrorMessage } from '@/lib/api-error';
+import { useReminders } from '@/app/contexts/RemindersContext';
+import { useApiErrorMessage } from '@/lib/api-error';
 import { reportClientError } from '@/lib/report-client-error';
 import {
   ACCOUNT_EVENTS,
   CHANNEL,
-  NOTIFICATIONS_API,
   PROPERTY_EVENTS,
   REMINDER_EVENTS,
   isEmailOn,
-  preferencesSchema,
+  isSaveFault,
+  isTooManyChanges,
   readPreferences,
+  readScheduledReminderCount,
+  saveEmailPreference,
   type Preference,
+  type SavedPreference,
   type SwitchEvent,
 } from './notifications-api';
 import PreferenceSwitchRow from './PreferenceSwitchRow';
+import ReminderEmailsOffDialog from './ReminderEmailsOffDialog';
 import UnconfirmedEmailAlert from './UnconfirmedEmailAlert';
 
 type Load = { name: 'loading' } | { name: 'failed' } | { name: 'ready'; preferences: Preference[] };
@@ -92,8 +96,9 @@ const rowsList = { listStyle: 'none', m: 0, p: 0 } as const;
 /**
  * SPEC-008 BR-008-02, BR-008-05, BR-008-07 (frame "Preferências de notificação", owner-approved on
  * issue #8, choices 1A 2A 3A): the signed-in account's notices. Each optional one is a switch that
- * saves at once, by e-mail (the only channel, BR-008-03); the account notices are text with
- * "Sempre enviado", never a switch. Only what the API offers the account and the frame shows has a
+ * saves at once, by e-mail (the only channel, BR-008-03); turning reminder e-mails off while
+ * reminders are scheduled asks first, with the count, because it cancels them (BR-008-06, frames
+ * F4a and F4d). The account notices are text with "Sempre enviado", never a switch. Only what the API offers the account and the frame shows has a
  * row: an event of another persona (the Radar, the journey) or one added later is left out
  * silently. SC-15: it renders the account's own choices and logs none of it.
  */
@@ -107,6 +112,15 @@ export default function NotificationPreferencesPage() {
   const [failure, setFailure] = useState<{ eventType: string; message: string } | null>(null);
   const [tooMany, setTooMany] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const { refreshReminders } = useReminders();
+  // the confirmation of turning reminder e-mails off: how many it asks about, and its own save
+  const [confirm, setConfirm] = useState<{
+    count: number;
+    busy: boolean;
+    error: string | null;
+  } | null>(null);
+  // DS-21 (frame F4d): when the confirmation closes, the focus goes back to the switch
+  const focusAfterConfirm = useRef(false);
   // the events being saved right now, read by the answers of the other saves (see `toggle`)
   const inFlight = useRef(new Set<string>());
   // DS-21: disabling a switch under way drops focus from it; the one the keyboard was on gets it back
@@ -141,6 +155,12 @@ export default function NotificationPreferencesPage() {
     }
   }, [saving]);
 
+  useEffect(() => {
+    if (confirm !== null || !focusAfterConfirm.current) return;
+    focusAfterConfirm.current = false;
+    inputs.current.get('PROPERTY_DATE_REMINDER')?.focus();
+  }, [confirm]);
+
   const retry = useCallback(() => {
     setLoad({ name: 'loading' });
     setAttempt((current) => current + 1);
@@ -153,57 +173,105 @@ export default function NotificationPreferencesPage() {
         : current,
     );
 
-  const toggle = async (eventType: SwitchEvent, enabled: boolean, hadFocus: boolean) => {
-    if (inFlight.current.has(eventType)) return;
+  /** Holds the switch of `eventType` while something is under way for it. */
+  const hold = (eventType: SwitchEvent) => {
     inFlight.current.add(eventType);
     setSaving(new Set(inFlight.current));
     setFailure(null);
     setTooMany(false);
+  };
+
+  const release = (eventType: SwitchEvent, hadFocus: boolean) => {
+    inFlight.current.delete(eventType);
+    if (hadFocus) pendingFocus.current.add(eventType);
+    setSaving(new Set(inFlight.current));
+  };
+
+  /** What the API now has of the saved event, and the toast that says what was done. */
+  const applySaved = (eventType: SwitchEvent, saved: SavedPreference) => {
+    // only this event's item is taken from the answer: the list in it was made at the moment of
+    // this save, so an older answer must never overwrite a switch changed (or answered) since.
+    // The list read on load stays the source of every other event.
+    const { preference, cancelledReminders } = saved;
+    if (preference) {
+      setPreferences((current) =>
+        current.map((item) => (item.eventType === eventType ? preference : item)),
+      );
+    }
+    setToast(
+      cancelledReminders > 0 ? t('savedCancelled', { count: cancelledReminders }) : t('saved'),
+    );
+    // the reminders the sidebar counts and /reminders lists have changed with it
+    if (cancelledReminders > 0) void refreshReminders();
+  };
+
+  /** The words of a failed save; a fault is reported, a limit or a refusal is not. */
+  const failureOf = (error: unknown, where: string): string => {
+    if (isTooManyChanges(error)) return t('tooManyChanges');
+    // a fault has one plain sentence; a refusal the API explains (NOTIFICATION_*,
+    // BR-008-03/05/07) is said in its own words
+    if (!isSaveFault(error)) return apiErrorMessage(error);
+    reportClientError(error, { where });
+    return t('saveFailed');
+  };
+
+  const toggle = async (eventType: SwitchEvent, enabled: boolean, hadFocus: boolean) => {
+    if (inFlight.current.has(eventType)) return;
+    hold(eventType);
     // optimistic: the switch shows the new position at once (it is held until the API answers)
     setPreferences((current) => withEmail(current, eventType, enabled));
     try {
-      const response = await apiFetch(NOTIFICATIONS_API.preferences, {
-        method: 'PUT',
-        // BR-008-02: only the event that changed; the answer is the whole list
-        json: { preferences: [{ eventType, channel: CHANNEL, enabled }] },
-      });
-      if (!response.ok) throw await readApiError(response);
-      // the API saved it (200): an answer that cannot be read is no reason to roll the switch back
-      const answer = preferencesSchema.safeParse(await response.json().catch(() => null));
-      if (answer.success) {
-        // only this event's item is taken from the answer: the list in it was made at the moment
-        // of this save, so an older answer must never overwrite a switch changed (or answered)
-        // since. The list read on load stays the source of every other event.
-        const saved = answer.data.preferences.find((item) => item.eventType === eventType);
-        if (saved) {
-          setPreferences((current) =>
-            current.map((item) => (item.eventType === eventType ? saved : item)),
-          );
-        }
-      }
-      setToast(t('saved'));
+      applySaved(eventType, await saveEmailPreference(eventType, enabled));
     } catch (error: unknown) {
       setPreferences((current) => withEmail(current, eventType, !enabled));
-      if (
-        error instanceof ApiError &&
-        (error.status === 429 || error.code === 'TOO_MANY_REQUESTS')
-      ) {
-        setTooMany(true);
-      } else {
-        // a fault (network, server, an answer that is no error body) has one plain sentence; a
-        // refusal the API explains (NOTIFICATION_*, BR-008-03/05/07) is said in its own words
-        const fault =
-          !(error instanceof ApiError) ||
-          error.status >= 500 ||
-          error.code === 'UNKNOWN' ||
-          error.code === 'BACKEND_UNAVAILABLE';
-        if (fault) reportClientError(error, { where: 'NotificationPreferencesPage.save' });
-        setFailure({ eventType, message: fault ? t('saveFailed') : apiErrorMessage(error) });
-      }
+      const message = failureOf(error, 'NotificationPreferencesPage.save');
+      if (isTooManyChanges(error)) setTooMany(true);
+      else setFailure({ eventType, message });
     } finally {
-      inFlight.current.delete(eventType);
-      if (hadFocus) pendingFocus.current.add(eventType);
-      setSaving(new Set(inFlight.current));
+      release(eventType, hadFocus);
+    }
+  };
+
+  /**
+   * Frames F4a and F4d: the switch is held, still on, while the scheduled reminders are counted.
+   * With none it saves as any other switch; with some it asks first; if the count fails nothing is
+   * turned off.
+   */
+  const turnRemindersOff = async (hadFocus: boolean) => {
+    const eventType = 'PROPERTY_DATE_REMINDER';
+    if (inFlight.current.has(eventType)) return;
+    hold(eventType);
+    let count: number;
+    try {
+      count = await readScheduledReminderCount();
+    } catch (error: unknown) {
+      reportClientError(error, { where: 'NotificationPreferencesPage.countReminders' });
+      setFailure({ eventType, message: t('saveFailed') });
+      release(eventType, hadFocus);
+      return;
+    }
+    release(eventType, false);
+    if (count === 0) await toggle(eventType, false, hadFocus);
+    else setConfirm({ count, busy: false, error: null });
+  };
+
+  const closeConfirm = () => {
+    focusAfterConfirm.current = true;
+    setConfirm(null);
+  };
+
+  /** The switch moves only now (frame F4d): the API turns it off and cancels in one step. */
+  const confirmRemindersOff = async () => {
+    const eventType = 'PROPERTY_DATE_REMINDER';
+    setConfirm((current) => (current ? { ...current, busy: true, error: null } : current));
+    try {
+      const saved = await saveEmailPreference(eventType, false);
+      setPreferences((current) => withEmail(current, eventType, false));
+      applySaved(eventType, saved);
+      closeConfirm();
+    } catch (error: unknown) {
+      const message = failureOf(error, 'NotificationPreferencesPage.turnRemindersOff');
+      setConfirm((current) => (current ? { ...current, busy: false, error: message } : current));
     }
   };
 
@@ -246,7 +314,8 @@ export default function NotificationPreferencesPage() {
         failure={failure?.eventType === eventType ? failure.message : null}
         onChange={(enabled) => {
           const hadFocus = document.activeElement === inputs.current.get(eventType);
-          void toggle(eventType, enabled, hadFocus);
+          if (eventType === 'PROPERTY_DATE_REMINDER' && !enabled) void turnRemindersOff(hadFocus);
+          else void toggle(eventType, enabled, hadFocus);
         }}
         inputRef={(input) => {
           if (input) inputs.current.set(eventType, input);
@@ -337,6 +406,15 @@ export default function NotificationPreferencesPage() {
             </PrivacySection>
           ) : null}
         </Stack>
+      ) : null}
+      {confirm ? (
+        <ReminderEmailsOffDialog
+          count={confirm.count}
+          busy={confirm.busy}
+          error={confirm.error}
+          onConfirm={() => void confirmRemindersOff()}
+          onClose={closeConfirm}
+        />
       ) : null}
       <Toast message={toast} onClose={() => setToast(null)} />
     </PageShell>
