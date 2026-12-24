@@ -660,6 +660,25 @@ describe('ReminderDialog with reminder e-mails off', () => {
     expect(create()).toBeDisabled();
   });
 
+  it('a preference read that arrives after the refusal does not put the form back as on', async () => {
+    let release: (response: Response) => void = () => undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => (release = resolve))),
+    );
+    env.createReminder.mockRejectedValue(new ApiError('REMINDER_EMAILS_OFF'));
+    const user = userEvent.setup();
+    renderCreate();
+    await user.click(create());
+    expect(await title()).toBeVisible();
+
+    // the read was answered before the e-mails were turned off elsewhere
+    await act(async () => release(answer(PREFERENCES)));
+
+    expect(screen.getByText(isTitle)).toBeVisible();
+    expect(create()).toBeDisabled();
+  });
+
   it.each([
     ['cannot be read', () => Promise.reject(new TypeError('fetch failed'))],
     ['does not list the event', () => Promise.resolve(answer([]))],

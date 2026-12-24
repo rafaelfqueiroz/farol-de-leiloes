@@ -253,6 +253,29 @@ describe('reminder delivery and date sync (integration)', () => {
       expect(await reminders.collection.countDocuments({ state: 'SENT', attempts: 1 })).toBe(120);
     });
 
+    it('reads on after the last one by send time AND id: reminders due at the same instant are each read once', async () => {
+      const wes = await app.signUp('wes-tie');
+      const code = await property([{ label: '2º Leilão', date: MAR_09 }]);
+      const sendAt = new Date(AUTH_TEST_START.getTime() - MIN);
+      const ids: string[] = [];
+      for (let index = 0; index < 3; index++) {
+        ids.push(String(await seed(wes, code, { leadMinutes: DAY + index, sendAt })));
+      }
+      ids.sort(); // the order of the read: sendAt, then _id
+      const repository = app.harness.moduleRef.get(RemindersRepository);
+
+      const first = await repository.findDueAcrossAccounts(AUTH_TEST_START, 2);
+      const last = first[first.length - 1];
+      if (!last) throw new Error('nothing was read');
+      const second = await repository.findDueAcrossAccounts(AUTH_TEST_START, 2, {
+        sendAt: last.sendAt,
+        _id: last._id,
+      });
+
+      expect(first.map((reminder) => String(reminder._id))).toEqual(ids.slice(0, 2));
+      expect(second.map((reminder) => String(reminder._id))).toEqual(ids.slice(2));
+    });
+
     it('a failed send does not come back in the same run, and the ones behind it are still sent', async () => {
       const uma = await app.signUp('uma-down');
       const vic = await app.signUp('vic-behind');
