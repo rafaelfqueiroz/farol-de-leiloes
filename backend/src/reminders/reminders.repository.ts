@@ -85,6 +85,14 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
     });
   }
 
+  /**
+   * How many of the account's reminder records were created after `since`, whatever their state now
+   * (served by the index on `userId`). The count behind the 24-hour limit (AR-15, AR-43).
+   */
+  countCreatedSince(ctx: AccessContext, since: Date): Promise<number> {
+    return this.count(ctx, { createdAt: serverOperators({ $gt: since }) });
+  }
+
   /** The account's reminders waiting to be sent: SCHEDULED, not the ones being sent now. */
   countAwaitingSend(ctx: AccessContext): Promise<number> {
     return this.count(ctx, STILL_SCHEDULED);

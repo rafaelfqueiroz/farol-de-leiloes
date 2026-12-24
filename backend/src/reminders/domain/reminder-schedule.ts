@@ -86,3 +86,11 @@ export function planLeadChange(input: {
   if (sendAt.getTime() <= now.getTime()) return { ok: false, code: 'REMINDER_DATE_IN_PAST' };
   return { ok: true, sendAt };
 }
+
+/**
+ * SPEC-007: where the 24 hours of the limit on new reminders start. What was created at this instant
+ * or before is outside it.
+ */
+export function creationWindowStart(now: Date): Date {
+  return new Date(now.getTime() - 24 * 60 * MINUTE_MS);
+}

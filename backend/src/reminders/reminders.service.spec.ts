@@ -161,6 +161,7 @@ describe('RemindersService.create', () => {
       sentAt: null,
       attempts: 0,
       description: 'visitar',
+      createdAt: NOW,
     });
     expect(auctions.findForReminder).toHaveBeenCalledWith('A1');
   });

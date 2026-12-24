@@ -33,6 +33,7 @@ import {
 } from './domain/reminder-delivery.js';
 import {
   MINUTE_MS,
+  creationWindowStart,
   planLeadChange,
   planReminder,
   type ReminderRefusal,
@@ -118,6 +119,10 @@ export class RemindersService {
    * reminder over the limit until the next create sees it: accepted. A back-off that finds the
    * reminder gone, or no longer scheduled, still answers REMINDER_LIMIT_REACHED.
    *
+   * An account creates at most REMINDERS_MAX_CREATED_PER_DAY new reminders in 24 hours (AR-43):
+   * the next create is REMINDER_DAILY_LIMIT_REACHED. Its records created in that time count,
+   * whatever their state now. It is counted before and again after the insert, like the limit above.
+   *
    * SPEC-008 BR-008-06: none is created while the account has reminder e-mails off
    * (REMINDER_EMAILS_OFF), looked at again after the insert like the limit. A change that commits
    * in the instant after that second look leaves a scheduled reminder, which the send-time check
@@ -145,9 +150,19 @@ export class RemindersService {
     // The plain case is answered before anything is written.
     if ((await this.reminders.countScheduled(ctx)) >= maxPerUser) throw limitReached();
 
+    // the clock's now stamps the record, so the 24 hours are counted on one clock (AR-24)
+    const createdAt = this.clock.now();
+    const since = creationWindowStart(createdAt);
+    const { maxCreatedPerDay } = this.config.reminders;
+    const dailyLimitReached = () =>
+      new DomainError('REMINDER_DAILY_LIMIT_REACHED', { limit: maxCreatedPerDay });
+    if ((await this.reminders.countCreatedSince(ctx, since)) >= maxCreatedPerDay) {
+      throw dailyLimitReached();
+    }
+
     try {
       // BR-002-11: the account comes from the context, never from the request body.
-      const saved = await this.reminders.create(ctx, {
+      const record = {
         auction: found.id,
         auctionCode: found.auction.code,
         roundLabel: accepted.roundLabel,
@@ -159,11 +174,18 @@ export class RemindersService {
         sentAt: null,
         attempts: 0,
         description: dto.description,
-      });
+        // Mongoose keeps a `createdAt` it is given; the repository's type leaves timestamps out
+        createdAt,
+      };
+      const saved = await this.reminders.create(ctx, record);
       // AR-15: count again after the insert; past the limit, take this reminder back.
       if ((await this.reminders.countScheduled(ctx)) > maxPerUser) {
         await this.takeBack(ctx, saved._id.toString());
         throw limitReached();
+      }
+      if ((await this.reminders.countCreatedSince(ctx, since)) > maxCreatedPerDay) {
+        await this.takeBack(ctx, saved._id.toString());
+        throw dailyLimitReached();
       }
       try {
         await this.assertReminderEmailsOn(ctx);

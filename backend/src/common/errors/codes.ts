@@ -81,6 +81,8 @@ export const ERROR_CODES = [
   'REMINDER_ROUND_NOT_FOUND',
   'REMINDER_DUPLICATE',
   'REMINDER_LIMIT_REACHED',
+  // SPEC-007: at most so many new reminders per account in 24 hours
+  'REMINDER_DAILY_LIMIT_REACHED',
   // SPEC-008 BR-008-06: no reminder is created while reminder e-mails are off
   'REMINDER_EMAILS_OFF',
   'EMAIL_VERIFICATION_REQUIRED',
