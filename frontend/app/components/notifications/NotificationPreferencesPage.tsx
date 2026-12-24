@@ -19,6 +19,7 @@ import Toast from '@/app/components/patterns/Toast';
 import PrivacySection from '@/app/components/privacy/PrivacySection';
 import { useAuth } from '@/app/contexts/AuthContext';
 import { useScheduledReminders } from '@/app/components/reminders/use-scheduled-reminders';
+import { currentAuthGeneration } from '@/lib/api-client';
 import { useApiErrorMessage } from '@/lib/api-error';
 import { reportClientError } from '@/lib/report-client-error';
 import {
@@ -101,7 +102,7 @@ const rowsList = { listStyle: 'none', m: 0, p: 0 } as const;
  * row: an event of another persona (the Radar, the journey) or one added later is left out
  * silently. SC-15: it renders the account's own choices and logs none of it.
  */
-export default function NotificationPreferencesPage() {
+function PreferencesContent() {
   const t = useTranslations('notifications.preferences');
   const apiErrorMessage = useApiErrorMessage();
   const { isAuthenticated, user } = useAuth();
@@ -240,12 +241,19 @@ export default function NotificationPreferencesPage() {
     const eventType = 'PROPERTY_DATE_REMINDER';
     if (inFlight.current.has(eventType)) return;
     hold(eventType);
-    let count: number;
+    // SC-02, BR-001-18: noted before the count. A count that lands after the session changed
+    // belongs to an older one: nothing is saved, asked or said for it.
+    const generation = currentAuthGeneration();
+    let count: number | null = null;
     try {
       count = await countScheduled();
     } catch (error: unknown) {
-      reportClientError(error, { where: 'NotificationPreferencesPage.countReminders' });
-      setFailure({ eventType, message: t('saveFailed') });
+      if (currentAuthGeneration() === generation) {
+        reportClientError(error, { where: 'NotificationPreferencesPage.countReminders' });
+        setFailure({ eventType, message: t('saveFailed') });
+      }
+    }
+    if (count === null || currentAuthGeneration() !== generation) {
       release(eventType, hadFocus);
       return;
     }
@@ -418,4 +426,13 @@ export default function NotificationPreferencesPage() {
       <Toast message={toast} onClose={() => setToast(null)} />
     </PageShell>
   );
+}
+
+/**
+ * SC-02: what the page holds (the preferences read, an open confirmation, the toast) belongs to one
+ * account. The key starts it clean, and reads them again, when the account changes.
+ */
+export default function NotificationPreferencesPage() {
+  const { user } = useAuth();
+  return <PreferencesContent key={user?._id ?? null} />;
 }

@@ -8,6 +8,7 @@ import {
   readPreferences,
   saveEmailPreference,
 } from '@/app/components/notifications/notifications-api';
+import { currentAuthGeneration } from '@/lib/api-client';
 import { reportClientError } from '@/lib/report-client-error';
 
 const EVENT = 'PROPERTY_DATE_REMINDER';
@@ -58,11 +59,15 @@ export function useReminderEmails() {
     if (emails !== 'off') return;
     setEmails('turningOn');
     setFailure(null);
+    // SC-02, BR-001-18: noted before the save. An answer that lands after the session changed
+    // belongs to an older one: it is not said, and the button is there again.
+    const generation = currentAuthGeneration();
     try {
       await saveEmailPreference(EVENT, true);
-      setEmails('turnedOn');
+      setEmails(currentAuthGeneration() === generation ? 'turnedOn' : 'off');
     } catch (error: unknown) {
       setEmails('off');
+      if (currentAuthGeneration() !== generation) return;
       if (isTooManyChanges(error)) setFailure('tooMany');
       else {
         if (isSaveFault(error)) reportClientError(error, { where: 'useReminderEmails.turnOn' });

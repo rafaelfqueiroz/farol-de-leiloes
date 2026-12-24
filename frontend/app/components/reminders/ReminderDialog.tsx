@@ -87,7 +87,7 @@ function defaultLead(dateAt: string | null, now: Date): { amount: string; unit: 
  * says so and offers to turn them on; a reminder is created only after that. A lead time may still
  * be changed.
  */
-export default function ReminderDialog(props: ReminderDialogProps) {
+function ReminderForm(props: ReminderDialogProps) {
   const { onClose, onSaved } = props;
   const t = useTranslations('reminders.dialog');
   const tCommon = useTranslations('common');
@@ -338,4 +338,13 @@ export default function ReminderDialog(props: ReminderDialogProps) {
       </form>
     </Dialog>
   );
+}
+
+/**
+ * SC-02: what the form holds (the draft, the account's reminder e-mails, a save under way) belongs
+ * to one account. The key starts it clean, and reads the preference again, when the account changes.
+ */
+export default function ReminderDialog(props: ReminderDialogProps) {
+  const { accountKey } = useReminders();
+  return <ReminderForm key={accountKey} {...props} />;
 }
