@@ -4,6 +4,9 @@
 // question about every element's ancestors or whole text is therefore answered for all of them at
 // once, never one at a time.
 //
+// What reading a page costs is not set by its length alone, so a tree is only built up to the
+// limits below (SC-24, BR-004-21).
+//
 // A <template>'s content hangs off `content`, not `childNodes`. A walk down the tree goes into it;
 // a walk up stops at it, because what is in a template is not inside the elements around it.
 import * as parse5 from 'parse5';
@@ -11,8 +14,82 @@ import type { DefaultTreeAdapterTypes as Tree } from 'parse5';
 
 export type HtmlElement = Tree.Element;
 
+// The reading limits (SC-24, BR-004-20, BR-004-21), far above any real page: the pages in
+// test/fixtures/caixa stay under 600 elements and comments, 15 deep, 20 000 attribute characters.
+
+/** Elements and comments on one page, those the parser adds by itself included. */
+export const MAX_PAGE_ELEMENTS = 50_000;
+/** Elements open inside one another. Browsers cap their own trees at this depth. */
+export const MAX_PAGE_DEPTH = 512;
+/**
+ * Characters of attribute names and values, over all elements. What a page writes out fits, being
+ * no longer than the page itself (MAX_PAGE_CHARS of the detail scraper).
+ */
+export const MAX_PAGE_ATTRIBUTE_CHARS = 2 * 1024 * 1024;
+
+/** Thrown from inside the parser to stop it; never leaves this module. */
+class PastLimits extends Error {}
+
+/**
+ * The page's tree, or null when the page is past a reading limit. The parser is stopped at the
+ * limit, so what it has built and the work it has done stay bounded.
+ */
+export function parseWithinLimits(html: string): Tree.Document | null {
+  const adapter = parse5.defaultTreeAdapter;
+  let elements = 0;
+  let depth = 0;
+  let attributeChars = 0;
+  const countElement = () => {
+    if (++elements > MAX_PAGE_ELEMENTS) throw new PastLimits();
+  };
+  try {
+    return parse5.parse(html, {
+      treeAdapter: {
+        ...adapter,
+        createElement(tagName, namespaceURI, attrs) {
+          countElement();
+          for (const { name, value } of attrs) {
+            attributeChars += name.length + value.length;
+            if (attributeChars > MAX_PAGE_ATTRIBUTE_CHARS) throw new PastLimits();
+          }
+          return adapter.createElement(tagName, namespaceURI, attrs);
+        },
+        createCommentNode(data) {
+          countElement();
+          return adapter.createCommentNode(data);
+        },
+        onItemPush() {
+          if (++depth > MAX_PAGE_DEPTH) throw new PastLimits();
+        },
+        onItemPop() {
+          depth--;
+        },
+      },
+    });
+  } catch (error) {
+    if (error instanceof PastLimits) return null;
+    throw error;
+  }
+}
+
+/** The tree of markup the product wrote itself: past the reading limits it is an error. */
 export function parseHtml(html: string): Tree.Document {
-  return parse5.parse(html);
+  const document = parseWithinLimits(html);
+  if (document === null) throw new Error('HTML past the reading limits');
+  return document;
+}
+
+/**
+ * The tree of a page with its formatting elements (`<a>`, `<b>`, …) left as the tags write them,
+ * for a page past the reading limits, where only what its tags load still matters. The caller
+ * bounds the text.
+ */
+export function parseWithoutReopening(html: string): Tree.Document {
+  const parser = new parse5.Parser<parse5.DefaultTreeAdapterMap>();
+  // None is recorded as a formatting element, so the parser never opens one again.
+  parser.activeFormattingElements.pushElement = () => undefined;
+  parser.tokenizer.write(html, true);
+  return parser.document;
 }
 
 /** The markup inside an element, serialised again from the parsed tree. */

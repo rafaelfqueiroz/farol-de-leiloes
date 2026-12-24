@@ -16,7 +16,7 @@ import {
   innerHtmlOf,
   ownTextOf,
   parentElementOf,
-  parseHtml,
+  parseWithinLimits,
   textOf,
 } from '../../common/html/html-tree.js';
 import { isBotProtectionPage } from '../caixa/bot-protection.js';
@@ -36,8 +36,8 @@ import { parseCaixaMoney } from '../importer/parser.js';
  *    parsed, the whole collection stops;
  *  - `unavailable`: the page says the property is no longer for sale. The LIST decides availability
  *    (BR-004-08), so this is no verdict: the property is neither hidden nor marked here;
- *  - `unrecognised`: not a page this reader understands (a layout change, an error page): a failed
- *    fetch of that one property (BR-004-21).
+ *  - `unrecognised`: not a page this reader understands (a layout change, an error page, a page
+ *    past the reading limits of `html-tree.ts`): a failed fetch of that one property (BR-004-21).
  */
 export type ScrapeResult =
   | { kind: 'blocked' }
@@ -74,7 +74,8 @@ export function scrapeAuctionDetails(html: string): ScrapeResult {
   if (html.length > MAX_PAGE_CHARS) return { kind: 'unrecognised' };
   if (isBotProtectionPage(html)) return { kind: 'blocked' };
 
-  const document = parseHtml(html);
+  const document = parseWithinLimits(html);
+  if (document === null) return { kind: 'unrecognised' };
   const elements = elementsOf(document);
   const bodyText = elements
     .filter((element) => element.tagName === 'body')
