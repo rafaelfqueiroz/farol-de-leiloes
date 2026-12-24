@@ -620,6 +620,26 @@ describe('ReminderDialog with reminder e-mails off', () => {
     expect(screen.getByRole('button', { name: 'Salvar' })).toBeEnabled();
   });
 
+  it('holds "Salvar" too while they are being turned on (state 7)', async () => {
+    put.mockImplementation(() => new Promise<Response>(() => undefined));
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ReminderDialog
+        mode="edit"
+        reminder={reminderRecord()}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    await title();
+    await user.click(screen.getByRole('button', { name: '3 dias' }));
+
+    await user.click(turnOn());
+
+    expect(screen.getByRole('button', { name: 'Salvar' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+  });
+
   it('a create the API refuses with REMINDER_EMAILS_OFF (turned off meanwhile) shows the note', async () => {
     vi.stubGlobal('fetch', vi.fn(fetchWithReminderEmails(true)));
     env.createReminder.mockRejectedValue(new ApiError('REMINDER_EMAILS_OFF'));
