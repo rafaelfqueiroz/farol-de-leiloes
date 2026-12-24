@@ -10,6 +10,8 @@ import { PopulatedReminder } from './interfaces/reminder.interface.js';
 import type { ReminderEmailInput } from '../email/email.service.js';
 import { MAIL_WAIT_EXCEEDED, TemporaryMailError } from '../email/mailer.js';
 import { afterFailedSend } from './domain/reminder-delivery.js';
+import { ReminderCancelReason } from './domain/reminder-state.js';
+import { NotificationEligibilityService } from '../notifications/notification-eligibility.service.js';
 import schedulerConfig, { SchedulerConfig } from '../config/scheduler.config.js';
 import { logSafeError } from '../common/errors/log-safe-error.js';
 import { jobErrorCode } from '../common/services/job-error-code.js';
@@ -38,6 +40,7 @@ export class RemindersScheduler implements OnModuleInit {
     private readonly emailService: EmailService,
     private readonly jobExecutionService: JobExecutionService,
     @Inject(schedulerConfig.KEY) private readonly config: SchedulerConfig,
+    private readonly eligibility: NotificationEligibilityService,
   ) {}
 
   async onModuleInit() {
@@ -191,6 +194,26 @@ export class RemindersScheduler implements OnModuleInit {
     if (claimed.attempts !== undefined && claimed.attempts > this.config.reminders.maxAttempts) {
       await this.settle(claimed, { kind: 'FAILED', afterSend: true });
       this.logger.error(`Reminder ${id} failed: MAX_ATTEMPTS`);
+      return;
+    }
+
+    // SPEC-008 BR-008-06: the preference as it is now, read after the claim (BR-007-21).
+    const recipient = await this.eligibility.checkByJob(
+      String(claimed.userId),
+      'PROPERTY_DATE_REMINDER',
+    );
+    if (!recipient.send) {
+      if (recipient.reason === 'PREFERENCE_OFF') {
+        await this.settle(claimed, {
+          kind: 'CANCELLED',
+          reason: ReminderCancelReason.REMINDER_EMAILS_OFF,
+        });
+        this.logger.warn(`Reminder ${id} cancelled, not sent: reminder e-mails are off`);
+        return;
+      }
+      // The account changed since it was read above: send nothing and let the next run decide.
+      await this.settle(claimed, { kind: 'RELEASE', afterSend: false, move });
+      this.logger.warn(`Reminder ${id} not sent: ${recipient.reason}`);
       return;
     }
 

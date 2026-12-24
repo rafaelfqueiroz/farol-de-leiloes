@@ -20,6 +20,7 @@ import businessConfig from '../config/business.config.js';
 import schedulerConfig from '../config/scheduler.config.js';
 import { RemindersPersonalData } from './reminders.personal-data.js';
 import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-registry.module.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 
 @Module({
   imports: [
@@ -31,6 +32,9 @@ import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-re
     UsersModule,
     EmailModule,
     CommonModule,
+    // SPEC-008: the preference a reminder is checked against. The dependency goes one way only:
+    // notifications never imports reminders (AR-09).
+    NotificationsModule,
     RemindersThrottlerModule, // SC-04: a per-account limit on the reminder write routes
     PersonalDataRegistryModule, // SPEC-010: registered for export and purge
   ],
