@@ -132,8 +132,9 @@ export default function ReminderDialog(props: ReminderDialogProps) {
   const [busy, setBusy] = useState(false);
   const { emails, failure: turnOnFailure, markOff, turnOn } = useReminderEmails();
   const turningOn = emails === 'turningOn';
-  // nothing is created while the e-mails are off; a scheduled reminder's lead time may change
-  const blocked = props.mode === 'create' && (emails === 'off' || turningOn);
+  // the form is held while they are turned on; off, nothing is created, though a scheduled
+  // reminder's lead time may still change
+  const blocked = turningOn || (props.mode === 'create' && emails === 'off');
   const submitRef = useRef<HTMLButtonElement>(null);
   // DS-21 (frame F4d, state 8): once on, the focus goes to the form's own action
   useEffect(() => {
@@ -163,7 +164,7 @@ export default function ReminderDialog(props: ReminderDialogProps) {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (cannotSubmit || busy || turningOn) return;
+    if (cannotSubmit || busy) return;
     const now = new Date();
     setClock(now);
     // time passed since the dialog opened: the error shows, nothing is sent
