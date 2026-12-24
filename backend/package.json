@@ -31,6 +31,7 @@
     "format:check": "prettier --check .",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test"
   },
+  "//parse5": "Pinned exactly. The challenge check's second reading (parseWithoutReopening in src/common/html/html-tree.ts) depends on two parse5 internals: Parser.activeFormattingElements.pushElement and Parser.tokenizer.write. Before an upgrade, run src/auctions/enrichment/details-scraper.hostile.spec.ts: 'is looked through for a challenge at a bounded cost' fails if the first changes, 'still finds a challenge resource after the limit' if the second does.",
   "dependencies": {
     "@aws-sdk/client-s3": "^3.991.0",
     "@aws-sdk/s3-request-presigner": "^3.991.0",
@@ -59,7 +60,7 @@
     "nestjs-pino": "^5.3.1",
     "nodemailer": "^10.3.1",
     "papaparse": "^5.7.2",
-    "parse5": "^8.1.1",
+    "parse5": "8.1.1",
     "passport": "^0.7.0",
     "passport-google-oauth20": "^2.0.0",
     "passport-jwt": "^4.0.1",
