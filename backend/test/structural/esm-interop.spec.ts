@@ -46,9 +46,9 @@ describe('#63: namespace imports of packages work under native ESM', () => {
 
   it('finds the namespace imports the audit covers', () => {
     // A new one is fine; this list only proves the scan sees them (bcrypt and nodemailer are
-    // CommonJS whose exports Node detects; cheerio and @sentry/nestjs ship ESM).
+    // CommonJS whose exports Node detects; parse5 and @sentry/nestjs ship ESM).
     expect(specifiers).toEqual(
-      expect.arrayContaining(['bcrypt', 'nodemailer', 'cheerio', '@sentry/nestjs']),
+      expect.arrayContaining(['bcrypt', 'nodemailer', 'parse5', '@sentry/nestjs']),
     );
   });
 

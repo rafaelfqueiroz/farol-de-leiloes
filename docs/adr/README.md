@@ -15,6 +15,7 @@ Files are `NNN-short-title.md`, numbered in order, starting from the template be
 | [005](005-office-subscriptions-on-stripe.md) | Office subscriptions on Stripe: the provider is the source of truth | Accepted |
 | [006](006-database-transactions.md) | MongoDB transactions, and a replica set in every environment | Accepted |
 | [007](007-gemini-on-vertex-ai-only-in-production.md) | Gemini on Vertex AI is the only AI provider in production | Accepted |
+| [009](009-parse5-for-reading-caixa-pages.md) | parse5 reads Caixa pages | Accepted |
 
 ## Template
 
