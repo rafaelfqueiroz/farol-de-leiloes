@@ -714,6 +714,21 @@ describe('ReminderDialog with reminder e-mails off', () => {
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled();
   });
 
+  it('says the 24-hour limit where the other limit is said', async () => {
+    vi.stubGlobal('fetch', vi.fn(fetchWithReminderEmails(true)));
+    env.createReminder.mockRejectedValue(
+      new ApiError('REMINDER_DAILY_LIMIT_REACHED', { limit: 50 }),
+    );
+    const user = userEvent.setup();
+    renderCreate();
+
+    await user.click(create());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Você atingiu o limite de lembretes criados em 24 horas. Tente novamente mais tarde.',
+    );
+  });
+
   it('a create the API refuses with REMINDER_EMAILS_OFF (turned off meanwhile) shows the note', async () => {
     vi.stubGlobal('fetch', vi.fn(fetchWithReminderEmails(true)));
     env.createReminder.mockRejectedValue(new ApiError('REMINDER_EMAILS_OFF'));

@@ -7,6 +7,7 @@ import {
   planLeadChange,
   planReminder,
   sendAtOf,
+  creationWindowStart,
 } from './reminder-schedule.js';
 
 const at = (iso: string) => new Date(iso);
@@ -151,5 +152,14 @@ describe('planLeadChange', () => {
       ok: false,
       code: 'VALIDATION_FAILED',
     });
+  });
+});
+
+// SPEC-007: at most so many new reminders per account in 24 hours.
+describe('creationWindowStart', () => {
+  it('is exactly 24 hours before now: what was created at that instant is outside', () => {
+    expect(creationWindowStart(new Date('2027-03-09T13:00:00.000Z'))).toEqual(
+      new Date('2027-03-08T13:00:00.000Z'),
+    );
   });
 });
