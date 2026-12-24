@@ -125,7 +125,7 @@ describe('decideReminder (BR-007-18, BR-007-19)', () => {
     ).toEqual({ action: 'CANCEL', reason: ReminderCancelReason.PROPERTY_UNAVAILABLE });
   });
 
-  it('a lead of zero found a few minutes after its date is still sent (the job runs every 15 minutes)', () => {
+  it('a lead of zero found a few minutes after its date is still sent (the job runs every minute)', () => {
     const zero = reminder({ leadMinutes: 0, sendAt: OLD_DATE });
     expect(
       decideReminder({
