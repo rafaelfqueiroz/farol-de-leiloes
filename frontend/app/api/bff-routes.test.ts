@@ -56,6 +56,7 @@ import { GET as plans } from './plans/route';
 import { GET as checkoutStatus } from './subscriptions/checkout/[ref]/status/route';
 import { DELETE as deleteReminder, PATCH as updateReminder } from './reminders/[id]/route';
 import { POST as createReminder } from './reminders/route';
+import { GET as scheduledReminderCount } from './reminders/scheduled/count/route';
 import {
   DELETE as deleteSavedFilter,
   PATCH as renameSavedFilter,
@@ -200,6 +201,7 @@ const routes: RouteCase[] = [
     },
   ),
   signedInRoute('POST', '/api/reminders', createReminder),
+  signedInRoute('GET', '/api/reminders/scheduled/count', scheduledReminderCount),
   signedInRoute('PATCH', `/api/reminders/${RECORD}`, updateReminder, { id: RECORD }),
   signedInRoute('DELETE', `/api/reminders/${RECORD}`, deleteReminder, { id: RECORD }),
   signedInRoute('POST', '/api/saved-filters', createSavedFilter),

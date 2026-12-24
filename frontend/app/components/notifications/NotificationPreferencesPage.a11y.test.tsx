@@ -1,4 +1,5 @@
 import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ResendVerificationProvider } from '@/app/contexts/ResendVerificationContext';
 import { axe, renderWithProviders } from '@/test/render';
@@ -19,6 +20,9 @@ function NotificationPreferencesPage() {
 const env = vi.hoisted(() => ({ auth: {} as Record<string, unknown> }));
 vi.mock('@/app/contexts/AuthContext', () => ({ useAuth: () => env.auth }));
 vi.mock('@/lib/report-client-error', () => ({ reportClientError: vi.fn() }));
+vi.mock('@/app/contexts/RemindersContext', () => ({
+  useReminders: () => ({ refreshReminders: vi.fn() }),
+}));
 
 const fetchMock = vi.fn();
 beforeEach(() => {
@@ -42,6 +46,18 @@ describe.each(['light', 'dark'] as const)('NotificationPreferencesPage, axe (%s)
     await screen.findByRole('switch', { name: SWITCHES.changes });
 
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('has no violation with the confirmation that turning reminders off opens (frame F4a)', async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith('/count') ? json({ count: 3 }) : answer(PREFERENCES),
+    );
+    const user = userEvent.setup();
+    const { baseElement } = renderWithProviders(<NotificationPreferencesPage />, { scheme });
+    await user.click(await screen.findByRole('switch', { name: SWITCHES.reminders }));
+    await screen.findByRole('alertdialog');
+
+    expect(await axe(baseElement)).toHaveNoViolations();
   });
 
   it('has no violation with the unconfirmed e-mail warning', async () => {

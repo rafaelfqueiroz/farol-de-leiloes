@@ -7,6 +7,7 @@ import { renderWithProviders } from '@/test/render';
 import Page from './NotificationPreferencesPage';
 import {
   PREFERENCES,
+  SCHEDULED_COUNT_URL,
   SWITCHES,
   answer,
   json,
@@ -27,6 +28,10 @@ function NotificationPreferencesPage() {
 const env = vi.hoisted(() => ({
   auth: {} as Record<string, unknown>,
   reportClientError: vi.fn(),
+  refreshReminders: vi.fn(),
+}));
+vi.mock('@/app/contexts/RemindersContext', () => ({
+  useReminders: () => ({ refreshReminders: env.refreshReminders }),
 }));
 vi.mock('@/app/contexts/AuthContext', () => ({ useAuth: () => env.auth }));
 vi.mock('@/lib/report-client-error', () => ({ reportClientError: env.reportClientError }));
@@ -34,6 +39,8 @@ vi.mock('@/lib/report-client-error', () => ({ reportClientError: env.reportClien
 const resend = vi.fn();
 const refreshUser = vi.fn();
 const fetchMock = vi.fn();
+// the count of scheduled reminders, asked when the reminders switch is turned off
+const countMock = vi.fn();
 
 const signedIn = (emailVerified = true) => ({
   isAuthenticated: true,
@@ -47,7 +54,11 @@ beforeEach(() => {
   resend.mockReset().mockResolvedValue(120);
   refreshUser.mockReset().mockResolvedValue(undefined);
   env.reportClientError.mockReset();
-  vi.stubGlobal('fetch', fetchMock);
+  env.refreshReminders.mockReset().mockResolvedValue(undefined);
+  countMock.mockReset().mockImplementation(async () => json({ count: 0 }));
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+    url === SCHEDULED_COUNT_URL ? countMock() : fetchMock(url, init),
+  );
 });
 afterEach(() => {
   fetchMock.mockReset();
@@ -365,7 +376,7 @@ describe('NotificationPreferencesPage: saving a switch (BR-008-02)', () => {
 
     await user.click(screen.getByRole('switch', { name: SWITCHES.changes }));
     await user.click(screen.getByRole('switch', { name: SWITCHES.reminders }));
-    expect(releases).toHaveLength(2);
+    await waitFor(() => expect(releases).toHaveLength(2));
     const release = (index: number, response: Response) => releases[index]?.(response);
 
     // the first answer knows nothing of the second change yet
@@ -406,7 +417,7 @@ describe('NotificationPreferencesPage: saving a switch (BR-008-02)', () => {
 
     await user.click(screen.getByRole('switch', { name: SWITCHES.newProperties }));
     await user.click(screen.getByRole('switch', { name: SWITCHES.reminders }));
-    expect(releases).toHaveLength(2);
+    await waitFor(() => expect(releases).toHaveLength(2));
 
     // the second save is answered first, with both off; the first answer was made before it and
     // still has the reminders on
@@ -770,5 +781,202 @@ describe('NotificationPreferencesPage: an e-mail that is not confirmed (BR-008-0
     await user.click(screen.getByRole('button', { name: 'Reenviar link' }));
 
     await waitFor(() => expect(refreshUser).toHaveBeenCalledTimes(1));
+  });
+});
+
+// SPEC-008 BR-008-06 (frames F4a and F4d, owner-approved on issue #8): turning reminder e-mails off
+// while reminders are scheduled asks first, with the count, and then cancels them.
+describe('NotificationPreferencesPage: turning reminder e-mails off', () => {
+  const OFF = withEvent(PREFERENCES, 'PROPERTY_DATE_REMINDER', false);
+  const TITLE = 'Desligar os lembretes por e-mail?';
+  const reminders = () => screen.getByRole('switch', { name: SWITCHES.reminders });
+  const saved = (cancelledReminders: number) => json({ preferences: OFF, cancelledReminders });
+
+  async function open(count: number) {
+    serve();
+    countMock.mockImplementation(async () => json({ count }));
+    const user = userEvent.setup();
+    await loaded();
+    await user.click(reminders());
+    const dialog = await screen.findByRole('alertdialog', { name: TITLE });
+    return { user, dialog };
+  }
+
+  it('counts first: the switch stays on, held and busy until the count arrives, and nothing is saved', async () => {
+    serve();
+    let release: (response: Response) => void = () => undefined;
+    countMock.mockImplementation(() => new Promise<Response>((resolve) => (release = resolve)));
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(reminders());
+
+    expect(reminders()).toBeChecked();
+    expect(reminders()).toBeDisabled();
+    expect(reminders()).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(puts()).toHaveLength(0);
+    await act(async () => release(json({ count: 3 })));
+    expect(await screen.findByRole('alertdialog', { name: TITLE })).toBeVisible();
+    expect(countMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks with the count, in the words of the frame, with the focus on the safe action', async () => {
+    const { dialog } = await open(3);
+
+    expect(dialog).toHaveAccessibleDescription(
+      /Você tem 3 lembretes agendados\. Eles serão cancelados e você não receberá os e-mails\./,
+    );
+    expect(
+      within(dialog).getByText('Ligar os e-mails de novo não restaura os lembretes cancelados.'),
+    ).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: 'Manter lembretes' })).toHaveFocus();
+    expect(within(dialog).getByRole('button', { name: 'Desligar e cancelar' })).toBeEnabled();
+    expect(puts()).toHaveLength(0);
+  });
+
+  it('says it for one reminder (state 1)', async () => {
+    const { dialog } = await open(1);
+
+    expect(
+      within(dialog).getByText(
+        'Você tem 1 lembrete agendado. Ele será cancelado e você não receberá o e-mail.',
+      ),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByText('Ligar os e-mails de novo não restaura o lembrete cancelado.'),
+    ).toBeVisible();
+  });
+
+  it.each(['the button', 'Escape'])(
+    'keeps everything when closed by %s: nothing is saved and the focus returns to the switch',
+    async (how) => {
+      const { user, dialog } = await open(3);
+
+      if (how === 'Escape') await user.keyboard('{Escape}');
+      else await user.click(within(dialog).getByRole('button', { name: 'Manter lembretes' }));
+
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(puts()).toHaveLength(0);
+      expect(reminders()).toBeChecked();
+      await waitFor(() => expect(reminders()).toHaveFocus());
+    },
+  );
+
+  it('confirmed: locks the dialog while saving, then says how many were cancelled and reloads the reminders (states 2 and 6)', async () => {
+    const { user, dialog } = await open(3);
+    let release: (response: Response) => void = () => undefined;
+    answerPut(new Promise<Response>((resolve) => (release = resolve)));
+
+    await user.click(within(dialog).getByRole('button', { name: 'Desligar e cancelar' }));
+
+    expect(bodyOf(onlyPut())).toEqual({
+      preferences: [{ eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: false }],
+    });
+    expect(within(dialog).getByRole('button', { name: 'Desligando…' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    expect(within(dialog).getByRole('button', { name: 'Manter lembretes' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('alertdialog')).toBeVisible();
+
+    await act(async () => release(saved(3)));
+
+    expect(await screen.findByText('Preferência salva. 3 lembretes cancelados.')).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(reminders()).not.toBeChecked();
+    await waitFor(() => expect(reminders()).toHaveFocus());
+    expect(env.refreshReminders).toHaveBeenCalled();
+  });
+
+  it('reports what was actually cancelled, not what the dialog counted', async () => {
+    const { user, dialog } = await open(3);
+    answerPut(saved(1));
+
+    await user.click(within(dialog).getByRole('button', { name: 'Desligar e cancelar' }));
+
+    expect(await screen.findByText('Preferência salva. 1 lembrete cancelado.')).toBeVisible();
+  });
+
+  it.each([
+    ['the server fails', () => json({ code: 'INTERNAL_ERROR', context: {} }, 500)],
+    ['the API cannot be reached', () => Promise.reject(new TypeError('fetch failed'))],
+  ])(
+    'when %s, the dialog says nothing was saved and stays; nothing changed (state 3)',
+    async (_why, failure) => {
+      const { user, dialog } = await open(3);
+      fetchMock.mockImplementation(async () => failure());
+
+      await user.click(within(dialog).getByRole('button', { name: 'Desligar e cancelar' }));
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'Não foi possível salvar. Tente de novo.',
+      );
+      expect(within(dialog).getByRole('button', { name: 'Desligar e cancelar' })).toBeEnabled();
+      await user.click(within(dialog).getByRole('button', { name: 'Manter lembretes' }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(reminders()).toBeChecked();
+      expect(env.refreshReminders).not.toHaveBeenCalled();
+    },
+  );
+
+  it('says it was changed too often in the dialog on 429', async () => {
+    const { user, dialog } = await open(3);
+    answerPut(json({ code: 'TOO_MANY_REQUESTS', context: {} }, 429));
+
+    await user.click(within(dialog).getByRole('button', { name: 'Desligar e cancelar' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Você alterou as preferências muitas vezes. Tente de novo em instantes.',
+    );
+    expect(env.reportClientError).not.toHaveBeenCalled();
+  });
+
+  it('with none scheduled, saves at once with no dialog (state 5)', async () => {
+    serve();
+    answerPut(saved(0));
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(reminders());
+
+    expect(await screen.findByText('Preferência salva')).toBeVisible();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(reminders()).not.toBeChecked();
+  });
+
+  it.each([
+    ['fails', () => json({ code: 'INTERNAL_ERROR', context: {} }, 500)],
+    ['cannot be read', () => json({ unexpected: true })],
+  ])(
+    'when the count %s, says so under the row and turns nothing off (state 4)',
+    async (_how, count) => {
+      serve();
+      countMock.mockImplementation(async () => count());
+      const user = userEvent.setup();
+      await loaded();
+
+      await user.click(reminders());
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Não foi possível salvar. Tente de novo.',
+      );
+      expect(reminders()).toBeChecked();
+      expect(reminders()).toBeEnabled();
+      expect(puts()).toHaveLength(0);
+    },
+  );
+
+  it('turning them on again asks nothing and restores nothing', async () => {
+    serve(OFF);
+    answerPut(json({ preferences: PREFERENCES, cancelledReminders: 0 }), OFF);
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(reminders());
+
+    expect(await screen.findByText('Preferência salva')).toBeVisible();
+    expect(countMock).not.toHaveBeenCalled();
   });
 });

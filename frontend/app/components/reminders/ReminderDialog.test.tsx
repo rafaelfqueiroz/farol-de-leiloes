@@ -1,10 +1,16 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ReminderDialog, { type ReminderDateOption } from './ReminderDialog';
 import { ApiError } from '@/lib/api-error';
 import { axe, renderWithProviders } from '@/test/render';
 import { reminderRecord } from '@/test/reminder-record';
+import {
+  PREFERENCES,
+  answer,
+  fetchWithReminderEmails,
+  json,
+} from '@/app/components/notifications/notifications-test-support';
 
 const env = vi.hoisted(() => ({ createReminder: vi.fn(), updateReminder: vi.fn() }));
 vi.mock('@/app/contexts/RemindersContext', () => ({
@@ -26,8 +32,12 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   env.createReminder.mockReset().mockResolvedValue(reminderRecord());
   env.updateReminder.mockReset().mockResolvedValue(reminderRecord({ leadMinutes: 4320 }));
+  vi.stubGlobal('fetch', vi.fn(fetchWithReminderEmails(true)));
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 function renderCreate(
   rounds: ReminderDateOption[] = [R1, R2],
@@ -492,6 +502,161 @@ describe('ReminderDialog, changing the lead time', () => {
       />,
       { scheme },
     );
+
+    expect(await axe(baseElement)).toHaveNoViolations();
+  });
+});
+
+// SPEC-008 BR-008-06 (frames F4c and F4d, choice 12 A): while reminder e-mails are off the form asks
+// to turn them on first.
+describe('ReminderDialog with reminder e-mails off', () => {
+  const PREFERENCES_URL = '/api/notifications/preferences';
+  const put = vi.fn();
+
+  beforeEach(() => {
+    put.mockReset().mockResolvedValue(json({ preferences: PREFERENCES, cancelledReminders: 0 }));
+    vi.stubGlobal('fetch', vi.fn(fetchWithReminderEmails(false, (url, init) => put(url, init))));
+  });
+
+  const turnOn = () => screen.getByRole('button', { name: 'Ligar lembretes por e-mail' });
+  const title = () => screen.findByText('Os lembretes por e-mail estão desligados');
+
+  it('says so, with the focus on the button that turns them on, and "Criar lembrete" off', async () => {
+    renderCreate();
+
+    expect(await title()).toBeVisible();
+    expect(screen.getByText('Ligue para criar este lembrete.')).toBeVisible();
+    expect(turnOn()).toHaveFocus();
+    expect(turnOn()).toHaveAccessibleDescription(
+      /Os lembretes por e-mail estão desligados.*Ligue para criar este lembrete\./,
+    );
+    expect(create()).toBeDisabled();
+    expect(screen.queryByText(/Você recebe este lembrete por e-mail/)).toBeNull();
+    // the rest of the form stays as it was
+    expect(sendLine()).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeEnabled();
+  });
+
+  it('turning them on: holds the form, then says it and moves the focus to "Criar lembrete" (states 7 and 8)', async () => {
+    let release: (response: Response) => void = () => undefined;
+    put.mockImplementation(() => new Promise<Response>((resolve) => (release = resolve)));
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    renderCreate([R1, R2], { onClose });
+    await title();
+
+    await user.click(turnOn());
+
+    expect(put.mock.calls[0]?.[0]).toBe(PREFERENCES_URL);
+    expect(JSON.parse((put.mock.calls[0]?.[1] as RequestInit).body as string)).toEqual({
+      preferences: [{ eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: true }],
+    });
+    expect(screen.getByRole('button', { name: 'Ligando…' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+    expect(create()).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => release(json({ preferences: PREFERENCES, cancelledReminders: 0 })));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Lembretes por e-mail ligados. Você já pode criar este lembrete.',
+    );
+    expect(screen.queryByText('Os lembretes por e-mail estão desligados')).toBeNull();
+    expect(screen.getByText(/Você recebe este lembrete por e-mail/)).toBeVisible();
+    expect(create()).toBeEnabled();
+    await waitFor(() => expect(create()).toHaveFocus());
+    expect(env.createReminder).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'it fails',
+      () => json({ code: 'INTERNAL_ERROR', context: {} }, 500),
+      'Não foi possível ligar os lembretes. Tente de novo.',
+    ],
+    [
+      'the API cannot be reached',
+      () => Promise.reject(new TypeError('fetch failed')),
+      'Não foi possível ligar os lembretes. Tente de novo.',
+    ],
+    [
+      'it was changed too often',
+      () => json({ code: 'TOO_MANY_REQUESTS', context: {} }, 429),
+      'Você alterou as preferências muitas vezes. Tente de novo em instantes.',
+    ],
+  ])('stays off and says so when %s (state 9)', async (_why, failure, message) => {
+    put.mockImplementation(async () => failure());
+    const user = userEvent.setup();
+    renderCreate();
+    await title();
+
+    await user.click(turnOn());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(turnOn()).toBeEnabled();
+    expect(create()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeEnabled();
+  });
+
+  it('shows the same note when changing a lead time, and "Salvar" stays available', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ReminderDialog
+        mode="edit"
+        reminder={reminderRecord()}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    expect(await title()).toBeVisible();
+    expect(turnOn()).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: '3 dias' }));
+
+    expect(screen.getByRole('button', { name: 'Salvar' })).toBeEnabled();
+  });
+
+  it('a create the API refuses with REMINDER_EMAILS_OFF (turned off meanwhile) shows the note', async () => {
+    vi.stubGlobal('fetch', vi.fn(fetchWithReminderEmails(true)));
+    env.createReminder.mockRejectedValue(new ApiError('REMINDER_EMAILS_OFF'));
+    const user = userEvent.setup();
+    renderCreate();
+
+    await user.click(create());
+
+    expect(await title()).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(create()).toBeDisabled();
+  });
+
+  it.each([
+    ['cannot be read', () => Promise.reject(new TypeError('fetch failed'))],
+    ['does not list the event', () => Promise.resolve(answer([]))],
+  ])(
+    'when the preference %s, the form is as with e-mails on (the API still refuses)',
+    async (_how, read) => {
+      const fetchMock = vi.fn(read);
+      vi.stubGlobal('fetch', fetchMock);
+      renderCreate();
+      await act(async () => undefined);
+
+      expect(fetchMock).toHaveBeenCalled();
+      expect(screen.queryByText('Os lembretes por e-mail estão desligados')).toBeNull();
+      expect(screen.getByText(/Você recebe este lembrete por e-mail/)).toBeVisible();
+      expect(create()).toBeEnabled();
+    },
+  );
+
+  it('has no violation off, and with the failure', async () => {
+    put.mockImplementation(async () => json({ code: 'INTERNAL_ERROR', context: {} }, 500));
+    const user = userEvent.setup();
+    const { baseElement } = renderCreate();
+    await title();
+    expect(await axe(baseElement)).toHaveNoViolations();
+
+    await user.click(turnOn());
+    await screen.findByRole('alert');
 
     expect(await axe(baseElement)).toHaveNoViolations();
   });
