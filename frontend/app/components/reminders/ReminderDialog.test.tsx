@@ -11,6 +11,7 @@ import {
   answer,
   fetchWithReminderEmails,
   json,
+  withEvent,
 } from '@/app/components/notifications/notifications-test-support';
 
 const env = vi.hoisted(() => ({
@@ -518,6 +519,7 @@ describe('ReminderDialog, changing the lead time', () => {
 // to turn them on first.
 describe('ReminderDialog with reminder e-mails off', () => {
   const PREFERENCES_URL = '/api/notifications/preferences';
+  const OFF = withEvent(PREFERENCES, 'PROPERTY_DATE_REMINDER', false);
   const put = vi.fn();
 
   beforeEach(() => {
@@ -627,6 +629,71 @@ describe('ReminderDialog with reminder e-mails off', () => {
     expect(screen.getByRole('button', { name: 'Salvar' })).toBeEnabled();
   });
 
+  it('turned on with the lead time untouched ("Salvar" still off): the focus goes to the lead time', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ReminderDialog
+        mode="edit"
+        reminder={reminderRecord()}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    await title();
+
+    await user.click(turnOn());
+
+    expect(await screen.findByRole('status')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Salvar' })).toBeDisabled();
+    await waitFor(() => expect(amount()).toHaveFocus());
+  });
+
+  it.each<[string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>, () => HTMLElement]>(
+    [
+      ['clicked into the lead time', (user) => user.click(amount()), () => amount()],
+      [
+        'moved the focus without a key or a click (a screen reader)',
+        async () => act(() => amount().focus()),
+        () => amount(),
+      ],
+      [
+        'clicked the date already chosen',
+        (user) => user.click(screen.getByRole('radio', { name: '1º Leilão' })),
+        () => screen.getByRole('radio', { name: '1º Leilão' }),
+      ],
+    ],
+  )(
+    'the notice leaves the focus alone when the person has %s before it appeared',
+    async (_how, interact, where) => {
+      let release: (response: Response) => void = () => undefined;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => new Promise<Response>((resolve) => (release = resolve))),
+      );
+      const user = userEvent.setup();
+      renderCreate();
+      await interact(user);
+
+      await act(async () => release(answer(OFF)));
+
+      expect(await title()).toBeVisible();
+      expect(where()).toHaveFocus();
+    },
+  );
+
+  it('the notice takes the focus of a form nobody has used, however late it appears (frame F4c)', async () => {
+    let release: (response: Response) => void = () => undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => (release = resolve))),
+    );
+    renderCreate();
+
+    await act(async () => release(answer(OFF)));
+
+    await waitFor(() => expect(turnOn()).toHaveFocus());
+  });
+
   it('holds "Salvar" too while they are being turned on (state 7)', async () => {
     put.mockImplementation(() => new Promise<Response>(() => undefined));
     const user = userEvent.setup();
@@ -658,6 +725,8 @@ describe('ReminderDialog with reminder e-mails off', () => {
     expect(await title()).toBeVisible();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(create()).toBeDisabled();
+    // the person's own action turned their button off: the next step takes the focus
+    await waitFor(() => expect(turnOn()).toHaveFocus());
   });
 
   it('a preference read that arrives after the refusal does not put the form back as on', async () => {
