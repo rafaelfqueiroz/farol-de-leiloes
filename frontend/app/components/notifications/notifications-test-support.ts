@@ -69,9 +69,6 @@ export const SWITCHES = {
   reminders: 'Lembretes de data de leilão',
 } as const;
 
-/** SPEC-008 frame F4a: how many reminders turning reminder e-mails off would cancel. */
-export const SCHEDULED_COUNT_URL = '/api/reminders/scheduled/count';
-
 /**
  * A `fetch` for the reminder dialog's own tests: the account's reminder e-mails on (or off). Every
  * other call goes to `other`.

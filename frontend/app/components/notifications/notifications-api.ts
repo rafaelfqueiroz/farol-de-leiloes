@@ -2,14 +2,14 @@
 // enter the page (AR-36 describes them on the API side). An answer that does not have the shape is
 // a failed load, never a half-drawn page. SC-15: what is read here is the account's own choices;
 // none of it is logged, reported or put in a URL.
-import { z } from 'zod';
+// zod/mini: the reminder form reads this on the property page, whose first load has no full zod
+// (SPEC-003 BR-003-06, #145).
+import { z } from 'zod/mini';
 import { apiFetch, apiJson } from '@/lib/api-client';
 import { ApiError, readApiError } from '@/lib/api-error';
 
 export const NOTIFICATIONS_API = {
   preferences: '/api/notifications/preferences',
-  /** How many reminders turning the reminder e-mails off would cancel (frame F4a). */
-  scheduledReminders: '/api/reminders/scheduled/count',
 } as const;
 
 const preferenceSchema = z.object({
@@ -54,9 +54,9 @@ export function isEmailOn(preference: Preference): boolean {
 }
 
 /** The answer of a save: the list, and how many reminders it cancelled (frame F4d, state 6). */
-const savedSchema = preferencesSchema.extend({
+const savedSchema = z.extend(preferencesSchema, {
   // absent from an API of the release before, during a deploy
-  cancelledReminders: z.number().int().nonnegative().optional(),
+  cancelledReminders: z.optional(z.int().check(z.nonnegative())),
 });
 
 export interface SavedPreference {
@@ -86,17 +86,6 @@ export async function saveEmailPreference(
     ...(preference ? { preference } : {}),
     cancelledReminders: answer.data.cancelledReminders ?? 0,
   };
-}
-
-const countSchema = z.object({ count: z.number().int().nonnegative() });
-
-/** How many scheduled reminders the account has; an answer without the number is an error. */
-export async function readScheduledReminderCount(): Promise<number> {
-  const parsed = countSchema.safeParse(
-    await apiJson<unknown>(NOTIFICATIONS_API.scheduledReminders),
-  );
-  if (!parsed.success) throw new Error('the reminder count answer has an unexpected shape');
-  return parsed.data.count;
 }
 
 /** The account changed its preferences too often (SC-04): the limit, not a fault. */

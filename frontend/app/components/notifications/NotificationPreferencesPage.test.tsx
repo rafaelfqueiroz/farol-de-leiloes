@@ -7,7 +7,6 @@ import { renderWithProviders } from '@/test/render';
 import Page from './NotificationPreferencesPage';
 import {
   PREFERENCES,
-  SCHEDULED_COUNT_URL,
   SWITCHES,
   answer,
   json,
@@ -66,6 +65,8 @@ afterEach(() => {
 });
 
 const URL = '/api/notifications/preferences';
+/** Frame F4a: how many reminders turning reminder e-mails off would cancel. */
+const SCHEDULED_COUNT_URL = '/api/reminders/scheduled/count';
 
 /** The page's own calls: a GET of the list, and the PUTs a test answers one by one. */
 function serve(list: PreferenceFixture[] = PREFERENCES) {

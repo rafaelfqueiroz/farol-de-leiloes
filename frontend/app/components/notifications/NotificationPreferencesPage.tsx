@@ -18,7 +18,7 @@ import StatusBadge from '@/app/components/patterns/StatusBadge';
 import Toast from '@/app/components/patterns/Toast';
 import PrivacySection from '@/app/components/privacy/PrivacySection';
 import { useAuth } from '@/app/contexts/AuthContext';
-import { useReminders } from '@/app/contexts/RemindersContext';
+import { useScheduledReminders } from '@/app/components/reminders/use-scheduled-reminders';
 import { useApiErrorMessage } from '@/lib/api-error';
 import { reportClientError } from '@/lib/report-client-error';
 import {
@@ -30,7 +30,6 @@ import {
   isSaveFault,
   isTooManyChanges,
   readPreferences,
-  readScheduledReminderCount,
   saveEmailPreference,
   type Preference,
   type SavedPreference,
@@ -112,7 +111,7 @@ export default function NotificationPreferencesPage() {
   const [failure, setFailure] = useState<{ eventType: string; message: string } | null>(null);
   const [tooMany, setTooMany] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const { refreshReminders } = useReminders();
+  const { countScheduled, reload: reloadReminders } = useScheduledReminders();
   // the confirmation of turning reminder e-mails off: how many it asks about, and its own save
   const [confirm, setConfirm] = useState<{
     count: number;
@@ -202,7 +201,7 @@ export default function NotificationPreferencesPage() {
       cancelledReminders > 0 ? t('savedCancelled', { count: cancelledReminders }) : t('saved'),
     );
     // the reminders the sidebar counts and /reminders lists have changed with it
-    if (cancelledReminders > 0) void refreshReminders();
+    if (cancelledReminders > 0) void reloadReminders();
   };
 
   /** The words of a failed save; a fault is reported, a limit or a refusal is not. */
@@ -243,7 +242,7 @@ export default function NotificationPreferencesPage() {
     hold(eventType);
     let count: number;
     try {
-      count = await readScheduledReminderCount();
+      count = await countScheduled();
     } catch (error: unknown) {
       reportClientError(error, { where: 'NotificationPreferencesPage.countReminders' });
       setFailure({ eventType, message: t('saveFailed') });
