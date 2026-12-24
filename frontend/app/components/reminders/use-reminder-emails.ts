@@ -48,7 +48,8 @@ export function useReminderEmails(version = 0) {
       },
       (error: unknown) => {
         reportClientError(error, { where: 'useReminderEmails.read' });
-        settle('on');
+        // a later read that fails says nothing new: what was read before stands
+        if (!cancelled) setEmails((current) => (current === 'unknown' ? 'on' : current));
       },
     );
     return () => {
