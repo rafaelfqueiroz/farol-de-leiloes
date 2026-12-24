@@ -6,7 +6,7 @@
 // the delivery under that account (no API reads the logs).
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { getModelToken } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
+import { Types, type Model } from 'mongoose';
 import { AuctionEntity } from '../../src/auctions/schemas/auction.schema.js';
 import { AuctionsModule } from '../../src/auctions/auctions.module.js';
 import { RemindersModule } from '../../src/reminders/reminders.module.js';
@@ -175,7 +175,7 @@ isolationSpecFor('ReminderEntity', () => {
     // back to one scheduled reminder each, for the delivery case below
     await setReminderEmails(a, true).expect(200);
     const reminders = app.harness.moduleRef.get<Model<unknown>>(getModelToken(ReminderEntity.name));
-    await reminders.deleteMany({ _id: { $ne: bReminder } });
+    await reminders.collection.deleteMany({ _id: { $ne: new Types.ObjectId(bReminder) } });
     aReminder = await create(a, 'a-reminder');
   });
 

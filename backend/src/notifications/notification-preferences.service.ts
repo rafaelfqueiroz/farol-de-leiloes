@@ -5,13 +5,18 @@ import type { AccessContext } from '../access/access-context.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import type { ErrorCode } from '../common/errors/codes.js';
 import {
+  DEFAULT_PREFERENCE,
+  eventOf,
+  isPreferenceEnabled,
   offeredEvents,
   planPreferenceChanges,
+  type EventType,
   resolvePreferences,
   type PreferenceChange,
   type ResolvedPreference,
 } from './domain/notification-events.js';
 import { NotificationPreferencesRepository } from './notification-preferences.repository.js';
+import { PreferenceOffEffects } from './preference-off-effects.js';
 
 const REFUSALS = {
   UNKNOWN_EVENT_TYPE: 'NOTIFICATION_EVENT_UNKNOWN',
@@ -22,7 +27,10 @@ const REFUSALS = {
 
 @Injectable()
 export class NotificationPreferencesService {
-  constructor(private readonly preferences: NotificationPreferencesRepository) {}
+  constructor(
+    private readonly preferences: NotificationPreferencesRepository,
+    private readonly offEffects: PreferenceOffEffects,
+  ) {}
 
   /** BR-008-05: the events that can reach the account's current personas, defaults applied. */
   async list(ctx: AccessContext): Promise<ResolvedPreference[]> {
@@ -30,18 +38,39 @@ export class NotificationPreferencesService {
     return resolvePreferences(offeredEvents(ctx.personas), stored);
   }
 
-  /** All-or-nothing: one refused change refuses the list and writes nothing. Idempotent. */
+  /**
+   * The request's own e-mail choice for `eventType` (BR-008-04: on unless turned off). A sender uses
+   * the eligibility check instead: this says nothing of the account's standing.
+   */
+  async isEmailOn(ctx: AccessContext, eventType: EventType): Promise<boolean> {
+    const event = eventOf(eventType);
+    if (!event) throw new Error('Unknown notification event type');
+    const stored = await this.preferences.findAllOfAccount(ctx);
+    return isPreferenceEnabled(event, DEFAULT_PREFERENCE.channel, stored);
+  }
+
+  /**
+   * All-or-nothing: one refused change refuses the list and writes nothing. Idempotent. What a
+   * turned-off event ends (the scheduled reminders, for PROPERTY_DATE_REMINDER) is ended in the same
+   * transaction as the choice (ADR-006), and counted.
+   */
   async update(
     ctx: AccessContext,
     changes: readonly PreferenceChange[],
-  ): Promise<ResolvedPreference[]> {
+  ): Promise<{ preferences: ResolvedPreference[]; cancelledReminders: number }> {
     const plan = planPreferenceChanges(ctx.personas, changes);
     if (!plan.ok) {
       // AR-40: the event type is context only when it is one of ours; free text never is.
       const known = plan.reason !== 'UNKNOWN_EVENT_TYPE';
       throw new DomainError(REFUSALS[plan.reason], known ? { eventType: plan.eventType } : {});
     }
-    await this.preferences.upsertMany(ctx, plan.changes);
-    return this.list(ctx);
+    const turnedOff = plan.changes
+      .filter((change) => !change.enabled)
+      .map((change) => change.eventType);
+    let cancelledReminders = 0;
+    await this.preferences.upsertMany(ctx, plan.changes, async (session) => {
+      cancelledReminders = await this.offEffects.run(turnedOff, ctx, session);
+    });
+    return { preferences: await this.list(ctx), cancelledReminders };
   }
 }

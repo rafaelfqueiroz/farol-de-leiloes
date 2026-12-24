@@ -94,3 +94,17 @@ export class NotificationPreferencesResponseDto {
     this.preferences = source.map((item) => new NotificationPreferenceDto(item));
   }
 }
+
+export class NotificationPreferencesUpdateResponseDto extends NotificationPreferencesResponseDto {
+  @ApiProperty({
+    type: Number,
+    description:
+      'Scheduled reminders cancelled by this change, in the same transaction: more than 0 only when it turned reminder e-mails off',
+  })
+  cancelledReminders: number;
+
+  constructor(source: { preferences: readonly ResolvedPreference[]; cancelledReminders: number }) {
+    super(source.preferences);
+    this.cancelledReminders = source.cancelledReminders;
+  }
+}

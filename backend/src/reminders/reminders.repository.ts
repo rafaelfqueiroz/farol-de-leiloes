@@ -5,11 +5,12 @@
 // (BR-002-29).
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Model, Types } from 'mongoose';
+import type { ClientSession, Model, Types } from 'mongoose';
 import { AccountScopedRepository, EXPORT_PAGE_SIZE } from '../access/account-scoped.repository.js';
 import type { AccessContext } from '../access/access-context.js';
 import { isObjectIdString } from '../access/owner-filter.js';
 import { serverOperators } from '../common/mongo/query-safety.js';
+import { DomainError } from '../common/errors/domain-error.js';
 import { skipOf, type PageRequest } from '../common/pagination/paginated.js';
 import type { PopulatedReminder, ReminderAuction } from './interfaces/reminder.interface.js';
 import { ReminderCancelReason, ReminderEntity, ReminderState } from './schemas/reminder.schema.js';
@@ -82,6 +83,33 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
     return this.count(ctx, {
       state: serverOperators({ $in: [ReminderState.SCHEDULED, ReminderState.SENDING] }),
     });
+  }
+
+  /** The account's reminders waiting to be sent: SCHEDULED, not the ones being sent now. */
+  countAwaitingSend(ctx: AccessContext): Promise<number> {
+    return this.count(ctx, STILL_SCHEDULED);
+  }
+
+  /**
+   * SPEC-008 BR-008-06: cancels the account's reminders waiting to be sent, with the reason, on the
+   * transaction that turns reminder e-mails off. One being sent (SENDING) is left to its delivery,
+   * which checks the preference before it sends. Answers how many.
+   */
+  async cancelScheduledForEmailsOff(ctx: AccessContext, session: ClientSession): Promise<number> {
+    if (ctx.readOnly) throw new DomainError('FORBIDDEN');
+    const result = await this.reminders
+      .updateMany(
+        this.ownedBy(ctx, STILL_SCHEDULED),
+        {
+          $set: {
+            state: ReminderState.CANCELLED,
+            cancelReason: ReminderCancelReason.REMINDER_EMAILS_OFF,
+          },
+        },
+        { session },
+      )
+      .exec();
+    return result.modifiedCount;
   }
 
   /** AR-35: one page of the account's reminders with their auctions, soonest first. */

@@ -11,6 +11,8 @@ import { RemindersRepository } from './reminders.repository.js';
 import { NotificationLogsModule } from './notification-logs.module.js';
 import { RemindersScheduler } from './reminders.scheduler.js';
 import { RemindersDateSync } from './reminders.date-sync.js';
+import { RemindersPreferenceOff } from './reminders.preference-off.js';
+import { ScheduledRemindersController } from './scheduled-reminders.controller.js';
 import { ReminderEntity, ReminderSchema } from './schemas/reminder.schema.js';
 import { AuctionsModule } from '../auctions/auctions.module.js';
 import { UsersModule } from '../users/users.module.js';
@@ -38,7 +40,7 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
     RemindersThrottlerModule, // SC-04: a per-account limit on the reminder write routes
     PersonalDataRegistryModule, // SPEC-010: registered for export and purge
   ],
-  controllers: [RemindersController],
+  controllers: [RemindersController, ScheduledRemindersController],
   providers: [
     RemindersAccountThrottlerGuard,
     RemindersService,
@@ -46,6 +48,7 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
     RemindersDateSync,
     RemindersRepository,
     RemindersPersonalData,
+    RemindersPreferenceOff, // SPEC-008: turning reminder e-mails off cancels what is scheduled
   ],
   exports: [RemindersService],
 })

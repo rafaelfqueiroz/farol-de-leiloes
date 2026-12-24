@@ -12,6 +12,7 @@ import {
   type ReminderSettlement,
 } from './reminders.repository.js';
 import { NotificationLogService } from './notification-log.service.js';
+import { NotificationPreferencesService } from '../notifications/notification-preferences.service.js';
 import { AuctionsService } from '../auctions/auctions.service.js';
 import { CreateReminderDto } from './dto/create-reminder.dto.js';
 import { UpdateReminderDto } from './dto/update-reminder.dto.js';
@@ -100,6 +101,7 @@ export class RemindersService {
     private readonly clock: Clock, // AR-24
     @Inject(businessConfig.KEY)
     private readonly config: ConfigType<typeof businessConfig>,
+    private readonly preferences: NotificationPreferencesService,
   ) {}
 
   /**
@@ -115,6 +117,11 @@ export class RemindersService {
    * A failure of the recount or of the back-off itself (a database error) can leave the account one
    * reminder over the limit until the next create sees it: accepted. A back-off that finds the
    * reminder gone, or no longer scheduled, still answers REMINDER_LIMIT_REACHED.
+   *
+   * SPEC-008 BR-008-06: none is created while the account has reminder e-mails off
+   * (REMINDER_EMAILS_OFF), looked at again after the insert like the limit. A change that commits
+   * in the instant after that second look leaves a scheduled reminder, which the send-time check
+   * cancels.
    */
   async create(ctx: AccessContext, dto: CreateReminderDto): Promise<PopulatedReminder> {
     const found = await this.auctionsService.findForReminder(dto.auctionCode);
@@ -129,6 +136,8 @@ export class RemindersService {
         now: this.clock.now(),
       }),
     );
+
+    await this.assertReminderEmailsOn(ctx);
 
     // AR-43: the limit is a setting (REMINDERS_MAX_PER_USER), not a constant here.
     const { maxPerUser } = this.config.reminders;
@@ -153,19 +162,36 @@ export class RemindersService {
       });
       // AR-15: count again after the insert; past the limit, take this reminder back.
       if ((await this.reminders.countScheduled(ctx)) > maxPerUser) {
-        try {
-          await this.reminders.deleteById(ctx, saved._id.toString(), STILL_SCHEDULED);
-        } catch (error) {
-          // Already deleted meanwhile, or taken by the delivery job (no longer scheduled): the
-          // request is refused all the same. Anything else is a real failure.
-          if (!(error instanceof DomainError && error.code === 'REMINDER_NOT_FOUND')) throw error;
-        }
+        await this.takeBack(ctx, saved._id.toString());
         throw limitReached();
+      }
+      try {
+        await this.assertReminderEmailsOn(ctx);
+      } catch (error) {
+        await this.takeBack(ctx, saved._id.toString());
+        throw error;
       }
       return await this.findPopulatedById(ctx, saved._id.toString());
     } catch (error) {
       if (isDuplicateKey(error)) throw new DomainError('REMINDER_DUPLICATE'); // AR-37
       throw error;
+    }
+  }
+
+  private async assertReminderEmailsOn(ctx: AccessContext): Promise<void> {
+    if (!(await this.preferences.isEmailOn(ctx, 'PROPERTY_DATE_REMINDER'))) {
+      throw new DomainError('REMINDER_EMAILS_OFF');
+    }
+  }
+
+  /** Undoes an insert that must be refused. */
+  private async takeBack(ctx: AccessContext, id: string): Promise<void> {
+    try {
+      await this.reminders.deleteById(ctx, id, STILL_SCHEDULED);
+    } catch (error) {
+      // Already deleted or cancelled meanwhile, or taken by the delivery job (no longer
+      // scheduled): the request is refused all the same. Anything else is a real failure.
+      if (!(error instanceof DomainError && error.code === 'REMINDER_NOT_FOUND')) throw error;
     }
   }
 
@@ -273,6 +299,11 @@ export class RemindersService {
       throw new DomainError('REMINDER_NOT_FOUND');
     }
     return reminder;
+  }
+
+  /** SPEC-008: how many reminders turning reminder e-mails off would cancel. */
+  countAwaitingSend(ctx: AccessContext): Promise<number> {
+    return this.reminders.countAwaitingSend(ctx);
   }
 
   /** BR-007-20: only a SCHEDULED reminder is deleted; a conditional write like the update's. */

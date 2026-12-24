@@ -139,6 +139,7 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   REMINDER_DUPLICATE: HttpStatus.CONFLICT,
   // SPEC-007: the account already holds the most scheduled reminders it may.
   REMINDER_LIMIT_REACHED: HttpStatus.CONFLICT,
+  REMINDER_EMAILS_OFF: HttpStatus.CONFLICT,
   EMAIL_VERIFICATION_REQUIRED: HttpStatus.FORBIDDEN,
 
   // SPEC-008: a preference change the account may not make; the event types are public, so a 422
