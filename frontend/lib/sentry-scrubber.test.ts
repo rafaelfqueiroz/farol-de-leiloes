@@ -150,3 +150,35 @@ describe('sentryOptions', () => {
     expect(options.beforeBreadcrumb({ category: 'console' })).toBeNull();
   });
 });
+
+// SPEC-008 (#8, SC-15): an unsubscribe link's token is a capability in a URL.
+describe('the token of an unsubscribe link', () => {
+  const token = 'Ab1_-'.repeat(12).slice(0, 56);
+
+  it('leaves no part of an event: request, contexts, transaction, exception or breadcrumbs', () => {
+    const scrubbed = scrubEvent({
+      type: undefined,
+      request: { method: 'POST', url: `https://farol.example.test/api/unsubscribe/${token}` },
+      transaction: `POST /api/unsubscribe/${token}`,
+      contexts: { nextjs: { request_path: `/api/unsubscribe/${token}`, route_type: 'route' } },
+      exception: {
+        values: [{ type: 'Error', value: `failed on /avisos/cancelar#${token}` }],
+      },
+      breadcrumbs: [{ category: 'fetch', data: { url: `/api/unsubscribe/${token}` } }],
+    });
+
+    expect(JSON.stringify(scrubbed)).not.toContain(token);
+    expect(scrubbed.request?.url).toBe('https://farol.example.test/api/unsubscribe/[redacted]');
+    expect(scrubbed.contexts?.nextjs).toEqual({
+      request_path: '/api/unsubscribe/[redacted]',
+      route_type: 'route',
+    });
+  });
+
+  it('keeps the short names of the page’s own routes', () => {
+    expect(stripQuery('/api/unsubscribe/status')).toBe('/api/unsubscribe/status');
+    expect(scrubBreadcrumb({ data: { url: `/api/unsubscribe/${token}` } })?.data).toEqual({
+      url: '/api/unsubscribe/[redacted]',
+    });
+  });
+});

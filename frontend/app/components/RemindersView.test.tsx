@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Reminder } from '@/app/contexts/RemindersContext';
 import { ApiError } from '@/lib/api-error';
 import { axe, renderWithProviders as render } from '@/test/render';
+import { fetchWithReminderEmails } from './notifications/notifications-test-support';
 import { reminderRecord } from '@/test/reminder-record';
 import RemindersView from './RemindersView';
 
@@ -180,6 +181,19 @@ beforeEach(() => {
   };
 });
 afterEach(() => vi.useRealTimers());
+
+// SPEC-008 (frame F5e): the reminder e-mails as the account has them; on unless a test says off
+const preferences = vi.hoisted(() => ({ enabled: true, fetch: vi.fn() }));
+beforeEach(() => {
+  preferences.enabled = true;
+  preferences.fetch
+    .mockReset()
+    .mockImplementation((url: string, init?: RequestInit) =>
+      fetchWithReminderEmails(preferences.enabled)(url, init),
+    );
+  vi.stubGlobal('fetch', preferences.fetch);
+});
+afterEach(() => vi.unstubAllGlobals());
 
 const rows = () => within(screen.getByRole('tabpanel')).getAllByRole('listitem');
 const rowTitles = () =>
@@ -711,5 +725,92 @@ describe('RemindersView: reminders cancelled with the e-mails off', () => {
     expect(within(row).getByText('Cancelado')).toBeVisible();
     expect(within(row).getByText('Envio previsto para')).toBeVisible();
     expect(within(row).getByText('Lembretes por e-mail desligados nas preferências')).toBeVisible();
+  });
+});
+
+// SPEC-008 BR-008-12, choice 14 A (frame F5e): after a one-click unsubscribe the scheduled reminders
+// stay until their send time, and the list says so.
+describe('RemindersView with reminder e-mails off', () => {
+  const OFF = 'Os lembretes por e-mail estão desligados';
+  const turnOn = () => screen.getByRole('button', { name: 'Ligar lembretes por e-mail' });
+  const notice = async () => {
+    const title = await screen.findByText((_, element) => element?.textContent === OFF, {
+      selector: 'p',
+    });
+    return title.closest('[role="status"]') as HTMLElement;
+  };
+
+  it('warns how many scheduled reminders will be cancelled at their send time', async () => {
+    preferences.enabled = false;
+    const { container } = render(<RemindersView />);
+
+    // three scheduled; the one being sent is left to its delivery
+    expect(await notice()).toHaveTextContent(
+      '3 lembretes agendados serão cancelados na hora do envio, se você não ligar os lembretes antes.',
+    );
+    expect(turnOn()).toBeVisible();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('says it of one reminder in the singular', async () => {
+    preferences.enabled = false;
+    env.reminders.reminders = [PONTA];
+    render(<RemindersView />);
+
+    expect(await notice()).toHaveTextContent(
+      '1 lembrete agendado será cancelado na hora do envio, se você não ligar os lembretes antes.',
+    );
+  });
+
+  it('says nothing while they are on', async () => {
+    render(<RemindersView />);
+
+    await waitFor(() => expect(preferences.fetch).toHaveBeenCalled());
+    expect(screen.queryByText(/desligados/)).not.toBeInTheDocument();
+  });
+
+  it('neither asks nor warns with nothing scheduled', () => {
+    preferences.enabled = false;
+    env.reminders.reminders = [SENDING, SENT];
+    render(<RemindersView />);
+
+    expect(preferences.fetch).not.toHaveBeenCalled();
+    expect(screen.queryByText(/desligados/)).not.toBeInTheDocument();
+  });
+
+  it('turns them on again: the warning goes and the page title takes the focus', async () => {
+    preferences.enabled = false;
+    const user = userEvent.setup();
+    render(<RemindersView />);
+    await notice();
+    preferences.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      expect([url, init?.method]).toEqual(['/api/notifications/preferences', 'PUT']);
+      expect(JSON.parse(init?.body as string)).toEqual({
+        preferences: [{ eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: true }],
+      });
+      return new Response(JSON.stringify({ preferences: [] }), { status: 200 });
+    });
+
+    await user.click(turnOn());
+
+    expect(screen.queryByText(/desligados/)).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Lembretes' })).toHaveFocus();
+  });
+
+  it('keeps the button and says why when turning them on fails', async () => {
+    preferences.enabled = false;
+    const user = userEvent.setup();
+    render(<RemindersView />);
+    await notice();
+    preferences.fetch.mockImplementation(
+      async () => new Response(JSON.stringify({ code: 'UNKNOWN', context: {} }), { status: 500 }),
+    );
+
+    await user.click(turnOn());
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Não foi possível ligar os lembretes. Tente de novo.',
+    );
+    expect(turnOn()).toBeVisible();
   });
 });

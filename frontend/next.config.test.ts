@@ -5,7 +5,6 @@ import config from './next.config';
 describe('SC-17 Next response headers', () => {
   it('protects every route, including BFF and static responses', async () => {
     const routes = await config.headers?.();
-    expect(routes).toHaveLength(1);
     expect(routes?.[0]?.source).toBe('/:path*');
     expect(routes?.[0]?.headers).toEqual(
       expect.arrayContaining([
@@ -20,6 +19,22 @@ describe('SC-17 Next response headers', () => {
       ]),
     );
   });
+});
+
+describe('SPEC-008 unsubscribe addresses', () => {
+  // later entries win for the same header, so these override the site-wide referrer policy
+  it.each(['/avisos/cancelar', '/api/unsubscribe/:path*'])(
+    'sends no referrer and asks not to be indexed on %s',
+    async (source) => {
+      const routes = await config.headers?.();
+      const rule = routes?.slice(1).find((route) => route.source === source);
+
+      expect(rule?.headers).toEqual([
+        { key: 'Referrer-Policy', value: 'no-referrer' },
+        { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+      ]);
+    },
+  );
 });
 
 describe('SPEC-005 retired favourites address', () => {
