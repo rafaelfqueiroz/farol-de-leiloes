@@ -1,4 +1,9 @@
-import * as cheerio from 'cheerio';
+import {
+  attributeOf,
+  elementsOf,
+  parseWithinLimits,
+  parseWithoutReopening,
+} from '../../common/html/html-tree.js';
 
 /** How much of a body is looked at: the first 256 KiB. */
 const PROBE_CHARS = 256 * 1024;
@@ -31,13 +36,13 @@ export function isBotProtectionPage(page: string): boolean {
   const html = page.length > PROBE_CHARS ? page.slice(0, PROBE_CHARS) : page;
   if (html.includes('Radware Bot Manager') || html.includes('ShieldSquare')) return true;
 
-  const $ = cheerio.load(html);
-  return $('[src], [href]')
-    .toArray()
-    .some((el) => {
-      const node = $(el);
-      return [node.attr('src'), node.attr('href')].some(
-        (value) => value !== undefined && loadsFromRadwareCdn(value),
-      );
-    });
+  // Past the reading limits the page is read again in a simpler way, so a resource is seen
+  // wherever it stands (BR-004-20).
+  const document = parseWithinLimits(html) ?? parseWithoutReopening(html);
+  return elementsOf(document).some((element) =>
+    ['src', 'href'].some((name) => {
+      const value = attributeOf(element, name);
+      return value !== undefined && loadsFromRadwareCdn(value);
+    }),
+  );
 }
