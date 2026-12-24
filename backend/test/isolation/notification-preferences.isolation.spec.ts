@@ -6,9 +6,13 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { getModelToken } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 import { DomainError } from '../../src/common/errors/domain-error.js';
+import { NotificationPreferencesPersonalData } from '../../src/notifications/notification-preferences.personal-data.js';
 import { NotificationPreferencesRepository } from '../../src/notifications/notification-preferences.repository.js';
 import { NotificationsModule } from '../../src/notifications/notifications.module.js';
 import { NotificationPreferenceEntity } from '../../src/notifications/schemas/notification-preference.schema.js';
+import { sealUnsubscribeToken } from '../../src/notifications/unsubscribe-token.js';
+import { UnsubscribeModule } from '../../src/notifications/unsubscribe.module.js';
+import request from 'supertest';
 import { accessContextFactory, fakeAccessSources } from '../fakes/fake-access-sources.js';
 import { waitForIndexes } from '../support/model-indexes.js';
 import { useTestDatabase } from '../support/test-database.js';
@@ -21,6 +25,8 @@ import {
 import { isolationSpecFor } from './support/isolation-spec.js';
 
 type Listed = { preferences: { eventType: string; channels: { enabled: boolean }[] }[] };
+
+const LINK_KEY = 'isolation-link-signing-value-for-tests';
 
 isolationSpecFor('NotificationPreferenceEntity', () => {
   const db = useTestDatabase();
@@ -40,7 +46,9 @@ isolationSpecFor('NotificationPreferenceEntity', () => {
       .send({ preferences: [{ eventType, channel: 'EMAIL', enabled }] });
 
   beforeAll(async () => {
-    app = await createIsolationApp(db, [NotificationsModule]);
+    app = await createIsolationApp(db, [NotificationsModule, UnsubscribeModule], {
+      UNSUBSCRIBE_SECRET: LINK_KEY,
+    });
     await waitForIndexes(
       app.harness.moduleRef.get<Model<unknown>>(getModelToken(NotificationPreferenceEntity.name)),
     );
@@ -120,5 +128,49 @@ isolationSpecFor('NotificationPreferenceEntity', () => {
     );
     expect(response.status).toBe(401);
     expect(await enabledOf(b, 'PROPERTY_DATE_REMINDER')).toBe(false);
+  });
+  // SPEC-008 BR-008-12: the unsubscribe link is the one path to these records with no session. The
+  // account it acts for is sealed in it, so it reaches that account's rows and no other's.
+  it('AR-12 / TS-16: A’s link changes A’s rows only, and its undo gives back A’s only', async () => {
+    const post = (action: string, token: string) =>
+      request(app.harness.app.getHttpServer() as Parameters<typeof request>[0])
+        .post(`/api/unsubscribe/${action}`)
+        .send({ token });
+    const token = sealUnsubscribeToken(LINK_KEY, a.id, 'reminder');
+    const ofB = sealUnsubscribeToken(LINK_KEY, b.id, 'reminder');
+    await set(a, 'PROPERTY_DATE_REMINDER', true).expect(200);
+    await set(b, 'PROPERTY_DATE_REMINDER', true).expect(200);
+
+    await post('confirm', token).expect(200);
+    expect(await enabledOf(a, 'PROPERTY_DATE_REMINDER')).toBe(false);
+    expect(await enabledOf(b, 'PROPERTY_DATE_REMINDER')).toBe(true);
+
+    await post('one-click', ofB).expect(204);
+    await post('undo', token).expect(200);
+    expect(await enabledOf(a, 'PROPERTY_DATE_REMINDER')).toBe(true);
+    expect(await enabledOf(b, 'PROPERTY_DATE_REMINDER')).toBe(false);
+    // a query or body naming another account is refused: the token alone says who
+    await request(app.harness.app.getHttpServer() as Parameters<typeof request>[0])
+      .post('/api/unsubscribe/confirm')
+      .send({ token, userId: b.id })
+      .expect(400);
+  });
+
+  it('SC-27: B’s record of changes is in B’s export and never in A’s', async () => {
+    const data = app.harness.moduleRef.get(NotificationPreferencesPersonalData);
+    const factory = accessContextFactory(fakeAccessSources());
+    const exportOf = async (account: TestAccount) =>
+      JSON.stringify(
+        await data.collect(await factory.forAccount({ userId: account.id, isAdmin: false })),
+      );
+    app.harness.clock.advance(1_234_567);
+    const moment = app.harness.clock.now().toISOString();
+    await request(app.harness.app.getHttpServer() as Parameters<typeof request>[0])
+      .post('/api/unsubscribe/one-click')
+      .send({ token: sealUnsubscribeToken(LINK_KEY, b.id, 'digest') })
+      .expect(204);
+
+    expect(await exportOf(b)).toContain(moment);
+    expect(await exportOf(a)).not.toContain(moment);
   });
 });
