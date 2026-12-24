@@ -7,6 +7,7 @@ import type { AccessContext } from '../access/access-context.js';
 import {
   RemindersRepository,
   STILL_SCHEDULED,
+  type DueCursor,
   type ReminderRecord,
   type ReminderSettlement,
 } from './reminders.repository.js';
@@ -292,9 +293,12 @@ export class RemindersService {
     return reminder;
   }
 
-  /** Scheduler (AR-12, BR-002-29): every account's reminders due now and not held by a live claim. */
-  async getDueReminders(limit: number = 100): Promise<PopulatedReminder[]> {
-    return this.reminders.findDueAcrossAccounts(this.clock.now(), limit);
+  /**
+   * Scheduler (AR-12, BR-002-29): every account's reminders due now and not held by a live claim,
+   * oldest first; `after`, the last one of the batch before, reads on from it.
+   */
+  async getDueReminders(limit: number = 100, after?: DueCursor): Promise<PopulatedReminder[]> {
+    return this.reminders.findDueAcrossAccounts(this.clock.now(), limit, after);
   }
 
   /**

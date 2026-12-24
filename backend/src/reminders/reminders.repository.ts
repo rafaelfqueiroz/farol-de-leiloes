@@ -48,6 +48,12 @@ export type ReminderSettlement = Partial<
   Pick<ReminderRecord, 'state' | 'sentAt' | 'cancelReason' | 'dateAt' | 'sendAt' | 'nextAttemptAt'>
 >;
 
+/** Where a read of the due reminders stopped: the send time and id of the last one. */
+export interface DueCursor {
+  sendAt: Date;
+  _id: Types.ObjectId;
+}
+
 /**
  * The condition of "still scheduled" on a write (BR-007-20): SCHEDULED, so not held by a delivery
  * (SENDING) nor ended. The one condition every change and delete of a request carries, so a
@@ -141,12 +147,29 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
    * AR-12 / BR-002-29: CROSS-ACCOUNT, for the reminders scheduler only: the reminders due at `now`,
    * each delivered to its own account. Due is SCHEDULED (or SENDING under a claim whose lease ran
    * out) with `sendAt <= now` (the `{ state, sendAt }` index serves it), and not deferred
-   * (`nextAttemptAt`).
+   * (`nextAttemptAt`). With `after`, only those behind it in the same order, so a drain reads each
+   * one once, whatever became of the ones before (BR-008-30).
    */
-  findDueAcrossAccounts(now: Date, limit: number): Promise<PopulatedReminder[]> {
+  findDueAcrossAccounts(now: Date, limit: number, after?: DueCursor): Promise<PopulatedReminder[]> {
+    const due = this.dueFilter(now);
+    const filter =
+      after === undefined
+        ? due
+        : {
+            ...due,
+            $and: [
+              ...due.$and,
+              {
+                $or: [
+                  { sendAt: serverOperators({ $gt: after.sendAt }) },
+                  { sendAt: { $eq: after.sendAt }, _id: serverOperators({ $gt: after._id }) },
+                ],
+              },
+            ],
+          };
     return (
       this.reminders
-        .find(this.dueFilter(now))
+        .find(filter)
         // Oldest due first: a backlog is worked off in order and no reminder waits behind newer ones.
         .sort({ sendAt: 1, _id: 1 })
         .populate<{ auction: ReminderAuction }>('auction')

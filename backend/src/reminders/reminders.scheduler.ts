@@ -9,7 +9,14 @@ import { NotificationChannel } from './schemas/notification-log.schema.js';
 import { PopulatedReminder } from './interfaces/reminder.interface.js';
 import type { ReminderEmailInput } from '../email/email.service.js';
 import { MAIL_WAIT_EXCEEDED, TemporaryMailError } from '../email/mailer.js';
-import { afterFailedSend } from './domain/reminder-delivery.js';
+import {
+  afterFailedSend,
+  DRAIN_BATCH_SIZE,
+  DRAIN_BUDGET_SECONDS,
+  nextAttemptAfter,
+} from './domain/reminder-delivery.js';
+import { Clock } from '../common/clock/clock.js';
+import type { DueCursor } from './reminders.repository.js';
 import { ReminderCancelReason } from './domain/reminder-state.js';
 import { NotificationEligibilityService } from '../notifications/notification-eligibility.service.js';
 import schedulerConfig, { SchedulerConfig } from '../config/scheduler.config.js';
@@ -41,6 +48,7 @@ export class RemindersScheduler implements OnModuleInit {
     private readonly jobExecutionService: JobExecutionService,
     @Inject(schedulerConfig.KEY) private readonly config: SchedulerConfig,
     private readonly eligibility: NotificationEligibilityService,
+    private readonly clock: Clock, // AR-24
   ) {}
 
   async onModuleInit() {
@@ -51,11 +59,11 @@ export class RemindersScheduler implements OnModuleInit {
       return;
     }
 
-    this.logger.log('Reminders scheduler initialized. Running every 15 minutes.');
+    this.logger.log('Reminders scheduler initialized. Running every minute.');
   }
 
-  // AR-25: the zone is explicit on every cron, even one that runs every 15 minutes.
-  @Cron('*/15 * * * *', { timeZone: BRASILIA_TIME_ZONE })
+  // BR-008-30: every minute. AR-25: the zone is explicit on every cron, even this one.
+  @Cron('* * * * *', { timeZone: BRASILIA_TIME_ZONE })
   @InJobContext(REMINDERS_JOB) // AR-46
   async processReminders() {
     const { enabled } = this.config.reminders;
@@ -65,21 +73,36 @@ export class RemindersScheduler implements OnModuleInit {
     }
 
     try {
-      const dueReminders = await this.remindersService.getDueReminders(50);
-
-      if (dueReminders.length === 0) {
-        return;
+      // AR-03: a run that found something due is recorded; an empty minute leaves no record.
+      if (await this.drain()) {
+        await this.jobExecutionService.recordExecution(this.jobName, RunMode.AUTO);
       }
-
-      this.logger.log(`Processing ${dueReminders.length} due reminders`);
-
-      for (const reminder of dueReminders) {
-        await this.processReminder(reminder);
-      }
-
-      await this.jobExecutionService.recordExecution(this.jobName, RunMode.AUTO);
     } catch (error) {
       this.logger.error(`Failed to process reminders: ${jobErrorCode(error)}`);
+    }
+  }
+
+  /**
+   * BR-008-30: works through what is due, batch by batch, for at most `DRAIN_BUDGET_SECONDS`. Each
+   * batch is read after the last reminder of the one before, so one that could not be handled is
+   * not read again in the same run. Answers whether anything was due.
+   */
+  private async drain(): Promise<boolean> {
+    const deadline = this.clock.now().getTime() + DRAIN_BUDGET_SECONDS * 1000;
+    let after: DueCursor | undefined;
+    let found = false;
+    for (;;) {
+      const batch = await this.remindersService.getDueReminders(DRAIN_BATCH_SIZE, after);
+      if (batch.length === 0) return found;
+      found = true;
+      this.logger.log(`Processing ${batch.length} due reminders`);
+      for (const reminder of batch) {
+        if (this.clock.now().getTime() >= deadline) return found;
+        await this.processReminder(reminder);
+      }
+      const last = batch[batch.length - 1];
+      if (batch.length < DRAIN_BATCH_SIZE || !last) return found;
+      after = { sendAt: last.sendAt, _id: last._id };
     }
   }
 
@@ -267,11 +290,12 @@ export class RemindersScheduler implements OnModuleInit {
     }
   }
 
-  /** BR-008-32: a failed attempt is retried on the next cycle until the cap, then the reminder fails. */
+  /** BR-008-32: a failed attempt is retried after a short wait until the cap, then the reminder fails. */
   private afterFailure(claimed: PopulatedReminder, afterSend: boolean): ClaimOutcome {
-    return afterFailedSend(claimed.attempts ?? 1, this.config.reminders.maxAttempts) === 'FAIL'
+    const attempts = claimed.attempts ?? 1;
+    return afterFailedSend(attempts, this.config.reminders.maxAttempts) === 'FAIL'
       ? { kind: 'FAILED', afterSend }
-      : { kind: 'RELEASE', afterSend };
+      : { kind: 'RELEASE', afterSend, nextAttemptAt: nextAttemptAfter(attempts, this.clock.now()) };
   }
 
   /** Ends the claim; never throws (the lease expires if this cannot be written). */
