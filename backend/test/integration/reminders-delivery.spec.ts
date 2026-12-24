@@ -9,6 +9,7 @@ import { Types, type Model } from 'mongoose';
 import { AuctionsModule } from '../../src/auctions/auctions.module.js';
 import { DailyUpdateBus } from '../../src/auctions/import-runs/daily-update-bus.js';
 import { AuctionEntity } from '../../src/auctions/schemas/auction.schema.js';
+import { NotificationPreferenceEntity } from '../../src/notifications/schemas/notification-preference.schema.js';
 import { RemindersModule } from '../../src/reminders/reminders.module.js';
 import { RemindersRepository } from '../../src/reminders/reminders.repository.js';
 import { RemindersScheduler } from '../../src/reminders/reminders.scheduler.js';
@@ -335,6 +336,36 @@ describe('reminder delivery and date sync (integration)', () => {
   });
 
   describe('delivery-time checks (TS-18, #147)', () => {
+    it('SPEC-008 BR-008-06: reminder e-mails off when the send time comes: CANCELLED (REMINDER_EMAILS_OFF), no e-mail, listed with the reason', async () => {
+      const mia = await app.signUp('mia-off');
+      const code = await property([{ label: '2º Leilão', date: MAR_09 }]);
+      const id = await seed(mia, code, { sendAt: new Date(AUTH_TEST_START.getTime() - MIN) });
+      // the stored choice itself: a reminder can be left scheduled by an earlier release, so the
+      // send-time check must not depend on the preference route having cancelled it
+      await app.harness.moduleRef
+        .get<Model<unknown>>(getModelToken(NotificationPreferenceEntity.name))
+        .collection.insertOne({
+          userId: new Types.ObjectId(mia.id),
+          eventType: 'PROPERTY_DATE_REMINDER',
+          channel: 'EMAIL',
+          enabled: false,
+        });
+
+      await run();
+
+      expect(mailsTo(mia)).toEqual([]);
+      expect(await stored(id)).toMatchObject({
+        state: 'CANCELLED',
+        cancelReason: 'REMINDER_EMAILS_OFF',
+        attempts: 0,
+        claimToken: null,
+      });
+      const list = await app.as(mia).get('/api/reminders').expect(200);
+      expect((list.body as { items: unknown[] }).items).toEqual([
+        expect.objectContaining({ state: 'CANCELLED', cancelReason: 'REMINDER_EMAILS_OFF' }),
+      ]);
+    });
+
     it('an account deactivated before delivery gets nothing; the reminder is CANCELLED', async () => {
       const hana = await app.signUp('hana');
       const code = await property([{ label: '2º Leilão', date: MAR_09 }]);

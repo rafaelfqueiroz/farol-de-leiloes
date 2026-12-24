@@ -57,12 +57,14 @@ function build(reminders: { enabled: boolean; maxAttempts?: number } = { enabled
     sendReminderEmail: vi.fn().mockResolvedValue({ messageId: 'mensagem-ficticia-1' }),
   };
   const jobExecutionService = { recordExecution: vi.fn().mockResolvedValue(undefined) };
+  const eligibility = { checkByJob: vi.fn().mockResolvedValue({ send: true }) };
   const scheduler = new RemindersScheduler(
     remindersService as unknown as Deps[0],
     usersService as unknown as Deps[1],
     emailService as unknown as Deps[2],
     jobExecutionService as unknown as Deps[3],
     { reminders: config } as unknown as Deps[4],
+    eligibility as unknown as Deps[5],
   );
   /** One reminder handed to the scheduler directly: claimed as it is. */
   const deliver = (reminder: PopulatedReminder) => {
@@ -76,6 +78,7 @@ function build(reminders: { enabled: boolean; maxAttempts?: number } = { enabled
     usersService,
     emailService,
     jobExecutionService,
+    eligibility,
   };
 }
 
@@ -550,4 +553,44 @@ describe('RemindersScheduler delivery', () => {
     expect(logger.loggedText()).toContain('not settled: TypeError');
     expect(logger.loggedText()).not.toContain('fulana');
   });
+
+  it('SPEC-008 BR-008-06: the preference is read at send time, for the reminder event of the owner', async () => {
+    const { eligibility, emailService, deliver } = build();
+
+    await deliver(aReminder());
+
+    expect(eligibility.checkByJob).toHaveBeenCalledWith('user-1', 'PROPERTY_DATE_REMINDER');
+    expect(emailService.sendReminderEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('SPEC-008 BR-008-06: a due reminder of an account with reminder e-mails off is CANCELLED with the reason, not sent and not logged', async () => {
+    const logger = spyOnLogger();
+    const { eligibility, remindersService, emailService, deliver } = build();
+    eligibility.checkByJob.mockResolvedValue({ send: false, reason: 'PREFERENCE_OFF' });
+
+    await deliver(aReminder());
+
+    expect(emailService.sendReminderEmail).not.toHaveBeenCalled();
+    expect(remindersService.logNotification).not.toHaveBeenCalled();
+    expect(settled(remindersService)).toEqual([
+      { kind: 'CANCELLED', reason: ReminderCancelReason.REMINDER_EMAILS_OFF },
+    ]);
+    expect(logger.loggedText()).toContain('reminder-1 cancelled');
+    expect(logger.loggedText()).not.toContain(USER.email); // SC-15
+  });
+
+  it.each(['ACCOUNT_NOT_ACTIVE', 'EMAIL_NOT_CONFIRMED'])(
+    'the account changed since it was read (%s): nothing is sent, the claim is released for the next run to decide',
+    async (reason) => {
+      const { eligibility, remindersService, emailService, deliver } = build();
+      eligibility.checkByJob.mockResolvedValue({ send: false, reason });
+
+      await deliver(aReminder());
+
+      expect(emailService.sendReminderEmail).not.toHaveBeenCalled();
+      expect(settled(remindersService)).toEqual([
+        { kind: 'RELEASE', afterSend: false, move: undefined },
+      ]);
+    },
+  );
 });
