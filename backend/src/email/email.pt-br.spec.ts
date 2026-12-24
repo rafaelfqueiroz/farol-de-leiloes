@@ -3,10 +3,11 @@
 // message is composed by nodemailer itself (stream transport, nothing leaves the process, TS-07).
 // The reminder's html copy is covered by reminder.template.spec.ts; its subject and wire form are
 // pinned here. Fake values only (TS-27).
-import * as cheerio from 'cheerio';
 import * as nodemailer from 'nodemailer';
+import { parse } from 'parse5';
 import { describe, expect, it } from 'vitest';
 import { testConfigService } from '../../test/support/test-env.js';
+import { elementsOf, textOf } from '../common/html/html-tree.js';
 import { EmailService } from './email.service.js';
 import { SmtpMailer } from './smtp-mailer.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
@@ -40,10 +41,9 @@ const alert = {
 
 /** The text of each heading, paragraph and link of an html body, in document order. */
 function blocks(html: string): string[] {
-  const $ = cheerio.load(html);
-  return $('h2, p, a')
-    .toArray()
-    .map((element) => $(element).text().trim());
+  return elementsOf(parse(html))
+    .filter((element) => ['h2', 'p', 'a'].includes(element.tagName))
+    .map((element) => textOf(element).trim());
 }
 
 const COPY: [string, () => string, string[]][] = [
