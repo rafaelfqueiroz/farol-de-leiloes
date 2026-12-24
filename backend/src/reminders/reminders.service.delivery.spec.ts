@@ -35,6 +35,7 @@ function aService(repository: ReturnType<typeof aRepository>, auction?: object |
     auctions as unknown as Deps[2],
     new FakeClock(NOW),
     testBusinessConfig(),
+    {} as Deps[5],
   );
   return { service, auctions };
 }

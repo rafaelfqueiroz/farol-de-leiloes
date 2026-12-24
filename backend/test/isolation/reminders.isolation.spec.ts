@@ -142,6 +142,43 @@ isolationSpecFor('ReminderEntity', () => {
     expect((await listOf(b)).items.map((item) => item._id)).toEqual([bReminder]);
   });
 
+  const setReminderEmails = (account: TestAccount, enabled: boolean) =>
+    app
+      .as(account)
+      .put('/api/notifications/preferences')
+      .send({ preferences: [{ eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled }] });
+  const countOf = async (account: TestAccount) =>
+    (await app.as(account).get('/api/reminders/scheduled/count').expect(200)).body as {
+      count: number;
+    };
+
+  it('SPEC-008, TS-15: the count of scheduled reminders is the caller’s own', async () => {
+    await app
+      .as(b)
+      .post('/api/reminders')
+      .send({ auctionCode: AUCTION_CODE, roundLabel: '1º Leilão', leadMinutes: 60 })
+      .expect(201);
+
+    expect(await countOf(a)).toEqual({ count: 1 });
+    expect(await countOf(b)).toEqual({ count: 2 });
+    await app.as(a).get(`/api/reminders/scheduled/count?userId=${b.id}`).expect(200, { count: 1 });
+  });
+
+  it('SPEC-008, BR-002-02: A turning reminder e-mails off cancels A’s reminders only', async () => {
+    const answer = await setReminderEmails(a, false).expect(200);
+
+    expect(answer.body).toMatchObject({ cancelledReminders: 1 });
+    expect(await countOf(a)).toEqual({ count: 0 });
+    expect(await countOf(b)).toEqual({ count: 2 });
+    expect((await listOf(b)).items.map((item) => item.state)).toEqual(['SCHEDULED', 'SCHEDULED']);
+
+    // back to one scheduled reminder each, for the delivery case below
+    await setReminderEmails(a, true).expect(200);
+    const reminders = app.harness.moduleRef.get<Model<unknown>>(getModelToken(ReminderEntity.name));
+    await reminders.deleteMany({ _id: { $ne: bReminder } });
+    aReminder = await create(a, 'a-reminder');
+  });
+
   isolationSpecFor('NotificationLog', () => {
     it('BR-002-29: the scheduler delivers each reminder to its own account and logs it under that account', async () => {
       const logs = app.harness.moduleRef.get<Model<NotificationLog>>(

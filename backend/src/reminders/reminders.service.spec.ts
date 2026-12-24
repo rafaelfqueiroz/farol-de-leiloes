@@ -47,14 +47,16 @@ function build(property: unknown = aProperty(), settings: Record<string, string>
     deleteById: vi.fn().mockResolvedValue(undefined),
   };
   const auctions = { findForReminder: vi.fn().mockResolvedValue(property) };
+  const preferences = { isEmailOn: vi.fn().mockResolvedValue(true) };
   const service = new RemindersService(
     reminders as unknown as Deps[0],
     {} as Deps[1],
     auctions as unknown as Deps[2],
     new FakeClock(NOW),
     testBusinessConfig(settings),
+    preferences as unknown as Deps[5],
   );
-  return { service, reminders, auctions, populated };
+  return { service, reminders, auctions, populated, preferences };
 }
 
 const newShape = (overrides: Partial<CreateReminderDto> = {}) =>
@@ -206,5 +208,29 @@ describe('RemindersService and the clock (AR-24)', () => {
 
     // AR-12: the scheduler's named cross-account read, at the injected clock's now.
     expect(reminders.findDueAcrossAccounts).toHaveBeenCalledWith(NOW, 10, undefined);
+  });
+});
+
+// SPEC-008 BR-008-06 (frame F4c, choice 12 A): no reminder is created that could not be delivered.
+describe('RemindersService.create (reminder e-mails off)', () => {
+  const off = new DomainError('REMINDER_EMAILS_OFF');
+
+  it('refuses, saving nothing, while the account has reminder e-mails off', async () => {
+    const { service, reminders, preferences } = build();
+    preferences.isEmailOn.mockResolvedValue(false);
+
+    await expect(service.create(ctx, newShape())).rejects.toEqual(off);
+
+    expect(preferences.isEmailOn).toHaveBeenCalledWith(ctx, 'PROPERTY_DATE_REMINDER');
+    expect(reminders.create).not.toHaveBeenCalled();
+  });
+
+  it('AR-15: looks again after the insert and takes the reminder back when they were turned off meanwhile', async () => {
+    const { service, reminders, preferences } = build();
+    preferences.isEmailOn.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+    await expect(service.create(ctx, newShape())).rejects.toEqual(off);
+
+    expect(reminders.deleteById).toHaveBeenCalledWith(ctx, REMINDER_ID.toString(), STILL_SCHEDULED);
   });
 });

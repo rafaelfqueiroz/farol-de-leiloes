@@ -6,12 +6,24 @@ import { NotificationPreferencesService } from './notification-preferences.servi
 
 const ctx = await anAccessContext('64b7f0000000000000000001');
 
+const SESSION = { id: 'session' };
+
 function build(stored: { eventType: string; channel: string; enabled: boolean }[] = []) {
   const repository = {
     findAllOfAccount: vi.fn().mockResolvedValue(stored),
-    upsertMany: vi.fn().mockResolvedValue(undefined),
+    // as the repository does: the caller's work runs inside the same transaction, on its session
+    upsertMany: vi.fn(
+      async (_ctx: unknown, _writes: unknown, within?: (session: unknown) => Promise<void>) => {
+        await within?.(SESSION);
+      },
+    ),
   };
-  return { repository, service: new NotificationPreferencesService(repository as never) };
+  const effects = { run: vi.fn().mockResolvedValue(0) };
+  return {
+    repository,
+    effects,
+    service: new NotificationPreferencesService(repository as never, effects as never),
+  };
 }
 
 describe('NotificationPreferencesService.list', () => {
@@ -51,7 +63,32 @@ describe('NotificationPreferencesService.update', () => {
 
     await service.update(ctx, changes);
 
-    expect(repository.upsertMany).toHaveBeenCalledWith(ctx, changes);
+    expect(repository.upsertMany).toHaveBeenCalledWith(ctx, changes, expect.any(Function));
+  });
+
+  it('SPEC-008: what a turned-off event ends runs inside the write’s transaction, and its count is answered', async () => {
+    const { service, effects } = build();
+    effects.run.mockResolvedValue(3);
+
+    const result = await service.update(ctx, [
+      { eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: false },
+      { eventType: 'FOLLOWED_PROPERTY_CHANGE', channel: 'EMAIL', enabled: true },
+    ]);
+
+    expect(effects.run).toHaveBeenCalledWith(['PROPERTY_DATE_REMINDER'], ctx, SESSION);
+    expect(result.cancelledReminders).toBe(3);
+    expect(result.preferences.map((item) => item.eventType)).toContain('PROPERTY_DATE_REMINDER');
+  });
+
+  it('turning an event on ends nothing', async () => {
+    const { service, effects } = build();
+
+    const result = await service.update(ctx, [
+      { eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: true },
+    ]);
+
+    expect(effects.run).toHaveBeenCalledWith([], ctx, SESSION);
+    expect(result.cancelledReminders).toBe(0);
   });
 
   it.each([
@@ -86,4 +123,12 @@ describe('NotificationPreferencesService.update', () => {
       expect(repository.upsertMany).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('NotificationPreferencesService.isEmailOn (request path)', () => {
+  it('BR-008-04: on until the account turns it off', async () => {
+    await expect(build().service.isEmailOn(ctx, 'PROPERTY_DATE_REMINDER')).resolves.toBe(true);
+    const off = build([{ eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: false }]);
+    await expect(off.service.isEmailOn(ctx, 'PROPERTY_DATE_REMINDER')).resolves.toBe(false);
+  });
 });
