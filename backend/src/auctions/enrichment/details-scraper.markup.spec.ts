@@ -100,7 +100,7 @@ describe('the description paragraph', () => {
     expect(description(`<table>fora<tr><td><p>${label}dentro</td></tr></table>`)).toBe('dentro');
   });
 
-  it('removes the first strong and the first br of the paragraph, wherever they are', () => {
+  it("leaves out the text of the paragraph's first strong only", () => {
     expect(description('<p><strong>x</strong> <strong>Descrição:</strong> a<br>b<br>c</p>')).toBe(
       'Descrição: abc',
     );
