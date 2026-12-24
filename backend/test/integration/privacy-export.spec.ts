@@ -235,6 +235,7 @@ describe('SPEC-010 data access and portability (BR-010-08..11)', () => {
           'savedFilters',
           'reminders',
           'notificationLogs',
+          'notificationPreferences',
           'acceptances',
           'dataExports',
           'actorPseudonyms',

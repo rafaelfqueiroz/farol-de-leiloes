@@ -147,6 +147,7 @@ describe('BR-010-15 / BR-009-17: the purge removes the reason text and keeps the
           'savedFilters',
           'reminders',
           'notificationLogs',
+          'notificationPreferences',
           'acceptances',
           'dataExports',
           'actorPseudonyms',
