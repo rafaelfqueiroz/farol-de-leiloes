@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { spyOnLogger } from '../../test/support/logger-spy.js';
 import { RemindersScheduler, REMINDERS_JOB } from './reminders.scheduler.js';
 import { ReminderCancelReason } from './schemas/reminder.schema.js';
@@ -9,6 +10,9 @@ import { currentLogContext } from '../common/observability/log-context.js';
 import { MAIL_WAIT_EXCEEDED, PermanentMailError, TemporaryMailError } from '../email/mailer.js';
 
 type Deps = ConstructorParameters<typeof RemindersScheduler>;
+
+const NOW = new Date('2026-01-26T13:00:00.000Z');
+const after = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
 
 const USER = {
   _id: 'user-1',
@@ -58,6 +62,7 @@ function build(reminders: { enabled: boolean; maxAttempts?: number } = { enabled
   };
   const jobExecutionService = { recordExecution: vi.fn().mockResolvedValue(undefined) };
   const eligibility = { checkByJob: vi.fn().mockResolvedValue({ send: true }) };
+  const clock = new FakeClock(NOW);
   const scheduler = new RemindersScheduler(
     remindersService as unknown as Deps[0],
     usersService as unknown as Deps[1],
@@ -65,6 +70,7 @@ function build(reminders: { enabled: boolean; maxAttempts?: number } = { enabled
     jobExecutionService as unknown as Deps[3],
     { reminders: config } as unknown as Deps[4],
     eligibility as unknown as Deps[5],
+    clock,
   );
   /** One reminder handed to the scheduler directly: claimed as it is. */
   const deliver = (reminder: PopulatedReminder) => {
@@ -79,23 +85,37 @@ function build(reminders: { enabled: boolean; maxAttempts?: number } = { enabled
     emailService,
     jobExecutionService,
     eligibility,
+    clock,
   };
 }
 
 afterEach(() => vi.restoreAllMocks());
 
 describe('RemindersScheduler.onModuleInit', () => {
-  it('announces the 15-minute schedule when enabled', async () => {
+  it('announces the every-minute schedule when enabled', async () => {
     const logger = spyOnLogger();
     await build({ enabled: true }).scheduler.onModuleInit();
-    expect(logger.loggedText()).toContain('Running every 15 minutes');
+    expect(logger.loggedText()).toContain('Running every minute');
+  });
+
+  it('BR-008-30, AR-25: runs every minute, in Brasília time', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      RemindersScheduler.prototype,
+      'processReminders',
+    );
+    const options = Reflect.getMetadata('SCHEDULE_CRON_OPTIONS', descriptor?.value as object) as {
+      cronTime: string;
+      timeZone: string;
+    };
+
+    expect(options).toMatchObject({ cronTime: '* * * * *', timeZone: 'America/Sao_Paulo' });
   });
 
   it('says it is disabled when REMINDERS_ENABLED is false', async () => {
     const logger = spyOnLogger();
     await build({ enabled: false }).scheduler.onModuleInit();
     expect(logger.loggedText()).toContain('disabled');
-    expect(logger.loggedText()).not.toContain('Running every 15 minutes');
+    expect(logger.loggedText()).not.toContain('Running every minute');
   });
 });
 
@@ -109,13 +129,50 @@ describe('RemindersScheduler.processReminders', () => {
     expect(jobExecutionService.recordExecution).not.toHaveBeenCalled();
   });
 
-  it('asks for at most 50 due reminders and records no run when none are due', async () => {
+  it('asks for at most 50 due reminders and records no run when none are due: it runs every minute', async () => {
     const { scheduler, remindersService, jobExecutionService } = build();
 
     await scheduler.processReminders();
 
-    expect(remindersService.getDueReminders).toHaveBeenCalledWith(50);
+    expect(remindersService.getDueReminders).toHaveBeenCalledTimes(1);
+    expect(remindersService.getDueReminders).toHaveBeenCalledWith(50, undefined);
     expect(jobExecutionService.recordExecution).not.toHaveBeenCalled();
+  });
+
+  const batchOf = (size: number, from = 0) =>
+    Array.from({ length: size }, (_, index) =>
+      aReminder({ _id: `r${from + index}`, sendAt: after(from + index - 500) }),
+    );
+
+  it('BR-008-30: drains a backlog batch by batch, each read after the last of the one before, and records one run', async () => {
+    const { scheduler, remindersService, emailService, jobExecutionService } = build();
+    remindersService.getDueReminders
+      .mockResolvedValueOnce(batchOf(50))
+      .mockResolvedValueOnce(batchOf(2, 50));
+
+    await scheduler.processReminders();
+
+    expect(remindersService.getDueReminders.mock.calls).toEqual([
+      [50, undefined],
+      [50, { _id: 'r49', sendAt: after(49 - 500) }],
+    ]);
+    expect(emailService.sendReminderEmail).toHaveBeenCalledTimes(52);
+    expect(jobExecutionService.recordExecution).toHaveBeenCalledTimes(1);
+  });
+
+  it('BR-008-30: starts no new send once the run has used its 50 seconds; the rest wait for the next minute', async () => {
+    const { scheduler, remindersService, emailService, jobExecutionService, clock } = build();
+    remindersService.getDueReminders.mockResolvedValueOnce(batchOf(50));
+    emailService.sendReminderEmail.mockImplementation(() => {
+      clock.advance(25_000);
+      return Promise.resolve({});
+    });
+
+    await scheduler.processReminders();
+
+    expect(emailService.sendReminderEmail).toHaveBeenCalledTimes(2); // at 0 s and at 25 s
+    expect(remindersService.getDueReminders).toHaveBeenCalledTimes(1);
+    expect(jobExecutionService.recordExecution).toHaveBeenCalledTimes(1);
   });
 
   it('runs inside a job log context named after the job (AR-46)', async () => {
@@ -346,7 +403,10 @@ describe('RemindersScheduler delivery', () => {
       'TypeError',
       undefined,
     ]);
-    expect(settled(remindersService)).toEqual([{ kind: 'RELEASE', afterSend: true }]);
+    // the second attempt failed: 8 minutes before the third (BR-008-30)
+    expect(settled(remindersService)).toEqual([
+      { kind: 'RELEASE', afterSend: true, nextAttemptAt: after(8) },
+    ]);
     expect(logger.loggedText()).toContain('reminder-1 failed');
     expect(logger.loggedText()).not.toContain('fulana');
   });
@@ -408,7 +468,9 @@ describe('RemindersScheduler delivery', () => {
 
     await deliver(aReminder({ attempts: 2 }));
 
-    expect(settled(remindersService)).toEqual([{ kind: 'RELEASE', afterSend: true }]);
+    expect(settled(remindersService)).toEqual([
+      { kind: 'RELEASE', afterSend: true, nextAttemptAt: after(8) },
+    ]);
     expect(remindersService.logNotification).toHaveBeenCalledTimes(1);
   });
 
@@ -436,7 +498,9 @@ describe('RemindersScheduler delivery', () => {
 
     await deliver(aReminder({ attempts: undefined }));
 
-    expect(settled(remindersService)).toEqual([{ kind: 'RELEASE', afterSend: true }]);
+    expect(settled(remindersService)).toEqual([
+      { kind: 'RELEASE', afterSend: true, nextAttemptAt: after(2) },
+    ]);
   });
 
   it.each([ReminderCancelReason.PROPERTY_UNAVAILABLE, ReminderCancelReason.DATE_REMOVED])(

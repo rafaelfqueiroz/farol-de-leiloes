@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest';
 import {
   afterFailedSend,
   canStillWait,
+  DRAIN_BATCH_SIZE,
+  DRAIN_BUDGET_SECONDS,
+  nextAttemptAfter,
   decideReminder,
   decideUnconfirmed,
   type PropertyFacts,
@@ -249,5 +252,29 @@ describe('afterFailedSend (BR-008-32)', () => {
     expect(afterFailedSend(2, 3)).toBe('RETRY');
     expect(afterFailedSend(3, 3)).toBe('FAIL');
     expect(afterFailedSend(4, 3)).toBe('FAIL');
+  });
+});
+
+describe('nextAttemptAfter (BR-008-30, BR-008-32)', () => {
+  const now = at('2027-03-08T13:00:00.000Z');
+
+  it('waits 2 minutes after the first failed send', () => {
+    expect(nextAttemptAfter(1, now)).toEqual(at('2027-03-08T13:02:00.000Z'));
+  });
+
+  it('waits 8 minutes after the second and every later one', () => {
+    expect(nextAttemptAfter(2, now)).toEqual(at('2027-03-08T13:08:00.000Z'));
+    expect(nextAttemptAfter(7, now)).toEqual(at('2027-03-08T13:08:00.000Z'));
+  });
+
+  it('counts an attempts number that was never stored as the first', () => {
+    expect(nextAttemptAfter(0, now)).toEqual(at('2027-03-08T13:02:00.000Z'));
+  });
+});
+
+describe('the drain of one run (BR-008-30)', () => {
+  it('reads 50 at a time and starts no new send after 50 seconds, before the next run', () => {
+    expect(DRAIN_BATCH_SIZE).toBe(50);
+    expect(DRAIN_BUDGET_SECONDS).toBe(50);
   });
 });

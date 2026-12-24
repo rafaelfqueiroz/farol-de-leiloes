@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { expectNoneLogged, spyOnLogger } from '../../test/support/logger-spy.js';
 import { RemindersScheduler } from './reminders.scheduler.js';
 import { PopulatedReminder } from './interfaces/reminder.interface.js';
@@ -30,6 +31,7 @@ describe('RemindersScheduler.processReminder', () => {
       {} as SchedulerDeps[3],
       { reminders: { enabled: true, maxAttempts: 3 } } as SchedulerDeps[4],
       { checkByJob: vi.fn().mockResolvedValue({ send: true }) } as unknown as SchedulerDeps[5],
+      new FakeClock(),
     );
     return { scheduler, remindersService, usersService, emailService };
   }
@@ -96,6 +98,7 @@ describe('RemindersScheduler.processReminder', () => {
     expect(remindersService.settleClaim).toHaveBeenCalledWith(due, {
       kind: 'RELEASE',
       afterSend: true,
+      nextAttemptAt: new Date('2026-01-15T12:02:00.000Z'),
     });
     expect(logger.loggedText()).toContain('TypeError');
     expectNoneLogged(logger.loggedText(), ['fulana.ficticia@example.test']);

@@ -205,6 +205,6 @@ describe('RemindersService and the clock (AR-24)', () => {
     await service.getDueReminders(10);
 
     // AR-12: the scheduler's named cross-account read, at the injected clock's now.
-    expect(reminders.findDueAcrossAccounts).toHaveBeenCalledWith(NOW, 10);
+    expect(reminders.findDueAcrossAccounts).toHaveBeenCalledWith(NOW, 10, undefined);
   });
 });

@@ -76,9 +76,13 @@ describe('RemindersService.claimDue (#157)', () => {
 
     await aService(repository).service.getDueReminders(50);
 
-    expect(repository.findDueAcrossAccounts).toHaveBeenCalledWith(NOW, 50);
+    expect(repository.findDueAcrossAccounts).toHaveBeenCalledWith(NOW, 50, undefined);
     await aService(repository).service.getDueReminders();
-    expect(repository.findDueAcrossAccounts).toHaveBeenLastCalledWith(NOW, 100);
+    expect(repository.findDueAcrossAccounts).toHaveBeenLastCalledWith(NOW, 100, undefined);
+    // BR-008-30: the drain reads on from the last reminder of the batch before
+    const last = { _id: 'r49' as unknown as never, sendAt: NOW };
+    await aService(repository).service.getDueReminders(50, last);
+    expect(repository.findDueAcrossAccounts).toHaveBeenLastCalledWith(NOW, 50, last);
   });
 });
 
