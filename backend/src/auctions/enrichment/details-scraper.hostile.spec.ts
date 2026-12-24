@@ -281,10 +281,14 @@ describe('Details Scraper: a page past the reading limits', () => {
   });
 
   it('counts comments as it counts elements', () => {
+    const documents = vi.spyOn(defaultTreeAdapter, 'createDocument');
     const built = vi.spyOn(defaultTreeAdapter, 'createCommentNode');
 
     expect(scrapeAuctionDetails(box('<!--x-->'.repeat(60_000)))).toEqual({ kind: 'unrecognised' });
-    expect(built.mock.calls.length).toBeLessThanOrEqual(2 * MOST_NODES);
+    // Only the last reading, the one for the property's data: the challenge check reads first.
+    const start = documents.mock.invocationCallOrder.slice(-1)[0] as number;
+    const own = built.mock.invocationCallOrder.filter((order) => order > start);
+    expect(own.length).toBeLessThanOrEqual(MOST_NODES);
   });
 
   it('reads a page at the limit of elements, and not one past it', () => {
