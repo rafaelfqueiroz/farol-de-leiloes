@@ -135,10 +135,33 @@ function ReminderForm(props: ReminderDialogProps) {
   // the form is held while they are turned on; off, nothing is created, though a scheduled
   // reminder's lead time may still change
   const blocked = turningOn || (props.mode === 'create' && emails === 'off');
+  const formRef = useRef<HTMLFormElement>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
-  // DS-21 (frame F4d, state 8): once on, the focus goes to the form's own action
+  const amountRef = useRef<HTMLInputElement>(null);
+  const turnOnRef = useRef<HTMLButtonElement>(null);
+  // whether the person has used the form: until then its focus is still the form's to place
+  const used = useRef(false);
+  const markUsed = () => {
+    used.current = true;
+  };
+  // the API has just turned the person's own "Criar lembrete" off
+  const refused = useRef(false);
+  // DS-21 (frames F4c and F4d). When the notice appears, its button takes the focus from a form
+  // nobody has used (nothing in it focused, or the first date, where it opened), or after a refused
+  // create; never from a person at work in it. Once on, the focus goes to the form's own action, and
+  // to the lead time when that action is off (a lead time not changed yet).
   useEffect(() => {
-    if (emails === 'turnedOn') submitRef.current?.focus();
+    if (emails === 'off') {
+      const form = formRef.current;
+      const active = document.activeElement;
+      const asOpened =
+        !form?.contains(active) || active === form.querySelector('input[type="radio"]');
+      if (refused.current || (!used.current && asOpened)) turnOnRef.current?.focus();
+      refused.current = false;
+    } else if (emails === 'turnedOn') {
+      const submit = submitRef.current;
+      (submit?.disabled === false ? submit : amountRef.current)?.focus();
+    }
   }, [emails]);
 
   const minutes = leadMinutesOf(amount, unit);
@@ -190,6 +213,7 @@ function ReminderForm(props: ReminderDialogProps) {
         setRefusedAsPast(true);
       } else if (error instanceof ApiError && error.code === 'REMINDER_EMAILS_OFF') {
         // turned off since the form opened: the notice says so and offers to turn them on
+        refused.current = true;
         markOff();
       } else if (error instanceof ApiError && error.code === 'REMINDER_DUPLICATE') {
         setFailure(t('duplicate', { round: roundLabel, lead: lead.before(minutes) }));
@@ -208,7 +232,13 @@ function ReminderForm(props: ReminderDialogProps) {
   const creating = props.mode === 'create';
   return (
     <Dialog open onClose={close} maxWidth="sm" fullWidth aria-labelledby={titleId}>
-      <form onSubmit={(event) => void submit(event)} noValidate>
+      <form
+        ref={formRef}
+        onSubmit={(event) => void submit(event)}
+        onKeyDownCapture={markUsed}
+        onPointerDownCapture={markUsed}
+        noValidate
+      >
         <DialogTitle id={titleId} variant="h4" component="h2">
           {creating ? t('createTitle') : t('editTitle')}
         </DialogTitle>
@@ -232,6 +262,7 @@ function ReminderForm(props: ReminderDialogProps) {
               emails={emails}
               failure={turnOnFailure}
               onTurnOn={() => void turnOn()}
+              buttonRef={turnOnRef}
             />
 
             {creating ? (
@@ -291,6 +322,7 @@ function ReminderForm(props: ReminderDialogProps) {
               minutes={minutes}
               error={leadError}
               disabled={dateAt === null}
+              amountRef={amountRef}
             />
 
             {/* announced politely whenever the date or the lead time changes it (DS-21) */}

@@ -4,7 +4,7 @@ import CheckOutlined from '@mui/icons-material/CheckOutlined';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import { useTranslations } from 'next-intl';
-import { useId } from 'react';
+import { useId, type Ref } from 'react';
 import BusyButton from '@/app/components/patterns/BusyButton';
 import InlineAlert from '@/app/components/patterns/InlineAlert';
 import type { ReminderEmails, TurnOnFailure } from './use-reminder-emails';
@@ -13,6 +13,8 @@ interface ReminderEmailsNoticeProps {
   emails: ReminderEmails;
   failure: TurnOnFailure | null;
   onTurnOn: () => void;
+  /** The button, for the form to decide whether it takes the focus. */
+  buttonRef: Ref<HTMLButtonElement>;
 }
 
 /**
@@ -24,6 +26,7 @@ export default function ReminderEmailsNotice({
   emails,
   failure,
   onTurnOn,
+  buttonRef,
 }: ReminderEmailsNoticeProps) {
   const t = useTranslations('reminders.dialog.emailsOff');
   const tPreferences = useTranslations('notifications.preferences');
@@ -47,8 +50,7 @@ export default function ReminderEmailsNotice({
           <BusyButton
             variant="outlined"
             fullWidth
-            // eslint-disable-next-line jsx-a11y/no-autofocus -- frame F4d: the modal form's focus opens on the way out of this state (DS-21)
-            autoFocus
+            ref={buttonRef}
             aria-describedby={`${titleId} ${textId}`}
             busy={emails === 'turningOn'}
             busyLabel={t('turningOn')}
