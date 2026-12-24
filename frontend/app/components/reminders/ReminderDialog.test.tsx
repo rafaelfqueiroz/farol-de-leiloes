@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ReminderDialog, { type ReminderDateOption } from './ReminderDialog';
+import { bumpAuthGeneration } from '@/lib/api-client';
 import { ApiError } from '@/lib/api-error';
 import { axe, renderWithProviders } from '@/test/render';
 import { reminderRecord } from '@/test/reminder-record';
@@ -12,11 +13,16 @@ import {
   json,
 } from '@/app/components/notifications/notifications-test-support';
 
-const env = vi.hoisted(() => ({ createReminder: vi.fn(), updateReminder: vi.fn() }));
+const env = vi.hoisted(() => ({
+  createReminder: vi.fn(),
+  updateReminder: vi.fn(),
+  accountKey: 'a',
+}));
 vi.mock('@/app/contexts/RemindersContext', () => ({
   useReminders: () => ({
     createReminder: env.createReminder,
     updateReminder: env.updateReminder,
+    accountKey: env.accountKey,
   }),
 }));
 
@@ -30,6 +36,7 @@ const OVER: ReminderDateOption = { label: '1º Leilão', date: '2026-11-10T13:00
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
+  env.accountKey = 'a';
   env.createReminder.mockReset().mockResolvedValue(reminderRecord());
   env.updateReminder.mockReset().mockResolvedValue(reminderRecord({ leadMinutes: 4320 }));
   vi.stubGlobal('fetch', vi.fn(fetchWithReminderEmails(true)));
@@ -670,6 +677,60 @@ describe('ReminderDialog with reminder e-mails off', () => {
       expect(create()).toBeEnabled();
     },
   );
+
+  // SC-02, BR-001-18: the save under way belongs to the account that pressed the button
+  it.each([
+    ['saved', () => json({ preferences: PREFERENCES, cancelledReminders: 0 })],
+    ['failed', () => json({ code: 'INTERNAL_ERROR', context: {} }, 500)],
+  ])(
+    'another account takes over while turning on: the answer (%s) changes nothing for it',
+    async (_how, answerPut) => {
+      let release: (response: Response) => void = () => undefined;
+      put.mockImplementation(() => new Promise<Response>((resolve) => (release = resolve)));
+      const user = userEvent.setup();
+      const dialog = () => (
+        <ReminderDialog
+          mode="create"
+          auctionCode="8555512345678"
+          propertyTitle="Casa"
+          rounds={[R1, R2]}
+          onClose={vi.fn()}
+          onSaved={vi.fn()}
+        />
+      );
+      const view = renderWithProviders(dialog());
+      await title();
+      await user.click(turnOn());
+
+      bumpAuthGeneration();
+      env.accountKey = 'b'; // the next account has them off too
+      view.rerender(dialog());
+      expect(await title()).toBeVisible();
+      await act(async () => release(answerPut()));
+
+      expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByText(isTitle)).toBeVisible();
+      expect(turnOn()).toBeEnabled();
+      expect(create()).toBeDisabled();
+    },
+  );
+
+  it('a session change while turning on: nothing is said, and the button is there again', async () => {
+    let release: (response: Response) => void = () => undefined;
+    put.mockImplementation(() => new Promise<Response>((resolve) => (release = resolve)));
+    const user = userEvent.setup();
+    renderCreate();
+    await title();
+    await user.click(turnOn());
+
+    bumpAuthGeneration();
+    await act(async () => release(json({ preferences: PREFERENCES, cancelledReminders: 0 })));
+
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(turnOn()).toBeEnabled();
+    expect(create()).toBeDisabled();
+  });
 
   it('has no violation off, and with the failure', async () => {
     put.mockImplementation(async () => json({ code: 'INTERNAL_ERROR', context: {} }, 500));

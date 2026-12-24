@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ResendVerificationProvider } from '@/app/contexts/ResendVerificationContext';
+import { bumpAuthGeneration } from '@/lib/api-client';
 import { ApiError } from '@/lib/api-error';
 import { renderWithProviders } from '@/test/render';
 import Page from './NotificationPreferencesPage';
@@ -982,4 +983,85 @@ describe('NotificationPreferencesPage: turning reminder e-mails off', () => {
     expect(await screen.findByText('Preferência salva')).toBeVisible();
     expect(countMock).not.toHaveBeenCalled();
   });
+});
+
+// SC-02, BR-001-18: what the page holds and has under way belongs to one account. Another account can
+// take the page over (a sign-in in this tab) while the reminders are being counted or confirmed.
+describe('NotificationPreferencesPage: another account takes over with the page open (SC-02)', () => {
+  const OFF = withEvent(PREFERENCES, 'PROPERTY_DATE_REMINDER', false);
+  const reminders = () => screen.getByRole('switch', { name: SWITCHES.reminders });
+
+  async function open(count: () => Promise<Response>) {
+    serve();
+    countMock.mockImplementation(count);
+    const user = userEvent.setup();
+    const view = renderWithProviders(<NotificationPreferencesPage />);
+    await screen.findByRole('switch', { name: SWITCHES.changes });
+    await user.click(reminders());
+    return { user, view };
+  }
+
+  const takeOver = (view: ReturnType<typeof renderWithProviders>) => {
+    bumpAuthGeneration();
+    env.auth = {
+      ...signedIn(),
+      user: { _id: 'u2', email: 'bia@exemplo.com.br', emailVerified: true },
+    };
+    view.rerender(<NotificationPreferencesPage />);
+  };
+
+  const held = () => {
+    let release: (response: Response) => void = () => undefined;
+    const answered = new Promise<Response>((resolve) => (release = resolve));
+    return { answered, release: (response: Response) => release(response) };
+  };
+
+  it.each([0, 3])(
+    'a count of %i that arrives after the switch saves nothing and asks nothing of the next account',
+    async (count) => {
+      const counting = held();
+      const { view } = await open(() => counting.answered);
+
+      takeOver(view);
+      await screen.findByRole('switch', { name: SWITCHES.changes });
+      await act(async () => counting.release(json({ count })));
+
+      expect(puts()).toHaveLength(0);
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(reminders()).toBeChecked();
+      expect(reminders()).toBeEnabled();
+    },
+  );
+
+  it('an open confirmation goes away, and the preferences of the new account are read', async () => {
+    const { view } = await open(async () => json({ count: 3 }));
+    await screen.findByRole('alertdialog');
+    serve(OFF); // the next account has them off
+
+    takeOver(view);
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(reminders()).not.toBeChecked());
+    expect(puts()).toHaveLength(0);
+  });
+
+  it.each([
+    ['answers', () => json({ count: 0 })],
+    ['fails', () => json({ code: 'INTERNAL_ERROR', context: {} }, 500)],
+  ])(
+    'a session change while counting, then the count %s: nothing is saved or said and the switch is free again',
+    async (_how, answerCount) => {
+      const counting = held();
+      await open(() => counting.answered);
+
+      bumpAuthGeneration();
+      await act(async () => counting.release(answerCount()));
+
+      expect(puts()).toHaveLength(0);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(reminders()).toBeChecked();
+      expect(reminders()).toBeEnabled();
+    },
+  );
 });
