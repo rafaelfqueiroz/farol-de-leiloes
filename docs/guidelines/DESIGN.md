@@ -394,6 +394,17 @@ SPEC-009 (support and account administration: the public `/support` with its FAQ
 - The throttled form's button comes back after one minute, with no countdown shown.
 - List pages hold 20 rows (the product's page size); tables become cards below `lg`.
 
+SPEC-009 BR-009-22 (an admin closes and erases a deactivated account, `/admin/accounts/[id]`; owner-approved on issue #201, nine states at 1280 and 360, light and dark, including the warning for a subscription that has not lapsed): <https://claude.ai/artifact/TNgmZEEpDm3K2d3HFLyF5Z>. The dialog is `ConfirmDialog` with its field variant (the reason, a tick that the request came from the registered e-mail, the e-mail typed in full); the closed-record notice says who closed the account and the date the data is erased by; the history card is titled "Histórico da conta" and gains the entry "Encerrada".
+
+Deviations the build made on #201, listed in the PR; each shared part was left as the rest of the product has it:
+
+- `ConfirmDialog`: "Cancelar" is an outlined button, not a text one, and on a phone the two buttons stay side by side, the confirm label wrapping, instead of stacking at full width.
+- Theme fields: a label sits on its field's outline, not above it.
+- `InlineAlert` and the theme's `Alert`: the closed record's `info` notice has a near-grey fill, not the blue tint, and an alert's title is larger.
+- `DateText`: "Criada em" ends in "(horário de Brasília)".
+- Icons: the page's close action wears a bin, not an ×; the third consequence a struck bell, not a bell; the subscription warning the severity's triangle, not the block sign.
+- The e-mail confirmation field has no placeholder: the frame's is the very address the admin must type.
+
 SPEC-005 (the public search, `/search`; owner-approved on issue #5): frame `search.html` in the issue thread. New parts added to the system first (DS-17), by the filters PR: `MoneyRangeField`, `MultiSelectField`, `FilterPanel` (replacing the `FilterDrawer`: a column on desktop, a full-screen dialog on phone), `AppliedFilterChips` and the page sizes of `Pager`; the `AuctionCard` v2 came before them. Deviations the build made, listed in the PR:
 
 - Wording. The frame says "Preço mínimo atual"; DS-28 and the owner's answer on issue #5 keep "Lance mínimo atual" (the group's legend and the chips).
