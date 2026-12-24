@@ -797,6 +797,24 @@ describe('RemindersView with reminder e-mails off', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Lembretes' })).toHaveFocus();
   });
 
+  it('stays when the read after a form closes cannot be answered', async () => {
+    preferences.enabled = false;
+    const user = userEvent.setup();
+    render(<RemindersView />);
+    await notice();
+    preferences.fetch.mockImplementation(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+
+    const [edit] = screen.getAllByRole('button', { name: /^Editar antecedência/ });
+    await user.click(edit as HTMLElement);
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    expect(await notice()).toBeVisible();
+  });
+
   it('keeps the button and says why when turning them on fails', async () => {
     preferences.enabled = false;
     const user = userEvent.setup();
