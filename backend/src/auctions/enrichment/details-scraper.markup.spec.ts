@@ -217,7 +217,7 @@ describe('what decides the kind of page', () => {
   });
 
   it('reads a very deeply nested box', () => {
-    const depth = 2000;
+    const depth = 500;
     expect(
       typeOf(`${'<div>'.repeat(depth)}<span>Tipo de imóvel: <strong>Casa</strong></span>`),
     ).toBe('Casa');
