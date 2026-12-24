@@ -10,7 +10,10 @@ export interface MailMessage {
   readonly html: string;
   readonly text?: string;
   readonly replyTo?: string;
-  /** Becomes the List-Unsubscribe header. No one-click header is sent. */
+  /**
+   * The one-click unsubscribe address (RFC 8058), on optional e-mails only: becomes the
+   * List-Unsubscribe header, with List-Unsubscribe-Post beside it (SPEC-008 BR-008-12).
+   */
   readonly unsubscribeUrl?: string;
 }
 
