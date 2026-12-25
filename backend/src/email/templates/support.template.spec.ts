@@ -32,6 +32,10 @@ describe('the confirmation email to the requester (BR-009-07)', () => {
     expect(text).toContain(`\nSua mensagem:\n${base.message}\n\n`);
   });
 
+  it('shows the label of the message box in bold', () => {
+    expect(html).toContain('<strong>Sua mensagem:</strong></p>');
+  });
+
   it('BR-009-11: shows typed markup as literal text in the html and keeps only its own <br>', () => {
     expect(html).not.toContain('<script>');
     expect(html).not.toContain('<b>teste</b>');
@@ -60,6 +64,10 @@ describe('the notice to the support team (BR-009-10)', () => {
     expect(text).toContain(`Assunto: ${base.subject}`);
     expect(text).toContain(base.message);
     expect(html).toContain('fulana.ficticia@example.test');
+  });
+
+  it('shows the label of the message box in bold', () => {
+    expect(html).toContain('<strong>Mensagem:</strong></p>');
   });
 
   it('BR-009-11: the requester name, subject and message are literal in the html', () => {

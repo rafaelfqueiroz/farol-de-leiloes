@@ -34,6 +34,12 @@ describe.each([
     expect(text.split('\n')).toContain(url);
   });
 
+  it('shows the deadline of the link in the warning style', () => {
+    const { html } = renderEmail(template('Fulana Ficticia', url), SITE);
+
+    expect(html).toMatch(/<p class="e-warning"[^>]*>Este link expira em [^<]+<\/p>/);
+  });
+
   it('cannot be sent with a link to anywhere but the site', () => {
     const elsewhere = url.replace(SITE, 'https://evil.example');
 
