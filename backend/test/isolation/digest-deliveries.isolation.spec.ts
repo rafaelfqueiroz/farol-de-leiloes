@@ -23,6 +23,12 @@ const MARKERS = {
   filterA: 'filtro-marcador-alfa',
   filterB: 'filtro-marcador-beta',
 };
+// Long and unlike anything random (a token, a correlation id), so finding one means it leaked.
+const CODE_A1 = '9990000000011';
+const CODE_A2 = '9990000000012';
+const CODE_A3 = '9990000000013';
+const CODE_B1 = '8880000000021';
+const CODE_B2 = '8880000000022';
 const UPDATE = new Date('2099-01-16T09:40:00.000Z');
 const MORNING = new Date('2099-01-16T10:00:00.000Z');
 
@@ -62,7 +68,7 @@ isolationSpecFor('DigestDeliveryEntity', () => {
       [DigestModule],
     );
     const auctions = app.harness.moduleRef.get<Model<unknown>>(getModelToken(AuctionEntity.name));
-    await auctions.collection.insertMany([auction('A1', 'RN'), auction('B1', 'SP')]);
+    await auctions.collection.insertMany([auction(CODE_A1, 'RN'), auction(CODE_B1, 'SP')]);
     a = await app.signUp('alfa', MARKERS.nameA);
     b = await app.signUp('beta', MARKERS.nameB);
     const follow = async (account: TestAccount, code: string, name: string, state: string) => {
@@ -79,13 +85,13 @@ isolationSpecFor('DigestDeliveryEntity', () => {
         .send({ enabled: true })
         .expect(200);
     };
-    await follow(a, 'A1', MARKERS.filterA, 'RN');
-    await follow(b, 'B1', MARKERS.filterB, 'SP');
+    await follow(a, CODE_A1, MARKERS.filterA, 'RN');
+    await follow(b, CODE_B1, MARKERS.filterB, 'SP');
 
     logs = captureAllLogOutput();
     await job().tick(); // the silent first run
     app.harness.clock.set(UPDATE);
-    await auctions.collection.insertMany([auction('A2', 'RN'), auction('B2', 'SP')]);
+    await auctions.collection.insertMany([auction(CODE_A2, 'RN'), auction(CODE_B2, 'SP')]);
     await app.collection('importruns').insertOne({
       brasiliaDate: '2099-01-16',
       startedAt: UPDATE,
@@ -112,20 +118,28 @@ isolationSpecFor('DigestDeliveryEntity', () => {
     const [ofB, ...moreB] = sentTo(b);
     expect([moreA, moreB]).toEqual([[], []]);
 
-    expect(ofA?.message.text).toContain('/auction/A2');
+    expect(ofA?.message.text).toContain(`/auction/${CODE_A2}`);
     expect(ofA?.message.text).toContain(MARKERS.filterA);
-    for (const foreign of ['B1', 'B2', MARKERS.filterB, MARKERS.nameB, b.email, b.id]) {
+    for (const foreign of [CODE_B1, CODE_B2, MARKERS.filterB, MARKERS.nameB, b.email, b.id]) {
       expect(ofA?.message.text).not.toContain(foreign);
     }
-    expect(ofB?.message.text).toContain('/auction/B2');
-    for (const foreign of ['A1', 'A2', MARKERS.filterA, MARKERS.nameA, a.email, a.id]) {
+    expect(ofB?.message.text).toContain(`/auction/${CODE_B2}`);
+    for (const foreign of [CODE_A1, CODE_A2, MARKERS.filterA, MARKERS.nameA, a.email, a.id]) {
       expect(ofB?.message.text).not.toContain(foreign);
     }
   });
 
   it('BR-002-28, SC-15: no log line holds an address, a name, a filter, a code or an account id', () => {
     expect(logged).toContain('Digest attempt did not send');
-    for (const value of [...Object.values(MARKERS), a.email, b.email, a.id, b.id, 'A2', 'B2']) {
+    for (const value of [
+      ...Object.values(MARKERS),
+      a.email,
+      b.email,
+      a.id,
+      b.id,
+      CODE_A2,
+      CODE_B2,
+    ]) {
       expect(logged).not.toContain(value);
     }
   });
@@ -156,7 +170,7 @@ isolationSpecFor('DigestDeliveryEntity', () => {
     const next = new Date('2099-01-17T09:40:00.000Z');
     clock.set(next);
     const auctions = app.harness.moduleRef.get<Model<unknown>>(getModelToken(AuctionEntity.name));
-    await auctions.collection.insertOne(auction('A3', 'RN'));
+    await auctions.collection.insertOne(auction(CODE_A3, 'RN'));
     await app.collection('importruns').insertOne({
       brasiliaDate: '2099-01-17',
       startedAt: next,
