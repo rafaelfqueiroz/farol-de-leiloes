@@ -2,6 +2,7 @@
 // answer's shape each, a limit per link, and one per address for the links that do not open.
 import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ThrottlerStorage, type ThrottlerStorageService } from '@nestjs/throttler';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { createHttpApp } from '../../test/support/http-app.js';
@@ -72,7 +73,8 @@ async function boot(nodeEnv: string) {
       await post('one-click', `bad-${i}`, origin).expect(204);
     }
   };
-  return { service, post, server, useUpOrigin };
+  const { storage } = app.get<ThrottlerStorageService>(ThrottlerStorage);
+  return { service, post, server, useUpOrigin, storage };
 }
 
 describe('UnsubscribeController', () => {
@@ -159,6 +161,15 @@ describe('UnsubscribeController', () => {
     await post('one-click', link).expect(429);
     await post('confirm', genuine()).expect(200);
     await post('one-click', 'bad-one-more').expect(429);
+  });
+
+  it('SC-04: keeps no counter for a link that does not open, only the address’s', async () => {
+    const { post, storage } = await boot('development');
+    for (let i = 0; i < 50; i += 1) {
+      await post('one-click', `bad-${i}`).expect(204);
+    }
+
+    expect([...storage.keys()]).toEqual([`unsubscribe-origin-${HERE}`]);
   });
 
   it('SC-04: a request with no token is counted against its address', async () => {
