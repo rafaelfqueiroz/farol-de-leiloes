@@ -55,7 +55,8 @@ const FOOTER: TextStyle = { ...HINT, size: 13 };
 
 /** A paragraph `above` px under what precedes it; `inner` is markup this file wrote. */
 function paragraph(inner: string, above: number, style: TextStyle = BODY): string {
-  return `<p class="${style.className}" style="margin:${above}px 0 0;font-size:${style.size}px;line-height:${style.height}px;font-weight:${style.weight};color:${light(style.colour)}">${inner}</p>`;
+  // A value with no space in it (a name, a subject) breaks instead of widening the message.
+  return `<p class="${style.className}" style="margin:${above}px 0 0;font-size:${style.size}px;line-height:${style.height}px;font-weight:${style.weight};color:${light(style.colour)};word-break:break-word">${inner}</p>`;
 }
 
 /** A sentence as markup, each value of `strong` in bold where `{name}` stands for it. */

@@ -381,3 +381,21 @@ describe('a paragraph after the link to copy', () => {
     expect(above('Depois do paragrafo')).toBe('12px 0 0');
   });
 });
+
+// A name, a subject or a protocol with no space in it must not widen the message.
+describe('a word longer than the column', () => {
+  it('breaks, in every paragraph that can hold a value', () => {
+    const long = 'a'.repeat(200);
+    const { html } = render({
+      blocks: [
+        { type: 'paragraph', text: '{nome}', strong: { nome: long } },
+        { type: 'fields', fields: [{ label: 'Rotulo:', value: long }] },
+      ],
+    });
+    const paragraphs = tagged(html, 'p');
+    expect(paragraphs.length).toBeGreaterThanOrEqual(2);
+    for (const paragraph of paragraphs) {
+      expect(styleOf(paragraph).get('word-break')).toBe('break-word');
+    }
+  });
+});
