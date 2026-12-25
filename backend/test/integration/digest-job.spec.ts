@@ -350,10 +350,25 @@ describe('the daily digest job (integration)', () => {
       }
       expect((await memoryOf(filterId))?.['knownCodes']).not.toContain('U16');
       failing.mockRestore();
+      // BR-008-17: a followed property leaves on the day the memory catches up: that is news.
+      await app.collection('auctions').updateOne({ code: 'K1' }, { $set: { available: false } });
+      await app.collection('propertychanges').insertOne({
+        propertyCode: 'K1',
+        importRunId: new Types.ObjectId(),
+        source: 'LIST',
+        type: 'BECAME_UNAVAILABLE',
+        relevant: true,
+        field: 'available',
+        oldValue: true,
+        newValue: false,
+        createdAt: updateOf(23),
+      });
 
       await day(23, 'N23', { failing: false });
 
-      expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['N23']);
+      const text = app.emailsTo(ana)[0]?.text ?? '';
+      expect(app.codesIn(text)).toEqual(['N23', 'K1']);
+      expect(text).toContain('BR-008-18 became unavailable');
       expect((await memoryOf(filterId))?.['knownCodes']).toContain('U16');
     });
   });

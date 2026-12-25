@@ -75,11 +75,29 @@ describe('what a filter keeps after a composition', () => {
 describe('a filter the first run missed is recorded when next composed', () => {
   it('what matches counts as known and followed, but for what has happened since', () => {
     const recorded = recordMissed(
-      { known: ['A', 'GONE'], matching: ['A', 'B', 'NEW'] },
+      { known: ['A', 'GONE'], following: ['A'], matching: ['A', 'B', 'NEW'] },
       new Set(['NEW', 'A']),
     );
 
     // A was known already; B has nothing to date it; NEW is left to be told.
     expect(recorded).toEqual({ known: ['A', 'GONE', 'B'], following: ['A', 'B'] });
+  });
+
+  it('BR-008-17: a followed property that just left stays followed, so its departure is told', () => {
+    const recorded = recordMissed(
+      { known: ['A', 'B'], following: ['A', 'B'], matching: ['A'] },
+      new Set(['B']),
+    );
+
+    expect(recorded).toEqual({ known: ['A', 'B'], following: ['A', 'B'] });
+  });
+
+  it('BR-008-17: a followed property that no longer matches and has no news is let go', () => {
+    const recorded = recordMissed(
+      { known: ['A', 'B'], following: ['A', 'B'], matching: ['A'] },
+      new Set(),
+    );
+
+    expect(recorded.following).toEqual(['A']);
   });
 });

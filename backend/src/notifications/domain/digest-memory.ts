@@ -62,12 +62,22 @@ export function sameCodes(first: readonly string[], second: readonly string[]): 
 /**
  * A filter the latest first run missed (`missedByFirstRun`), recorded when next composed: what it
  * matches counts as known and is followed, as after a first run, so none of it is told as new, but
- * for the codes in `happenedSince`, which have a change entry after that run started.
+ * for the codes in `happenedSince`, which have a change entry after that run started. A property
+ * already followed that has such an entry stays followed, whether it still matches or not, so that
+ * its departure is told (BR-008-17).
  */
 export function recordMissed(
-  { known, matching }: { known: readonly string[]; matching: readonly string[] },
+  {
+    known,
+    following,
+    matching,
+  }: { known: readonly string[]; following: readonly string[]; matching: readonly string[] },
   happenedSince: ReadonlySet<string>,
 ): { known: string[]; following: string[] } {
   const recorded = new Set([...known, ...matching.filter((code) => !happenedSince.has(code))]);
-  return { known: [...recorded], following: matching.filter((code) => recorded.has(code)) };
+  const followed = new Set([
+    ...matching.filter((code) => recorded.has(code)),
+    ...following.filter((code) => happenedSince.has(code)),
+  ]);
+  return { known: [...recorded], following: [...followed] };
 }
