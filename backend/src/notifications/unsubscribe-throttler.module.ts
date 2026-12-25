@@ -1,7 +1,7 @@
-// SC-04 (SPEC-008 BR-008-12): the public unsubscribe routes are limited per LINK, and per ADDRESS
-// for the requests whose link does not open; each is one counter across the three routes. A link that
-// opens never counts against its address, since a mail provider posts one-click for many people from
-// few addresses.
+// SC-04 (SPEC-008 BR-008-12): the public unsubscribe routes are limited per LINK for the requests
+// whose link opens, and per ADDRESS for the others; each is one counter across the three routes. A
+// link that opens never counts against its address, since a mail provider posts one-click for many
+// people from few addresses. A link that does not open has no counter of its own.
 import { createHash } from 'node:crypto';
 import { Injectable, type ExecutionContext } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -23,15 +23,17 @@ function tokenOf(req: Record<string, unknown>): string | undefined {
   return typeof body?.token === 'string' ? body.token : undefined;
 }
 
-/** SC-15: the counter is keyed by a hash, so the storage never holds a usable token. */
-function linkOf(req: Record<string, unknown>): string {
-  const token = tokenOf(req);
-  return token === undefined
-    ? `address:${addressOf(req)}`
-    : createHash('sha256').update(token).digest('base64url');
-}
+/**
+ * SC-15: the counter is keyed by a hash, so the storage never holds a usable token. Only a link that
+ * opens is counted, so the token is there.
+ */
+const linkOf = (req: Record<string, unknown>): string =>
+  createHash('sha256')
+    .update(tokenOf(req) as string)
+    .digest('base64url');
 
 export function unsubscribeThrottlerOptions(config: AppConfigService): ThrottlerModuleOptions {
+  // Specs call the routes from one address far past these; the limits have their own spec.
   const isTest = config.get('NODE_ENV', { infer: true }) === 'test';
   // Whether the request's link opens: by its seal alone, so nothing is read from the database here.
   const links = new UnsubscribeLinks(config);
@@ -42,21 +44,23 @@ export function unsubscribeThrottlerOptions(config: AppConfigService): Throttler
   const generateKey = (_context: unknown, tracker: string, name: string) =>
     `unsubscribe-${name}-${tracker}`;
   return {
-    // the guard runs them in the order of their ttl, the address first: a request refused by it is
-    // not counted against a link
+    // each request is counted by one of the two
     throttlers: [
       {
         name: 'origin',
         ...UNSUBSCRIBE_ORIGIN_RATE_LIMIT,
         getTracker: addressOf,
         generateKey,
-        // it replaces the module's own skipIf, so the tests' one is repeated
         skipIf: (context: ExecutionContext) => isTest || opens(context),
       },
-      { name: 'link', ...UNSUBSCRIBE_LINK_RATE_LIMIT, getTracker: linkOf, generateKey },
+      {
+        name: 'link',
+        ...UNSUBSCRIBE_LINK_RATE_LIMIT,
+        getTracker: linkOf,
+        generateKey,
+        skipIf: (context: ExecutionContext) => isTest || !opens(context),
+      },
     ],
-    // Specs call the routes from one address far past these; the limits have their own spec.
-    skipIf: () => isTest,
   };
 }
 
