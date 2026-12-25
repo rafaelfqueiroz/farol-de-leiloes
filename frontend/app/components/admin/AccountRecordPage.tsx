@@ -16,6 +16,7 @@ import { visuallyHidden } from '@mui/utils';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
+import BusyButton from '@/app/components/patterns/BusyButton';
 import DateText from '@/app/components/patterns/DateText';
 import InlineAlert from '@/app/components/patterns/InlineAlert';
 import KeyFactsGrid from '@/app/components/patterns/KeyFactsGrid';
@@ -163,6 +164,7 @@ function Record({
   const unsettled = useRef(false);
   // meanwhile no dialog opens: a read that fails replaces the page, and would take it along
   const [checking, setChecking] = useState(false);
+  const statusBeforeCheck = useRef<AccountRecord['status'] | null>(null);
 
   // DS-21: after the closure the dialog's opener is gone, so focus goes to the top of the record.
   // Here, once the dialog has closed: while it is open it takes focus back.
@@ -171,6 +173,14 @@ function Record({
     focusTop.current = false;
     top.current?.focus();
   }, [closing]);
+
+  // DS-21: a status read on "Cancelar" may take away the button that has focus
+  useEffect(() => {
+    const before = statusBeforeCheck.current;
+    if (checking || before === null) return;
+    statusBeforeCheck.current = null;
+    if (account.status !== before) top.current?.focus();
+  }, [checking, account.status]);
 
   const own = user?._id === account.id;
   const name = account.name ?? tCommon('notInformed');
@@ -208,6 +218,7 @@ function Record({
     setClosing(false);
     if (!unsettled.current) return;
     unsettled.current = false;
+    statusBeforeCheck.current = account.status;
     setChecking(true);
     await readAfresh();
     setChecking(false);
@@ -250,28 +261,26 @@ function Record({
         spacing={1.5}
         sx={{ width: { xs: '100%', md: 'auto' }, alignItems: { xs: 'stretch', md: 'flex-end' } }}
       >
-        <Button
+        {/* DS-17: held while the record is read again: off, yet focus comes back to it */}
+        <BusyButton
           variant="contained"
           startIcon={<UndoOutlined />}
-          // not `disabled`: focus comes back to this button when a dialog closes
-          aria-disabled={checking || undefined}
-          onClick={() => {
-            if (!checking) setChange('reactivate');
-          }}
+          waiting={checking}
+          busyLabel={t('reactivate')}
+          onClick={() => setChange('reactivate')}
         >
           {t('reactivate')}
-        </Button>
-        <Button
+        </BusyButton>
+        <BusyButton
           variant="outlined"
           color="destructive"
           startIcon={<DeleteForeverOutlined />}
-          aria-disabled={checking || undefined}
-          onClick={() => {
-            if (!checking) setClosing(true);
-          }}
+          waiting={checking}
+          busyLabel={t('close')}
+          onClick={() => setClosing(true)}
         >
           {t('close')}
-        </Button>
+        </BusyButton>
       </Stack>
     );
   } else {

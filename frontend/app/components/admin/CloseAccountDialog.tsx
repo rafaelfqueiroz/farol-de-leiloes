@@ -120,7 +120,7 @@ export default function CloseAccountDialog({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const failureBox = useRef<HTMLDivElement>(null);
-  // an earlier attempt may have closed the account, and no read since a refusal has said otherwise
+  // the outcome was once shown as not known, and no read since a refusal has said otherwise
   const doubt = useRef(false);
 
   // the admin is at the bottom of a long dialog when the answer arrives: show them the failure
@@ -157,9 +157,9 @@ export default function CloseAccountDialog({
       // the conflict text says the screen was updated; unread, the account may even be closed
       const conflict = refused?.code === 'ACCOUNT_STATE_CONFLICT';
       if (!refused || (reread === 'unread' && (conflict || doubt.current))) {
+        doubt.current = true;
         setFailure(t('unknownOutcome'));
       } else setFailure(conflict ? t('conflict') : apiErrorMessage(refused));
-      if (!refused) doubt.current = true;
       setBusy(false);
     }
   };

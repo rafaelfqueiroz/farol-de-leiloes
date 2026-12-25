@@ -42,7 +42,8 @@ export function useApiResource<T>(path: string | null): {
         setState({ name: 'idle' });
         return { name: 'idle' };
       }
-      if (!quiet) setState({ name: 'loading' });
+      // with `accept` a failed read keeps the screen, so it must not be cleared first
+      if (!quiet && !accept) setState({ name: 'loading' });
       const giveUp = timeoutMs === undefined ? null : new AbortController();
       const timer = giveUp ? setTimeout(() => giveUp.abort(), timeoutMs) : undefined;
       try {
