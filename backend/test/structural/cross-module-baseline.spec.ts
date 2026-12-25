@@ -72,11 +72,20 @@ function baselineProblems(found: string[], known: string[]): string[] {
   ];
 }
 
+const modules = readdirSync(join(BACKEND, 'src'), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name);
+const foreignSpecifier = new RegExp(
+  `['"\`][^'"\`\\n]*\\b(${modules.join('|')})/[^'"\`\\n]*(repository|schema)`,
+);
+
 /**
- * Whether a file has a string that could name a repository or schema. Every specifier AR-09 reports
- * has one of the two words, so the other files need no lint: linting all of src/ is what costs.
+ * Whether AR-09 could report `file`; the others are not linted, because linting all of src/ is what
+ * costs. A specifier of another module's repository or schema names that module's folder; only in
+ * the public files (contracts/ and the Nest modules) does AR-09 also judge the module's own.
  */
-const mayImportOne = (source: string) => /['"`][^'"`\n]*(repository|schema)/.test(source);
+const mayImportOne = (file: string, source: string) =>
+  foreignSpecifier.test(source) || file.includes('/contracts/') || file.endsWith('.module.ts');
 
 const sourceFiles = () =>
   (readdirSync(join(BACKEND, 'src'), { recursive: true }) as string[])
@@ -95,7 +104,7 @@ describe('AR-09: the baseline is pinned by target', () => {
     const found: string[] = [];
     for (const file of sourceFiles()) {
       const source = read(file);
-      if (mayImportOne(source)) found.push(...(await foreignImports(file, source)));
+      if (mayImportOne(file, source)) found.push(...(await foreignImports(file, source)));
     }
     expect(baselineProblems(found, IMPORTS_OF_A_FOREIGN_REPOSITORY_OR_SCHEMA)).toEqual([]);
   });
