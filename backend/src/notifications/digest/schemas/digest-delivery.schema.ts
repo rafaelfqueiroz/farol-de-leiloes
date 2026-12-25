@@ -31,6 +31,10 @@ export class DigestDeliveryEntity extends Document {
   @Prop({ type: String, default: null })
   day!: string | null;
 
+  /**
+   * The Import Run of the last claim's digest; null for a first run. No query reads it: it is kept so
+   * that operations can trace which import a digest came from.
+   */
   @Prop({ type: MongooseSchema.Types.ObjectId, default: null })
   importRunId!: Types.ObjectId | null;
 

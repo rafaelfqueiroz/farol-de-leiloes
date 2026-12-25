@@ -21,7 +21,8 @@ export interface ListingFacts {
 
 /**
  * Unavailable and last listed more than 6 months before `upTo`; one with no record of when it was
- * listed is kept. The query of the job (`AuctionsService.findCodesGoneSinceByJob`) is its twin.
+ * listed is kept. Only specs call it: it is kept to state the rule as a function and test its edges.
+ * The job applies the same rule as a query (`AuctionsService.findCodesGoneSinceByJob`).
  */
 export function isForgettable({ available, listSeenAt }: ListingFacts, upTo: Date): boolean {
   return !available && !!listSeenAt && listSeenAt < forgottenBefore(upTo);
