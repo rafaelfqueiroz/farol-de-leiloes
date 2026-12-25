@@ -1,0 +1,56 @@
+// SPEC-008 part L: composes the e-mails of the product with fictitious data and writes each as a
+// .eml file. Nothing is sent: nodemailer builds the message in memory and the file is the only
+// output. The HTML and the text are the ones production composes (the same template and renderer).
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import * as nodemailer from 'nodemailer';
+import { alertContent, type AlertOutcome } from '../../src/auctions/domain/import-alert-text.js';
+import { renderEmail, type RenderedEmail } from '../../src/email/layout/render-email.js';
+import { getImportAlertEmail } from '../../src/email/templates/import-alert.template.js';
+
+/** A site that does not exist (RFC 2606): the samples' links lead nowhere. */
+const SITE = 'https://farol.example.test';
+const FROM = 'Farol dos Leilões <avisos@farol.example.test>';
+const TO = 'admin@example.test';
+const DAY = '2027-01-15';
+
+const importAlert = (outcome: AlertOutcome, code: string) =>
+  renderEmail(getImportAlertEmail(alertContent(outcome, DAY, [code])), SITE);
+
+const SAMPLES: Record<string, () => RenderedEmail> = {
+  'import-alert-failed': () => importAlert('FAILED', 'LIST_BLOCKED'),
+  'import-alert-rejected-list': () => importAlert('REJECTED_LIST', 'TRUNCATED_LIST'),
+  'import-alert-no-new-list': () => importAlert('NO_NEW_LIST', 'NO_NEW_LIST'),
+  'import-alert-blocked-collection': () => importAlert('COLLECTION_BLOCKED', 'COLLECTION_BLOCKED'),
+};
+
+export interface SampleOptions {
+  /** The folder the files go to; made when absent. */
+  out: string;
+  /** For a person who sends a sample to their own mailbox. */
+  from?: string;
+  to?: string;
+}
+
+/** Writes the samples and answers the paths of the files. */
+export async function writeEmailSamples({
+  out,
+  from = FROM,
+  to = TO,
+}: SampleOptions): Promise<string[]> {
+  const composer = nodemailer.createTransport({
+    streamTransport: true,
+    buffer: true,
+    newline: 'windows',
+  });
+  await mkdir(out, { recursive: true });
+  return Promise.all(
+    Object.entries(SAMPLES).map(async ([name, render]) => {
+      const { subject, html, text } = render();
+      const { message } = await composer.sendMail({ from, to, subject, html, text });
+      const file = join(out, `${name}.eml`);
+      await writeFile(file, message as Buffer);
+      return file;
+    }),
+  );
+}

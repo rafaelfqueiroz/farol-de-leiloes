@@ -17,6 +17,7 @@
     "grant-admin": "node dist/access/grant-admin/run.js",
     "plans:upsert": "node dist/plans/upsert/run.js",
     "legal:record-validation": "node dist/privacy/legal-validation/record/run.js",
+    "email:samples": "tsc -p tsconfig.e2e.json && node dist-e2e/scripts/render-email-samples.js",
     "test": "vitest run --project unit --project \"tz-*\" --project structural",
     "test:integration": "vitest run --project integration",
     "test:isolation": "vitest run --project isolation",
