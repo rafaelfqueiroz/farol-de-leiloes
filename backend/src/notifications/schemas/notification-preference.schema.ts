@@ -45,8 +45,10 @@ export class NotificationPreferenceEntity {
   enabled!: boolean;
 
   /**
-   * The last MAX_PREFERENCE_HISTORY changes of the value, oldest first: the audit record, and what
-   * an unsubscribe link's undo reads. Optional: a row written before it has none (AR-28).
+   * At most MAX_PREFERENCE_HISTORY entries, oldest first: the audit record, and what an
+   * unsubscribe link's undo reads. A change of the value adds one; an off of what is already off
+   * adds one too; a link keeps at most one "off" and one "on". Optional: a row written before it
+   * has none (AR-28).
    */
   @Prop({ required: false, type: [PreferenceHistorySchema], default: undefined })
   history?: PreferenceHistoryEntity[];

@@ -6,9 +6,9 @@ import { Clock } from '../common/clock/clock.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { UsersService } from '../users/users.service.js';
 import {
-  eventsStillOn,
   eventsToRestore,
   isKindOff,
+  unsubscribeEventsOf,
   type UnsubscribeKind,
 } from './domain/unsubscribe.js';
 import { NotificationPreferencesRepository } from './notification-preferences.repository.js';
@@ -36,36 +36,38 @@ export class UnsubscribeService {
     await this.turnOff(await this.open(token));
   }
 
-  /** The page's button. `undoable`: this link turned something off that it can still give back. */
+  /** The page's button. `undoable`: this link turned something off that it can still give back now. */
   async confirm(token: string): Promise<{ kind: UnsubscribeKind; undoable: boolean }> {
     const opened = await this.open(token);
     const { accountId, kind, link } = opened;
     await this.turnOff(opened);
     const stored = await this.preferences.findAllOfAccountByUnsubscribeLink(accountId);
-    return { kind, undoable: eventsToRestore(kind, stored, link).length > 0 };
+    const undoable = eventsToRestore(kind, stored, link, this.clock.now()).length > 0;
+    return { kind, undoable };
   }
 
-  /** Turns on again only what this link turned off (owner decision of 2026-12-23). */
+  /**
+   * Turns on again only what this link turned off (owner decision of 2026-12-23), for 24 hours after
+   * it did (owner decision of 2026-12-25).
+   */
   async undo(token: string): Promise<{ kind: UnsubscribeKind; off: boolean }> {
     const { accountId, kind, link } = await this.open(token);
     const stored = await this.preferences.findAllOfAccountByUnsubscribeLink(accountId);
-    const events = eventsToRestore(kind, stored, link);
+    const at = this.clock.now();
+    const events = eventsToRestore(kind, stored, link, at);
     if (events.length > 0) {
-      await this.preferences.restoreByUnsubscribeLink(accountId, events, {
-        at: this.clock.now(),
-        link,
-      });
+      await this.preferences.restoreByUnsubscribeLink(accountId, events, { at, link });
     }
     const after = await this.preferences.findAllOfAccountByUnsubscribeLink(accountId);
     return { kind, off: isKindOff(kind, after) };
   }
 
-  /** Only the preference changes: scheduled reminders are cancelled at their send time (14 A). */
+  /**
+   * Only the preference changes: scheduled reminders are cancelled at their send time (14 A). Every
+   * event of the kind is written, one already off too, so that this off is its latest entry.
+   */
   private async turnOff({ accountId, kind, link }: OpenedLink): Promise<void> {
-    const stored = await this.preferences.findAllOfAccountByUnsubscribeLink(accountId);
-    const events = eventsStillOn(kind, stored);
-    if (events.length === 0) return;
-    await this.preferences.turnOffByUnsubscribeLink(accountId, events, {
+    await this.preferences.turnOffByUnsubscribeLink(accountId, unsubscribeEventsOf(kind), {
       at: this.clock.now(),
       link,
     });

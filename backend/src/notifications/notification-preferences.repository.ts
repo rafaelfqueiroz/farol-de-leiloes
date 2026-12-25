@@ -10,7 +10,11 @@ import { DomainError } from '../common/errors/domain-error.js';
 import { isDuplicateKey } from '../common/mongo/duplicate-key.js';
 import { serverOperators } from '../common/mongo/query-safety.js';
 import { DEFAULT_PREFERENCE, type EventType } from './domain/notification-events.js';
-import { MAX_PREFERENCE_HISTORY, type PreferenceHistoryEntry } from './domain/unsubscribe.js';
+import {
+  MAX_PREFERENCE_HISTORY,
+  type PreferenceHistoryEntry,
+  UNDO_WINDOW_MS,
+} from './domain/unsubscribe.js';
 import { NotificationPreferenceEntity } from './schemas/notification-preference.schema.js';
 
 /** A preference the account changed, as stored. */
@@ -41,24 +45,51 @@ export interface PreferenceWrite {
 const UPSERT_ATTEMPTS = 3;
 
 /**
- * One update, as a pipeline, so the value and its history change together with no read before:
- * the change is recorded only when the value really changes (a row not there yet is on, BR-008-04),
- * and only the newest MAX_PREFERENCE_HISTORY are kept (AR-15).
+ * One update, as a pipeline, so the value and its history change together with no read before
+ * (a row not there yet is on, BR-008-04). The history (the newest MAX_PREFERENCE_HISTORY, AR-15):
+ * - a change of the value is recorded, and a link keeps at most one "off" and one "on" entry: the
+ *   new one replaces its older one;
+ * - an off of what is already off is recorded as the latest entry too, so that an earlier link's
+ *   undo no longer applies. It carries no link, so it gives none, and it is not written when the
+ *   latest entry already says so for the same source (the same link's repeat keeps its own entry,
+ *   with its own time);
+ * - an on of what is already on records nothing.
  */
 function setRecorded(enabled: boolean, entry: PreferenceHistoryEntry) {
+  const { link, ...withoutLink } = entry;
+  const history = { $ifNull: ['$history', []] };
+  const changes = { $ne: [{ $ifNull: ['$enabled', DEFAULT_PREFERENCE.enabled] }, enabled] };
+  const alreadySaid = {
+    $let: {
+      vars: { latest: { $last: '$history' } },
+      in: {
+        $and: [
+          { $eq: ['$$latest.enabled', false] },
+          { $eq: ['$$latest.source', entry.source] },
+          { $in: [{ $ifNull: ['$$latest.link', null] }, [null, link ?? null]] },
+        ],
+      },
+    },
+  };
+  const record = enabled ? changes : { $or: [changes, { $not: [alreadySaid] }] };
+  const othersOfThisLink = {
+    $filter: {
+      input: history,
+      cond: {
+        $not: [{ $and: [{ $eq: ['$$this.link', link] }, { $eq: ['$$this.enabled', enabled] }] }],
+      },
+    },
+  };
+  const kept = link ? { $cond: [changes, othersOfThisLink, history] } : history;
+  const added = { $cond: [changes, { $literal: entry }, { $literal: withoutLink }] };
   return [
     {
       $set: {
         history: {
           $cond: [
-            { $eq: [{ $ifNull: ['$enabled', DEFAULT_PREFERENCE.enabled] }, enabled] },
+            record,
+            { $slice: [{ $concatArrays: [kept, [added]] }, -MAX_PREFERENCE_HISTORY] },
             '$history',
-            {
-              $slice: [
-                { $concatArrays: [{ $ifNull: ['$history', []] }, [{ $literal: entry }]] },
-                -MAX_PREFERENCE_HISTORY,
-              ],
-            },
           ],
         },
         enabled,
@@ -126,8 +157,8 @@ export class NotificationPreferencesRepository extends AccountScopedRepository<N
 
   /**
    * AR-12: the unsubscribe link's path (see findAllOfAccountByUnsubscribeLink). Turns the e-mail of
-   * each event off, all or none, and records the link. It ends nothing else: what is scheduled is
-   * left to the check made when it is sent (choice 14 A).
+   * each event off, all or none, and records it (setRecorded), for an event already off too. It ends
+   * nothing else: what is scheduled is left to the check made when it is sent (choice 14 A).
    */
   async turnOffByUnsubscribeLink(
     accountId: string,
@@ -146,8 +177,9 @@ export class NotificationPreferencesRepository extends AccountScopedRepository<N
   }
 
   /**
-   * AR-12: the unsubscribe link's path. Turns each event on again only while its LAST change is this
-   * link turning it off: the condition is part of the write, so a choice made meanwhile stands.
+   * AR-12: the unsubscribe link's path. Turns each event on again only while its LATEST entry is this
+   * link turning it off and is less than UNDO_WINDOW_MS old: the condition is part of the write, so a
+   * choice made meanwhile stands.
    */
   async restoreByUnsubscribeLink(
     accountId: string,
@@ -164,7 +196,12 @@ export class NotificationPreferencesRepository extends AccountScopedRepository<N
             $expr: serverOperators({
               $let: {
                 vars: { latest: { $last: '$history' } },
-                in: { $eq: ['$$latest.link', link] },
+                in: {
+                  $and: [
+                    { $eq: ['$$latest.link', link] },
+                    { $gt: ['$$latest.at', new Date(at.getTime() - UNDO_WINDOW_MS)] },
+                  ],
+                },
               },
             }),
           },

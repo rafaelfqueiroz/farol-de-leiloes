@@ -74,7 +74,7 @@ export class UnsubscribeController {
   @ApiOperation({
     summary: 'Give back what this link turned off (public)',
     description:
-      'Only the events whose last change is this link turning them off; a later choice stands.',
+      'Only the events whose latest entry is this link turning them off, for 24 hours after it did; a later off stands. Turning off has no time limit.',
   })
   @ApiOkResponse({ type: UnsubscribeStateDto })
   async undo(@Body() dto: UnsubscribeTokenDto): Promise<UnsubscribeStateDto> {

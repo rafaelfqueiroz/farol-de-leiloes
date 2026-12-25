@@ -27,15 +27,21 @@ export function unsubscribeEventsOf(kind: UnsubscribeKind): readonly EventType[]
 export const PREFERENCE_SOURCES = ['ONE_CLICK', 'PREFERENCES_PAGE'] as const;
 export type PreferenceSource = (typeof PREFERENCE_SOURCES)[number];
 
-/** How many changes of one preference are kept, the oldest leaving first (AR-15). */
+/** How many entries of one preference's history are kept, the oldest leaving first (AR-15). */
 export const MAX_PREFERENCE_HISTORY = 20;
 
-/** One change of a preference: the audit record, and what undo reads. */
+/**
+ * BR-008-12 (owner decision of 2026-12-25): a link's undo works for 24 hours after that link's own
+ * off. Turning off has no time limit.
+ */
+export const UNDO_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** One entry of a preference's history: the audit record, and what undo reads. */
 export interface PreferenceHistoryEntry {
   readonly enabled: boolean;
   readonly at: Date;
   readonly source: PreferenceSource;
-  /** Which link made it; absent for the preferences page. */
+  /** The link that made it; absent for the preferences page and for an off of what was already off. */
   readonly link?: string | null;
 }
 
@@ -60,20 +66,27 @@ export function isKindOff(kind: UnsubscribeKind, stored: readonly StoredPreferen
 }
 
 /**
- * The events undo may turn on again for `link`: still off, and their LAST change is that link turning
- * them off. A later choice of the person, or another link, is never undone.
+ * The events undo may turn on again for `link` at `now`: still off, their LATEST entry is that link
+ * turning them off, and that entry is less than UNDO_WINDOW_MS old. A later off, from the
+ * preferences page or another link, is the latest entry instead.
  */
 export function eventsToRestore(
   kind: UnsubscribeKind,
   stored: readonly PreferenceWithHistory[],
   link: string,
+  now: Date,
 ): EventType[] {
   return KIND_EVENTS[kind].filter((type) => {
     const row = stored.find(
       (entry) => entry.eventType === type && entry.channel === DEFAULT_PREFERENCE.channel,
     );
     const latest = row?.history?.slice(-1)[0];
-    return row?.enabled === false && latest?.enabled === false && latest.link === link;
+    return (
+      row?.enabled === false &&
+      latest?.enabled === false &&
+      latest.link === link &&
+      now.getTime() - latest.at.getTime() < UNDO_WINDOW_MS
+    );
   });
 }
 

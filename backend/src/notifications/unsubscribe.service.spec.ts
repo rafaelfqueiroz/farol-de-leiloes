@@ -118,7 +118,7 @@ describe('UnsubscribeService', () => {
   });
 
   it('confirm answers whether this link can give it back', async () => {
-    const mine = build({ reads: [[], [row(false, LINK)]] });
+    const mine = build({ reads: [[row(false, LINK)]] });
     const theirs = build({ reads: [[row(false, 'another')]] });
 
     expect(await mine.service.confirm('x')).toEqual({ kind: 'reminder', undoable: true });
