@@ -262,7 +262,9 @@ describe('one-click unsubscribe (integration)', () => {
         const off = await enabled(who);
         const token = tokenOf(who, kind);
 
-        for (const action of ACTIONS) await call(action, token);
+        await call('status', token).expect(200);
+        await call('confirm', token).expect(200);
+        await call('one-click', token).expect(204);
 
         expect(await enabled(who)).toEqual(off);
       },
