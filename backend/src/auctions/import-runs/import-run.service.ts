@@ -13,6 +13,14 @@ import type {
 } from './import-run.js';
 import { ImportRunRepository } from './import-run.repository.js';
 
+/** A daily update that completed (BR-004-23). */
+export interface CompletedUpdate {
+  importRunId: string;
+  /** `YYYY-MM-DD` (AR-22). */
+  brasiliaDate: string;
+  completedAt: Date;
+}
+
 /** An alert that could not be sent is retried for this many days, then dropped. */
 export const ALERT_LOOKBACK_DAYS = 2;
 
@@ -68,6 +76,27 @@ export class ImportRunService {
   async lastUpdateAt(): Promise<Date | null> {
     const last = await this.runs.findLastCompleted();
     return last?.updateCompletedAt ?? null;
+  }
+
+  /**
+   * SPEC-008 BR-008-22, BR-008-27: the newest completed daily update as a record, for a consumer
+   * that must survive a restart (the signal of `DailyUpdateBus` is not replayed): its run, the
+   * Brasília date of its data and when it completed; null before the first.
+   */
+  async lastCompletedUpdate(): Promise<CompletedUpdate | null> {
+    const last = await this.runs.findLastCompleted();
+    return last?.updateCompletedAt
+      ? {
+          importRunId: last.id,
+          brasiliaDate: last.brasiliaDate,
+          completedAt: last.updateCompletedAt,
+        }
+      : null;
+  }
+
+  /** SPEC-008 BR-008-24: when the earliest daily update after `instant` completed, or null. */
+  async oldestCompletedUpdateAfter(instant: Date): Promise<Date | null> {
+    return (await this.runs.findOldestCompletedAfter(instant))?.updateCompletedAt ?? null;
   }
 
   /** BR-004-28: the runs, newest first. */

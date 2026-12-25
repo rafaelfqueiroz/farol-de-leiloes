@@ -174,6 +174,20 @@ export class AuctionsService {
     return rows.flatMap((row) => (typeof row.code === 'string' ? [row.code] : []));
   }
 
+  /**
+   * SPEC-008 BR-008-17: JOB ONLY. The numbers of the properties that are unavailable and that no
+   * applied list has had since `instant`: what the digest forgets. A property with no record of
+   * when it was listed is never one. By the (available, listSeenAt) index.
+   */
+  async findCodesGoneSinceByJob(instant: Date): Promise<string[]> {
+    const rows = await this.auctionRepository
+      .find({ available: false, listSeenAt: serverOperators({ $lt: instant }) })
+      .select({ code: 1, _id: 0 })
+      .lean()
+      .exec();
+    return rows.map((row) => row.code);
+  }
+
   async findDocumentByCode(code: string): Promise<AuctionDocument | null> {
     // SC-10: as findByCode, a non-string code finds nothing.
     if (typeof code !== 'string') return null;

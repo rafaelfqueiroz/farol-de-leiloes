@@ -73,6 +73,16 @@ export class ImportRunRepository {
     return row ? toRecord(row as RunRow) : null;
   }
 
+  /** SPEC-008 BR-008-22: the earliest completed daily update after `instant`. */
+  async findOldestCompletedAfter(instant: Date): Promise<ImportRunRecord | null> {
+    const row = await this.model
+      .findOne({ outcome: 'SUCCESS', updateCompletedAt: serverOperators({ $gt: instant }) })
+      .sort({ updateCompletedAt: 1 })
+      .lean()
+      .exec();
+    return row ? toRecord(row as RunRow) : null;
+  }
+
   /**
    * The runs the tick has work for: undecided ones (RUNNING), oldest first, and applied ones whose
    * update is not complete yet (a crash between the apply and the collection). A run of an earlier

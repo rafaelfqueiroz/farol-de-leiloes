@@ -113,6 +113,20 @@ export class PropertyChangeService {
     );
   }
 
+  /**
+   * SPEC-008 BR-008-18: JOB ONLY. Every entry, relevant or history-only, of every property with
+   * `after` < createdAt <= `upTo`, oldest first: what a digest run reads once and shares between
+   * accounts. Null when there are more than `limit` (AR-35), and the job reads by code instead.
+   */
+  async findAllBetweenByJob(
+    after: Date,
+    upTo: Date,
+    limit: number,
+  ): Promise<PropertyChangeRecord[] | null> {
+    const found = await this.changes.findAllBetween(after, upTo, limit + 1);
+    return found.length > limit ? null : found;
+  }
+
   /** Every entry of a run, by property and field. */
   findByRun(runId: string): Promise<PropertyChangeRecord[]> {
     return this.changes.findByRun(new Types.ObjectId(runId));

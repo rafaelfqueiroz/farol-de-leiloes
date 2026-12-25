@@ -193,6 +193,23 @@ export class PropertyChangeRepository {
     return rows.map(toRecord);
   }
 
+  /**
+   * Every entry created in (after, upTo], oldest first, at most `limit`, by the
+   * (relevant, createdAt) index: both values of `relevant` are asked for, so no index is added.
+   */
+  async findAllBetween(after: Date, upTo: Date, limit: number): Promise<PropertyChangeRecord[]> {
+    const rows = await this.model
+      .find({
+        relevant: serverOperators({ $in: [true, false] }),
+        createdAt: serverOperators({ $gt: after, $lte: upTo }),
+      })
+      .sort({ createdAt: 1, _id: 1 })
+      .limit(limit)
+      .lean()
+      .exec();
+    return rows.map(toRecord);
+  }
+
   async findByCode(code: string, limit: number): Promise<PropertyChangeRecord[]> {
     const rows = await this.model
       .find({ propertyCode: { $eq: code } })
