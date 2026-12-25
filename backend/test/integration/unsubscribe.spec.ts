@@ -401,6 +401,23 @@ describe('one-click unsubscribe (integration)', () => {
     });
   });
 
+  describe('the write of undo (BR-008-37)', () => {
+    it('turns on only for the link that turned it off', async () => {
+      const who = await account();
+      await call('confirm', tokenOf(who, 'reminder')).expect(200);
+      const repository = app.harness.moduleRef.get(NotificationPreferencesRepository);
+      const restore = (link: string) =>
+        repository.restoreByUnsubscribeLink(who.id, [REMINDER], { at: AUTH_TEST_START, link });
+
+      await restore('the-id-of-another-link');
+      expect(await enabled(who)).toEqual([true, true, false]);
+
+      // the same write with its own link does turn it on, so the line above was the link's doing
+      await restore((await rows(who))[REMINDER]?.history?.[0]?.link ?? '');
+      expect(await enabled(who)).toEqual([true, true, true]);
+    });
+  });
+
   describe('the record of changes', () => {
     it('AR-15: one link turned off and on again and again keeps one entry of each, and no other leaves', async () => {
       const who = await account();
