@@ -13,6 +13,12 @@ export enum NotificationChannel {
   WHATSAPP = 'WHATSAPP',
 }
 
+/**
+ * What the log names beside the notification events: an e-mail that gathers several of them and is
+ * no event of its own, so no preference is about it (SPEC-008 BR-008-33).
+ */
+const LOG_ONLY_EVENT_TYPES = ['DAILY_DIGEST'] as const;
+
 @Schema({ collection: 'notificationlogs', timestamps: { createdAt: true, updatedAt: false } })
 export class NotificationLog {
   /**
@@ -29,9 +35,10 @@ export class NotificationLog {
 
   /**
    * SPEC-008 BR-008-33: which notification event the attempt was for (an event type of
-   * notifications/domain/notification-events.ts). Absent on rows written before the field.
+   * notifications/domain/notification-events.ts), or the daily digest. Absent on rows written
+   * before the field.
    */
-  @Prop({ required: false, type: String, enum: EVENT_TYPES })
+  @Prop({ required: false, type: String, enum: [...EVENT_TYPES, ...LOG_ONLY_EVENT_TYPES] })
   eventType?: string;
 
   @Prop({
