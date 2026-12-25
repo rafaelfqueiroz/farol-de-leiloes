@@ -728,7 +728,7 @@ describe('RemindersView: reminders cancelled with the e-mails off', () => {
   });
 });
 
-// SPEC-008 BR-008-12, choice 14 A (frame F5e): after a one-click unsubscribe the scheduled reminders
+// SPEC-008 BR-008-38 (frame F5e): after a one-click unsubscribe the scheduled reminders
 // stay until their send time, and the list says so.
 describe('RemindersView with reminder e-mails off', () => {
   const OFF = 'Os lembretes por e-mail estão desligados';

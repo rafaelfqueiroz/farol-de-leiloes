@@ -1,4 +1,4 @@
-// SPEC-008 BR-008-12 (#8, frames F5a-F5d): what an unsubscribe link does. There is no session: the
+// SPEC-008 BR-008-12, BR-008-37, BR-008-38 (#8, frames F5a-F5d): what an unsubscribe link does. There is no session: the
 // token says which account and which kind, and every link that is not good gets the one same
 // refusal (SC-05). SC-15: nothing here is logged, neither the token nor the account.
 import { Injectable } from '@nestjs/common';
@@ -24,14 +24,14 @@ export class UnsubscribeService {
     private readonly clock: Clock,
   ) {}
 
-  /** What the page shows before anything is pressed. Changes nothing (choice 13 A). */
+  /** BR-008-37: what the page shows before anything is pressed. Changes nothing. */
   async status(token: string): Promise<{ kind: UnsubscribeKind; off: boolean }> {
     const { accountId, kind } = await this.open(token);
     const stored = await this.preferences.findAllOfAccountByUnsubscribeLink(accountId);
     return { kind, off: isKindOff(kind, stored) };
   }
 
-  /** The mail program's own button (RFC 8058): turns the kind off; the same answer either way. */
+  /** BR-008-37: the mail program's own button (RFC 8058) acts at once; the same answer either way. */
   async oneClick(token: string): Promise<void> {
     await this.turnOff(await this.open(token));
   }
@@ -46,10 +46,7 @@ export class UnsubscribeService {
     return { kind, undoable };
   }
 
-  /**
-   * Turns on again only what this link turned off (owner decision of 2026-12-23), for 24 hours after
-   * it did (owner decision of 2026-12-25).
-   */
+  /** BR-008-37: turns on again only what this link turned off, for 24 hours after it did. */
   async undo(token: string): Promise<{ kind: UnsubscribeKind; off: boolean }> {
     const { accountId, kind, link } = await this.open(token);
     const stored = await this.preferences.findAllOfAccountByUnsubscribeLink(accountId);
@@ -63,7 +60,7 @@ export class UnsubscribeService {
   }
 
   /**
-   * Only the preference changes: scheduled reminders are cancelled at their send time (14 A). Every
+   * Only the preference changes: scheduled reminders are cancelled at their send time (BR-008-38). Every
    * event of the kind is written, one already off too, so that this off is its latest entry.
    */
   private async turnOff({ accountId, kind, link }: OpenedLink): Promise<void> {

@@ -72,7 +72,7 @@ describe('BR-008-12: what one click turns off is the kind of e-mail it came from
   });
 });
 
-describe('BR-008-12: undo gives back only what that link turned off', () => {
+describe('BR-008-37: undo gives back only what that link turned off', () => {
   it('restores the events whose latest change is this link turning them off', () => {
     const rows = [
       { ...off('SAVED_FILTER_NEW_PROPERTIES'), history: [by(LINK, false)] },

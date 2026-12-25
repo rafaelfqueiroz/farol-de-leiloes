@@ -158,7 +158,7 @@ export class NotificationPreferencesRepository extends AccountScopedRepository<N
   /**
    * AR-12: the unsubscribe link's path (see findAllOfAccountByUnsubscribeLink). Turns the e-mail of
    * each event off, all or none, and records it (setRecorded), for an event already off too. It ends
-   * nothing else: what is scheduled is left to the check made when it is sent (choice 14 A).
+   * nothing else: what is scheduled is left to the check made when it is sent (BR-008-38).
    */
   async turnOffByUnsubscribeLink(
     accountId: string,
@@ -177,8 +177,8 @@ export class NotificationPreferencesRepository extends AccountScopedRepository<N
   }
 
   /**
-   * AR-12: the unsubscribe link's path. Turns each event on again only while its LATEST entry is this
-   * link turning it off and is less than UNDO_WINDOW_MS old: the condition is part of the write, so a
+   * AR-12, BR-008-37: the unsubscribe link's path. Turns each event on again only while its LATEST
+   * entry is this link turning it off and is less than UNDO_WINDOW_MS old: the condition is part of the write, so a
    * choice made meanwhile stands.
    */
   async restoreByUnsubscribeLink(

@@ -36,7 +36,7 @@ export async function POST(request: NextRequest, { params }: Context) {
   return notStored(await forwardBackendResponse(answer));
 }
 
-/** Opening the address changes nothing (choice 13 A): scanners follow links. It shows the page. */
+/** BR-008-37: opening the address changes nothing (scanners follow links). It shows the page. */
 export async function GET(_request: NextRequest, { params }: Context) {
   const { token } = await params;
   const page = new URL(UNSUBSCRIBE_PAGE, publicEnv.siteUrl);

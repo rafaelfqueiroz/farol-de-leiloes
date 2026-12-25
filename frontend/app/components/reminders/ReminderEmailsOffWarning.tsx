@@ -18,7 +18,7 @@ interface ReminderEmailsOffWarningProps {
 }
 
 /**
- * SPEC-008 BR-008-12, choice 14 A (frame F5e): reminder e-mails off with reminders still scheduled,
+ * SPEC-008 BR-008-38 (frame F5e): reminder e-mails off with reminders still scheduled,
  * as a one-click unsubscribe leaves them: how many will be cancelled at their send time, and the
  * button that turns the e-mails on. Nothing while they are on.
  */

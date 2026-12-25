@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe, renderWithProviders as render } from '@/test/render';
 import UnsubscribePage from './UnsubscribePage';
 
-// SPEC-008 BR-008-12 (frames F5a-F5d with the texts of 24/12 on issue #8, choice 13 A): the page of
+// SPEC-008 BR-008-37 (frames F5a-F5d with the texts of 24/12 on issue #8, choice 13 A): the page of
 // an unsubscribe link. Nothing changes until its button is pressed.
 const env = vi.hoisted(() => ({ reportClientError: vi.fn() }));
 vi.mock('@/lib/report-client-error', () => ({ reportClientError: env.reportClientError }));

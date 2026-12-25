@@ -1,6 +1,7 @@
-// SPEC-008 BR-008-12 (#8, owner decisions of 2026-12-22 to 24): one-click unsubscribe on the optional
-// e-mails. A link turns off only the kind of e-mail it came from, and undo gives back only what that
-// link turned off. Pure (AR-05): the stored choices and their history come in as arguments.
+// SPEC-008 BR-008-12, BR-008-37, BR-008-38 (#8): one-click unsubscribe on the optional e-mails. A
+// link turns off only the kind of e-mail it came from (BR-008-12), and undo gives back only what that
+// link turned off (BR-008-37). Pure (AR-05): the stored choices and their history come in as
+// arguments.
 import {
   DEFAULT_PREFERENCE,
   eventOf,
@@ -31,8 +32,8 @@ export type PreferenceSource = (typeof PREFERENCE_SOURCES)[number];
 export const MAX_PREFERENCE_HISTORY = 20;
 
 /**
- * BR-008-12 (owner decision of 2026-12-25): a link's undo works for 24 hours after that link's own
- * off. Turning off has no time limit.
+ * BR-008-37: a link's undo works for 24 hours after that link's own off. Turning off has no time
+ * limit.
  */
 export const UNDO_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -66,7 +67,7 @@ export function isKindOff(kind: UnsubscribeKind, stored: readonly StoredPreferen
 }
 
 /**
- * The events undo may turn on again for `link` at `now`: still off, their LATEST entry is that link
+ * BR-008-37: the events undo may turn on again for `link` at `now`: still off, their LATEST entry is that link
  * turning them off, and that entry is less than UNDO_WINDOW_MS old. A later off, from the
  * preferences page or another link, is the latest entry instead.
  */

@@ -313,7 +313,7 @@ const onHashChange = (notify: () => void) => {
 };
 
 /**
- * SPEC-008 BR-008-12 (frames F5a-F5d with the texts of 24/12, choice 13 A): the page a link of an
+ * SPEC-008 BR-008-37 (frames F5a-F5d with the texts of 24/12, choice 13 A): the page a link of an
  * optional e-mail opens. It changes nothing until its button is pressed, and shows no name, address
  * or count. The token is read from the fragment, which only the browser has.
  */

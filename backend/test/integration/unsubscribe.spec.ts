@@ -1,5 +1,5 @@
-// Integration: one-click unsubscribe (SPEC-008 BR-008-12; owner decisions of 2026-12-22 to 24 on
-// issue #8, frames F5a-F5e) against a real MongoDB, through the real API. What only the database
+// Integration: one-click unsubscribe (SPEC-008 BR-008-12, BR-008-37, BR-008-38; issue #8, frames
+// F5a-F5e) against a real MongoDB, through the real API. What only the database
 // settles: a click turns off the kind it came from and nothing else, undo gives back only what that
 // link turned off, reminders are left to their send time, and each change is recorded.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -174,7 +174,7 @@ describe('one-click unsubscribe (integration)', () => {
       expect(await preferences.countDocuments({ userId: new Types.ObjectId(who.id) })).toBe(2);
     });
 
-    it('choice 14 A: a reminder link leaves scheduled reminders until their send time', async () => {
+    it('BR-008-38: a reminder link leaves scheduled reminders until their send time', async () => {
       const who = await account();
       const reminder = await scheduleReminder(who);
 
@@ -323,7 +323,7 @@ describe('one-click unsubscribe (integration)', () => {
     });
   });
 
-  describe('the 24 hours of undo (owner decision of 2026-12-25)', () => {
+  describe('BR-008-37: the 24 hours of undo', () => {
     const off = async () => {
       const who = await account();
       const token = tokenOf(who, 'reminder');

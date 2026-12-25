@@ -1,4 +1,4 @@
-// SPEC-008 BR-008-12 (#8): the routes of an unsubscribe link. PUBLIC (SC-07): no cookie and no
+// SPEC-008 BR-008-12, BR-008-37 (#8): the routes of an unsubscribe link. PUBLIC (SC-07): no cookie and no
 // session; the token in the body is the authority, and only the holder of an e-mail has it. All are
 // POSTs, so the token is never in a URL the API logs, and nothing changes on a GET.
 import { Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
@@ -40,7 +40,7 @@ export class UnsubscribeController {
   @ApiOperation({
     summary: 'Unsubscribe in one click (public)',
     description:
-      'RFC 8058: the web app receives the mail program’s POST at /api/unsubscribe/{token} and passes the token on. Turns off only the kind of e-mail of the link; idempotent, with the same answer whether or not something changed. Scheduled reminders are cancelled at their send time, not now.',
+      'RFC 8058: the web app receives the mail program’s POST at /api/unsubscribe/{token} and passes the token on. Turns off only the kind of e-mail of the link; idempotent, with the same answer whether or not something changed. Scheduled reminders are cancelled at their send time, not now (BR-008-38).',
   })
   @ApiNoContentResponse({ description: 'Done, or already off' })
   oneClick(@Body() dto: UnsubscribeTokenDto): Promise<void> {
@@ -51,7 +51,8 @@ export class UnsubscribeController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'What an unsubscribe link would turn off (public, changes nothing)',
-    description: 'Only the kind and whether it is already off: no name, address or count.',
+    description:
+      'Only the kind and whether it is already off: no name, address or count (BR-008-37).',
   })
   @ApiOkResponse({ type: UnsubscribeStateDto })
   async status(@Body() dto: UnsubscribeTokenDto): Promise<UnsubscribeStateDto> {
@@ -74,7 +75,7 @@ export class UnsubscribeController {
   @ApiOperation({
     summary: 'Give back what this link turned off (public)',
     description:
-      'Only the events whose latest entry is this link turning them off, for 24 hours after it did; a later off stands. Turning off has no time limit.',
+      'BR-008-37: only the events whose latest entry is this link turning them off, for 24 hours after it did; a later off stands. Turning off has no time limit.',
   })
   @ApiOkResponse({ type: UnsubscribeStateDto })
   async undo(@Body() dto: UnsubscribeTokenDto): Promise<UnsubscribeStateDto> {

@@ -1068,7 +1068,7 @@ describe('NotificationPreferencesPage: another account takes over with the page 
   );
 });
 
-// SPEC-008 BR-008-12, choice 14 A (frame F5e): off by a one-click unsubscribe, with reminders still
+// SPEC-008 BR-008-38 (frame F5e): off by a one-click unsubscribe, with reminders still
 // scheduled: the note under the switch says what becomes of them.
 describe('NotificationPreferencesPage: reminder e-mails off with reminders scheduled', () => {
   const OFF = withEvent(PREFERENCES, 'PROPERTY_DATE_REMINDER', false);
