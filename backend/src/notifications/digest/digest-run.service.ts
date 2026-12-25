@@ -1,0 +1,153 @@
+// SPEC-008 BR-008-22..25, BR-008-32, BR-008-33, AR-03, AR-35 (#8): a tick of the digest: which run
+// is due or under way (read from the database, so a restart goes on where it was), the day's retries,
+// then the accounts with favorites or alerts, a page at a time and one after another, until the tick's
+// time is up. A run ends when every account was paged and none is left to retry.
+import { Injectable } from '@nestjs/common';
+import { ImportRunService } from '../../auctions/import-runs/import-run.service.js';
+import { brasiliaToday } from '../../common/clock/brasilia-time.js';
+import { Clock } from '../../common/clock/clock.js';
+import { FavoritesJobReader } from '../../favorites/favorites-job-reader.service.js';
+import { SavedFiltersJobReader } from '../../saved-filters/saved-filters-job-reader.service.js';
+import { mergeAccountPages } from '../domain/digest-accounts.js';
+import { DIGEST_QUOTA_PAUSE_MINUTES } from '../domain/digest-attempt.js';
+import { decideDigestRun } from '../domain/digest-policy.js';
+import { type DigestAccountResult, DigestAccountService } from './digest-account.service.js';
+import { DigestDeliveriesRepository } from './digest-deliveries.repository.js';
+import { type DigestRunRecord, DigestRunsRepository } from './digest-runs.repository.js';
+import type { DigestWindow } from './digest-window.js';
+
+/** How long one tick works before leaving the rest to the next one. */
+export const DIGEST_TICK_BUDGET_MS = 50_000;
+/** Accounts read at a time (AR-35). */
+export const DIGEST_ACCOUNT_BATCH = 50;
+
+/** Results that are no account's digest, so they are not counted. */
+const UNCOUNTED: readonly DigestAccountResult[] = ['SKIPPED', 'NOT_CLAIMED'];
+
+@Injectable()
+export class DigestRunService {
+  constructor(
+    private readonly runs: DigestRunsRepository,
+    private readonly deliveries: DigestDeliveriesRepository,
+    private readonly accounts: DigestAccountService,
+    private readonly imports: ImportRunService,
+    private readonly favorites: FavoritesJobReader,
+    private readonly savedFilters: SavedFiltersJobReader,
+    private readonly clock: Clock,
+  ) {}
+
+  /** The run this tick finished, or null. */
+  async advance(): Promise<DigestRunRecord | null> {
+    const started = this.clock.now();
+    const run = await this.currentRun(started);
+    if (!run || (run.resumeAt && run.resumeAt > started)) return null;
+    const window = this.accounts.changeWindow(await this.runs.findCoveredUpTo(), run.upTo);
+    const inTime = () => {
+      const now = this.clock.now();
+      if (now.getTime() - started.getTime() >= DIGEST_TICK_BUDGET_MS) return false;
+      // BR-008-23: a day's digest is not sent on another day; the next run holds its events.
+      return run.kind === 'PRIME' || brasiliaToday(this.clock) === run.day;
+    };
+
+    const due = await this.deliveries.findDueByJob(run.day, started, DIGEST_ACCOUNT_BATCH);
+    for (const accountId of due) {
+      if (!inTime() || !(await this.one(accountId, run, window, false))) return null;
+    }
+    if (!(await this.page(run, window, inTime))) return null;
+    if (await this.deliveries.hasPendingByJob(run.day)) return null;
+    const failed = (await this.runs.find(run.day, run.kind))?.counts['FAILED'] ?? 0;
+    return this.runs.finish(run.id, this.clock.now(), failed > 0 ? 'PARTIAL_FAILURE' : 'SUCCESS');
+  }
+
+  /** Every account after the run's cursor; false when the tick must stop first. */
+  private async page(
+    run: DigestRunRecord,
+    window: DigestWindow,
+    inTime: () => boolean,
+  ): Promise<boolean> {
+    if (run.paged) return true;
+    let after = run.lastAccountId;
+    for (;;) {
+      if (!inTime()) return false;
+      const request = { after, limit: DIGEST_ACCOUNT_BATCH };
+      const page = mergeAccountPages(
+        await this.favorites.pageAccountIdsByJob(request),
+        await this.savedFilters.pageAccountIdsByJob(request),
+        DIGEST_ACCOUNT_BATCH,
+      );
+      for (const accountId of page.accountIds) {
+        if (!inTime() || !(await this.one(accountId, run, window, true))) return false;
+      }
+      if (page.next === null) break;
+      after = page.next;
+    }
+    await this.runs.markPaged(run.id);
+    return true;
+  }
+
+  /** One account; false when the sender's daily quota pauses the run. */
+  private async one(
+    accountId: string,
+    run: DigestRunRecord,
+    window: DigestWindow,
+    paging: boolean,
+  ): Promise<boolean> {
+    const result = await this.accounts.deliver(accountId, run, window);
+    if (result === 'QUOTA') {
+      // The cursor stays: this account and the ones after it are taken when the run resumes.
+      const resumeAt = new Date(this.clock.now().getTime() + DIGEST_QUOTA_PAUSE_MINUTES * 60_000);
+      await this.runs.pause(run.id, resumeAt);
+      return false;
+    }
+    const counted = UNCOUNTED.includes(result) || result === 'RETRY' ? null : result;
+    await this.runs.record(run.id, counted, paging ? accountId : undefined);
+    return true;
+  }
+
+  /** The run under way, or the one that is now due (domain/digest-policy.ts). */
+  private async currentRun(now: Date): Promise<DigestRunRecord | null> {
+    const today = brasiliaToday(this.clock);
+    const todaysSend = await this.runs.find(today, 'SEND');
+    if (todaysSend && !todaysSend.finishedAt) return todaysSend;
+
+    const coveredUpTo = await this.runs.findCoveredUpTo();
+    const openPrime = await this.runs.findOpenPrime();
+    const latest = await this.imports.lastCompletedUpdate();
+    const decision = decideDigestRun({
+      now,
+      coveredUpTo,
+      openPrimeUpTo: openPrime?.upTo ?? null,
+      oldestUncoveredAt: coveredUpTo
+        ? await this.imports.oldestCompletedUpdateAfter(coveredUpTo)
+        : null,
+      latestUpdateAt: latest?.completedAt ?? null,
+      sendOpenedToday: todaysSend !== null,
+    });
+    if (decision === 'NONE') return null;
+    if (decision === 'SEND') {
+      // decideDigestRun answers SEND only with a completed update.
+      if (!latest) return null;
+      await this.runs.dropCursorsBefore(today);
+      return this.runs.open({
+        day: today,
+        kind: 'SEND',
+        upTo: latest.completedAt,
+        importRunId: latest.importRunId,
+        dataDate: latest.brasiliaDate,
+        startedAt: now,
+      });
+    }
+    // A first run records what matches: not while an import is writing it.
+    if ((await this.imports.findOpen()).length > 0) return null;
+    if (decision === 'CONTINUE_PRIME') return openPrime;
+    const opened = await this.runs.open({
+      day: today,
+      kind: 'PRIME',
+      upTo: now,
+      importRunId: null,
+      dataDate: null,
+      startedAt: now,
+    });
+    return opened.finishedAt ? null : opened;
+  }
+}

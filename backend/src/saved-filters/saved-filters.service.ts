@@ -8,9 +8,9 @@ import {
   fromStoredFilterData,
   toStoredFilterData,
 } from './saved-filters.mapper.js';
-import { toSearchQuery } from './saved-filter-query.js';
+import { toMatchingCriteria } from './saved-filter-query.js';
 import { SavedFilterAlertsRepository } from './saved-filter-alerts.repository.js';
-import { AuctionsService, type QueryFilters } from '../auctions/auctions.service.js'; // AR-09: through the module's export
+import { AuctionsService } from '../auctions/auctions.service.js'; // AR-09: through the module's export
 import { Clock } from '../common/clock/clock.js'; // AR-24
 import { SavedFiltersRepository, type SavedFilterRecord } from './saved-filters.repository.js';
 import { FilterData, SavedFilter } from './interfaces/saved-filter.interface.js';
@@ -186,7 +186,7 @@ export class SavedFiltersService {
   /**
    * BR-008-15, DL-008-05: the properties matching the filter now are recorded as already known.
    *
-   *   1. the slow part first, OUTSIDE the transaction: the criteria go through `toSearchQuery` (the
+   *   1. the slow part first, OUTSIDE the transaction: the criteria go through `toMatchingCriteria` (the
    *      only way from a saved filter to a query, AR-33) and the search's own filter reads the codes
    *      of the active properties that match (AuctionsService.findMatchingCodes, bounded by
    *      SEARCH_MAX_TIME_MS). Stored criteria the search itself would refuse are VALIDATION_FAILED
@@ -205,11 +205,7 @@ export class SavedFiltersService {
     current: SavedFilterRecord,
   ): Promise<SavedFilterRecord> {
     const id = current._id.toString();
-    const query = await toSearchQuery(fromStoredFilterData(current.filters));
-    // The criteria of the search, never its paging (every match is baselined, not a page).
-    const criteria = Object.fromEntries(
-      Object.entries(query).filter(([name]) => name !== 'page' && name !== 'pageSize'),
-    ) as QueryFilters;
+    const criteria = await toMatchingCriteria(fromStoredFilterData(current.filters));
     // BR-008-15: the instant is taken BEFORE the read, so it is never later than the data it
     // describes (a property imported during the read is then reported as new, never lost).
     const at = this.clock.now(); // AR-24

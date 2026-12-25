@@ -7,6 +7,7 @@ import { validate } from 'class-validator';
 import { DomainError } from '../common/errors/domain-error.js';
 import { propertyPaths } from '../app.setup.js';
 import { ListAuctionsQueryDto } from '../auctions/dto/auction-query.dto.js';
+import type { QueryFilters } from '../auctions/auctions.service.js';
 import { moneyToJson } from '../common/money/money-dto.js';
 import type { FilterData } from './interfaces/saved-filter.interface.js';
 
@@ -28,4 +29,15 @@ export async function toSearchQuery(filters: FilterData): Promise<ListAuctionsQu
   const fields = [...new Set([...propertyPaths(errors), ...commaFields])];
   if (fields.length > 0) throw new DomainError('VALIDATION_FAILED', { fields });
   return query;
+}
+
+/**
+ * The saved criteria as the search matches them: `toSearchQuery` without the search's paging, for
+ * the reads that take every match (the alert baseline and the daily digest, SPEC-008 BR-008-15).
+ */
+export async function toMatchingCriteria(filters: FilterData): Promise<QueryFilters> {
+  const query = await toSearchQuery(filters);
+  return Object.fromEntries(
+    Object.entries(query).filter(([name]) => name !== 'page' && name !== 'pageSize'),
+  ) as QueryFilters;
 }

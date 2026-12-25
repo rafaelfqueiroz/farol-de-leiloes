@@ -1,0 +1,482 @@
+// Integration (SPEC-008 BR-008-22..28, BR-008-31..34, AC of part F, #8): the daily digest job over a
+// real MongoDB, from a completed import to the message, the delivery log and what is kept for next
+// time. Days move on a fake clock; the mailer is a fake (TS-06, TS-07).
+//
+// Every story starts the same way: on day 15 the first run records what already matches and sends
+// nothing; the next completed update is day 16's.
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getConnectionToken } from '@nestjs/mongoose';
+import { type Connection, Types } from 'mongoose';
+import { FavoritesJobReader } from '../../src/favorites/favorites-job-reader.service.js';
+import { ImportRunService } from '../../src/auctions/import-runs/import-run.service.js';
+import { PermanentMailError, TemporaryMailError } from '../../src/email/mailer.js';
+import { DigestAccountService } from '../../src/notifications/digest/digest-account.service.js';
+import { DigestRunsRepository } from '../../src/notifications/digest/digest-runs.repository.js';
+import { NotificationLogsRepository } from '../../src/reminders/notification-logs.repository.js';
+import { createDigestApp, type DigestApp, morningOf, updateOf } from '../support/digest-app.js';
+import { useTestDatabase } from '../support/test-database.js';
+
+const MINUTE = 60_000;
+const after = (instant: Date, minutes: number) => new Date(instant.getTime() + minutes * MINUTE);
+
+describe('the daily digest job (integration)', () => {
+  const db = useTestDatabase();
+  let app: DigestApp;
+
+  beforeAll(async () => {
+    app = await createDigestApp(db);
+  });
+  afterAll(async () => {
+    await app.close();
+  });
+  beforeEach(async () => {
+    await app.reset(morningOf(15));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** An account with a favorite (F1) and a filter on RN that already knows F1 and K1; primed. */
+  async function followed() {
+    await app.property('F1');
+    await app.property('K1');
+    const ana = await app.account();
+    await app.favorite(ana, 'F1');
+    const filterId = await app.alertFilter(ana, ['F1', 'K1']);
+    await app.tickAt(morningOf(15));
+    return { ana, filterId };
+  }
+
+  /** Day 16's update: a new property N1 and a price drop of the favorite. */
+  async function dayTwo() {
+    app.clock.set(updateOf(16));
+    await app.property('N1');
+    await app.priceDrop('F1', updateOf(16));
+    await app.completedImport(16);
+  }
+
+  const memoryOf = async (filterId: string) =>
+    (await app.rows('savedfilteralerts', { savedFilterId: new Types.ObjectId(filterId) }))[0];
+
+  it('DL-008-05: the first run records what matches and sends nothing', async () => {
+    const { ana, filterId } = await followed();
+
+    expect(app.mailbox.digestEmails).toEqual([]);
+    expect(await app.deliveryOf(ana)).toMatchObject({
+      state: 'DONE',
+      outcome: 'PRIMED',
+      cutoffAt: morningOf(15),
+      day: null,
+    });
+    expect((await memoryOf(filterId))?.['knownCodes']).toEqual(['F1', 'K1']);
+    expect(await app.rows('notificationlogs')).toEqual([]);
+    const [run] = await app.rows('digestruns');
+    expect(run).toMatchObject({ day: '2099-01-15', kind: 'PRIME', finishedAt: morningOf(15) });
+    // The cursor, the only account id a run holds, is gone once the paging ends.
+    expect(run?.['lastAccountId']).toBeNull();
+    expect(await app.rows('jobexecutions')).toMatchObject([{ jobName: 'daily-digest' }]);
+  });
+
+  it('BR-008-22, BR-008-27, BR-008-33: after the day’s update, one message, logged and remembered', async () => {
+    const { ana, filterId } = await followed();
+    await dayTwo();
+
+    await app.tickAt(morningOf(16));
+
+    const [message, ...rest] = app.emailsTo(ana);
+    expect(rest).toEqual([]);
+    expect(message?.subject).toBe('BR-008-27 subject 16/01/2099');
+    expect(app.codesIn(message?.text ?? '')).toEqual(['N1', 'F1']);
+    expect(message?.text).toContain('R$ 200.000,00 R$ 150.000,00');
+    expect(message?.text).toContain('BR-008-27 filter section Casas no RN');
+    expect(await app.deliveryOf(ana)).toMatchObject({
+      state: 'DONE',
+      outcome: 'SENT',
+      day: '2099-01-16',
+      cutoffAt: updateOf(16),
+      claimToken: null,
+      leaseUntil: null,
+    });
+    expect((await memoryOf(filterId))?.['knownCodes']).toEqual(['F1', 'K1', 'N1']);
+    expect(await app.rows('notificationlogs')).toMatchObject([
+      { userId: new Types.ObjectId(ana.id), eventType: 'DAILY_DIGEST', success: true },
+    ]);
+
+    // Nothing more that day, whatever the number of ticks (BR-008-23).
+    await app.tickAt(after(morningOf(16), 1));
+    expect(app.emailsTo(ana)).toHaveLength(1);
+  });
+
+  it('BR-008-25: with no completed update today, nothing is opened and nothing is sent', async () => {
+    const { ana } = await followed();
+    app.clock.set(updateOf(16));
+    await app.property('N1');
+
+    await app.tickAt(morningOf(16));
+
+    expect(app.emailsTo(ana)).toEqual([]);
+    expect(await app.rows('digestruns')).toHaveLength(1);
+  });
+
+  it('BR-008-26: an account with nothing to tell gets no message and no log row', async () => {
+    const { ana } = await followed();
+    await app.completedImport(16);
+
+    await app.tickAt(morningOf(16));
+
+    expect(app.emailsTo(ana)).toEqual([]);
+    expect(await app.deliveryOf(ana)).toMatchObject({ state: 'DONE', outcome: 'EMPTY' });
+    expect(await app.rows('notificationlogs')).toEqual([]);
+  });
+
+  it('BR-008-28: two claims of one account at once send one message', async () => {
+    const { ana } = await followed();
+    await dayTwo();
+    app.clock.set(morningOf(16));
+    const run = await app.harness.moduleRef.get(DigestRunsRepository).open({
+      day: '2099-01-16',
+      kind: 'SEND',
+      upTo: updateOf(16),
+      importRunId: new Types.ObjectId().toString(),
+      dataDate: '2099-01-16',
+      startedAt: morningOf(16),
+    });
+    const accounts = app.harness.moduleRef.get(DigestAccountService);
+    const window = accounts.changeWindow(null, updateOf(16));
+
+    const results = await Promise.all([1, 2, 3].map(() => accounts.deliver(ana.id, run, window)));
+
+    expect(results.sort()).toEqual(['NOT_CLAIMED', 'NOT_CLAIMED', 'SENT']);
+    expect(app.emailsTo(ana)).toHaveLength(1);
+  });
+
+  it('BR-008-31, BR-008-32: a failure before the send is retried after 5 minutes, once', async () => {
+    const { ana } = await followed();
+    await dayTwo();
+    app.mailbox.digestFailures.push(new TemporaryMailError('MAIL_UNAVAILABLE'));
+
+    await app.tickAt(morningOf(16));
+
+    expect(app.emailsTo(ana)).toEqual([]);
+    expect(await app.deliveryOf(ana)).toMatchObject({
+      state: 'RETRY',
+      attempts: 1,
+      nextAttemptAt: after(morningOf(16), 5),
+    });
+    await app.tickAt(after(morningOf(16), 4));
+    expect(app.emailsTo(ana)).toEqual([]);
+
+    await app.tickAt(after(morningOf(16), 5));
+
+    expect(app.emailsTo(ana)).toHaveLength(1);
+    expect(await app.deliveryOf(ana)).toMatchObject({ state: 'DONE', attempts: 2 });
+    const logs = await app.rows('notificationlogs');
+    expect(logs.map((log) => log['success'])).toEqual([false, true]);
+    expect(logs[0]?.['errorMessage']).toBe('MAIL_UNAVAILABLE');
+  });
+
+  it('after the send and before the commit: the claim expires and the message goes again', async () => {
+    const { ana } = await followed();
+    await dayTwo();
+    const connection = app.harness.moduleRef.get<Connection>(getConnectionToken());
+    const commit = vi
+      .spyOn(connection, 'transaction')
+      .mockRejectedValue(new Error('the process died here'));
+
+    await app.tickAt(morningOf(16));
+
+    expect(commit).toHaveBeenCalledTimes(4); // once, and again three times
+    expect(app.emailsTo(ana)).toHaveLength(1);
+    expect(await app.deliveryOf(ana)).toMatchObject({ state: 'SENDING' });
+    commit.mockRestore();
+    await app.tickAt(after(morningOf(16), 5)); // the lease still holds
+    expect(app.emailsTo(ana)).toHaveLength(1);
+
+    await app.tickAt(after(morningOf(16), 11));
+
+    expect(app.emailsTo(ana)).toHaveLength(2);
+    expect(await app.deliveryOf(ana)).toMatchObject({ state: 'DONE', outcome: 'SENT' });
+  });
+
+  it('after the commit: a delivery log that cannot be written sends nothing again', async () => {
+    const { ana } = await followed();
+    await dayTwo();
+    const logs = app.harness.moduleRef.get(NotificationLogsRepository, { strict: false });
+    vi.spyOn(logs, 'recordAccountEmailByJob').mockRejectedValue(new Error('down'));
+
+    await app.tickAt(morningOf(16));
+    await app.tickAt(after(morningOf(16), 11));
+
+    expect(app.emailsTo(ana)).toHaveLength(1);
+    expect(await app.deliveryOf(ana)).toMatchObject({ state: 'DONE' });
+  });
+
+  it('BR-008-14, ADR-006: alerts turned off while the digest is composed stay off', async () => {
+    const { ana, filterId } = await followed();
+    await dayTwo();
+    const send = app.mailbox.sendDigestEmail.bind(app.mailbox);
+    vi.spyOn(app.mailbox, 'sendDigestEmail').mockImplementationOnce(async (...args) => {
+      await app.collection('savedfilteralerts').deleteMany({
+        savedFilterId: new Types.ObjectId(filterId),
+      });
+      return send(...args);
+    });
+
+    await app.tickAt(morningOf(16));
+
+    expect(app.emailsTo(ana)).toHaveLength(1);
+    expect(await memoryOf(filterId)).toBeUndefined();
+    expect(await app.deliveryOf(ana)).toMatchObject({ state: 'DONE' });
+  });
+
+  it('BR-008-24, BR-008-32: a day that fails is told the next day, with what came since', async () => {
+    const { ana } = await followed();
+    await dayTwo();
+    app.mailbox.digestFailures.push(new PermanentMailError('MAIL_RECIPIENT_REFUSED'));
+
+    await app.tickAt(morningOf(16));
+    expect(await app.deliveryOf(ana)).toMatchObject({ state: 'FAILED', failedDays: 1 });
+    await app.tickAt(after(morningOf(16), 30));
+    expect(app.emailsTo(ana)).toEqual([]); // a permanent refusal is not tried again that day
+
+    app.clock.set(updateOf(17));
+    await app.property('N2');
+    await app.completedImport(17);
+    await app.tickAt(morningOf(17));
+
+    const [message] = app.emailsTo(ana);
+    expect(message?.subject).toBe('BR-008-27 subject 17/01/2099');
+    expect(app.codesIn(message?.text ?? '').sort()).toEqual(['F1', 'N1', 'N2']);
+    expect(await app.deliveryOf(ana)).toMatchObject({ state: 'DONE', failedDays: 0 });
+  });
+
+  it('(c) after 7 days in a row of failure, the events are no longer kept', async () => {
+    const { ana, filterId } = await followed();
+    await dayTwo();
+    for (let day = 16; day <= 22; day += 1) {
+      if (day > 16) await app.completedImport(day);
+      app.mailbox.digestFailures.push(new PermanentMailError('MAIL_RECIPIENT_REFUSED'));
+      await app.tickAt(morningOf(day));
+    }
+
+    expect(await app.deliveryOf(ana)).toMatchObject({
+      state: 'FAILED',
+      failedDays: 0,
+      cutoffAt: updateOf(22),
+    });
+    expect((await memoryOf(filterId))?.['knownCodes']).toEqual(['F1', 'K1', 'N1']);
+
+    await app.completedImport(23);
+    await app.tickAt(morningOf(23));
+
+    expect(app.emailsTo(ana)).toEqual([]);
+    expect(await app.deliveryOf(ana)).toMatchObject({ outcome: 'EMPTY' });
+  });
+
+  it('BR-008-22: an update that completes after midnight is told that day, with its data date', async () => {
+    const { ana } = await followed();
+    app.clock.set(updateOf(16));
+    await app.property('N1');
+    // 00:30 in Brasília on the 17th, for the list of the 16th.
+    await app.completedImport(16, new Date('2099-01-17T03:30:00.000Z'));
+
+    await app.tickAt(new Date('2099-01-17T03:31:00.000Z'));
+
+    expect(app.emailsTo(ana).map((message) => message.subject)).toEqual([
+      'BR-008-27 subject 16/01/2099',
+    ]);
+    expect(await app.deliveryOf(ana)).toMatchObject({ day: '2099-01-17' });
+  });
+
+  it('DL-008-17, BR-008-10: a paused account is told nothing, and only what comes after it is back', async () => {
+    const { ana, filterId } = await followed();
+    await app
+      .collection('users')
+      .updateOne({ email: ana.email }, { $set: { status: 'deactivated' } });
+    await dayTwo();
+
+    await app.tickAt(morningOf(16));
+
+    expect(app.emailsTo(ana)).toEqual([]);
+    expect(await app.deliveryOf(ana)).toMatchObject({
+      outcome: 'NOT_ELIGIBLE',
+      cutoffAt: updateOf(16),
+    });
+    expect((await memoryOf(filterId))?.['knownCodes']).toEqual(['F1', 'K1', 'N1']);
+
+    await app.collection('users').updateOne({ email: ana.email }, { $set: { status: 'active' } });
+    app.clock.set(updateOf(17));
+    await app.property('N2');
+    await app.completedImport(17);
+    await app.tickAt(morningOf(17));
+
+    expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['N2']);
+  });
+
+  it('BR-008-06: a preference turned off leaves that section out', async () => {
+    const { ana } = await followed();
+    await app.collection('notificationpreferences').insertOne({
+      userId: new Types.ObjectId(ana.id),
+      eventType: 'SAVED_FILTER_NEW_PROPERTIES',
+      channel: 'EMAIL',
+      enabled: false,
+    });
+    await dayTwo();
+
+    await app.tickAt(morningOf(16));
+
+    expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['F1']);
+  });
+
+  it('a closed account is not claimed at all (SPEC-010)', async () => {
+    const { ana } = await followed();
+    await app.collection('users').updateOne({ email: ana.email }, { $set: { status: 'closed' } });
+    await app.collection('digestdeliveries').deleteMany({});
+    await dayTwo();
+
+    await app.tickAt(morningOf(16));
+
+    expect(app.emailsTo(ana)).toEqual([]);
+    expect(await app.deliveryOf(ana)).toBeUndefined();
+  });
+
+  it('BR-008-32: the daily quota pauses the run for an hour and counts no attempt', async () => {
+    const { ana } = await followed();
+    const bia = await app.account();
+    await app.favorite(bia, 'F1');
+    await dayTwo();
+    app.mailbox.digestFailures.push(new TemporaryMailError('MAIL_DAILY_QUOTA'));
+
+    await app.tickAt(morningOf(16));
+
+    expect(app.mailbox.digestEmails).toEqual([]);
+    expect(await app.deliveryOf(ana)).toMatchObject({ state: 'RETRY', attempts: 0 });
+    expect(await app.deliveryOf(bia)).toBeUndefined();
+    await app.tickAt(after(morningOf(16), 59));
+    expect(app.mailbox.digestEmails).toEqual([]);
+
+    await app.tickAt(after(morningOf(16), 60));
+
+    expect(app.emailsTo(ana)).toHaveLength(1);
+    expect(app.emailsTo(bia)).toHaveLength(1);
+  });
+
+  it('BR-008-32: no turn under the send rate is not an attempt and is not logged', async () => {
+    const { ana } = await followed();
+    await dayTwo();
+    app.mailbox.digestFailures.push(new TemporaryMailError('MAIL_WAIT_EXCEEDED'));
+
+    await app.tickAt(morningOf(16));
+
+    expect(await app.deliveryOf(ana)).toMatchObject({ state: 'RETRY', attempts: 0 });
+    expect(await app.rows('notificationlogs')).toEqual([]);
+    await app.tickAt(after(morningOf(16), 1));
+    expect(app.emailsTo(ana)).toHaveLength(1);
+  });
+
+  it('BR-008-17: a property gone from the list for 6 months is forgotten', async () => {
+    const { ana, filterId } = await followed();
+    await app
+      .collection('auctions')
+      .updateOne(
+        { code: 'K1' },
+        { $set: { available: false, listSeenAt: new Date('2098-07-01T00:00:00.000Z') } },
+      );
+    await dayTwo();
+
+    await app.tickAt(morningOf(16));
+
+    expect((await memoryOf(filterId))?.['knownCodes']).toEqual(['F1', 'N1']);
+    expect(app.emailsTo(ana)).toHaveLength(1);
+  });
+
+  it('a filter with criteria the search refuses is left out, and keeps what it knew', async () => {
+    const { ana } = await followed();
+    const badId = await app.alertFilter(ana, ['K1'], {
+      name: 'Estranho',
+      filters: { state: 'Rio de Janeiro' },
+    });
+    await dayTwo();
+
+    await app.tickAt(morningOf(16));
+
+    expect(app.emailsTo(ana)[0]?.text).not.toContain('Estranho');
+    expect((await memoryOf(badId))?.['knownCodes']).toEqual(['K1']);
+  });
+
+  it('(b) after 7 days off with an update never told, it starts fresh: nothing old is sent', async () => {
+    const { ana, filterId } = await followed();
+    await dayTwo();
+
+    await app.tickAt(morningOf(24));
+
+    expect(app.emailsTo(ana)).toEqual([]);
+    expect(await app.deliveryOf(ana)).toMatchObject({ outcome: 'PRIMED', cutoffAt: morningOf(24) });
+    expect((await memoryOf(filterId))?.['knownCodes']).toEqual(['F1', 'K1', 'N1']);
+  });
+
+  it('(b) within 7 days, what happened meanwhile is told at the next update', async () => {
+    const { ana } = await followed();
+    await dayTwo();
+    app.clock.set(updateOf(18));
+    await app.completedImport(18);
+
+    await app.tickAt(morningOf(18));
+
+    expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['N1', 'F1']);
+  });
+
+  it('the first run waits while an import is open', async () => {
+    const ana = await app.account();
+    await app.property('F1');
+    await app.favorite(ana, 'F1');
+    await app.collection('importruns').insertOne({
+      brasiliaDate: '2099-01-15',
+      startedAt: updateOf(15),
+      outcome: 'RUNNING',
+      updateCompletedAt: null,
+    });
+
+    await app.tickAt(morningOf(15));
+
+    expect(await app.rows('digestruns')).toEqual([]);
+    expect(await app.deliveryOf(ana)).toBeUndefined();
+  });
+
+  it('a tick with nothing to do records nothing', async () => {
+    await followed();
+    await app.collection('jobexecutions').deleteMany({});
+
+    await app.tickAt(after(morningOf(15), 1));
+
+    expect(await app.rows('jobexecutions')).toEqual([]);
+  });
+
+  it('AR-03: a tick that fails is recorded with a code, and the next one works', async () => {
+    const service = app.harness.moduleRef.get(ImportRunService);
+    vi.spyOn(service, 'lastCompletedUpdate').mockRejectedValueOnce(new Error('down'));
+
+    await app.tickAt(morningOf(15));
+    expect(await app.rows('jobexecutions')).toMatchObject([
+      { jobName: 'daily-digest', status: 'FAILED' },
+    ]);
+    await app.tickAt(after(morningOf(15), 1));
+    expect(await app.rows('digestruns')).toHaveLength(1);
+  });
+
+  it('AR-35: pages through more accounts than one page holds', async () => {
+    await app.property('F1');
+    const accounts = [];
+    for (let i = 0; i < 53; i += 1) {
+      const who = await app.account();
+      await app.favorite(who, 'F1');
+      accounts.push(who);
+    }
+    const pages = vi.spyOn(app.harness.moduleRef.get(FavoritesJobReader), 'pageAccountIdsByJob');
+
+    await app.tickAt(morningOf(15));
+
+    expect(pages.mock.calls.length).toBe(2);
+    expect(await app.rows('digestdeliveries', { state: 'DONE' })).toHaveLength(53);
+  });
+});
