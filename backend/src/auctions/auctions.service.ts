@@ -27,6 +27,9 @@ const OPTIONS_CACHE_PREFIX = 'options';
 /** pt-BR order for a list a person reads (accents and case do not split a letter). */
 const byPortuguese = (a: string, b: string) => a.localeCompare(b, 'pt-BR');
 
+/** AR-35: the most property codes one query of `findCodesGoneSinceByJob` asks for. */
+const GONE_READ_CHUNK = 500;
+
 @Injectable()
 export class AuctionsService {
   private readonly logger = new Logger(AuctionsService.name);
@@ -172,6 +175,34 @@ export class AuctionsService {
         .exec(),
     );
     return rows.flatMap((row) => (typeof row.code === 'string' ? [row.code] : []));
+  }
+
+  /**
+   * SPEC-008 BR-008-17: JOB ONLY. The numbers among `codes` of the properties that are unavailable
+   * and that no applied list has had since `instant`: what the digest forgets. A property with no
+   * record of when it was listed is never one. Read in chunks of GONE_READ_CHUNK codes, a code
+   * listed twice once, each bounded in time like the search (AR-35, SC-04).
+   */
+  async findCodesGoneSinceByJob(instant: Date, codes: readonly string[]): Promise<string[]> {
+    const unique = [...new Set(codes)];
+    const found: string[] = [];
+    for (let start = 0; start < unique.length; start += GONE_READ_CHUNK) {
+      const chunk = unique.slice(start, start + GONE_READ_CHUNK);
+      const rows = await this.withinTime(() =>
+        this.auctionRepository
+          .find({
+            code: serverOperators({ $in: chunk }),
+            available: false,
+            listSeenAt: serverOperators({ $lt: instant }),
+          })
+          .select({ code: 1, _id: 0 })
+          .maxTimeMS(this.maxTimeMs)
+          .lean()
+          .exec(),
+      );
+      found.push(...rows.map((row) => row.code));
+    }
+    return found;
   }
 
   async findDocumentByCode(code: string): Promise<AuctionDocument | null> {

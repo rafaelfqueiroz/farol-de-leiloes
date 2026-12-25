@@ -1,5 +1,6 @@
 // SPEC-008 BR-008-33: the one way to record a send attempt in the delivery log (AR-09): the
-// reminders scheduler (through RemindersService) and the account e-mails both write here.
+// reminders scheduler (through RemindersService), the account e-mails and the daily digest write
+// here.
 import { Injectable, Logger } from '@nestjs/common';
 import { jobErrorCode } from '../common/services/job-error-code.js';
 import {
@@ -8,8 +9,8 @@ import {
 } from './notification-logs.repository.js';
 import { NotificationChannel } from './schemas/notification-log.schema.js';
 
-/** BR-008-08: the account e-mails that are sent today. */
-export type AccountEmailEvent = 'EMAIL_CONFIRMATION' | 'PASSWORD_RECOVERY';
+/** BR-008-08, BR-008-33: the e-mails to an account that deliver no reminder. */
+export type AccountEmailEvent = 'EMAIL_CONFIRMATION' | 'PASSWORD_RECOVERY' | 'DAILY_DIGEST';
 
 /** One attempt: never the link, the token or the body of the message (SC-15). */
 export type AccountEmailSend = {
@@ -50,7 +51,7 @@ export class NotificationLogService {
   }
 
   /**
-   * AR-12: records one confirmation or recovery send attempt. Called by the server with an
+   * AR-12: records one confirmation, recovery or digest send attempt. Called by the server with an
    * account's own id (that of the record the e-mail went to), never one from a request; the marker
    * keeps controllers off it. It never rejects: a log that cannot be written is reported by kind
    * only and changes nothing for the e-mail or its caller.

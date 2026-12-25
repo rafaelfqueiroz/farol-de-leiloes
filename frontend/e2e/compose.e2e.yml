@@ -109,6 +109,8 @@ services:
       DOCUMENT_RETENTION_ENABLED: 'false'
       # SPEC-009: no support-mail worker runs in the stack either (AR-04); the mails are recorded in memory.
       SUPPORT_MAIL_JOB_ENABLED: 'false'
+      # SPEC-008: no digest job runs in the stack either (AR-04).
+      DIGEST_ENABLED: 'false'
     healthcheck:
       test:
         - CMD

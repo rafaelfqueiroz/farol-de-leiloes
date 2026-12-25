@@ -26,6 +26,13 @@ export class SavedFilterAlertEntity extends Document {
    */
   @Prop({ type: [String], default: [] })
   knownCodes!: string[];
+
+  /**
+   * SPEC-008 BR-008-17: known codes the filter no longer follows; following is known minus these, so
+   * the list is not stored twice. Written by the digest job; absent: it follows all it knows.
+   */
+  @Prop({ type: [String], default: undefined })
+  unfollowedCodes?: string[];
 }
 
 export type SavedFilterAlertDocument = HydratedDocument<SavedFilterAlertEntity>;

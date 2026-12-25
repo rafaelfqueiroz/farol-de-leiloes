@@ -13,6 +13,7 @@ export interface SchedulerConfig {
   dataExport: SchedulerDataExportConfig;
   documentRetention: SchedulerDocumentRetentionConfig;
   supportMail: SchedulerSupportMailConfig;
+  digest: SchedulerDigestConfig;
 }
 
 export interface SchedulerRemindersConfig {
@@ -38,6 +39,11 @@ export interface SchedulerDocumentRetentionConfig {
 }
 
 export interface SchedulerSupportMailConfig {
+  enabled: boolean;
+}
+
+export interface SchedulerDigestConfig {
+  /** DIGEST_ENABLED (SPEC-008): off unless set. */
   enabled: boolean;
 }
 
@@ -82,6 +88,7 @@ export function schedulerConfigFrom(env: Env): SchedulerConfig {
     dataExport: { enabled: env.DATA_EXPORT_ENABLED },
     documentRetention: { enabled: env.DOCUMENT_RETENTION_ENABLED },
     supportMail: { enabled: env.SUPPORT_MAIL_JOB_ENABLED },
+    digest: { enabled: env.DIGEST_ENABLED },
   };
 }
 

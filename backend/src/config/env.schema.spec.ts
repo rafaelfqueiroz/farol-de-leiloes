@@ -123,6 +123,9 @@ describe('validateEnv', () => {
       DATA_EXPORT_ENABLED: true,
       DOCUMENT_RETENTION_ENABLED: true,
       SUPPORT_MAIL_JOB_ENABLED: true,
+      // SPEC-008: the digest stays off until it is switched on by hand.
+      DIGEST_ENABLED: false,
+      DIGEST_SECTION_LIMIT: 10,
       NEIGHBORHOODS_CACHE_ENABLED: false,
       NEIGHBORHOODS_CACHE_TTL: 600_000,
       SEARCH_MAX_TIME_MS: 5_000,
@@ -489,6 +492,7 @@ describe('namespaced configs built from the validated environment', () => {
       dataExport: { enabled: true },
       documentRetention: { enabled: true },
       supportMail: { enabled: true },
+      digest: { enabled: false },
     });
     expect(
       schedulerConfigFrom(
@@ -536,6 +540,42 @@ describe('namespaced configs built from the validated environment', () => {
     expect(
       legalGateEnforced(testEnv({ NODE_ENV: 'development', LEGAL_GATE_ENFORCED: 'true' })),
     ).toBe(true);
+  });
+
+  it('SPEC-008 BR-008-23: the digest is off unless DIGEST_ENABLED says otherwise', () => {
+    const key = 'fake-unsubscribe-key-of-32-bytes-or-more';
+
+    expect(schedulerConfigFrom(testEnv()).digest).toEqual({ enabled: false });
+    expect(
+      schedulerConfigFrom(testEnv({ DIGEST_ENABLED: 'true', UNSUBSCRIBE_SECRET: key })).digest,
+    ).toEqual({ enabled: true });
+  });
+
+  it('SPEC-008 BR-008-12: the digest is not switched on without the key of its unsubscribe link', () => {
+    const message = errorOf({ ...TEST_ENV, DIGEST_ENABLED: 'true' });
+
+    expect(message).toContain('UNSUBSCRIBE_SECRET: required when DIGEST_ENABLED is true');
+    // The previous key opens old links only; it seals none.
+    expect(
+      errorOf({
+        ...TEST_ENV,
+        DIGEST_ENABLED: 'true',
+        UNSUBSCRIBE_PREVIOUS_SECRET: 'fake-unsubscribe-key-of-32-bytes-or-more',
+      }),
+    ).toContain('UNSUBSCRIBE_SECRET: required when DIGEST_ENABLED is true');
+    expect(testEnv({ DIGEST_ENABLED: 'false' }).UNSUBSCRIBE_SECRET).toBeUndefined();
+  });
+
+  it('SPEC-008 BR-008-27: a digest section shows 10 items unless set, between 1 and 50', () => {
+    expect(businessConfigFrom(testEnv()).digest).toEqual({ sectionLimit: 10 });
+    expect(businessConfigFrom(testEnv({ DIGEST_SECTION_LIMIT: '25' })).digest).toEqual({
+      sectionLimit: 25,
+    });
+    for (const bad of ['0', '-1', '51', '2.5', 'ten']) {
+      expect(errorOf({ ...TEST_ENV, DIGEST_SECTION_LIMIT: bad })).toContain(
+        'DIGEST_SECTION_LIMIT:',
+      );
+    }
   });
 
   it('SPEC-010 BR-010-18: the document retention is 5 whole years unless set, never 0 or a fraction', () => {
@@ -596,6 +636,7 @@ describe('namespaced configs built from the validated environment', () => {
         maxDocumentBytes: 20 * 1024 * 1024,
       },
       calendar: { nationalHolidays: [] },
+      digest: { sectionLimit: 10 },
     });
     expect(
       businessConfigFrom(
@@ -646,6 +687,7 @@ describe('namespaced configs built from the validated environment', () => {
         maxDocumentBytes: 20 * 1024 * 1024,
       },
       calendar: { nationalHolidays: [] },
+      digest: { sectionLimit: 10 },
     });
   });
 

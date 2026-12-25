@@ -22,6 +22,10 @@ export interface AlertFilterForJob {
   enabledAt: Date;
   /** BR-008-15, BR-008-16: already reported or baselined. */
   knownCodes: string[];
+  /** BR-008-17: known codes no longer followed. */
+  unfollowedCodes: string[];
+  /** The baseline these lists were read from; a write of them must find the same one. */
+  baselineAt: Date;
 }
 
 @Injectable()
@@ -67,6 +71,8 @@ export class SavedFiltersJobReader {
           criteria: fromStoredFilterData(filter.filters),
           enabledAt: filter.alertsEnabledAt ?? baseline.baselineAt,
           knownCodes: baseline.knownCodes,
+          unfollowedCodes: baseline.unfollowedCodes ?? [],
+          baselineAt: baseline.baselineAt,
         },
       ];
     });

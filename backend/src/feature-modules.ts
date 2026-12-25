@@ -19,6 +19,7 @@ import { CouponsModule } from './coupons/coupons.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { UnsubscribeModule } from './notifications/unsubscribe.module.js';
 import { RemindersModule } from './reminders/reminders.module.js';
+import { DigestModule } from './notifications/digest/digest.module.js';
 import { AiModule } from './ai/ai.module.js';
 import { SupportModule } from './support/support.module.js';
 import { HealthModule } from './health/health.module.js';
@@ -44,6 +45,7 @@ export const FEATURE_MODULES = [
   RemindersModule,
   NotificationsModule,
   UnsubscribeModule,
+  DigestModule,
   AiModule,
   SupportModule,
   HealthModule,

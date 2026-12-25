@@ -224,6 +224,8 @@ isolationSpecFor('SavedFilterAlertEntity', () => {
         criteria: { state: 'RN' },
         enabledAt: AUTH_TEST_START,
         knownCodes: ['RN1'],
+        unfollowedCodes: [],
+        baselineAt: AUTH_TEST_START,
       },
     ]);
   });

@@ -70,6 +70,20 @@ describe('SmtpMailer over SMTP', () => {
     expect(last()?.data).toContain('<p>ola</p>');
   });
 
+  it('SPEC-008: a message with no html is sent as plain text only', async () => {
+    await mailer().send({
+      type: 'digest',
+      to: ADDRESS,
+      subject: 'Assunto ficticio',
+      text: 'somente texto',
+    });
+
+    const data = last()?.data ?? '';
+    expect(data).toContain('Content-Type: text/plain');
+    expect(data).toContain('somente texto');
+    expect(data.toLowerCase()).not.toContain('text/html');
+  });
+
   it('answers no id when the reply carries none it can read', async () => {
     server.dataReplies.push('250 2.0.0 Ok: queued as 4F9D2');
 

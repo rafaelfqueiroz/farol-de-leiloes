@@ -2,7 +2,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NotificationLogService } from './notification-log.service.js';
 import type { NotificationLogsRepository } from './notification-logs.repository.js';
-import { NotificationChannel } from './schemas/notification-log.schema.js';
+import { NotificationChannel, NotificationLogSchema } from './schemas/notification-log.schema.js';
+import { EVENT_TYPES } from '../notifications/domain/notification-events.js';
 
 const ACCOUNT = '64b000000000000000000001';
 const attempt = {
@@ -53,5 +54,40 @@ describe('NotificationLogService.recordAccountEmailByJob', () => {
       ACCOUNT,
       expect.objectContaining({ success: true, senderMessageId: 'mensagem-ficticia-1' }),
     );
+  });
+});
+
+describe('the daily digest in the delivery log', () => {
+  it('SPEC-008 BR-008-33: DAILY_DIGEST is a value of the log, beside the notification events', () => {
+    const stored = NotificationLogSchema.path('eventType').options.enum as string[];
+
+    expect(stored).toEqual([...EVENT_TYPES, 'DAILY_DIGEST']);
+    // Not an event an account chooses anything about.
+    expect(EVENT_TYPES).not.toContain('DAILY_DIGEST');
+  });
+
+  it('records a digest attempt under the account, with a code only for a failure (SC-15)', async () => {
+    const recordAccountEmailByJob = vi.fn().mockResolvedValue(undefined);
+    const service = new NotificationLogService({
+      recordAccountEmailByJob,
+    } as unknown as NotificationLogsRepository);
+
+    await service.recordAccountEmailByJob(ACCOUNT, {
+      eventType: 'DAILY_DIGEST',
+      recipient: 'fulana.ficticia@example.test',
+      success: false,
+      error: Object.assign(new Error('fulana.ficticia@example.test refused'), {
+        code: 'EENVELOPE',
+      }),
+    });
+
+    expect(recordAccountEmailByJob).toHaveBeenCalledExactlyOnceWith(ACCOUNT, {
+      eventType: 'DAILY_DIGEST',
+      recipient: 'fulana.ficticia@example.test',
+      channel: NotificationChannel.EMAIL,
+      success: false,
+      errorMessage: 'EENVELOPE',
+      senderMessageId: undefined,
+    });
   });
 });

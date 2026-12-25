@@ -16,7 +16,7 @@ Everything in SES is in **South America (São Paulo), `sa-east-1`**: check the r
 
 - Bounces and complaints are not recorded by the application: they reach the owner by e-mail from SNS.
 - The default production quotas, and the exact rates at which AWS reviews or pauses an account, are not confirmed. Read the current quota and account status in the SES console.
-- The digest and its switch, `DIGEST_ENABLED`, are not built yet (#8); treat that name as proposed. The application's own rate limit, its retries, `MAIL_CONFIGURATION_SET` and `MAIL_MAX_PER_SECOND` are in place (the mail port).
+- The daily digest is built and stays off (`DIGEST_ENABLED`; [daily-digest.md](daily-digest.md) says what it waits for). The application's own rate limit, its retries, `MAIL_CONFIGURATION_SET` and `MAIL_MAX_PER_SECOND` are in place (the mail port).
 
 ## Refusals in the logs
 

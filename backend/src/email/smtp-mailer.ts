@@ -172,7 +172,7 @@ export class SmtpMailer extends Mailer {
       from: this.config.get('EMAIL_FROM', { infer: true }),
       to: message.to,
       subject: message.subject,
-      html: message.html,
+      ...(message.html === undefined ? {} : { html: message.html }),
       ...(message.text === undefined ? {} : { text: message.text }),
       // A structured address: what a person typed is never parsed as a list of addresses.
       ...(message.replyTo === undefined ? {} : { replyTo: { name: '', address: message.replyTo } }),

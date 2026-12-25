@@ -6,6 +6,7 @@ import { SavedFiltersController } from './saved-filters.controller.js';
 import { SavedFiltersRepository } from './saved-filters.repository.js';
 import { SavedFiltersService } from './saved-filters.service.js';
 import { SavedFiltersJobReader } from './saved-filters-job-reader.service.js';
+import { SavedFilterAlertsJobWriter } from './saved-filter-alerts-job-writer.service.js';
 import { SavedFilterAlertsRepository } from './saved-filter-alerts.repository.js';
 import {
   SavedFilterAlertEntity,
@@ -43,7 +44,9 @@ import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-re
     SavedFiltersPersonalData,
     SavedFilterAlertsPersonalData,
     SavedFiltersJobReader,
+    SavedFilterAlertsJobWriter,
   ],
-  exports: [SavedFiltersJobReader], // SPEC-008: the digest's read, for jobs only (AR-09, AR-12)
+  // SPEC-008: the digest's read and write, for jobs only (AR-09, AR-12)
+  exports: [SavedFiltersJobReader, SavedFilterAlertsJobWriter],
 })
 export class SavedFiltersModule {}

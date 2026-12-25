@@ -184,6 +184,29 @@ export class EmailService {
   }
 
   /**
+   * SPEC-008 BR-008-27: one account's daily digest, already composed, as plain text. A batch e-mail:
+   * account e-mails and the other transactional ones go ahead of it. Rejects with the sender's
+   * `MailError`; the job decides what to do. SC-15: nothing of the message or the address is logged.
+   */
+  async sendDigestEmail(
+    email: string,
+    message: { subject: string; text: string; unsubscribeUrl: string },
+  ): Promise<MailReceipt> {
+    if (!this.mailer.configured) {
+      this.logSimulatedEmail('Digest email');
+      return {};
+    }
+
+    return this.mailer.send({
+      type: 'digest',
+      to: email,
+      subject: message.subject,
+      text: message.text,
+      unsubscribeUrl: message.unsubscribeUrl, // BR-008-12: List-Unsubscribe, one-click
+    });
+  }
+
+  /**
    * SPEC-004 BR-004-29: tells a platform admin that the Caixa import of a Brasília day ended badly
    * (failed, rejected list, no new list on a business day, or a blocked collection). The content is
    * the catalogue text of the run's reason code, never an error message (SC-15); no address is
