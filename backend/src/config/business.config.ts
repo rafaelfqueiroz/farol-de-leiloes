@@ -91,6 +91,10 @@ export interface BusinessConfig {
     /** SPEC-004 BR-004-31: national holidays as sorted `YYYY-MM-DD` Brasília days; may be empty. */
     nationalHolidays: readonly string[];
   };
+  digest: {
+    /** SPEC-008 BR-008-27: the most items one section of a digest shows. */
+    sectionLimit: number;
+  };
 }
 
 export const KEY = 'BusinessConfig';
@@ -150,6 +154,7 @@ export function businessConfigFrom(env: Env): BusinessConfig {
       maxDocumentBytes: env.ENRICHMENT_MAX_DOCUMENT_BYTES,
     },
     calendar: { nationalHolidays: env.NATIONAL_HOLIDAYS },
+    digest: { sectionLimit: env.DIGEST_SECTION_LIMIT },
   };
 }
 

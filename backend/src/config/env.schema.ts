@@ -271,6 +271,11 @@ export const envSchema = z
     // request is stored and its mails are tried at once whatever this says; with it off a failed
     // mail waits until it is switched on again.
     SUPPORT_MAIL_JOB_ENABLED: flag.default(true),
+    // SPEC-008 BR-008-22 (#8): the daily digest job. OFF unless set, read at every tick: with it off
+    // the job reads, claims, writes and sends nothing (docs/runbooks/daily-digest.md).
+    DIGEST_ENABLED: flag.default(false),
+    // SPEC-008 BR-008-27 (AR-43): the most items one section of a digest shows; 1 to 50.
+    DIGEST_SECTION_LIMIT: positiveInt.max(50).default(10),
     NEIGHBORHOODS_CACHE_ENABLED: flag.default(false),
     // Milliseconds; 600000 = 10 minutes.
     NEIGHBORHOODS_CACHE_TTL: positiveInt.default(600_000),

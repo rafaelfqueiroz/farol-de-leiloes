@@ -90,6 +90,8 @@ readonly ENTRIES=(
   "DATA_EXPORT_ENABLED          variable  backend  optional"
   "DOCUMENT_RETENTION_ENABLED   variable  backend  optional"
   "SUPPORT_MAIL_JOB_ENABLED     variable  backend  optional"
+  "DIGEST_ENABLED               variable  backend  optional"
+  "DIGEST_SECTION_LIMIT         variable  backend  optional"
   "NEIGHBORHOODS_CACHE_ENABLED  variable  backend  optional"
   "NEIGHBORHOODS_CACHE_TTL      variable  backend  optional"
   "SEARCH_MAX_TIME_MS           variable  backend  optional"
