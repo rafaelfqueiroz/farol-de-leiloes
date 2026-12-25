@@ -34,6 +34,19 @@ export class UnsubscribeStateDto extends UnsubscribeKindDto {
   }
 }
 
+export class UnsubscribeStatusDto extends UnsubscribeStateDto {
+  @ApiProperty({
+    type: Boolean,
+    description: 'Whether this link can still give back what it turned off (BR-008-37)',
+  })
+  undoable: boolean;
+
+  constructor(source: { kind: UnsubscribeKind; off: boolean; undoable: boolean }) {
+    super(source);
+    this.undoable = source.undoable;
+  }
+}
+
 export class UnsubscribeConfirmedDto extends UnsubscribeKindDto {
   @ApiProperty({
     type: Boolean,

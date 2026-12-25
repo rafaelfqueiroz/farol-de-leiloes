@@ -16,6 +16,7 @@ import { ErrorResponseDto } from '../common/errors/error-response.dto.js';
 import {
   UnsubscribeConfirmedDto,
   UnsubscribeStateDto,
+  UnsubscribeStatusDto,
   UnsubscribeTokenDto,
 } from './dto/unsubscribe.dto.js';
 import { UnsubscribeThrottlerGuard } from './unsubscribe-throttler.module.js';
@@ -52,11 +53,11 @@ export class UnsubscribeController {
   @ApiOperation({
     summary: 'What an unsubscribe link would turn off (public, changes nothing)',
     description:
-      'Only the kind and whether it is already off: no name, address or count (BR-008-37).',
+      'Only the kind, whether it is already off and whether this link can still undo that: no name, address or count (BR-008-37).',
   })
-  @ApiOkResponse({ type: UnsubscribeStateDto })
-  async status(@Body() dto: UnsubscribeTokenDto): Promise<UnsubscribeStateDto> {
-    return new UnsubscribeStateDto(await this.unsubscribe.status(dto.token));
+  @ApiOkResponse({ type: UnsubscribeStatusDto })
+  async status(@Body() dto: UnsubscribeTokenDto): Promise<UnsubscribeStatusDto> {
+    return new UnsubscribeStatusDto(await this.unsubscribe.status(dto.token));
   }
 
   @Post('confirm')

@@ -8,6 +8,7 @@ const kind = z.enum(['digest', 'reminder']);
 export type UnsubscribeKind = z.infer<typeof kind>;
 
 const state = z.object({ kind, off: z.boolean() });
+const status = z.object({ kind, off: z.boolean(), undoable: z.boolean() });
 const confirmed = z.object({ kind, undoable: z.boolean() });
 
 async function post<T>(
@@ -26,6 +27,6 @@ async function post<T>(
   return answer.data;
 }
 
-export const readState = (token: string) => post('status', token, state);
+export const readState = (token: string) => post('status', token, status);
 export const confirmUnsubscribe = (token: string) => post('confirm', token, confirmed);
 export const undoUnsubscribe = (token: string) => post('undo', token, state);

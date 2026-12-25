@@ -24,11 +24,15 @@ export class UnsubscribeService {
     private readonly clock: Clock,
   ) {}
 
-  /** BR-008-37: what the page shows before anything is pressed. Changes nothing. */
-  async status(token: string): Promise<{ kind: UnsubscribeKind; off: boolean }> {
-    const { accountId, kind } = await this.open(token);
+  /**
+   * BR-008-37: what the page shows on opening. Changes nothing. `undoable`: this link can still give
+   * back what it turned off, by the rule of undo (owner decision of 2026-12-25).
+   */
+  async status(token: string): Promise<{ kind: UnsubscribeKind; off: boolean; undoable: boolean }> {
+    const { accountId, kind, link } = await this.open(token);
     const stored = await this.preferences.findAllOfAccountByUnsubscribeLink(accountId);
-    return { kind, off: isKindOff(kind, stored) };
+    const undoable = eventsToRestore(kind, stored, link, this.clock.now()).length > 0;
+    return { kind, off: isKindOff(kind, stored), undoable };
   }
 
   /** BR-008-37: the mail program's own button (RFC 8058) acts at once; the same answer either way. */

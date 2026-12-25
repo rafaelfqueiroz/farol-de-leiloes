@@ -30,8 +30,9 @@ import {
 const PREFERENCES_PAGE = '/profile/notifications';
 
 /**
- * `ask`: nothing pressed yet (choice 13 A). `off`: this page turned it off and can give it back.
- * `restored`: given back. `already`: off with nothing of this page to give back.
+ * `ask`: nothing pressed yet (choice 13 A). `off`: this link turned it off and can give it back,
+ * just now or on an earlier visit or click (BR-008-37). `restored`: given back. `already`: off with
+ * nothing of this link to give back.
  */
 type View =
   | { name: 'loading' }
@@ -124,8 +125,10 @@ function UnsubscribeLink({ token }: { token: string }) {
     if (!usable) return;
     let cancelled = false;
     readState(token).then(
-      ({ kind, off }) => {
-        if (!cancelled) setView({ name: off ? 'already' : 'ask', kind });
+      ({ kind, off, undoable }) => {
+        if (cancelled) return;
+        const whenOff = undoable ? 'off' : 'already';
+        setView({ name: off ? whenOff : 'ask', kind });
       },
       (error: unknown) => {
         if (cancelled) return;

@@ -480,6 +480,8 @@ SPEC-008 part U (one-click unsubscribe, BR-008-37, BR-008-38; owner-approved on 
 | Already off | Os lembretes já agendados serão cancelados na hora do envio, se você não ligar os lembretes antes. Para ligar de novo, entre na sua conta. |
 | Signed in, reminders list and preferences | 1 lembrete agendado será cancelado na hora do envio, se você não ligar os lembretes antes. (plural: the same sentence) |
 
+**Changed after the boards, approved by the owner on 2026-12-25** (BR-008-37; no new text): F5d state 5 ("O resumo diário já está desligado"), and the same state of the reminders (10), is no longer what every reopened link shows once it is off. For 24 hours after that link's own off, by the page's button or the mail program's one-click, reopening it shows the "desligado" state (F5c, F5d 3) with its undo button; opening still changes nothing. "Já está desligado", with no undo, is for a link with nothing of its own to give back: after the 24 hours, after a later off (the preferences page or another link), or a link that never turned it off.
+
 Deviations, from using the shared components as they are, and states the boards do not draw:
 
 - A busy button keeps its colour with the spinner (`BusyButton`), where F5d 1 draws it grey. Undo while it goes says "Ligando…" (the words of F4d).
