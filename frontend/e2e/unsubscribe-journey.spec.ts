@@ -53,10 +53,9 @@ async function signIn(page: Page, testInfo: TestInfo) {
 async function accountId(page: Page): Promise<string> {
   const response = await page.request.get('/api/auth/me', { headers: NO_REUSE });
   expect(response.ok()).toBe(true);
-  const body = (await response.json()) as { _id?: string; user?: { _id: string } };
-  const id = body._id ?? body.user?._id;
-  expect(id).toMatch(/^[a-f0-9]{24}$/);
-  return id as string;
+  const { userId } = (await response.json()) as { userId: string };
+  expect(userId).toMatch(/^[a-f0-9]{24}$/);
+  return userId;
 }
 
 async function savePreference(page: Page, eventType: string, enabled: boolean) {

@@ -96,6 +96,23 @@ describe('before the click (choice 13 A)', () => {
     expect(screen.getByRole('main').textContent).not.toMatch(/\d lembrete/);
   });
 
+  // the boards' own looks, which the shared defaults do not give
+  it('F5a: draws the two things that stop in bold', async () => {
+    serve({ status: status('digest') });
+    await open(ASK_DIGEST);
+
+    for (const item of screen.getAllByRole('listitem').slice(0, 2)) {
+      expect(getComputedStyle(item).fontWeight).toBe('600');
+    }
+  });
+
+  it('F5b: draws the note about scheduled reminders on the soft blue of the board', async () => {
+    serve({ status: status('reminder') });
+    await open(ASK_REMINDER);
+
+    expect(getComputedStyle(screen.getByRole('note')).backgroundColor).toContain('info-soft');
+  });
+
   it('shows only the spinner while it reads', () => {
     fetchMock.mockReturnValue(new Promise(() => undefined));
     render(<UnsubscribePage />);
