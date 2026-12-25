@@ -83,7 +83,7 @@ After the fixes are pushed (nothing to fix: after triage), post **one comment pe
 - Then map every finding to its outcome: the fix commit, the decision, the issue, or why it was rejected.
 - Then the report.
 
-Remove from the posted copy everything step 3 keeps private: the finding's section and every other mention of it (verdict, "Checked and fine", `vulnerabilities_on_main`, which then reads "reported privately"). When unsure whether a security finding already on `main` is exploitable, treat it as exploitable.
+Remove from the posted copy everything step 3 keeps private: the finding's section and every other mention of it (verdict, counts, "Checked and fine"). Always delete the `vulnerabilities_on_main` line, even when it says none, and never write that something was withheld or reported privately: saying so points readers to it. When unsure whether a security finding already on `main` is exploitable, treat it as exploitable.
 
 When the PR changes `.claude/agents/` or this skill, say in each comment that the reviewers ran the PR's own version of them.
 

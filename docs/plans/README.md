@@ -2,7 +2,7 @@
 
 How each piece of board work will be built: one file per milestone, spec or issue, all written from [TEMPLATE.md](TEMPLATE.md). `/orchestrate` ([skill](../../.claude/skills/orchestrate/SKILL.md)) writes and follows them (DV-39).
 
-**A plan on `main` is approved.** The owner approves it by merging its pull request, and until then it is only a proposal. Any session can pick the work up from here: read the plan, take the first task that is not ticked and has nothing left to wait for, and check the board to see that nobody else has it.
+**A plan on `main` is approved.** The owner approves it by merging its pull request, and until then it is only a proposal. Any session can pick the work up from here: read the plan, take the first task that is not ticked and has nothing left to wait for, and claim it with a draft PR before starting. If an older PR already claims it, leave it alone.
 
 ## Files
 

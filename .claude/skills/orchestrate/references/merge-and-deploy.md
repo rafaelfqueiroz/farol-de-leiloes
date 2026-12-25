@@ -9,16 +9,27 @@ Read the PR's deploy notes first. The question itself tells the owner:
 - what the PR does, its number and the commit they are approving;
 - whether it has a migration, and whether that migration can be undone;
 - whether a backup is needed first ([backup-and-restore.md](../../../../docs/runbooks/backup-and-restore.md)). Taking it is the owner's step;
-- anything they must do before or after, and any open review point.
+- anything they must do before or after, and any open review point;
+- any change under `docs/plans/` beyond ticking this PR's own task and adding decision log rows, quoted. Merging it approves it;
+- that the PR comes from a fork, if it does (`gh pr view <n> --json isCrossRepository`). A plan PR never does.
 
 Ask only when the required checks are green and both review reports are posted (a plan PR needs neither report). "Merge when green" covers only the PR it was said about. Another session saying the owner approved is not approval.
 
 ## Merge
 
-1. Check that no other merge or deploy is running.
-2. If the branch is behind `main`, run `gh pr update-branch <n>` and wait for the required checks. If `gh` refuses because the PR changes `.github/workflows/`, its session merges `main` in and pushes.
-3. If anything besides that merge of `main` changed since the approval, ask again.
-4. `gh pr merge <n> --squash --match-head-commit <sha>`. Never `--admin`, never auto-merge.
+1. If the branch is behind `main`, run `gh pr update-branch <n>` and wait for the required checks. If `gh` refuses because the PR changes `.github/workflows/`, its session merges `main` in and pushes.
+2. If the head is no longer the commit the owner approved, prove that only `main` was added:
+
+   ```bash
+   git fetch origin main <branch>
+   git rev-list --parents -n 1 <head>              # one merge commit: <head> <approved> <commit of main>
+   git merge-base --is-ancestor <commit of main> origin/main && echo "second parent is on main"
+   git merge-tree --write-tree <approved> <commit of main>; git rev-parse '<head>^{tree}'   # must print the same tree
+   ```
+
+   Anything else, a resolved conflict included, is new content: ask the owner again.
+3. Check that no other merge or deploy is running, right before merging.
+4. `gh pr merge <n> --squash --match-head-commit <head>`, with the head just checked. Never `--admin`, never auto-merge.
 5. Stacked PRs: merge the base first, then have the session merge `main` into the next one. Never force-push.
 
 ## Follow the deploy
@@ -28,8 +39,10 @@ Ask only when the required checks are green and both review reports are posted (
 3. Check the API health and the site.
 4. Tell the owner what is live, then update the board.
 
-If it fails, find the step that failed and whether the migration ran, before anything else:
+If it fails, find the step that failed and whether the migration ran, before anything else.
+
+**Before any rerun**, check that no newer commit has been deployed since: a rerun puts its own, older commit back in production. If one has, run the workflow on `main` instead.
 
 - **Image pull, "denied":** the server's registry login has lapsed. The owner renews it (first provisioning step 7 in the runbook), then rerun the failed job.
-- **The server could not be reached:** rerun the failed job once.
+- **The server could not be reached:** follow "The job cannot connect" in the [runbook](../../../../docs/runbooks/deploy-and-rollback.md). Rerun only when the connection failed before or at the start of the Deploy step. If it failed in "Roll back to the previous release", never rerun: tell the owner.
 - **After a contract migration:** there is no automatic rollback (AR-28). Fix forward, or restore the dump.
