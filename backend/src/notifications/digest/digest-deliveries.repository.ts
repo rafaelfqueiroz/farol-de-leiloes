@@ -252,13 +252,14 @@ export class DigestDeliveriesRepository extends AccountScopedRepository<DigestDe
   }
 
   /**
-   * AR-12: JOB ONLY, at the end of a first run (PRIME) that started at `upTo`: every row that run
-   * did not claim (the account follows nothing now, or was skipped) is closed as the others are:
-   * nothing pending, no failed day, cut off at the start. Answers how many.
+   * AR-12: JOB ONLY, at the end of a first run (PRIME) that started at `upTo`: every row that
+   * neither that run nor a later one claimed (the account follows nothing now, or was skipped) is
+   * closed as the others are: nothing pending, no failed day, cut off at the start. Answers how
+   * many.
    */
   closeRestByJob(upTo: Date): Promise<number> {
     return this.updateAcrossAccountsForJob(
-      { runUpTo: serverOperators({ $ne: upTo }) },
+      { $or: [{ runUpTo: null }, { runUpTo: serverOperators({ $lt: upTo }) }] },
       {
         ...RELEASED,
         state: 'DONE',

@@ -13,6 +13,7 @@ import { ImportRunService } from '../../src/auctions/import-runs/import-run.serv
 import { PermanentMailError, TemporaryMailError } from '../../src/email/mailer.js';
 import { DigestAccountService } from '../../src/notifications/digest/digest-account.service.js';
 import { DigestComposer } from '../../src/notifications/digest/digest-composer.service.js';
+import { DigestDeliveriesRepository } from '../../src/notifications/digest/digest-deliveries.repository.js';
 import { DigestRunsRepository } from '../../src/notifications/digest/digest-runs.repository.js';
 import { UnsubscribeLinks } from '../../src/notifications/unsubscribe-links.js';
 import { UnsubscribeService } from '../../src/notifications/unsubscribe.service.js';
@@ -528,6 +529,31 @@ describe('the daily digest job (integration)', () => {
       { finishedAt: after(morningOf(16), 11) },
     ]);
     expect(app.emailsTo(ana)).toHaveLength(1);
+  });
+
+  it('BR-008-24: closing what a first run did not claim leaves a newer run’s rows alone', async () => {
+    const [older, first, newer] = [morningOf(14), morningOf(15), morningOf(16)];
+    const row = (runUpTo: Date | null) => ({
+      userId: new Types.ObjectId(),
+      state: 'SENDING',
+      outcome: null,
+      runUpTo,
+      cutoffAt: null,
+      claimToken: 'fake-claim',
+      leaseUntil: after(newer, 10),
+    });
+    const [ofNewer, ofOlder, ofNone] = [row(newer), row(older), row(null)];
+    await app.collection('digestdeliveries').insertMany([ofNewer, ofOlder, ofNone]);
+    const repository = app.harness.moduleRef.get(DigestDeliveriesRepository, { strict: false });
+
+    await expect(repository.closeRestByJob(first)).resolves.toBe(2);
+
+    const stored = async (userId: Types.ObjectId) =>
+      (await app.rows('digestdeliveries', { userId }, { _id: 0 }))[0];
+    expect(await stored(ofNewer.userId)).toEqual(ofNewer);
+    for (const { userId } of [ofOlder, ofNone]) {
+      expect(await stored(userId)).toMatchObject({ state: 'DONE', cutoffAt: first });
+    }
   });
 
   it('BR-008-32: the daily quota pauses the run for an hour and counts no attempt', async () => {
