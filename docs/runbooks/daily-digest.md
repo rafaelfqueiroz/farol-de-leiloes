@@ -15,15 +15,16 @@
 5. `UNSUBSCRIBE_SECRET` is set ([deploy-and-rollback.md](deploy-and-rollback.md)). The API refuses to start with the digest on and no secret.
 6. The cost of the reads has been measured on the reference workload: one catalogue query per saved filter with alerts, per day.
 
-Also not confirmed by the owner, and kept in the code as proposals: the 7 days of backlog and the 7 failed days (`backend/src/notifications/domain/digest-policy.ts`), and where "see all" leads (`DIGEST_SEE_ALL_PATHS`, `backend/src/notifications/digest/templates/digest.template.ts`).
+Also not confirmed by the owner, and kept in the code as proposals: the 7 failed days after which an account's events are no longer kept (`backend/src/notifications/domain/digest-policy.ts`), and where "see all" leads (`DIGEST_SEE_ALL_PATHS`, `backend/src/notifications/digest/templates/digest.template.ts`).
 
 ## Switching it on and off
 
 Set `DIGEST_ENABLED` (`true` or `false`) in the `deploy-production` variables and deploy ([deploy-and-rollback.md](deploy-and-rollback.md)). There is no switch without a deploy.
 
-- **The first time**, the first run sends nothing: it records what already matches and the cut-off. E-mails start with the next completed daily update. It waits while an import is running.
-- **Off**, the job reads, claims, writes and sends nothing.
-- **On again within 7 days** of the first update it did not tell: the next update's digest holds what happened meanwhile. After longer, it starts again as the first time, and nothing from the gap is sent.
+- **Every time it is switched on**, the first time included, the first run sends nothing: it records what already matches and the cut-off, closes anything left pending, and e-mails start with the next completed daily update. It waits while an import is running. Nothing from before is ever sent, however short the pause.
+- **Off**, a process writes one note that it was (`digestruns`, `kind: "OFF"`, the latest instant, no account data) and reads and writes nothing else. That note is what makes the next switch-on start fresh.
+- **With the switch on, nothing is lost by a gap**: a day with no run (server down, import failed, the sender down) is told by the next digest.
+- **Rolling back to an image without the digest, and forward again, does not count as off**: that image writes no note, so it is like the server having been down, and the next digest tells what happened meanwhile. If nothing from that time should be sent, deploy once with `DIGEST_ENABLED=false`, then switch it on.
 
 ## A digest did not arrive
 
@@ -42,9 +43,9 @@ Expected only when the process stopped after the sender accepted the message and
 
 ## Stopping it
 
-Set `DIGEST_ENABLED=false` and deploy. A message already handed to the sender cannot be recalled. Nothing has to be cleaned up: the rows stay, and switching it on again goes on from them.
+Set `DIGEST_ENABLED=false` and deploy. A message already handed to the sender cannot be recalled. Nothing has to be cleaned up: switching it on again starts fresh.
 
-**Do not** delete `digestdeliveries` or `digestruns` to "resend": without the runs the next one is a first run, which sends nothing and records everything as already told; without a row the job no longer knows what that account was told, and may tell it again.
+**Do not** delete `digestdeliveries` or `digestruns` to "resend": without the runs the next one is a first run, which sends nothing and records everything as already told; without a row the job no longer knows what that account was told.
 
 ## Known gaps
 
