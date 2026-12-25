@@ -607,7 +607,7 @@ describe('AuthService with fake collaborators', () => {
 
       expect(compared).not.toHaveBeenCalled();
       // The origin is not charged for an attempt refused on the email.
-      expect(attemptRepo.reserved.has(`ip:${IP}`)).toBe(false);
+      expect(attemptRepo.reserved.get(`ip:${IP}`)).toBe(0);
     });
   });
 

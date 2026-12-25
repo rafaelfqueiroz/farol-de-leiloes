@@ -234,6 +234,101 @@ describe('BR-001-15 rolling attempt window (integration)', () => {
     });
   });
 
+  describe('the origin and the email together (BR-001-15)', () => {
+    /** A fresh email and origin per test. */
+    function pair() {
+      counter += 1;
+      return {
+        email: `pair-${counter}@example.test`,
+        ip: `198.18.${(counter >> 8) & 255}.${counter & 255}`,
+      };
+    }
+
+    const refusal = new DomainError('TOO_MANY_ATTEMPTS');
+
+    /** Takes `email` to its limit and over it, each attempt from another origin: it is refused. */
+    async function banEmail(email: string) {
+      for (let i = 0; i < 10; i += 1) await service.reserve(email, `192.0.2.${i + 1}`);
+      await expect(service.reserve(email, '192.0.2.200')).rejects.toEqual(refusal);
+    }
+
+    /** The counted attempts of every email row whose address starts with `prefix`. */
+    async function emailAttempts(prefix: string): Promise<number> {
+      if (!connection.db) throw new Error('no connection');
+      const rows = await connection.db
+        .collection('loginAttempts')
+        .find({ key: { $regex: `^email:${prefix}` } })
+        .toArray();
+      return rows.reduce((total, stored) => total + (stored.attempts as Date[]).length, 0);
+    }
+
+    it('a refused origin is answered before the email attempt is counted', async () => {
+      const { email, ip } = pair();
+      at(0);
+      for (let i = 0; i < 10; i += 1) await service.reserve(`${i}-${email}`, ip);
+
+      // The 11th from this origin, which triggers its ban, then one more against the ban.
+      await expect(service.reserve(email, ip)).rejects.toEqual(refusal);
+      await expect(service.reserve(email, ip)).rejects.toEqual(refusal);
+
+      expect(await row(`email:${email}`)).toBeNull();
+      expect((await row(`ip:${ip}`))?.count).toBe(11);
+    });
+
+    it('an attempt refused for the email leaves the origin count where it was', async () => {
+      const { email, ip } = pair();
+      at(0);
+      await banEmail(email);
+      for (let i = 0; i < 3; i += 1) await service.reserve(`${i}-${email}`, ip);
+
+      await expect(service.reserve(email, ip)).rejects.toEqual(refusal);
+
+      const origin = await row(`ip:${ip}`);
+      expect(origin?.count).toBe(3);
+      expect(origin?.blockedUntil).toBeUndefined();
+    });
+
+    it('an origin with 10 counted attempts is refused further ones, a refused email included', async () => {
+      const { email, ip } = pair();
+      at(0);
+      await banEmail(email);
+      for (let i = 0; i < 10; i += 1) await service.reserve(`${i}-${email}`, ip);
+
+      at(1);
+      await expect(service.reserve(email, ip)).rejects.toEqual(refusal);
+
+      // The 11th from the origin: its ban runs 15 minutes from this refusal.
+      const origin = await row(`ip:${ip}`);
+      expect((origin?.blockedUntil as Date).getTime()).toBe(START.getTime() + 16 * MINUTE);
+    });
+
+    it('parallel attempts from one origin count at most 10 email attempts', async () => {
+      const { email, ip } = pair();
+      at(0);
+
+      const results = await Promise.allSettled(
+        Array.from({ length: 40 }, (_, i) => service.reserve(`${i}-${email}`, ip)),
+      );
+
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(10);
+      expect(await emailAttempts(`\\d+-${email}`)).toBe(10);
+    });
+
+    it('parallel attempts from a refused origin count no email attempt', async () => {
+      const { email, ip } = pair();
+      at(0);
+      for (let i = 0; i < 11; i += 1) {
+        await service.reserve(`first-${i}-${email}`, ip).catch(() => undefined);
+      }
+
+      await Promise.allSettled(
+        Array.from({ length: 25 }, (_, i) => service.reserve(`second-${i}-${email}`, ip)),
+      );
+
+      expect(await emailAttempts('second-\\d+-' + email)).toBe(0);
+    });
+  });
+
   describe('a successful sign-in (BR-001-15)', () => {
     it('clears the email key and gives back only the reservation it made on the origin', async () => {
       const email = `success-${(counter += 1)}@example.test`;
