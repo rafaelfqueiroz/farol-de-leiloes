@@ -486,7 +486,7 @@ SPEC-008 part U (one-click unsubscribe, BR-008-37, BR-008-38; owner-approved on 
 | Already off | Os lembretes já agendados serão cancelados na hora do envio, se você não ligar os lembretes antes. Para ligar de novo, entre na sua conta. |
 | Signed in, reminders list and preferences | 1 lembrete agendado será cancelado na hora do envio, se você não ligar os lembretes antes. (plural: the same sentence) |
 
-**Changed after the boards, decided by the owner on 2026-12-25** (BR-008-37; no new text): a link only ever turns its e-mail off. The "desligado" state (F5c, F5d 3) has its title, its text and "Entrar para ajustar todas as preferências", with no button: signed in, on the preferences, is where the e-mail is turned on again. The states that gave it back (F5d 4 and 9, and the busy "Ligando…" on this page) are gone. A link reopened once its e-mail is off shows "já está desligado" (F5d 5 and 10), whoever or whatever turned it off.
+**Changed after the boards, decided by the owner on 2026-12-25** (BR-008-37; no new text; the owner approved the redrawn Quadro 5, without undo, on 2026-12-25): a link only ever turns its e-mail off. The "desligado" state (F5c, F5d 3) has its title, its text and "Entrar para ajustar todas as preferências", with no button: signed in, on the preferences, is where the e-mail is turned on again. The states that gave it back (F5d 4 and 9, and the busy "Ligando…" on this page) are gone. A link reopened once its e-mail is off shows "já está desligado" (F5d 5 and 10), whoever or whatever turned it off.
 
 Deviations, from using the shared components as they are, and states the boards do not draw:
 
