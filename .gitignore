@@ -23,6 +23,8 @@ dist-e2e/
 # Misc
 .DS_Store
 *.pem
+# Messages written to files (npm run email:samples): they may hold a real address
+*.eml
 
 # Debug
 npm-debug.log*

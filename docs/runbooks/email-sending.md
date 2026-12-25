@@ -22,7 +22,7 @@ Everything in SES is in **South America (São Paulo), `sa-east-1`**: check the r
 
 **When:** after a change to the e-mail layout or to an e-mail on it, and **before the daily digest is switched on** ([daily-digest.md](daily-digest.md)). The owner does it: it uses real mailboxes and the SMTP credentials.
 
-1. Write the samples, from `backend/`. `--from` must be an address of the verified domain and `--to` your own mailbox; without them the addresses are fictitious, which is enough to look at a file.
+1. Write the samples, from `backend/`. `--from` must be an address of the verified domain and `--to` your own mailbox; without them the addresses are fictitious, which is enough to look at a file. With real addresses, give `--out` a folder outside the repository: the files hold the addresses (SC-15).
 
    ```bash
    npm run email:samples -- --out <folder> --from <sender> --to <your address>
