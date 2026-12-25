@@ -3,7 +3,7 @@
 // AccountScopedRepository; no office ever reaches them (DL-002-08).
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Model, Types } from 'mongoose';
+import type { ClientSession, Model, Types } from 'mongoose';
 import { AccountScopedRepository } from '../access/account-scoped.repository.js';
 import type { AccessContext } from '../access/access-context.js';
 import { DomainError } from '../common/errors/domain-error.js';
@@ -50,8 +50,14 @@ export class NotificationPreferencesRepository extends AccountScopedRepository<N
    * index; the loser of a race on the same key is refused by the index (E11000), which ends its
    * transaction, and the whole transaction is run again (AR-37, never a 500). The callback uses the
    * session only and has no effect outside the database (it may be re-run by the driver).
+   * `within` is the caller's work that must commit with them, after the upserts, on the same session;
+   * it may run again too.
    */
-  async upsertMany(ctx: AccessContext, writes: readonly PreferenceWrite[]): Promise<void> {
+  async upsertMany(
+    ctx: AccessContext,
+    writes: readonly PreferenceWrite[],
+    within?: (session: ClientSession) => Promise<void>,
+  ): Promise<void> {
     if (ctx.readOnly) throw new DomainError('FORBIDDEN');
     if (writes.length === 0) return; // ADR-006: nothing to write, so no session
     for (let attempt = 1; ; attempt++) {
@@ -74,6 +80,7 @@ export class NotificationPreferencesRepository extends AccountScopedRepository<N
               { upsert: true, session },
             );
           }
+          await within?.(session);
         });
         return;
       } catch (error) {

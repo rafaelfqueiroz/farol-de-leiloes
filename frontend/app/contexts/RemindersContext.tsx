@@ -12,7 +12,11 @@ import { reportClientError } from '@/lib/report-client-error';
 /** BR-007-17: where a reminder is in its life. SENDING is the moment the e-mail is going out. */
 export type ReminderState = 'SCHEDULED' | 'SENDING' | 'SENT' | 'FAILED' | 'CANCELLED';
 /** BR-007-18: why a reminder was cancelled by the system; null for one the person deleted or never cancelled. */
-export type ReminderCancelReason = 'PROPERTY_UNAVAILABLE' | 'DATE_REMOVED';
+export type ReminderCancelReason =
+  | 'PROPERTY_UNAVAILABLE'
+  | 'DATE_REMOVED'
+  // SPEC-008 BR-008-06: reminder e-mails were turned off in the notification preferences
+  | 'REMINDER_EMAILS_OFF';
 
 /**
  * The API's `ReminderResponseDto` (SPEC-007). Since the AR-28 contract it carries no legacy

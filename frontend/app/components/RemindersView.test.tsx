@@ -686,3 +686,30 @@ describe('RemindersView when another account takes over with the page open (SC-0
     nothingLeft();
   });
 });
+
+// SPEC-008 BR-008-06 (frame F4b): a reminder cancelled because reminder e-mails were turned off.
+describe('RemindersView: reminders cancelled with the e-mails off', () => {
+  it('lists it in "Histórico" with the planned send time and the reason', async () => {
+    env.reminders.reminders = [
+      at(
+        {
+          _id: 'r-off',
+          state: 'CANCELLED',
+          cancelReason: 'REMINDER_EMAILS_OFF',
+          sendAt: '2027-01-07T13:00:00.000Z',
+        },
+        '1',
+        'Casa em Lagoa Nova',
+      ),
+    ];
+    const user = userEvent.setup();
+    render(<RemindersView />);
+
+    await user.click(screen.getByRole('tab', { name: 'Histórico 1' }));
+
+    const row = screen.getByRole('article', { name: 'Casa em Lagoa Nova' });
+    expect(within(row).getByText('Cancelado')).toBeVisible();
+    expect(within(row).getByText('Envio previsto para')).toBeVisible();
+    expect(within(row).getByText('Lembretes por e-mail desligados nas preferências')).toBeVisible();
+  });
+});

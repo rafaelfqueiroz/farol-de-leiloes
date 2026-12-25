@@ -160,8 +160,10 @@ describe('BR-003-08: seedReferenceWorkload', () => {
     expect(await connection.collection('auctions').countDocuments()).toBe(
       300 + Object.keys(FIXTURE_AUCTIONS).length,
     );
-    expect(await connection.collection('users').countDocuments()).toBe(3);
-    expect(await connection.collection('consents').countDocuments()).toBe(6);
+    const accounts = Object.keys(SEED_ACCOUNTS).length;
+    expect(await connection.collection('users').countDocuments()).toBe(accounts);
+    // the terms and the privacy policy, for each account
+    expect(await connection.collection('consents').countDocuments()).toBe(2 * accounts);
   });
 
   it('SC-18, TS-27: re-seeding with another seed leaves no stale detail fields on pending auctions', async () => {

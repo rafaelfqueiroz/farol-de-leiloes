@@ -2,8 +2,11 @@
 // enter the page (AR-36 describes them on the API side). An answer that does not have the shape is
 // a failed load, never a half-drawn page. SC-15: what is read here is the account's own choices;
 // none of it is logged, reported or put in a URL.
-import { z } from 'zod';
-import { apiJson } from '@/lib/api-client';
+// zod/mini: the reminder form reads this on the property page, whose first load has no full zod
+// (SPEC-003 BR-003-06, #145).
+import { z } from 'zod/mini';
+import { apiFetch, apiJson } from '@/lib/api-client';
+import { ApiError, readApiError } from '@/lib/api-error';
 
 export const NOTIFICATIONS_API = {
   preferences: '/api/notifications/preferences',
@@ -48,4 +51,54 @@ export const ACCOUNT_EVENTS = [
 /** Whether the e-mail channel of a preference is on (BR-008-04: on unless the account turned it off). */
 export function isEmailOn(preference: Preference): boolean {
   return preference.channels.find((entry) => entry.channel === CHANNEL)?.enabled ?? false;
+}
+
+/** The answer of a save: the list, and how many reminders it cancelled (frame F4d, state 6). */
+const savedSchema = z.extend(preferencesSchema, {
+  // absent from an API of the release before, during a deploy
+  cancelledReminders: z.optional(z.int().check(z.nonnegative())),
+});
+
+export interface SavedPreference {
+  /** The saved event as the API now has it; absent when the answer could not be read. */
+  preference?: Preference;
+  cancelledReminders: number;
+}
+
+/**
+ * BR-008-02: saves one event's e-mail choice at once. Rejects with an `ApiError` when the API
+ * refuses it. A 200 means it was saved, even when the answer cannot be read.
+ */
+export async function saveEmailPreference(
+  eventType: string,
+  enabled: boolean,
+): Promise<SavedPreference> {
+  const response = await apiFetch(NOTIFICATIONS_API.preferences, {
+    method: 'PUT',
+    // only the event that changed; the answer is the whole list
+    json: { preferences: [{ eventType, channel: CHANNEL, enabled }] },
+  });
+  if (!response.ok) throw await readApiError(response);
+  const answer = savedSchema.safeParse(await response.json().catch(() => null));
+  if (!answer.success) return { cancelledReminders: 0 };
+  const preference = answer.data.preferences.find((item) => item.eventType === eventType);
+  return {
+    ...(preference ? { preference } : {}),
+    cancelledReminders: answer.data.cancelledReminders ?? 0,
+  };
+}
+
+/** The account changed its preferences too often (SC-04): the limit, not a fault. */
+export function isTooManyChanges(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 429 || error.code === 'TOO_MANY_REQUESTS');
+}
+
+/** A fault (network, server, an answer that is no error body), not a refusal the API explains. */
+export function isSaveFault(error: unknown): boolean {
+  return (
+    !(error instanceof ApiError) ||
+    error.status >= 500 ||
+    error.code === 'UNKNOWN' ||
+    error.code === 'BACKEND_UNAVAILABLE'
+  );
 }

@@ -14,4 +14,6 @@ export enum ReminderState {
 export enum ReminderCancelReason {
   PROPERTY_UNAVAILABLE = 'PROPERTY_UNAVAILABLE',
   DATE_REMOVED = 'DATE_REMOVED',
+  /** SPEC-008 BR-008-06: reminder e-mails are off in the account's notification preferences. */
+  REMINDER_EMAILS_OFF = 'REMINDER_EMAILS_OFF',
 }

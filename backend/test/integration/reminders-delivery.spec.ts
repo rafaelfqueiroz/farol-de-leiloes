@@ -9,6 +9,7 @@ import { Types, type Model } from 'mongoose';
 import { AuctionsModule } from '../../src/auctions/auctions.module.js';
 import { DailyUpdateBus } from '../../src/auctions/import-runs/daily-update-bus.js';
 import { AuctionEntity } from '../../src/auctions/schemas/auction.schema.js';
+import { NotificationPreferenceEntity } from '../../src/notifications/schemas/notification-preference.schema.js';
 import { RemindersModule } from '../../src/reminders/reminders.module.js';
 import { RemindersRepository } from '../../src/reminders/reminders.repository.js';
 import { RemindersScheduler } from '../../src/reminders/reminders.scheduler.js';
@@ -235,29 +236,103 @@ describe('reminder delivery and date sync (integration)', () => {
     });
   });
 
+  describe('the drain of one run (BR-008-30)', () => {
+    it('sends a backlog larger than one batch in ONE run, oldest first; overlapping runs still send each once', async () => {
+      const tess = await app.signUp('tess-backlog');
+      const code = await property([{ label: '2º Leilão', date: MAR_09 }]);
+      for (let index = 0; index < 120; index++) {
+        await seed(tess, code, {
+          leadMinutes: DAY + index,
+          sendAt: new Date(AUTH_TEST_START.getTime() - (200 - index) * MIN),
+        });
+      }
+
+      await Promise.all([run(), run()]);
+
+      expect(mailsTo(tess)).toHaveLength(120);
+      expect(await reminders.collection.countDocuments({ state: 'SENT', attempts: 1 })).toBe(120);
+    });
+
+    it('reads on after the last one by send time AND id: reminders due at the same instant are each read once', async () => {
+      const wes = await app.signUp('wes-tie');
+      const code = await property([{ label: '2º Leilão', date: MAR_09 }]);
+      const sendAt = new Date(AUTH_TEST_START.getTime() - MIN);
+      const ids: string[] = [];
+      for (let index = 0; index < 3; index++) {
+        ids.push(String(await seed(wes, code, { leadMinutes: DAY + index, sendAt })));
+      }
+      ids.sort(); // the order of the read: sendAt, then _id
+      const repository = app.harness.moduleRef.get(RemindersRepository);
+
+      const first = await repository.findDueAcrossAccounts(AUTH_TEST_START, 2);
+      const last = first[first.length - 1];
+      if (!last) throw new Error('nothing was read');
+      const second = await repository.findDueAcrossAccounts(AUTH_TEST_START, 2, {
+        sendAt: last.sendAt,
+        _id: last._id,
+      });
+
+      expect(first.map((reminder) => String(reminder._id))).toEqual(ids.slice(0, 2));
+      expect(second.map((reminder) => String(reminder._id))).toEqual(ids.slice(2));
+    });
+
+    it('a failed send does not come back in the same run, and the ones behind it are still sent', async () => {
+      const uma = await app.signUp('uma-down');
+      const vic = await app.signUp('vic-behind');
+      const code = await property([{ label: '2º Leilão', date: MAR_09 }]);
+      for (let index = 0; index < 50; index++) {
+        await seed(uma, code, {
+          leadMinutes: DAY + index,
+          sendAt: new Date(AUTH_TEST_START.getTime() - (200 - index) * MIN),
+        });
+      }
+      const behind = await seed(vic, code, { sendAt: new Date(AUTH_TEST_START.getTime() - MIN) });
+      app.harness.mailbox.failFor.add(uma.email);
+
+      await run();
+
+      expect(await stored(behind)).toMatchObject({ state: 'SENT' });
+      expect(await reminders.collection.countDocuments({ state: 'SCHEDULED', attempts: 1 })).toBe(
+        50,
+      );
+    });
+  });
+
   describe('retries (BR-008-32)', () => {
-    it('a provider that is down is retried each cycle and the reminder FAILS at the cap, attempts recorded', async () => {
+    it('BR-008-30: a provider that is down is retried after 2 and then 8 minutes, and the reminder FAILS at the cap', async () => {
       const fabi = await app.signUp('fabi');
       const code = await property([{ label: '2º Leilão', date: MAR_09 }]);
       const id = await seed(fabi, code, { sendAt: new Date(AUTH_TEST_START.getTime() - MIN) });
       app.harness.mailbox.failFor.add(fabi.email);
+      const at = (minutes: number) => new Date(AUTH_TEST_START.getTime() + minutes * MIN);
 
       await run();
       expect(await stored(id)).toMatchObject({
         state: 'SCHEDULED',
         attempts: 1,
+        nextAttemptAt: at(2),
       });
+      setNow(at(1));
+      await run(); // not yet: nothing is tried
+      expect(await stored(id)).toMatchObject({ attempts: 1 });
+      setNow(at(2));
       await run();
       expect(await stored(id)).toMatchObject({
         state: 'SCHEDULED',
         attempts: 2,
+        nextAttemptAt: at(10),
       });
+      setNow(at(9));
+      await run();
+      expect(await stored(id)).toMatchObject({ attempts: 2 });
+      setNow(at(10));
       await run();
       expect(await stored(id)).toMatchObject({
         state: 'FAILED',
         attempts: 3,
         claimToken: null,
       });
+      setNow(at(30));
       await run(); // over: nothing more is tried
       expect(await stored(id)).toMatchObject({ state: 'FAILED', attempts: 3 });
       expect(mailsTo(fabi)).toEqual([]);
@@ -326,6 +401,7 @@ describe('reminder delivery and date sync (integration)', () => {
       app.harness.mailbox.failFor.add(gil.email);
       await run();
       app.harness.mailbox.failFor.clear();
+      setNow(new Date(AUTH_TEST_START.getTime() + 2 * MIN));
 
       await run();
 
@@ -335,6 +411,36 @@ describe('reminder delivery and date sync (integration)', () => {
   });
 
   describe('delivery-time checks (TS-18, #147)', () => {
+    it('SPEC-008 BR-008-06: reminder e-mails off when the send time comes: CANCELLED (REMINDER_EMAILS_OFF), no e-mail, listed with the reason', async () => {
+      const mia = await app.signUp('mia-off');
+      const code = await property([{ label: '2º Leilão', date: MAR_09 }]);
+      const id = await seed(mia, code, { sendAt: new Date(AUTH_TEST_START.getTime() - MIN) });
+      // the stored choice itself: a reminder can be left scheduled by an earlier release, so the
+      // send-time check must not depend on the preference route having cancelled it
+      await app.harness.moduleRef
+        .get<Model<unknown>>(getModelToken(NotificationPreferenceEntity.name))
+        .collection.insertOne({
+          userId: new Types.ObjectId(mia.id),
+          eventType: 'PROPERTY_DATE_REMINDER',
+          channel: 'EMAIL',
+          enabled: false,
+        });
+
+      await run();
+
+      expect(mailsTo(mia)).toEqual([]);
+      expect(await stored(id)).toMatchObject({
+        state: 'CANCELLED',
+        cancelReason: 'REMINDER_EMAILS_OFF',
+        attempts: 0,
+        claimToken: null,
+      });
+      const list = await app.as(mia).get('/api/reminders').expect(200);
+      expect((list.body as { items: unknown[] }).items).toEqual([
+        expect.objectContaining({ state: 'CANCELLED', cancelReason: 'REMINDER_EMAILS_OFF' }),
+      ]);
+    });
+
     it('an account deactivated before delivery gets nothing; the reminder is CANCELLED', async () => {
       const hana = await app.signUp('hana');
       const code = await property([{ label: '2º Leilão', date: MAR_09 }]);
@@ -465,8 +571,7 @@ describe('reminder delivery and date sync (integration)', () => {
       }
       const mine = await seed(mo, code, { sendAt: new Date(AUTH_TEST_START.getTime() - MIN) });
 
-      await run(); // defers the first 50
-      await run(); // the next batch holds the other 5 and mo's
+      await run(); // defers lia's 55 and reads on to mo's, in the same run
 
       expect(mailsTo(mo)).toHaveLength(1);
       expect(await stored(mine)).toMatchObject({ state: 'SENT' });

@@ -68,3 +68,19 @@ export const SWITCHES = {
   changes: 'Mudanças nos imóveis que você acompanha',
   reminders: 'Lembretes de data de leilão',
 } as const;
+
+/**
+ * A `fetch` for the reminder dialog's own tests: the account's reminder e-mails on (or off). Every
+ * other call goes to `other`.
+ */
+export function fetchWithReminderEmails(
+  enabled: boolean,
+  other: (url: string, init?: RequestInit) => Promise<Response> = async (url) => {
+    throw new Error(`unexpected call ${url}`);
+  },
+) {
+  return async (url: string, init?: RequestInit): Promise<Response> =>
+    url === '/api/notifications/preferences' && (init?.method ?? 'GET') === 'GET'
+      ? answer(withEvent(PREFERENCES, 'PROPERTY_DATE_REMINDER', enabled))
+      : other(url, init);
+}

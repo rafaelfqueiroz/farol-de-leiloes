@@ -350,6 +350,7 @@ describe('SPEC-010 purging closed accounts (BR-010-15)', () => {
           'savedFilters',
           'reminders',
           'notificationLogs',
+          'notificationPreferences',
           'acceptances',
           'dataExports',
           'actorPseudonyms',

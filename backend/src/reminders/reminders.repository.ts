@@ -5,11 +5,12 @@
 // (BR-002-29).
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Model, Types } from 'mongoose';
+import type { ClientSession, Model, Types } from 'mongoose';
 import { AccountScopedRepository, EXPORT_PAGE_SIZE } from '../access/account-scoped.repository.js';
 import type { AccessContext } from '../access/access-context.js';
 import { isObjectIdString } from '../access/owner-filter.js';
 import { serverOperators } from '../common/mongo/query-safety.js';
+import { DomainError } from '../common/errors/domain-error.js';
 import { skipOf, type PageRequest } from '../common/pagination/paginated.js';
 import type { PopulatedReminder, ReminderAuction } from './interfaces/reminder.interface.js';
 import { ReminderCancelReason, ReminderEntity, ReminderState } from './schemas/reminder.schema.js';
@@ -48,6 +49,12 @@ export type ReminderSettlement = Partial<
   Pick<ReminderRecord, 'state' | 'sentAt' | 'cancelReason' | 'dateAt' | 'sendAt' | 'nextAttemptAt'>
 >;
 
+/** Where a read of the due reminders stopped: the send time and id of the last one. */
+export interface DueCursor {
+  sendAt: Date;
+  _id: Types.ObjectId;
+}
+
 /**
  * The condition of "still scheduled" on a write (BR-007-20): SCHEDULED, so not held by a delivery
  * (SENDING) nor ended. The one condition every change and delete of a request carries, so a
@@ -76,6 +83,41 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
     return this.count(ctx, {
       state: serverOperators({ $in: [ReminderState.SCHEDULED, ReminderState.SENDING] }),
     });
+  }
+
+  /**
+   * How many of the account's reminder records were created after `since`, whatever their state now
+   * (served by the index on `userId`). The count behind the 24-hour limit (AR-15, AR-43).
+   */
+  countCreatedSince(ctx: AccessContext, since: Date): Promise<number> {
+    return this.count(ctx, { createdAt: serverOperators({ $gt: since }) });
+  }
+
+  /** The account's reminders waiting to be sent: SCHEDULED, not the ones being sent now. */
+  countAwaitingSend(ctx: AccessContext): Promise<number> {
+    return this.count(ctx, STILL_SCHEDULED);
+  }
+
+  /**
+   * SPEC-008 BR-008-06: cancels the account's reminders waiting to be sent, with the reason, on the
+   * transaction that turns reminder e-mails off. One being sent (SENDING) is left to its delivery,
+   * which checks the preference before it sends. Answers how many.
+   */
+  async cancelScheduledForEmailsOff(ctx: AccessContext, session: ClientSession): Promise<number> {
+    if (ctx.readOnly) throw new DomainError('FORBIDDEN');
+    const result = await this.reminders
+      .updateMany(
+        this.ownedBy(ctx, STILL_SCHEDULED),
+        {
+          $set: {
+            state: ReminderState.CANCELLED,
+            cancelReason: ReminderCancelReason.REMINDER_EMAILS_OFF,
+          },
+        },
+        { session },
+      )
+      .exec();
+    return result.modifiedCount;
   }
 
   /** AR-35: one page of the account's reminders with their auctions, soonest first. */
@@ -141,12 +183,29 @@ export class RemindersRepository extends AccountScopedRepository<ReminderRecord>
    * AR-12 / BR-002-29: CROSS-ACCOUNT, for the reminders scheduler only: the reminders due at `now`,
    * each delivered to its own account. Due is SCHEDULED (or SENDING under a claim whose lease ran
    * out) with `sendAt <= now` (the `{ state, sendAt }` index serves it), and not deferred
-   * (`nextAttemptAt`).
+   * (`nextAttemptAt`). With `after`, only those behind it in the same order, so a drain reads each
+   * one once, whatever became of the ones before (BR-008-30).
    */
-  findDueAcrossAccounts(now: Date, limit: number): Promise<PopulatedReminder[]> {
+  findDueAcrossAccounts(now: Date, limit: number, after?: DueCursor): Promise<PopulatedReminder[]> {
+    const due = this.dueFilter(now);
+    const filter =
+      after === undefined
+        ? due
+        : {
+            ...due,
+            $and: [
+              ...due.$and,
+              {
+                $or: [
+                  { sendAt: serverOperators({ $gt: after.sendAt }) },
+                  { sendAt: { $eq: after.sendAt }, _id: serverOperators({ $gt: after._id }) },
+                ],
+              },
+            ],
+          };
     return (
       this.reminders
-        .find(this.dueFilter(now))
+        .find(filter)
         // Oldest due first: a backlog is worked off in order and no reminder waits behind newer ones.
         .sort({ sendAt: 1, _id: 1 })
         .populate<{ auction: ReminderAuction }>('auction')

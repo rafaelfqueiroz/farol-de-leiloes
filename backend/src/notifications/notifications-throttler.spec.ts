@@ -35,7 +35,10 @@ async function boot(nodeEnv: string) {
         NotificationsAccountThrottlerGuard,
         {
           provide: NotificationPreferencesService,
-          useValue: { list: vi.fn().mockResolvedValue([]), update: vi.fn().mockResolvedValue([]) },
+          useValue: {
+            list: vi.fn().mockResolvedValue([]),
+            update: vi.fn().mockResolvedValue({ preferences: [], cancelledReminders: 0 }),
+          },
         },
       ],
     },

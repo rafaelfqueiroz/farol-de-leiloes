@@ -22,7 +22,7 @@ import InlineAlert from './InlineAlert';
 export interface ConfirmDialogProps {
   open: boolean;
   /** The question, naming the object: "Cancelar a jornada de Casa em Lagoa Nova?" */
-  title: string;
+  title: ReactNode;
   /** What will be lost and who is affected; irreversible actions say so in words. */
   description: ReactNode;
   /** More paragraphs under the description (SPEC-012 frames 15 and 16). */
@@ -65,6 +65,11 @@ export interface ConfirmDialogProps {
   acknowledge?: { label: string; checked: boolean; onChange: (checked: boolean) => void };
   /** Keeps the confirm button inert for a reason of the caller's (an empty password). */
   confirmDisabled?: boolean;
+  /**
+   * For two long labels on a phone (SPEC-008 frame F4a): the actions wrap onto two rows, each label
+   * on one line, where they do not fit side by side.
+   */
+  wrapActions?: boolean;
 }
 
 // DS-27: every destructive action confirms here; the safe action comes first and has focus.
@@ -86,6 +91,7 @@ export default function ConfirmDialog({
   controls,
   acknowledge,
   confirmDisabled = false,
+  wrapActions = false,
 }: ConfirmDialogProps) {
   const t = useTranslations('patterns.confirmDialog');
   const titleId = useId();
@@ -149,7 +155,13 @@ export default function ConfirmDialog({
           />
         ) : null}
       </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
+      <DialogActions
+        sx={[
+          { px: 3, pb: 2 },
+          // MUI spaces the actions with a left margin, which would indent the wrapped one
+          wrapActions && { flexWrap: 'wrap', gap: 1, '& > :not(style)': { ml: 0 } },
+        ]}
+      >
         {/* eslint-disable-next-line jsx-a11y/no-autofocus -- an alertdialog opens on its safe action, never the destructive one (DS-21) */}
         <Button variant="outlined" onClick={onClose} disabled={busy} autoFocus>
           {cancelLabel ?? t('cancel')}

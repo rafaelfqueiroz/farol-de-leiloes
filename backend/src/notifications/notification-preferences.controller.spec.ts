@@ -54,7 +54,7 @@ describe('NotificationPreferencesController over HTTP', () => {
   afterAll(async () => app.close());
   beforeEach(() => {
     service.list.mockReset().mockResolvedValue(RESOLVED);
-    service.update.mockReset().mockResolvedValue(RESOLVED);
+    service.update.mockReset().mockResolvedValue({ preferences: RESOLVED, cancelledReminders: 3 });
   });
 
   it('GET answers the mapped list, field by field (AR-36)', async () => {
@@ -62,7 +62,7 @@ describe('NotificationPreferencesController over HTTP', () => {
     expect(res.body).toEqual({ preferences: EXPECTED });
   });
 
-  it('PUT passes the changes to the service and answers the list', async () => {
+  it('PUT passes the changes to the service and answers the list and how many reminders it cancelled', async () => {
     const body = {
       preferences: [{ eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: false }],
     };
@@ -70,7 +70,7 @@ describe('NotificationPreferencesController over HTTP', () => {
       .put('/api/notifications/preferences')
       .send(body)
       .expect(200);
-    expect(res.body).toEqual({ preferences: EXPECTED });
+    expect(res.body).toEqual({ preferences: EXPECTED, cancelledReminders: 3 });
     expect(service.update).toHaveBeenCalledWith(expect.anything(), body.preferences);
   });
 

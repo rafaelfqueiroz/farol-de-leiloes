@@ -6,6 +6,7 @@ import FormControl from '@mui/material/FormControl';
 import FormLabel from '@mui/material/FormLabel';
 import TextField from '@mui/material/TextField';
 import { useTranslations } from 'next-intl';
+import type { Ref } from 'react';
 import { LEAD_SHORTCUTS, MINUTES_PER_UNIT, type LeadUnit } from '@/lib/reminder-schedule';
 
 export interface LeadTimeFieldProps {
@@ -18,6 +19,8 @@ export interface LeadTimeFieldProps {
   /** Why the lead time cannot be used; shown under the number, announced as an alert. */
   error: string | null;
   disabled?: boolean;
+  /** The number's input, for the form to send the focus to. */
+  amountRef?: Ref<HTMLInputElement>;
 }
 
 const UNITS = Object.keys(MINUTES_PER_UNIT) as LeadUnit[];
@@ -35,6 +38,7 @@ export default function LeadTimeField({
   minutes,
   error,
   disabled = false,
+  amountRef,
 }: LeadTimeFieldProps) {
   const t = useTranslations('reminders.dialog');
   return (
@@ -43,6 +47,7 @@ export default function LeadTimeField({
       <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-start' }}>
         <TextField
           label={t('amount')}
+          inputRef={amountRef}
           value={amount}
           onChange={(event) => onChange(event.target.value, unit)}
           error={error !== null}

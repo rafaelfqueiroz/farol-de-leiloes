@@ -13,6 +13,7 @@ import { ApiErrorResponses } from '../common/errors/api-error-responses.decorato
 import { ErrorResponseDto } from '../common/errors/error-response.dto.js';
 import {
   NotificationPreferencesResponseDto,
+  NotificationPreferencesUpdateResponseDto,
   UpdateNotificationPreferencesDto,
 } from './dto/notification-preferences.dto.js';
 import { NotificationPreferencesService } from './notification-preferences.service.js';
@@ -43,9 +44,9 @@ export class NotificationPreferencesController {
   @ApiOperation({
     summary: 'Change notification preferences, all or none',
     description:
-      'BR-008-02: `{ preferences: [{ eventType, channel, enabled }] }`, at most 50. Idempotent. The whole list is refused when one entry is, and the writes commit in one transaction (all or none).',
+      'BR-008-02: `{ preferences: [{ eventType, channel, enabled }] }`, at most 50. Idempotent. The whole list is refused when one entry is, and the writes commit in one transaction (all or none). Turning PROPERTY_DATE_REMINDER off also cancels the account’s scheduled reminders in that transaction (BR-008-06) and answers how many.',
   })
-  @ApiOkResponse({ type: NotificationPreferencesResponseDto })
+  @ApiOkResponse({ type: NotificationPreferencesUpdateResponseDto })
   @ApiUnprocessableEntityResponse({
     description:
       'NOTIFICATION_EVENT_UNKNOWN, NOTIFICATION_EVENT_NOT_OFFERED (BR-008-05), NOTIFICATION_EVENT_LOCKED (BR-008-07), NOTIFICATION_CHANNEL_UNAVAILABLE (WHATSAPP until SPEC-025, BR-008-03)',
@@ -54,8 +55,8 @@ export class NotificationPreferencesController {
   async update(
     @Access() access: AccessContext,
     @Body() dto: UpdateNotificationPreferencesDto,
-  ): Promise<NotificationPreferencesResponseDto> {
-    return new NotificationPreferencesResponseDto(
+  ): Promise<NotificationPreferencesUpdateResponseDto> {
+    return new NotificationPreferencesUpdateResponseDto(
       await this.preferences.update(access, dto.preferences),
     );
   }

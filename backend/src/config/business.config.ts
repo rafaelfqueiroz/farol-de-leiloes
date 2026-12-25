@@ -13,6 +13,8 @@ export interface BusinessConfig {
   reminders: {
     /** SPEC-007: scheduled reminders one account may hold; the next create is refused. */
     maxPerUser: number;
+    /** SPEC-007: new reminders one account may create in 24 hours; the next create is refused. */
+    maxCreatedPerDay: number;
   };
   subscriptions: {
     /** SPEC-012 BR-012-28: days a lapsed office keeps working before it turns read-only. */
@@ -103,7 +105,10 @@ function minutesOfDay(hhmm: string): number {
 export function businessConfigFrom(env: Env): BusinessConfig {
   return {
     savedFilters: { maxPerUser: env.SAVED_FILTERS_MAX_PER_USER },
-    reminders: { maxPerUser: env.REMINDERS_MAX_PER_USER },
+    reminders: {
+      maxPerUser: env.REMINDERS_MAX_PER_USER,
+      maxCreatedPerDay: env.REMINDERS_MAX_CREATED_PER_DAY,
+    },
     subscriptions: {
       graceDays: env.SUBSCRIPTION_GRACE_DAYS,
       refundWindowDays: env.REFUND_WINDOW_DAYS,

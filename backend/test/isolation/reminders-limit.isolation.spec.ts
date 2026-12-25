@@ -19,6 +19,7 @@ import { isolationSpecFor } from './support/isolation-spec.js';
 const CODE = 'ISOLIM01';
 const ROUND = '2099-02-01T13:00:00.000Z';
 const LIMIT = 2;
+const PER_DAY = 3;
 
 isolationSpecFor('ReminderEntity', () => {
   const db = useTestDatabase();
@@ -38,6 +39,7 @@ isolationSpecFor('ReminderEntity', () => {
     app = await createIsolationApp(db, [AuctionsModule, RemindersModule], {
       REMINDERS_ENABLED: 'true',
       REMINDERS_MAX_PER_USER: String(LIMIT),
+      REMINDERS_MAX_CREATED_PER_DAY: String(PER_DAY),
     });
     await app.harness.moduleRef.get<Model<unknown>>(getModelToken(ReminderEntity.name)).init();
     const auctions = app.harness.moduleRef.get<Model<unknown>>(getModelToken(AuctionEntity.name));
@@ -66,5 +68,22 @@ isolationSpecFor('ReminderEntity', () => {
     expect(refused.body).toEqual({ code: 'REMINDER_LIMIT_REACHED', context: { limit: LIMIT } });
     expect(await totalOf(a)).toBe(LIMIT);
     expect(await totalOf(b)).toBe(LIMIT);
+  });
+
+  it('BR-002-02: another account’s new reminders never count towards this one’s 24 hours', async () => {
+    const [c, d] = (await app.signUpAll('c', 'd')) as [TestAccount, TestAccount];
+    const reminders = app.harness.moduleRef.get<Model<unknown>>(getModelToken(ReminderEntity.name));
+    // c reaches the day's limit with sent reminders, so the limit on scheduled ones does not answer
+    for (let lead = 1; lead <= PER_DAY; lead++) {
+      await create(c, lead).expect(201);
+      await reminders.collection.updateMany({}, { $set: { state: 'SENT' } });
+    }
+    const refused = await create(c, 99).expect(409);
+    expect(refused.body).toEqual({
+      code: 'REMINDER_DAILY_LIMIT_REACHED',
+      context: { limit: PER_DAY },
+    });
+
+    await create(d, 1).expect(201);
   });
 });

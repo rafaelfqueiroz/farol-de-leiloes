@@ -11,6 +11,8 @@ import { RemindersRepository } from './reminders.repository.js';
 import { NotificationLogsModule } from './notification-logs.module.js';
 import { RemindersScheduler } from './reminders.scheduler.js';
 import { RemindersDateSync } from './reminders.date-sync.js';
+import { RemindersPreferenceOff } from './reminders.preference-off.js';
+import { ScheduledRemindersController } from './scheduled-reminders.controller.js';
 import { ReminderEntity, ReminderSchema } from './schemas/reminder.schema.js';
 import { AuctionsModule } from '../auctions/auctions.module.js';
 import { UsersModule } from '../users/users.module.js';
@@ -20,6 +22,7 @@ import businessConfig from '../config/business.config.js';
 import schedulerConfig from '../config/scheduler.config.js';
 import { RemindersPersonalData } from './reminders.personal-data.js';
 import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-registry.module.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 
 @Module({
   imports: [
@@ -31,10 +34,13 @@ import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-re
     UsersModule,
     EmailModule,
     CommonModule,
+    // SPEC-008: the preference a reminder is checked against. The dependency goes one way only:
+    // notifications never imports reminders (AR-09).
+    NotificationsModule,
     RemindersThrottlerModule, // SC-04: a per-account limit on the reminder write routes
     PersonalDataRegistryModule, // SPEC-010: registered for export and purge
   ],
-  controllers: [RemindersController],
+  controllers: [RemindersController, ScheduledRemindersController],
   providers: [
     RemindersAccountThrottlerGuard,
     RemindersService,
@@ -42,6 +48,7 @@ import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-re
     RemindersDateSync,
     RemindersRepository,
     RemindersPersonalData,
+    RemindersPreferenceOff, // SPEC-008: turning reminder e-mails off cancels what is scheduled
   ],
   exports: [RemindersService],
 })

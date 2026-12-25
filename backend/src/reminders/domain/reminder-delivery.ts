@@ -15,13 +15,36 @@ export const UNCONFIRMED_RETRY_MINUTES = 60;
 
 /**
  * How long after its date a reminder is still worth sending. A lead of zero means "at the date
- * itself", and the job runs every 15 minutes, so it is always found a little after its date; an hour
+ * itself", and the job runs every minute, so it is always found a little after its date; an hour
  * leaves room for the attempts of BR-008-32. Past that the date is history and the reminder fails.
  */
 export const DATE_GRACE_MINUTES = 60;
 
 /** A fixed-time reminder (no round) of an unconfirmed owner fails once this long after its time. */
 export const FIXED_TIME_DEADLINE_MINUTES = 24 * 60;
+
+/** BR-008-30: how many due reminders one read of the drain takes. */
+export const DRAIN_BATCH_SIZE = 50;
+
+/**
+ * BR-008-30: one run starts no new send after this long, so it ends about when the next one (a
+ * minute later) starts. What is left is read by that run; overlapping runs are safe (#157).
+ */
+export const DRAIN_BUDGET_SECONDS = 50;
+
+/**
+ * BR-008-30, BR-008-32: minutes before the next attempt after a failed send: after the first, then
+ * after each later one. With the default cap of 3 the last attempt comes about 10 minutes after the
+ * first, inside the 15 minutes of BR-008-30, and a sender that is down for a few minutes does not
+ * fail the reminder.
+ */
+export const RETRY_DELAY_MINUTES = { first: 2, later: 8 } as const;
+
+/** When a reminder whose attempt number `attempts` failed may be tried again. */
+export function nextAttemptAfter(attempts: number, now: Date): Date {
+  const minutes = attempts > 1 ? RETRY_DELAY_MINUTES.later : RETRY_DELAY_MINUTES.first;
+  return new Date(now.getTime() + minutes * MINUTE_MS);
+}
 
 /** What the decision reads of a stored reminder. */
 export interface ReminderFacts {
@@ -124,8 +147,8 @@ export function decideUnconfirmed(input: {
 }
 
 /**
- * BR-008-32: after a failed send, `attempts` (this one included) against the cap: retried on the next
- * cycle, or failed for good.
+ * BR-008-32: after a failed send, `attempts` (this one included) against the cap: retried (at
+ * `nextAttemptAfter`), or failed for good.
  */
 export function afterFailedSend(attempts: number, maxAttempts: number): 'RETRY' | 'FAIL' {
   return attempts >= maxAttempts ? 'FAIL' : 'RETRY';
