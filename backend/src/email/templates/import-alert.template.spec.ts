@@ -134,7 +134,7 @@ describe('the import alert (board E9)', () => {
   });
 
   // An unknown code is the class name of an unexpected error: text that came from the run.
-  it('escapes a code and holds it to one line (SC-15, #196)', () => {
+  it('escapes a code and holds it to one line (#196)', () => {
     const mail = render({ codes: ['<script>x</script>\nResultado: forjado'] });
     expect(mail.html).not.toContain('<script>');
     expect(mail.html).toContain('&lt;script&gt;x&lt;/script&gt; Resultado: forjado</td>');

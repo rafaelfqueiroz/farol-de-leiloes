@@ -2,7 +2,7 @@
 // light colours inline, system fonts, one column of at most 600 px, no image, script, web font or
 // hidden text. The dark colours are one style block; a program that drops it shows the light design.
 // Takes a message already prepared by render-email.ts. Every value goes through the shared escaper
-// (SC-15, #196): nothing here writes a value as markup.
+// (#196): nothing here writes a value as markup.
 import { escapeHtml, escapeHtmlWithLineBreaks } from '../../common/html/escape-html.js';
 import { BRAND_TEXT } from '../email-text.js';
 import type { Block, EmailContent } from './blocks.js';

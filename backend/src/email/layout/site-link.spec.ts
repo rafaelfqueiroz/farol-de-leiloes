@@ -1,5 +1,5 @@
-// SPEC-008 part L: every address an e-mail links to goes through one check, so no value can put a
-// link to somewhere else in a message that carries the product's name (SC-15: no address in errors).
+// SPEC-008 part L: the url of a `button` or `copy-link` block goes through this check and must be on
+// the site's address (SC-15: no address in errors). Nothing else in a message is checked.
 import { describe, expect, it } from 'vitest';
 import { siteLink } from './site-link.js';
 

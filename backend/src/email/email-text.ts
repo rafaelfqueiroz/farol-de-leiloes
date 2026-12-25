@@ -57,7 +57,8 @@ export const IMPORT_ALERT_TEXT = {
   unchanged:
     'Os dados dos imóveis e o horário da última atualização ficaram como estavam antes, exceto quando o resultado diz que a lista foi aplicada.',
   codes: 'Códigos da execução (para consultar o registro e o runbook):',
-  // In place of the codes of a run that recorded none.
+  // In place of the codes of a run that recorded none. The mark is carried over from the earlier
+  // template; it is not wording from the approved list.
   noCodes: '-',
   footer: 'Todos os administradores recebem este aviso, uma vez por execução.',
   outcomes: {
