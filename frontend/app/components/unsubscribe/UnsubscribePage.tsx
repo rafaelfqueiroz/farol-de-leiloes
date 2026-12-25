@@ -294,7 +294,17 @@ function UnsubscribeLink({ token }: { token: string }) {
     }
   })();
 
-  return <ResultScreen {...screen} focusKey={view.name} focusTitle brand footer />;
+  // after "Tentar novamente" the loading screen stood in between: the new title takes the focus
+  return (
+    <ResultScreen
+      {...screen}
+      focusKey={view.name}
+      focusTitle
+      focusOnArrival={attempt > 0}
+      brand
+      footer
+    />
+  );
 }
 
 const onHashChange = (notify: () => void) => {

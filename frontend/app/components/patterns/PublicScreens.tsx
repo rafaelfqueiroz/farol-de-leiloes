@@ -90,6 +90,11 @@ export interface ResultScreenProps {
    * changes, not on every render.
    */
   focusKey?: string;
+  /**
+   * With `focusTitle`: the title takes the focus on the first render too. For a screen that takes
+   * the place of another after something the person did, such as trying again.
+   */
+  focusOnArrival?: boolean;
   /** The logo lockup above the card, as on the form screens (frames F5a-F5c). */
   brand?: boolean;
   /** The legal links under the screen (BR-010-02). */
@@ -108,6 +113,7 @@ export function ResultScreen({
   liveStatus,
   focusTitle = false,
   focusKey,
+  focusOnArrival = false,
   brand = false,
   footer = false,
   children,
@@ -115,10 +121,9 @@ export function ResultScreen({
   const heading = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
+    const arriving = first.current;
+    first.current = false;
+    if (arriving && !focusOnArrival) return;
     if (focusTitle) heading.current?.focus();
   }, [focusKey ?? title, focusTitle]); // eslint-disable-line react-hooks/exhaustive-deps -- one identity of the state
 

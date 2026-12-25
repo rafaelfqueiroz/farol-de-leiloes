@@ -43,6 +43,11 @@ export default function PreferenceSwitchRow({
   const inputId = useId();
   const descriptionId = useId();
   const failureId = useId();
+  const noteId = useId();
+  // the note and the failure are part of the description only while they show (code review P3-5)
+  const describedBy = [descriptionId, note ? noteId : null, failure ? failureId : null]
+    .filter(Boolean)
+    .join(' ');
   return (
     <Box component="li" sx={{ borderTop: 1, borderColor: 'divider', py: 1 }}>
       <Stack direction="row" spacing={2} sx={{ alignItems: 'center', minHeight: 44 }}>
@@ -83,8 +88,7 @@ export default function PreferenceSwitchRow({
           slotProps={{
             input: {
               role: 'switch',
-              // the failure is part of the description only while it shows (code review P3-5)
-              'aria-describedby': failure ? `${descriptionId} ${failureId}` : descriptionId,
+              'aria-describedby': describedBy,
               'aria-busy': saving || undefined,
             },
           }}
@@ -93,7 +97,8 @@ export default function PreferenceSwitchRow({
       {note ? (
         <Box sx={{ pt: 1 }}>
           <InlineAlert severity="warning" role="note">
-            {note}
+            {/* the id is on the words alone, so the alert's icon stays out of the description */}
+            <span id={noteId}>{note}</span>
           </InlineAlert>
         </Box>
       ) : null}
