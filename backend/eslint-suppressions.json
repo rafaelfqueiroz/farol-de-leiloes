@@ -1,1 +1,27 @@
-{}
+{
+  "src/auth/auth.service.email-log.spec.ts": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/auth/auth.service.google.spec.ts": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/auth/auth.service.pending-signup.spec.ts": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/auth/auth.service.spec.ts": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/notifications/digest/digest-window.ts": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  }
+}

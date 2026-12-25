@@ -52,16 +52,32 @@ const domainImportRule = {
 };
 
 // AR-09: another module is reached through its exported service, never its repository or schema.
+// The specifiers are ESM, so each file is matched with and without its `.js` extension.
+const crossModuleFiles = ['repository', 'schema', 'schemas'].flatMap((kind) => [
+  `*.${kind}`,
+  `*.${kind}.js`,
+]);
+
+// AR-12: the access/ repositories other modules are meant to use, each listed by name (the rest of
+// access/ stays closed): the two owner-scoped bases a module builds its own repository on, and the
+// plan-limit counters (AR-15), which OwnerCountersModule exports to whoever counts against a limit.
+const sharedRepositories = [
+  'access/account-scoped.repository',
+  'access/owner-scoped.repository',
+  'access/owner-counter.repository',
+];
+
 const crossModulePatterns = (self) => ({
-  group: modules
-    .filter((other) => other !== self)
-    .flatMap((other) => [
-      `**/${other}/**/*.repository`,
-      `**/${other}/schemas`,
-      `**/${other}/schemas/**`,
-      `**/${other}/**/*.schema`,
-      `**/${other}/**/*.schemas`,
-    ]),
+  group: [
+    ...modules
+      .filter((other) => other !== self)
+      .flatMap((other) => [
+        `**/${other}/schemas`,
+        `**/${other}/schemas/**`,
+        ...crossModuleFiles.map((file) => `**/${other}/**/${file}`),
+      ]),
+    ...sharedRepositories.flatMap((file) => [`!**/${file}`, `!**/${file}.js`]),
+  ],
   message:
     "AR-09: never import another module's repository, schema or model. Ask its exported service.",
 });
