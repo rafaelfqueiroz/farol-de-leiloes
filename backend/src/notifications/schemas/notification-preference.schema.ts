@@ -15,10 +15,6 @@ export class PreferenceHistoryEntity {
 
   @Prop({ required: true, type: String, enum: PREFERENCE_SOURCES })
   source!: PreferenceSource;
-
-  /** Which unsubscribe link made it (its random IV); never exported, never a secret. */
-  @Prop({ required: false, type: String })
-  link?: string;
 }
 
 const PreferenceHistorySchema = SchemaFactory.createForClass(PreferenceHistoryEntity);
@@ -45,10 +41,8 @@ export class NotificationPreferenceEntity {
   enabled!: boolean;
 
   /**
-   * At most MAX_PREFERENCE_HISTORY entries, oldest first: the audit record, and what an
-   * unsubscribe link's undo reads. A change of the value adds one; an off of what is already off
-   * adds one too; a link keeps at most one "off" and one "on". Optional: a row written before it
-   * has none (AR-28).
+   * The audit record: one entry for each change of the value, the newest MAX_PREFERENCE_HISTORY,
+   * oldest first. Optional: a row written before it has none (AR-28).
    */
   @Prop({ required: false, type: [PreferenceHistorySchema], default: undefined })
   history?: PreferenceHistoryEntity[];

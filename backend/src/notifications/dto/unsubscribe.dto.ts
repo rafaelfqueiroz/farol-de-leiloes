@@ -15,47 +15,21 @@ export class UnsubscribeTokenDto {
   token!: string;
 }
 
-class UnsubscribeKindDto {
+export class UnsubscribeConfirmedDto {
   @ApiProperty({ enum: UNSUBSCRIBE_KINDS, description: 'The kind of e-mail the link came from' })
   kind: UnsubscribeKind;
 
-  constructor(kind: UnsubscribeKind) {
-    this.kind = kind;
+  constructor(source: { kind: UnsubscribeKind }) {
+    this.kind = source.kind;
   }
 }
 
-export class UnsubscribeStateDto extends UnsubscribeKindDto {
+export class UnsubscribeStatusDto extends UnsubscribeConfirmedDto {
   @ApiProperty({ type: Boolean, description: 'Whether that kind of e-mail is off' })
   off: boolean;
 
   constructor(source: { kind: UnsubscribeKind; off: boolean }) {
-    super(source.kind);
-    this.off = source.off;
-  }
-}
-
-export class UnsubscribeStatusDto extends UnsubscribeStateDto {
-  @ApiProperty({
-    type: Boolean,
-    description: 'Whether this link can still give back what it turned off (BR-008-37)',
-  })
-  undoable: boolean;
-
-  constructor(source: { kind: UnsubscribeKind; off: boolean; undoable: boolean }) {
     super(source);
-    this.undoable = source.undoable;
-  }
-}
-
-export class UnsubscribeConfirmedDto extends UnsubscribeKindDto {
-  @ApiProperty({
-    type: Boolean,
-    description: 'Whether this link turned something off that its undo can still give back',
-  })
-  undoable: boolean;
-
-  constructor(source: { kind: UnsubscribeKind; undoable: boolean }) {
-    super(source.kind);
-    this.undoable = source.undoable;
+    this.off = source.off;
   }
 }

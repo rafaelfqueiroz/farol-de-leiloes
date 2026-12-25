@@ -267,9 +267,6 @@
       "confirm": "Parar de receber o resumo",
       "offTitle": "Resumo diário desligado",
       "offText": "Você não vai mais receber o resumo diário por e-mail.",
-      "undo": "Voltar a receber o resumo",
-      "restoredTitle": "Resumo diário ligado de novo",
-      "restoredText": "Seus avisos voltaram como estavam antes.",
       "alreadyTitle": "O resumo diário já está desligado",
       "alreadyText": "Não é preciso fazer mais nada. Para voltar a receber, entre na sua conta."
     },
@@ -281,9 +278,6 @@
       "confirm": "Parar de receber lembretes",
       "offTitle": "Lembretes por <nowrap>e-mail</nowrap> desligados",
       "offText": "Os lembretes já agendados continuam na sua conta. Cada um será cancelado na hora do envio, se você não ligar os lembretes antes.",
-      "undo": "Voltar a receber lembretes",
-      "restoredTitle": "Lembretes por <nowrap>e-mail</nowrap> ligados de novo",
-      "restoredText": "Os lembretes já agendados serão enviados no horário previsto.",
       "alreadyTitle": "Os lembretes por <nowrap>e-mail</nowrap> já estão desligados",
       "alreadyText": "Os lembretes já agendados serão cancelados na hora do envio, se você não ligar os lembretes antes. Para ligar de novo, entre na sua conta."
     },

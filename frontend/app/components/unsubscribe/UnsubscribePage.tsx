@@ -19,26 +19,20 @@ import { LoadingScreen, ResultScreen } from '@/app/components/patterns/PublicScr
 import { ApiError } from '@/lib/api-error';
 import { reportClientError } from '@/lib/report-client-error';
 import { isUsableToken } from '@/lib/unsubscribe';
-import {
-  confirmUnsubscribe,
-  readState,
-  undoUnsubscribe,
-  type UnsubscribeKind,
-} from './unsubscribe-api';
+import { confirmUnsubscribe, readState, type UnsubscribeKind } from './unsubscribe-api';
 
 /** Where "all the preferences" are; signed out, the sign-in comes first and returns here. */
 const PREFERENCES_PAGE = '/profile/notifications';
 
 /**
- * `ask`: nothing pressed yet (choice 13 A). `off`: this link turned it off and can give it back,
- * just now or on an earlier visit or click (BR-008-37). `restored`: given back. `already`: off with
- * nothing of this link to give back.
+ * `ask`: nothing pressed yet (choice 13 A). `off`: the button just turned it off. `already`: it was
+ * off when the page opened. A link only turns off (BR-008-37).
  */
 type View =
   | { name: 'loading' }
   | { name: 'invalid' }
   | { name: 'openFailed'; code?: string }
-  | { name: 'ask' | 'off' | 'restored' | 'already'; kind: UnsubscribeKind };
+  | { name: 'ask' | 'off' | 'already'; kind: UnsubscribeKind };
 
 /** A link the API says is not good, one answer for every such case (SC-05). */
 const isBadLink = (error: unknown) =>
@@ -113,7 +107,6 @@ function UnsubscribeLink({ token }: { token: string }) {
   const tErrors = useTranslations('errors');
   const tError = useTranslations('patterns.errorState');
   const tPreferences = useTranslations('notifications.preferences');
-  const tReminders = useTranslations('reminders.dialog.emailsOff');
   const usable = isUsableToken(token);
   const [view, setView] = useState<View>(usable ? { name: 'loading' } : { name: 'invalid' });
   const [attempt, setAttempt] = useState(0);
@@ -125,10 +118,9 @@ function UnsubscribeLink({ token }: { token: string }) {
     if (!usable) return;
     let cancelled = false;
     readState(token).then(
-      ({ kind, off, undoable }) => {
+      ({ kind, off }) => {
         if (cancelled) return;
-        const whenOff = undoable ? 'off' : 'already';
-        setView({ name: off ? whenOff : 'ask', kind });
+        setView({ name: off ? 'already' : 'ask', kind });
       },
       (error: unknown) => {
         if (cancelled) return;
@@ -145,20 +137,21 @@ function UnsubscribeLink({ token }: { token: string }) {
     };
   }, [token, usable, attempt]);
 
-  /** One click's call: held until it answers; a failure says why and keeps the button. */
-  const press = async (where: string, call: () => Promise<View>) => {
+  /** The button's call: held until it answers; a failure says why and keeps the button. */
+  const confirm = async () => {
     if (pressed.current) return;
     pressed.current = true;
     setBusy(true);
     setFailure(null);
     try {
-      setView(await call());
+      const { kind } = await confirmUnsubscribe(token);
+      setView({ name: 'off', kind });
     } catch (error: unknown) {
       if (isBadLink(error)) setView({ name: 'invalid' });
       else if (error instanceof ApiError && error.code === 'TOO_MANY_REQUESTS') {
         setFailure(tErrors('TOO_MANY_REQUESTS'));
       } else {
-        reportClientError(error, { where });
+        reportClientError(error, { where: 'UnsubscribePage.confirm' });
         setFailure(tPreferences('saveFailed'));
       }
     } finally {
@@ -167,26 +160,7 @@ function UnsubscribeLink({ token }: { token: string }) {
     }
   };
 
-  const confirm = () =>
-    press('UnsubscribePage.confirm', async () => {
-      const { kind, undoable } = await confirmUnsubscribe(token);
-      return { name: undoable ? 'off' : 'already', kind };
-    });
-  const undo = () =>
-    press('UnsubscribePage.undo', async () => {
-      const { kind, off } = await undoUnsubscribe(token);
-      return { name: off ? 'already' : 'restored', kind };
-    });
-
   if (view.name === 'loading') return <LoadingScreen title={tCommon('loading')} />;
-
-  const failureAlert = failure ? (
-    <Box sx={{ textAlign: 'left' }}>
-      <InlineAlert severity="error" role="alert">
-        {failure}
-      </InlineAlert>
-    </Box>
-  ) : null;
 
   const screen = (() => {
     switch (view.name) {
@@ -238,7 +212,13 @@ function UnsubscribeLink({ token }: { token: string }) {
           children: (
             <>
               <WhatStops kind={view.kind} />
-              {failureAlert}
+              {failure ? (
+                <Box sx={{ textAlign: 'left' }}>
+                  <InlineAlert severity="error" role="alert">
+                    {failure}
+                  </InlineAlert>
+                </Box>
+              ) : null}
               <BusyButton
                 variant="contained"
                 fullWidth
@@ -258,28 +238,6 @@ function UnsubscribeLink({ token }: { token: string }) {
           icon: CheckOutlined,
           title: t.rich(`${view.kind}.offTitle`, { nowrap }),
           description: t(`${view.kind}.offText`),
-          children: (
-            <>
-              {failureAlert}
-              <BusyButton
-                variant="outlined"
-                fullWidth
-                busy={busy}
-                busyLabel={tReminders('turningOn')}
-                onClick={() => void undo()}
-              >
-                {t(`${view.kind}.undo`)}
-              </BusyButton>
-              <PreferencesLink />
-            </>
-          ),
-        };
-      case 'restored':
-        return {
-          tone: 'success' as const,
-          icon: CheckOutlined,
-          title: t.rich(`${view.kind}.restoredTitle`, { nowrap }),
-          description: t(`${view.kind}.restoredText`),
           children: <PreferencesLink />,
         };
       case 'already':
@@ -317,8 +275,8 @@ const onHashChange = (notify: () => void) => {
 
 /**
  * SPEC-008 BR-008-37 (frames F5a-F5d with the texts of 24/12, choice 13 A): the page a link of an
- * optional e-mail opens. It changes nothing until its button is pressed, and shows no name, address
- * or count. The token is read from the fragment, which only the browser has.
+ * optional e-mail opens. It changes nothing until its button is pressed, only ever turns e-mails off,
+ * and shows no name, address or count. The token is read from the fragment, which only the browser has.
  */
 export default function UnsubscribePage() {
   const hash = useSyncExternalStore(

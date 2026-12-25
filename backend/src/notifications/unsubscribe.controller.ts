@@ -1,6 +1,7 @@
 // SPEC-008 BR-008-12, BR-008-37 (#8): the routes of an unsubscribe link. PUBLIC (SC-07): no cookie and no
 // session; the token in the body is the authority, and only the holder of an e-mail has it. All are
-// POSTs, so the token is never in a URL the API logs, and nothing changes on a GET.
+// POSTs, so the token is never in a URL the API logs, and nothing changes on a GET. None of them
+// turns e-mails on (BR-008-37).
 import { Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import {
   ApiNoContentResponse,
@@ -15,7 +16,6 @@ import { ApiErrorResponses } from '../common/errors/api-error-responses.decorato
 import { ErrorResponseDto } from '../common/errors/error-response.dto.js';
 import {
   UnsubscribeConfirmedDto,
-  UnsubscribeStateDto,
   UnsubscribeStatusDto,
   UnsubscribeTokenDto,
 } from './dto/unsubscribe.dto.js';
@@ -31,7 +31,7 @@ import { UnsubscribeService } from './unsubscribe.service.js';
 })
 @ApiTooManyRequestsResponse({ description: 'TOO_MANY_REQUESTS', type: ErrorResponseDto })
 @Public()
-@UseGuards(UnsubscribeThrottlerGuard) // SC-04: per address and per link
+@UseGuards(UnsubscribeThrottlerGuard) // SC-04: per link; per address for links that do not open
 @Controller('unsubscribe')
 export class UnsubscribeController {
   constructor(private readonly unsubscribe: UnsubscribeService) {}
@@ -53,7 +53,7 @@ export class UnsubscribeController {
   @ApiOperation({
     summary: 'What an unsubscribe link would turn off (public, changes nothing)',
     description:
-      'Only the kind, whether it is already off and whether this link can still undo that: no name, address or count (BR-008-37).',
+      'Only the kind and whether it is already off: no name, address or count (BR-008-37).',
   })
   @ApiOkResponse({ type: UnsubscribeStatusDto })
   async status(@Body() dto: UnsubscribeTokenDto): Promise<UnsubscribeStatusDto> {
@@ -64,22 +64,10 @@ export class UnsubscribeController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'The unsubscribe page’s button (public)',
-    description: 'As one-click, and says whether this link’s undo can give it back.',
+    description: 'As one-click, and says which kind of e-mail it turned off.',
   })
   @ApiOkResponse({ type: UnsubscribeConfirmedDto })
   async confirm(@Body() dto: UnsubscribeTokenDto): Promise<UnsubscribeConfirmedDto> {
     return new UnsubscribeConfirmedDto(await this.unsubscribe.confirm(dto.token));
-  }
-
-  @Post('undo')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: 'Give back what this link turned off (public)',
-    description:
-      'BR-008-37: only the events whose latest entry is this link turning them off, for 24 hours after it did; a later off stands. Turning off has no time limit.',
-  })
-  @ApiOkResponse({ type: UnsubscribeStateDto })
-  async undo(@Body() dto: UnsubscribeTokenDto): Promise<UnsubscribeStateDto> {
-    return new UnsubscribeStateDto(await this.unsubscribe.undo(dto.token));
   }
 }

@@ -56,7 +56,7 @@ export const SEED_ACCOUNTS = {
     emailVerified: true,
   },
   /**
-   * SPEC-008: the unsubscribe journey turns its preferences off and on with links, so it has its own
+   * SPEC-008: the unsubscribe journey turns its preferences off with links, so it has its own
    * account, one for each viewport.
    */
   unsubscribeDesktop: {

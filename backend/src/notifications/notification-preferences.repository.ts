@@ -8,12 +8,11 @@ import { AccountScopedRepository } from '../access/account-scoped.repository.js'
 import type { AccessContext } from '../access/access-context.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { isDuplicateKey } from '../common/mongo/duplicate-key.js';
-import { serverOperators } from '../common/mongo/query-safety.js';
 import { DEFAULT_PREFERENCE, type EventType } from './domain/notification-events.js';
 import {
   MAX_PREFERENCE_HISTORY,
   type PreferenceHistoryEntry,
-  UNDO_WINDOW_MS,
+  type PreferenceSource,
 } from './domain/unsubscribe.js';
 import { NotificationPreferenceEntity } from './schemas/notification-preference.schema.js';
 
@@ -29,12 +28,6 @@ export interface NotificationPreferenceRecord {
   updatedAt?: Date;
 }
 
-/** Which link changed a preference, and when (BR-008-12). */
-export interface LinkChange {
-  readonly at: Date;
-  readonly link: string;
-}
-
 export interface PreferenceWrite {
   readonly eventType: string;
   readonly channel: string;
@@ -45,55 +38,22 @@ export interface PreferenceWrite {
 const UPSERT_ATTEMPTS = 3;
 
 /**
- * One update, as a pipeline, so the value and its history change together with no read before
- * (a row not there yet is on, BR-008-04). The history (the newest MAX_PREFERENCE_HISTORY, AR-15):
- * - a change of the value is recorded, and a link keeps at most one "off" and one "on" entry: the
- *   new one replaces its older one;
- * - an off of what is already off is recorded as the latest entry too, so that an earlier link's
- *   undo no longer applies. It carries no link, so it gives none, and it is not written when the
- *   latest entry already says so for the same source (the same link's repeat keeps its own entry,
- *   with its own time);
- * - an on of what is already on records nothing.
+ * One update, as a pipeline, so the value and its history change together with no read before (a row
+ * not there yet is on, BR-008-04). Only a change of the value is recorded, and the newest
+ * MAX_PREFERENCE_HISTORY entries are kept (AR-15).
  */
-function setRecorded(enabled: boolean, entry: PreferenceHistoryEntry) {
-  const { link, ...withoutLink } = entry;
-  const history = { $ifNull: ['$history', []] };
+function setRecorded(enabled: boolean, at: Date, source: PreferenceSource) {
   const changes = { $ne: [{ $ifNull: ['$enabled', DEFAULT_PREFERENCE.enabled] }, enabled] };
-  const alreadySaid = {
-    $let: {
-      vars: { latest: { $last: '$history' } },
-      in: {
-        $and: [
-          { $eq: ['$$latest.enabled', false] },
-          { $eq: ['$$latest.source', entry.source] },
-          { $in: [{ $ifNull: ['$$latest.link', null] }, [null, link ?? null]] },
-        ],
-      },
-    },
-  };
-  const record = enabled ? changes : { $or: [changes, { $not: [alreadySaid] }] };
-  const othersOfThisLink = {
-    $filter: {
-      input: history,
-      cond: {
-        $not: [{ $and: [{ $eq: ['$$this.link', link] }, { $eq: ['$$this.enabled', enabled] }] }],
-      },
-    },
-  };
-  const kept = link ? { $cond: [changes, othersOfThisLink, history] } : history;
-  const added = { $cond: [changes, { $literal: entry }, { $literal: withoutLink }] };
+  const added = [{ $literal: { enabled, at, source } }];
+  const appended = { $concatArrays: [{ $ifNull: ['$history', []] }, added] };
   return [
     {
       $set: {
         history: {
-          $cond: [
-            record,
-            { $slice: [{ $concatArrays: [kept, [added]] }, -MAX_PREFERENCE_HISTORY] },
-            '$history',
-          ],
+          $cond: [changes, { $slice: [appended, -MAX_PREFERENCE_HISTORY] }, '$history'],
         },
         enabled,
-        createdAt: { $ifNull: ['$createdAt', entry.at] },
+        createdAt: { $ifNull: ['$createdAt', at] },
       },
     },
   ];
@@ -138,7 +98,7 @@ export class NotificationPreferencesRepository extends AccountScopedRepository<N
             eventType: { $eq: write.eventType },
             channel: { $eq: write.channel },
           }),
-          setRecorded(write.enabled, { enabled: write.enabled, at, source: 'PREFERENCES_PAGE' }),
+          setRecorded(write.enabled, at, 'PREFERENCES_PAGE'),
           { upsert: true, session, updatePipeline: true },
         );
       }
@@ -156,68 +116,28 @@ export class NotificationPreferencesRepository extends AccountScopedRepository<N
   }
 
   /**
-   * AR-12: the unsubscribe link's path (see findAllOfAccountByUnsubscribeLink). Turns the e-mail of
-   * each event off, all or none, and records it (setRecorded), for an event already off too. It ends
+   * AR-12, BR-008-37: the unsubscribe link's path (see findAllOfAccountByUnsubscribeLink), and its
+   * only write: it turns the e-mail of each event off, all or none, and records each change. It ends
    * nothing else: what is scheduled is left to the check made when it is sent (BR-008-38).
    */
   async turnOffByUnsubscribeLink(
     accountId: string,
     eventTypes: readonly EventType[],
-    { at, link }: LinkChange,
-  ): Promise<void> {
-    await this.inTransaction(async (session) => {
-      for (const eventType of eventTypes) {
-        await this.model.updateOne(
-          this.linkFilter(accountId, eventType),
-          setRecorded(false, { enabled: false, at, source: 'ONE_CLICK', link }),
-          { upsert: true, session, updatePipeline: true },
-        );
-      }
-    });
-  }
-
-  /**
-   * AR-12, BR-008-37: the unsubscribe link's path. Turns each event on again only while its LATEST
-   * entry is this link turning it off and is less than UNDO_WINDOW_MS old: the condition is part of the write, so a
-   * choice made meanwhile stands.
-   */
-  async restoreByUnsubscribeLink(
-    accountId: string,
-    eventTypes: readonly EventType[],
-    { at, link }: LinkChange,
+    at: Date,
   ): Promise<void> {
     await this.inTransaction(async (session) => {
       for (const eventType of eventTypes) {
         await this.model.updateOne(
           {
-            ...this.linkFilter(accountId, eventType),
-            enabled: false,
-            // SC-10: written here; `link` is the server's own, read out of a sealed token
-            $expr: serverOperators({
-              $let: {
-                vars: { latest: { $last: '$history' } },
-                in: {
-                  $and: [
-                    { $eq: ['$$latest.link', link] },
-                    { $gt: ['$$latest.at', new Date(at.getTime() - UNDO_WINDOW_MS)] },
-                  ],
-                },
-              },
-            }),
+            userId: { $eq: accountId },
+            eventType: { $eq: eventType },
+            channel: { $eq: DEFAULT_PREFERENCE.channel },
           },
-          setRecorded(true, { enabled: true, at, source: 'ONE_CLICK', link }),
-          { session, updatePipeline: true },
+          setRecorded(false, at, 'ONE_CLICK'),
+          { upsert: true, session, updatePipeline: true },
         );
       }
     });
-  }
-
-  private linkFilter(accountId: string, eventType: EventType) {
-    return {
-      userId: { $eq: accountId },
-      eventType: { $eq: eventType },
-      channel: { $eq: DEFAULT_PREFERENCE.channel },
-    };
   }
 
   /** ADR-006, AR-37: one transaction, run again when an upsert lost a race for the unique index. */

@@ -18,8 +18,6 @@ const TOKEN_SHAPE = /^[A-Za-z0-9_-]{56}$/;
 export interface OpenedLink {
   readonly accountId: string;
   readonly kind: UnsubscribeKind;
-  /** Names this one link (its random IV): what undo ties a change to. Not secret. */
-  readonly link: string;
 }
 
 function keyOf(secret: string): Buffer {
@@ -63,8 +61,7 @@ export function openUnsubscribeToken(secrets: readonly string[], token: string):
     } catch {
       continue; // another key, or a changed token: the tag does not match
     }
-    const content = decodeUnsubscribePayload(payload);
-    return content && { ...content, link: iv.toString('base64url') };
+    return decodeUnsubscribePayload(payload);
   }
   return null;
 }
