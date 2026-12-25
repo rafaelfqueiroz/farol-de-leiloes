@@ -275,27 +275,85 @@ describe('the daily digest job (integration)', () => {
     expect(await app.deliveryOf(ana)).toMatchObject({ state: 'DONE', failedDays: 0 });
   });
 
-  it('(c) after 7 days in a row of failure, the events are no longer kept', async () => {
-    const { ana, filterId } = await followed();
-    await dayTwo();
-    for (let day = 16; day <= 22; day += 1) {
-      if (day > 16) await app.completedImport(day);
+  describe('an account that fails day after day (owner, 2026-12-25)', () => {
+    const refuse = () =>
       app.mailbox.digestFailures.push(new PermanentMailError('MAIL_RECIPIENT_REFUSED'));
-      await app.tickAt(morningOf(day));
+    /** A day's update with a property listed for the first time, then the job. */
+    async function day(number: number, code: string, { failing = true } = {}) {
+      app.clock.set(updateOf(number));
+      await app.property(code);
+      await app.collection('propertychanges').insertOne({
+        propertyCode: code,
+        importRunId: new Types.ObjectId(),
+        source: 'LIST',
+        type: 'NEW',
+        relevant: true,
+        field: 'available',
+        oldValue: null,
+        newValue: true,
+        createdAt: updateOf(number),
+      });
+      await app.completedImport(number);
+      if (failing) refuse();
+      await app.tickAt(morningOf(number));
     }
+    const failDays = async (from: number, to: number) => {
+      for (let number = from; number <= to; number += 1) await day(number, `N${number}`);
+    };
 
-    expect(await app.deliveryOf(ana)).toMatchObject({
-      state: 'FAILED',
-      failedDays: 0,
-      cutoffAt: updateOf(22),
+    it('6 failed days keep everything, and a success tells it all and resets the count', async () => {
+      const { ana } = await followed();
+      await failDays(16, 21);
+      expect(await app.deliveryOf(ana)).toMatchObject({ failedDays: 6, cutoffAt: morningOf(15) });
+
+      await day(22, 'N22', { failing: false });
+
+      expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '').sort()).toEqual(
+        ['N16', 'N17', 'N18', 'N19', 'N20', 'N21', 'N22'].sort(),
+      );
+      expect(await app.deliveryOf(ana)).toMatchObject({ state: 'DONE', failedDays: 0 });
     });
-    expect((await memoryOf(filterId))?.['knownCodes']).toEqual(['F1', 'K1', 'N1']);
 
-    await app.completedImport(23);
-    await app.tickAt(morningOf(23));
+    it('the 7th drops what was kept; each day after holds that day’s news only', async () => {
+      const { ana, filterId } = await followed();
+      await failDays(16, 22);
 
-    expect(app.emailsTo(ana)).toEqual([]);
-    expect(await app.deliveryOf(ana)).toMatchObject({ outcome: 'EMPTY' });
+      expect(await app.deliveryOf(ana)).toMatchObject({
+        state: 'FAILED',
+        failedDays: 7,
+        cutoffAt: updateOf(22),
+      });
+      expect((await memoryOf(filterId))?.['knownCodes']).toContain('N22');
+
+      await day(23, 'N23');
+      expect(await app.deliveryOf(ana)).toMatchObject({ failedDays: 8, cutoffAt: updateOf(23) });
+      await day(24, 'N24', { failing: false });
+
+      expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['N24']);
+      expect(await app.deliveryOf(ana)).toMatchObject({ state: 'DONE', failedDays: 0 });
+    });
+
+    it('dropped while nothing could be composed: the memory catches up, telling nothing old', async () => {
+      const { ana, filterId } = await followed();
+      const composer = app.harness.moduleRef.get(DigestComposer);
+      // A composition that cannot succeed, given up at once.
+      const failing = vi
+        .spyOn(composer, 'compose')
+        .mockRejectedValue(new PermanentMailError('MAIL_RECIPIENT_REFUSED'));
+      app.clock.set(updateOf(16));
+      await app.property('U16'); // nothing dates it
+      for (let number = 16; number <= 22; number += 1) {
+        await app.completedImport(number);
+        await app.tickAt(morningOf(number));
+      }
+      expect((await memoryOf(filterId))?.['knownCodes']).not.toContain('U16');
+      failing.mockRestore();
+
+      await day(23, 'N23', { failing: false });
+
+      expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['N23']);
+      expect((await memoryOf(filterId))?.['knownCodes']).toContain('U16');
+    });
   });
 
   it('BR-008-22: an update that completes after midnight is told that day, with its data date', async () => {

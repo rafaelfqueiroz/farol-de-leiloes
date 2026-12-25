@@ -6,19 +6,11 @@
 // the cut-off and sends nothing; e-mails start with the next completed daily update), and after the
 // switch was off, however briefly, the digest starts fresh with such a run. With the switch on,
 // nothing is dropped for being old: a missed or failed day's events are told by the next digest.
-// NOT CONFIRMED BY THE OWNER: the number below is a proposal.
+// The one exception: after 7 failed days in a row, an account's kept events are dropped.
 import { isSameBrasiliaDay } from '../../common/clock/brasilia-time.js';
 
-/** (c) Days in a row an account's digest may fail before its events are no longer kept. */
+/** Failed days in a row after which an account's events are no longer kept. */
 export const DIGEST_FAILED_DAYS_BEFORE_SKIP = 7;
-
-export interface DigestRules {
-  failedDaysBeforeSkip: number;
-}
-
-export const DIGEST_RULES: DigestRules = {
-  failedDaysBeforeSkip: DIGEST_FAILED_DAYS_BEFORE_SKIP,
-};
 
 /** What the job knows when it decides whether a run is due. */
 export interface DigestRunFacts {
@@ -70,12 +62,11 @@ export function missedByFirstRun(
 }
 
 /**
- * (c): whether the day that has just failed is the one after which the account's events are no longer
- * kept. `failedDaysBefore`: the days in a row it had already failed.
+ * Whether the day that has just failed is the 7th in a row or later: the account's kept events are
+ * then dropped, its state moves to the present, and the job goes on trying every day with that
+ * day's news only, until a success resets the count. `failedDaysBefore`: the days in a row it had
+ * already failed.
  */
-export function skipsToPresent(
-  failedDaysBefore: number,
-  rules: DigestRules = DIGEST_RULES,
-): boolean {
-  return failedDaysBefore + 1 >= rules.failedDaysBeforeSkip;
+export function skipsToPresent(failedDaysBefore: number): boolean {
+  return failedDaysBefore + 1 >= DIGEST_FAILED_DAYS_BEFORE_SKIP;
 }

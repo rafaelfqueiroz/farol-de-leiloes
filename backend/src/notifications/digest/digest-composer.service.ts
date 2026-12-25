@@ -30,6 +30,13 @@ import type { DigestRunRecord } from './digest-runs.repository.js';
 import type { DigestWindow } from './digest-window.js';
 import { type DigestMessage, renderDigest } from './templates/digest.template.js';
 
+/** What the account's row says of the digests before this one. */
+export interface AccountMemory {
+  /** The end of the last window told or dropped; null: none. */
+  cutoffAt: Date | null;
+  memoryBehind: boolean;
+}
+
 /** What a filter is to remember, and the baseline it was read from. */
 export interface FilterMemoryWrite {
   filterId: string;
@@ -52,25 +59,32 @@ interface Follows {
 
 const NOTHING_ON = { savedFilterNewProperties: false, followedPropertyChanges: false };
 
-/** The follows, with each filter the latest first run missed recorded now (`recordMissed`). */
+/**
+ * The follows, with each filter whose memory should have been written and was not recorded now
+ * (`recordMissed`): one the latest first run missed, or one of a window moved to the present with
+ * nothing composed (`memoryBehind`).
+ */
 function recordedWhereMissed(
   follows: Follows,
-  cutoffAt: Date | null,
+  { cutoffAt, memoryBehind }: AccountMemory,
   primedAt: Date | null,
   changes: readonly { propertyCode: string; createdAt: Date }[],
 ): Follows {
-  const happenedSince = new Set(
-    changes
-      .filter((entry) => primedAt && entry.createdAt > primedAt)
-      .map((entry) => entry.propertyCode),
-  );
+  const unwrittenUpTo = ({ enabledAt }: DigestAlertFilter) => {
+    if (memoryBehind && cutoffAt && enabledAt < cutoffAt) return cutoffAt;
+    return missedByFirstRun(enabledAt, cutoffAt, primedAt) ? primedAt : null;
+  };
   return {
     ...follows,
-    filters: follows.filters.map((filter) =>
-      missedByFirstRun(filter.enabledAt, cutoffAt, primedAt)
-        ? { ...filter, ...recordMissed(filter, happenedSince) }
-        : filter,
-    ),
+    filters: follows.filters.map((filter) => {
+      const upTo = unwrittenUpTo(filter);
+      if (!upTo) return filter;
+      const since = changes.filter((entry) => entry.createdAt > upTo);
+      return {
+        ...filter,
+        ...recordMissed(filter, new Set(since.map((entry) => entry.propertyCode))),
+      };
+    }),
   };
 }
 
@@ -89,15 +103,16 @@ export class DigestComposer {
   ) {}
 
   /**
-   * AR-12: JOB ONLY. The digest of `accountId` for the run, after `cutoffAt` (the account's last
-   * one; null: none). For a first run (PRIME) nothing is told: only what to remember.
+   * AR-12: JOB ONLY. The digest of `accountId` for the run, after `memory.cutoffAt`. For a first
+   * run (PRIME) nothing is told: only what to remember.
    */
   async compose(
     accountId: string,
-    cutoffAt: Date | null,
+    memory: AccountMemory,
     run: DigestRunRecord,
     window: DigestWindow,
   ): Promise<Composition> {
+    const { cutoffAt } = memory;
     const read = await this.followsOf(accountId);
     if (run.kind === 'PRIME') {
       const digest = this.decide(read, cutoffAt, run, { enabled: NOTHING_ON });
@@ -124,7 +139,7 @@ export class DigestComposer {
     const lower = cutoffAt ?? new Date(Math.min(run.upTo.getTime(), ...starts.map(Number)));
     const changes = await window.entries(codes, lower);
     const notBefore = await window.primedUpTo();
-    const follows = recordedWhereMissed(read, cutoffAt, notBefore, changes);
+    const follows = recordedWhereMissed(read, memory, notBefore, changes);
     const properties = await this.factsOfGone(follows, changes);
     // BR-008-06, BR-008-11: asked last, as close to the send as the composition allows.
     const [news, followed] = await Promise.all([

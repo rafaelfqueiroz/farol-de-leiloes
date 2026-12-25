@@ -210,18 +210,44 @@ describe('DigestAccountService.deliver', () => {
     expect(memories.saveByJob).not.toHaveBeenCalled();
   });
 
-  it('(c) on the last kept day, moves to the present with the memories', async () => {
-    const { deliver, email, deliveries, memories } = build({ row: { failedDays: 6 } });
+  it('the 6th failed day in a row keeps the window and the memories', async () => {
+    const { deliver, email, deliveries, memories } = build({ row: { failedDays: 5 } });
     email.digestFailures.push(new PermanentMailError('MAIL_RECIPIENT_REFUSED'));
 
     await deliver();
 
-    expect(deliveries.failByJob.mock.calls[0]?.[2]).toEqual({
-      failedDays: 0,
-      skipTo: UP_TO,
-      day: '2099-01-16',
-    });
-    expect(memories.saveByJob).toHaveBeenCalledTimes(1);
+    expect(deliveries.failByJob.mock.calls[0]?.[2]).toEqual({ failedDays: 6, day: '2099-01-16' });
+    expect(memories.saveByJob).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [6, 7],
+    [9, 10],
+  ])(
+    'after %i failed days, the next one moves to the present with the memories, and counts on',
+    async (before, after) => {
+      const { deliver, email, deliveries, memories } = build({ row: { failedDays: before } });
+      email.digestFailures.push(new PermanentMailError('MAIL_RECIPIENT_REFUSED'));
+
+      await deliver();
+
+      expect(deliveries.failByJob.mock.calls[0]?.[2]).toEqual({
+        failedDays: after,
+        skipTo: UP_TO,
+        memoryBehind: false,
+        day: '2099-01-16',
+      });
+      expect(memories.saveByJob).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('moved to the present with nothing composed: the memories are behind', async () => {
+    const { deliver, composer, deliveries } = build({ row: { failedDays: 6, attempts: 5 } });
+
+    await deliver();
+
+    expect(composer.compose).not.toHaveBeenCalled();
+    expect(deliveries.failByJob.mock.calls[0]?.[2]).toMatchObject({ memoryBehind: true });
   });
 
   it('a composition that fails is retried, and no attempt to write is logged', async () => {

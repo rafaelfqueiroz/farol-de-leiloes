@@ -58,6 +58,13 @@ export class DigestDeliveryEntity extends Document {
   @Prop({ type: Date, default: null })
   leaseUntil!: Date | null;
 
+  /**
+   * The window moved to the present with nothing composed (7 failed days), so the filters' memories
+   * do not hold what matched until then: the next composition records it first.
+   */
+  @Prop({ type: Boolean, default: false })
+  memoryBehind!: boolean;
+
   /** Days in a row, before `day`, on which the digest ended without being done. */
   @Prop({ type: Number, default: 0 })
   failedDays!: number;

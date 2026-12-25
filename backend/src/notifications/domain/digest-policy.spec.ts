@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import {
   decideDigestRun,
   DIGEST_FAILED_DAYS_BEFORE_SKIP,
-  DIGEST_RULES,
   type DigestRunFacts,
   missedByFirstRun,
   skipsToPresent,
@@ -120,13 +119,17 @@ describe('what a first run did not record', () => {
   });
 });
 
-describe('(c) an account that fails day after day', () => {
-  it('keeps its events until the last of the failed days, then moves to the present', () => {
+describe('an account that fails day after day (owner, 2026-12-25)', () => {
+  it('6 failed days keep everything; the 7th drops what was kept, and so does each after it', () => {
     expect(DIGEST_FAILED_DAYS_BEFORE_SKIP).toBe(7);
-    expect(DIGEST_RULES).toEqual({ failedDaysBeforeSkip: DIGEST_FAILED_DAYS_BEFORE_SKIP });
-    expect(skipsToPresent(DIGEST_FAILED_DAYS_BEFORE_SKIP - 2)).toBe(false);
-    expect(skipsToPresent(DIGEST_FAILED_DAYS_BEFORE_SKIP - 1)).toBe(true);
-    expect(skipsToPresent(DIGEST_FAILED_DAYS_BEFORE_SKIP)).toBe(true);
-    expect(skipsToPresent(0, { failedDaysBeforeSkip: 1 })).toBe(true);
+    expect([0, 1, 2, 3, 4, 5].map((before) => skipsToPresent(before))).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect([6, 7, 30].map((before) => skipsToPresent(before))).toEqual([true, true, true]);
   });
 });

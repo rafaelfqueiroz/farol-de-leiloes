@@ -27,6 +27,7 @@ export interface DigestDeliveryRecord {
   attempts: number;
   nextAttemptAt: Date | null;
   runUpTo: Date | null;
+  memoryBehind: boolean;
   claimToken: string | null;
   leaseUntil: Date | null;
   failedDays: number;
@@ -153,7 +154,14 @@ export class DigestDeliveriesRepository extends AccountScopedRepository<DigestDe
     done: { outcome: DigestDeliveryOutcome; cutoffAt: Date; day: string | null },
     session: ClientSession,
   ): Promise<boolean> {
-    const set = { ...done, ...RELEASED, state: 'DONE', failedDays: 0, nextAttemptAt: null };
+    const set = {
+      ...done,
+      ...RELEASED,
+      state: 'DONE',
+      failedDays: 0,
+      nextAttemptAt: null,
+      memoryBehind: false,
+    };
     return this.settle(accountId, token, { $set: set }, session);
   }
 
@@ -172,12 +180,13 @@ export class DigestDeliveriesRepository extends AccountScopedRepository<DigestDe
 
   /**
    * AR-12: JOB ONLY. Given up for the day. The window stays where it was, unless `skipTo` moves it
-   * to the present (digest-policy.ts). `day` is null after a first run.
+   * to the present (digest-policy.ts), `memoryBehind` then saying the memories were not written.
+   * `day` is null after a first run.
    */
   failByJob(
     accountId: string,
     token: string,
-    failed: { failedDays: number; skipTo?: Date; day: string | null },
+    failed: { failedDays: number; skipTo?: Date; memoryBehind?: boolean; day: string | null },
     session: ClientSession,
   ): Promise<boolean> {
     const set = {
@@ -186,7 +195,7 @@ export class DigestDeliveriesRepository extends AccountScopedRepository<DigestDe
       nextAttemptAt: null,
       day: failed.day,
       failedDays: failed.failedDays,
-      ...(failed.skipTo ? { cutoffAt: failed.skipTo } : {}),
+      ...(failed.skipTo ? { cutoffAt: failed.skipTo, memoryBehind: failed.memoryBehind } : {}),
     };
     return this.settle(accountId, token, { $set: set }, session);
   }
@@ -234,6 +243,7 @@ export class DigestDeliveriesRepository extends AccountScopedRepository<DigestDe
         cutoffAt: upTo,
         nextAttemptAt: null,
         failedDays: 0,
+        memoryBehind: false,
       },
     );
   }

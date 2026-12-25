@@ -125,13 +125,13 @@ export class DigestAccountService {
     const claimed: Claimed = { accountId, token, run, row };
 
     // A claim over and over without an end (the process dies each time) is given up.
-    if (row.attempts > DIGEST_MAX_ATTEMPTS) return this.giveUp(claimed, []);
+    if (row.attempts > DIGEST_MAX_ATTEMPTS) return this.giveUp(claimed, undefined);
 
     let composed: Composition | undefined;
     let recipient: string | undefined;
     let receipt: MailReceipt;
     try {
-      composed = await this.composer.compose(accountId, row.cutoffAt, run, window);
+      composed = await this.composer.compose(accountId, row, run, window);
       if (run.kind === 'PRIME') return await this.done(claimed, composed, 'PRIMED');
       if (!composed.message) {
         return await this.done(claimed, composed, composed.eligible ? 'EMPTY' : 'NOT_ELIGIBLE');
@@ -146,7 +146,7 @@ export class DigestAccountService {
       recipient = current.email;
       receipt = await this.email.sendDigestEmail(recipient, composed.message);
     } catch (error) {
-      return this.failed(claimed, error, composed?.memories ?? [], recipient);
+      return this.failed(claimed, error, composed?.memories, recipient);
     }
 
     let saved: DigestAccountResult = 'UNSAVED';
@@ -204,20 +204,21 @@ export class DigestAccountService {
     return outcome;
   }
 
+  /** `memories`: what was composed; undefined when nothing was. */
   private async giveUp(
     { accountId, token, run, row }: Claimed,
-    memories: readonly FilterMemoryWrite[],
+    memories: readonly FilterMemoryWrite[] | undefined,
   ): Promise<'FAILED'> {
     // A first run that could not record an account counts no failed day against it.
     const priming = run.kind === 'PRIME';
     const skip = !priming && skipsToPresent(row.failedDays);
-    await this.commit(skip ? memories : [], accountId, (session) =>
+    await this.commit(skip ? (memories ?? []) : [], accountId, (session) =>
       this.deliveries.failByJob(
         accountId,
         token,
         {
-          failedDays: skip || priming ? 0 : row.failedDays + 1,
-          ...(skip ? { skipTo: run.upTo } : {}),
+          failedDays: priming ? 0 : row.failedDays + 1,
+          ...(skip ? { skipTo: run.upTo, memoryBehind: !memories } : {}),
           day: priming ? null : run.day,
         },
         session,
@@ -230,7 +231,7 @@ export class DigestAccountService {
   private async failed(
     claimed: Claimed,
     error: unknown,
-    memories: readonly FilterMemoryWrite[],
+    memories: readonly FilterMemoryWrite[] | undefined,
     recipient: string | undefined,
   ): Promise<DigestAccountResult> {
     const { accountId, token, row } = claimed;
