@@ -542,6 +542,7 @@ The API composes them, so the theme and the components do not reach them. SPEC-0
 
 - **Two parts, one wording.** HTML and plain text say the same. The two parts differ only where the boards draw it: the brand, a button's label or link to copy, and the sentences E10 marks as text only.
 - **No image** (the brand is text under the amber line), script, web font or hidden preview text.
+- **No reply invited** (owner, 2026-12-25): an automatic e-mail names no `Reply-To` and none asks for an answer. One that sends a person to the support says it is automatic and prints the support address (`SUPPORT_EMAIL`) as text (`SUPPORT_CONTACT_TEXT`). The `Reply-To` of the two support e-mails is in ARCHITECTURE §13.
 - **Mail programs:** presentation tables, inline light styles and `bgcolor`, system fonts, one column of at most 600 px, text of 13 px or more, a 44 px button, `lang="pt-BR"`, `<title>` equal to the subject.
 - **Colours** are the site's tokens (§2). The dark ones are one `prefers-color-scheme` style block; a program that drops it shows the light design, which stands on its own. Gmail recolours on its own and Outlook on Windows drops the round corners: both are accepted and checked by hand ([email-sending.md](../runbooks/email-sending.md)).
 

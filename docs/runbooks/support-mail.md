@@ -14,7 +14,7 @@
 - With `MAIL_MAX_PER_SECOND` set, a send that would wait more than 5 s for the rate fails as temporary (`MAIL_WAIT_EXCEEDED`) and the outbox retries it like any other failure.
 - A deactivated account gets no confirmation, and a closed or purged one gets nothing; the team still gets the notice of a deactivated account's request (`confirmationSkippedAt`, `teamNoticeSkippedAt`).
 
-- A reply to any e-mail of the product, not only a support one, arrives in the `SUPPORT_EMAIL` mailbox (it is the `Reply-To`; the confirmation, password-recovery and payment e-mails say so). Such a message is not a support request in the product and has no protocol.
+- A reply to the confirmation of a request arrives in the `SUPPORT_EMAIL` mailbox (it is its `Reply-To`), and so does what people write to the address printed in the e-mails that confirm an account's address, recover a password or report a failed payment. Such a message is not a support request in the product and has no protocol.
 
 ## Do not
 
