@@ -25,7 +25,7 @@ Everything in SES is in **South America (São Paulo), `sa-east-1`**: check the r
 1. Write the samples, from `backend/`. `--from` must be an address of the verified domain and `--to` your own mailbox; without them the addresses are fictitious, which is enough to look at a file.
 
    ```bash
-   npm run email:samples -- --out /tmp/email-samples --from <sender> --to <your address>
+   npm run email:samples -- --out <folder> --from <sender> --to <your address>
    ```
 
 2. Open a file in Apple Mail (double-click it) for a first look. Nothing has been sent.
@@ -33,7 +33,7 @@ Everything in SES is in **South America (São Paulo), `sa-east-1`**: check the r
 
    ```bash
    curl --ssl-reqd --url "smtp://<SMTP host>:587" --user "<SMTP user>" \
-     --mail-from <sender> --mail-rcpt <your address> --upload-file /tmp/email-samples/<file>.eml
+     --mail-from <sender> --mail-rcpt <your address> --upload-file <folder>/<file>.eml
    ```
 
 4. In **Gmail and Apple Mail, light and dark, phone and computer**: readable, links right, nothing cut. Apple Mail shows the site's dark colours; Gmail recolours on its own, so check that everything stays readable.
