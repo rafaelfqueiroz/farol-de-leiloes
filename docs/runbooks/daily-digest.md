@@ -21,11 +21,13 @@ Where "see all" leads is decided for now (owner, 2026-12-25): `/saved-filters` f
 
 **When:** before switching the digest on; after any `DIGEST_INCOMPLETE`; and every week while it is on. The digest shares the sender's 24-hour quota with confirmation and password-recovery e-mails: when the quota is used up, those are refused too.
 
-**An agent can run it from start to end.** It only reads, and it reports counts only, never an address (SC-15, SC-32). It needs:
+**An agent can run it from start to end.** It only reads, and it reports counts only, never an address (SC-15, SC-32). The owner creates its access and hands it to the agent's environment, never in a prompt or on a command line:
 
-- AWS credentials allowed `ses:GetAccount` and nothing else (the owner creates them);
-- read-only `mongosh` access to the production database;
-- `gh`, to read the `deploy-production` variables.
+- AWS credentials allowed `ses:GetAccount` and nothing else;
+- a database user of its own, whose role allows `find` on `favorites`, `savedfilteralerts` and `notificationlogs` and nothing else. Never the application's connection string (SC-16);
+- `gh`, to read the `deploy-production` variables. That login may be able to change them: the agent only reads.
+
+The agent runs the two database queries below as written and no other: `notificationlogs` holds addresses. Where the owner prefers to give no database access, the owner runs steps 2 and 3 and gives the agent the two numbers.
 
 1. **The sender's limits:**
 
