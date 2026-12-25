@@ -32,7 +32,28 @@ const CONSEQUENCES = [
   { key: 'irreversible', icon: BlockOutlined },
 ] as const;
 
-const GENERIC_FAILURES = new Set(['BACKEND_UNAVAILABLE', 'INTERNAL_ERROR', 'UNKNOWN']);
+/**
+ * BR-009-22: the answers that say the server refused and closed nothing. Closing cannot be undone,
+ * so this lists what is known: any other failure (no answer, a 5xx, a body that cannot be read, a
+ * code not listed) leaves the outcome unknown, and the dialog does not say that nothing changed.
+ */
+const REFUSALS = new Set([
+  'ACCOUNT_STATE_CONFLICT',
+  'ACCOUNT_EMAIL_MISMATCH',
+  'VALIDATION_FAILED',
+  'BAD_REQUEST',
+  'PAYLOAD_TOO_LARGE',
+  'TOO_MANY_REQUESTS',
+  'UNAUTHENTICATED',
+  'FORBIDDEN',
+  'EMAIL_VERIFICATION_REQUIRED',
+  'TERMS_ACCEPTANCE_REQUIRED',
+  'CANNOT_DEACTIVATE_OWN_ACCOUNT',
+  'NOT_FOUND',
+]);
+
+const isRefusal = (error: unknown): error is ApiError =>
+  error instanceof ApiError && error.status < 500 && REFUSALS.has(error.code);
 
 /** BR-009-22: the same comparison the server makes: no letter case, no spaces around it. */
 const sameEmail = (typed: string, email: string | null) =>
@@ -51,6 +72,12 @@ function FieldError({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * What reading the record again after a failed request found: the account is closed, it is not, or
+ * the record could not be read.
+ */
+export type Reread = 'closed' | 'read' | 'unread';
+
 export interface CloseAccountDialogProps {
   account: {
     id: string;
@@ -60,8 +87,12 @@ export interface CloseAccountDialogProps {
   };
   onClose: () => void;
   onDone: () => void;
-  /** The API refused or failed: the record is read again, so the screen shows what is true. */
-  onFailed: () => void;
+  /**
+   * The API refused or failed: the record is read again, so the screen shows what is true. On
+   * `closed` the page closes this dialog, as after a success. `outcomeUnknown` is true when the
+   * account may have been closed all the same.
+   */
+  onFailed: (outcomeUnknown: boolean) => Promise<Reread>;
 }
 
 /**
@@ -87,8 +118,10 @@ export default function CloseAccountDialog({
   const [typed, setTyped] = useState('');
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ title: string; text: string } | null>(null);
   const failureBox = useRef<HTMLDivElement>(null);
+  // the outcome was once shown as not known, and no read since a refusal has said otherwise
+  const doubt = useRef(false);
 
   // the admin is at the bottom of a long dialog when the answer arrives: show them the failure
   useEffect(() => {
@@ -116,11 +149,22 @@ export default function CloseAccountDialog({
       onDone();
     } catch (error: unknown) {
       if (!(error instanceof ApiError)) reportClientError(error, { where: 'account close' });
-      const code = error instanceof ApiError ? error.code : 'UNKNOWN';
-      if (code === 'ACCOUNT_STATE_CONFLICT') setFailure(t('conflict'));
-      else setFailure(GENERIC_FAILURES.has(code) ? t('failedText') : apiErrorMessage(error));
+      // busy until the record is read: an account that turns out closed shows no error at all
+      const refused = isRefusal(error) ? error : null;
+      const reread = await onFailed(!refused);
+      if (reread === 'closed') return;
+      if (refused && reread === 'read') doubt.current = false;
+      // the conflict text says the screen was updated; unread, the account may even be closed
+      const conflict = refused?.code === 'ACCOUNT_STATE_CONFLICT';
+      if (!refused || (reread === 'unread' && (conflict || doubt.current))) {
+        doubt.current = true;
+        // the title too: it must not say the closure failed
+        setFailure({ title: t('unknownTitle'), text: t('unknownOutcome') });
+      } else {
+        const text = conflict ? t('conflict') : apiErrorMessage(refused);
+        setFailure({ title: t('failedTitle'), text });
+      }
       setBusy(false);
-      onFailed();
     }
   };
 
@@ -169,8 +213,8 @@ export default function CloseAccountDialog({
               `error` slot, which is under them */}
           {failure ? (
             <Box ref={failureBox}>
-              <InlineAlert severity="error" role="alert" title={t('failedTitle')}>
-                {failure}
+              <InlineAlert severity="error" role="alert" title={failure.title}>
+                {failure.text}
               </InlineAlert>
             </Box>
           ) : null}

@@ -1,6 +1,6 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest';
 import { ResendVerificationProvider } from '@/app/contexts/ResendVerificationContext';
 import { bumpAuthGeneration } from '@/lib/api-client';
 import { ApiError } from '@/lib/api-error';
@@ -1138,5 +1138,96 @@ describe('NotificationPreferencesPage: reminder e-mails off with reminders sched
     expect(reminders()).toBeChecked();
     expect(screen.queryByText(NOTE)).toBeNull();
     expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+});
+
+// DS-19, DS-21: the line under a row can be below the window's edge, and the alert at the top above
+// it, so each is scrolled into view each time it appears.
+describe('NotificationPreferencesPage: a failed save comes into view', () => {
+  const reminders = () => screen.getByRole('switch', { name: SWITCHES.reminders });
+
+  /** jsdom scrolls nothing: the stub records what was asked into view, and goes with the test. */
+  function watchScrolling() {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = function (this: Element, options) {
+      scrolled(this, options);
+    };
+    onTestFinished(() => {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+    return scrolled;
+  }
+
+  it('brings the alert at the top into view when a save is rate limited, each time', async () => {
+    serve();
+    answerPut(json({ code: 'TOO_MANY_REQUESTS', context: {} }, 429));
+    const scrolled = watchScrolling();
+    const user = userEvent.setup();
+    await loaded();
+
+    for (const times of [1, 2]) {
+      await user.click(reminders());
+      await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(times));
+      const alert = screen.getByRole('alert');
+
+      expect(alert).toHaveTextContent('Você alterou as preferências muitas vezes.');
+      const [element, options] = scrolled.mock.lastCall as [Element, unknown];
+      expect(element).toContainElement(alert);
+      expect(options).toEqual({ block: 'nearest' });
+      // one live region, and the focus stays on the switch
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+      await waitFor(() => expect(reminders()).toHaveFocus());
+    }
+  });
+
+  // a browser drops the focus of a switch held while it saves, and giving it back scrolls to it
+  it('brings the rate limit alert into view after the switch has its focus back', async () => {
+    serve();
+    let release: (response: Response) => void = () => undefined;
+    answerPut(new Promise<Response>((resolve) => (release = resolve)));
+    const scrolled = watchScrolling();
+    const user = userEvent.setup();
+    await loaded();
+    await user.click(reminders());
+    await waitFor(() => expect(reminders()).toBeDisabled());
+    // jsdom leaves the focus on a disabled control: moved to a link and dropped, as a browser does
+    act(() => {
+      const [link] = screen.getAllByRole('link');
+      link?.focus();
+      link?.blur();
+    });
+    expect(document.body).toHaveFocus();
+    const focused = vi.spyOn(reminders(), 'focus');
+
+    await act(async () => release(json({ code: 'TOO_MANY_REQUESTS', context: {} }, 429)));
+
+    await waitFor(() => expect(reminders()).toHaveFocus());
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(focused.mock.invocationCallOrder[0]).toBeLessThan(
+      scrolled.mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it('brings the line under the reminders switch into view when the count fails, each time', async () => {
+    serve();
+    countMock.mockImplementation(async () => json({ code: 'INTERNAL_ERROR', context: {} }, 500));
+    const scrolled = watchScrolling();
+    const user = userEvent.setup();
+    await loaded();
+
+    for (const times of [1, 2]) {
+      await user.click(reminders());
+      const alert = await screen.findByRole('alert');
+
+      expect(alert).toHaveTextContent('Não foi possível salvar. Tente de novo.');
+      expect(scrolled).toHaveBeenCalledTimes(times);
+      const [element, options] = scrolled.mock.lastCall as [Element, unknown];
+      expect(element).toContainElement(alert);
+      // no `behavior`: nothing glides for a person who asked for less motion
+      expect(options).toEqual({ block: 'nearest' });
+      // one live region, and the focus stays on the switch
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+      await waitFor(() => expect(reminders()).toHaveFocus());
+    }
   });
 });

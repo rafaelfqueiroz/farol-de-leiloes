@@ -30,6 +30,7 @@ export type TurnOnFailure = 'failed' | 'tooMany';
 export function useReminderEmails(version = 0) {
   const [emails, setEmails] = useState<ReminderEmails>('unknown');
   const [failure, setFailure] = useState<TurnOnFailure | null>(null);
+  const [refusals, setRefusals] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -57,8 +58,14 @@ export function useReminderEmails(version = 0) {
     };
   }, [version]);
 
-  /** The API refused a create because they are off (turned off since the form opened). */
-  const markOff = useCallback(() => setEmails('off'), []);
+  /**
+   * The API refused a create because they are off (turned off since the form opened). Counted,
+   * because the read may have answered off already, and the refusal is news all the same.
+   */
+  const markOff = useCallback(() => {
+    setEmails('off');
+    setRefusals((current) => current + 1);
+  }, []);
 
   const turnOn = async () => {
     if (emails !== 'off') return;
@@ -81,5 +88,5 @@ export function useReminderEmails(version = 0) {
     }
   };
 
-  return { emails, failure, markOff, turnOn };
+  return { emails, failure, refusals, markOff, turnOn };
 }

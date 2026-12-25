@@ -10,7 +10,7 @@
 // E2E_SHOTS_DIR=<dir> also saves a screenshot of each state, in both colour schemes.
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page, type Route, type TestInfo } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route, type TestInfo } from '@playwright/test';
 import { ACCOUNTS, FIXTURE_AUCTIONS } from './support/accounts';
 import { NO_REUSE } from './support/api';
 
@@ -25,6 +25,9 @@ const TITLE = 'Desligar os lembretes por e-mail?';
 const OFF_TITLE = 'Os lembretes por e-mail estão desligados';
 const REASON = 'Lembretes por e-mail desligados nas preferências';
 const FAILED = 'Não foi possível salvar. Tente de novo.';
+const TOO_MANY = 'Você alterou as preferências muitas vezes. Tente de novo em instantes.';
+const DAILY_LIMIT =
+  'Você atingiu o limite de lembretes criados em 24 horas. Tente novamente mais tarde.';
 
 interface ReminderBody {
   _id: string;
@@ -85,6 +88,53 @@ async function reset(page: Page) {
   }
 }
 
+const viewportName = (testInfo: TestInfo) =>
+  testInfo.project.name.startsWith('phone') ? 'celular' : 'desktop';
+
+/** Transitions end; a spinner or a skeleton never does. */
+const settled = (page: Page) =>
+  page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity),
+  );
+
+/** For the pictures only: the window as it is, at the viewport's own height. */
+async function windowShot(page: Page, testInfo: TestInfo, name: string) {
+  if (!SHOTS) return;
+  await settled(page);
+  const file = `janela-real-${name}-${viewportName(testInfo)}.png`;
+  await page.screenshot({ path: join(SHOTS, file), animations: 'disabled' });
+}
+
+/** Where a person is when they press the form's action: at its end. Says how far that is. */
+async function toEnd(dialog: Locator): Promise<number> {
+  return dialog.evaluate((paper) => {
+    paper.scrollTop = paper.scrollHeight;
+    return paper.scrollTop;
+  });
+}
+
+/** The whole of `message` is in what the person sees of the dialog. */
+async function expectInDialogView(page: Page, dialog: Locator, message: Locator) {
+  // clipped by the dialog's own scroll or by the window, this is under 1
+  await expect(message).toBeInViewport({ ratio: 1 });
+  const box = await message.boundingBox();
+  const area = await dialog.boundingBox();
+  const height = page.viewportSize()?.height;
+  if (!box || !area || !height) throw new Error('the message and the dialog must be drawn');
+  expect(box.y).toBeGreaterThanOrEqual(Math.max(area.y, 0));
+  expect(box.y + box.height).toBeLessThanOrEqual(Math.min(area.y + area.height, height));
+}
+
+/** A window shorter than the form, as a phone's is with its bars and keyboard. */
+async function shortWindow(page: Page, testInfo: TestInfo, phone: number, desktop: number) {
+  const narrow = testInfo.project.name.startsWith('phone');
+  await page.setViewportSize(
+    narrow ? { width: 360, height: phone } : { width: 1280, height: desktop },
+  );
+}
+
 /**
  * The state on screen, in light and in dark: axe (WCAG 2.1 AA), no sideways scroll, and a picture
  * of the window when asked.
@@ -93,12 +143,7 @@ async function state(page: Page, testInfo: TestInfo, name: string) {
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${scheme}\\b`));
-    // transitions end; a spinner or a skeleton never does
-    await page.waitForFunction(() =>
-      document
-        .getAnimations()
-        .every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity),
-    );
+    await settled(page);
     const { violations } = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
       // the sidebar's count names itself by aria-label (issue #262)
@@ -116,8 +161,7 @@ async function state(page: Page, testInfo: TestInfo, name: string) {
     }));
     expect(scrollWidth, `${name}: sideways scroll`).toBeLessThanOrEqual(innerWidth);
     if (!SHOTS) continue;
-    const viewport = testInfo.project.name.startsWith('phone') ? 'celular' : 'desktop';
-    const file = `${name}-${viewport}-${scheme === 'light' ? 'claro' : 'escuro'}.png`;
+    const file = `${name}-${viewportName(testInfo)}-${scheme === 'light' ? 'claro' : 'escuro'}.png`;
     await page.screenshot({ path: join(SHOTS, file), animations: 'disabled' });
   }
   await page.emulateMedia({ colorScheme: 'light' });
@@ -500,5 +544,146 @@ test.describe('reminder e-mails off (BR-008-06)', () => {
     // frame F4b: the two tabs fit, with no arrows to scroll between them
     await expect(page.locator('.MuiTabs-scrollButtons')).toHaveCount(0);
     await state(page, testInfo, 'f4b-cancelados');
+  });
+
+  // DS-19, DS-21: the form's errors stand above the action that brings them, so each one is scrolled
+  // into view, every time it appears
+  test('a refused create brings the reason into view, again when pressed again', async ({
+    page,
+  }, testInfo) => {
+    const real = page.viewportSize();
+    // 360 × 740 does not fit the form; a desktop window has to be short for the same
+    await shortWindow(page, testInfo, 740, 600);
+    await answerWith(page, '**/api/reminders', 'POST', 409, 'REMINDER_DAILY_LIMIT_REACHED');
+    const dialog = await openReminderForm(page);
+    const create = dialog.getByRole('button', { name: 'Criar lembrete' });
+    const alert = dialog.getByRole('alert');
+    for (const press of [1, 2]) {
+      expect(await toEnd(dialog), 'the form is longer than the window').toBeGreaterThan(0);
+      if (press === 2) await expect(alert).not.toBeInViewport();
+      await create.click();
+      await expect(alert).toHaveText(DAILY_LIMIT);
+      await expectInDialogView(page, dialog, alert);
+      // the focus stays where the person has it
+      await expect(create).toBeFocused();
+    }
+
+    // the pictures, in the viewport's own window
+    if (!SHOTS || !real) return;
+    await dialog.getByRole('button', { name: 'Cancelar' }).click();
+    await page.setViewportSize(real);
+    await page.getByRole('button', { name: 'Criar lembrete' }).click();
+    await toEnd(dialog);
+    await create.click();
+    await expectInDialogView(page, dialog, alert);
+    await windowShot(page, testInfo, 'limite-diario');
+    await state(page, testInfo, 'f4c-limite-diario');
+  });
+
+  test('a repeated reminder comes into view too', async ({ page }, testInfo) => {
+    await createReminder(page, '1º Leilão', DAY);
+    await shortWindow(page, testInfo, 740, 600);
+    const dialog = await openReminderForm(page);
+    const create = dialog.getByRole('button', { name: 'Criar lembrete' });
+
+    // the API's own refusal: the form opens on the reminder that already exists
+    expect(await toEnd(dialog)).toBeGreaterThan(0);
+    await create.click();
+    const alert = dialog.getByRole('alert');
+    await expect(alert).toHaveText('Você já tem um lembrete igual a este: 1º Leilão, 1 dia antes.');
+    await expectInDialogView(page, dialog, alert);
+  });
+
+  // turned off since the form opened: the whole notice comes into view, with the focus on its button
+  test('e-mails turned off meanwhile bring the whole notice into view', async ({
+    page,
+  }, testInfo) => {
+    await shortWindow(page, testInfo, 740, 600);
+    const dialog = await openReminderForm(page);
+    const create = dialog.getByRole('button', { name: 'Criar lembrete' });
+    await savePreference(page, 'PROPERTY_DATE_REMINDER', false);
+    expect(await toEnd(dialog)).toBeGreaterThan(0);
+    await create.click();
+    const turnOn = dialog.getByRole('button', { name: 'Ligar lembretes por e-mail' });
+    await expect(turnOn).toBeFocused();
+    await expectInDialogView(page, dialog, dialog.getByText(OFF_TITLE));
+    await expectInDialogView(page, dialog, turnOn);
+    await savePreference(page, 'PROPERTY_DATE_REMINDER', true);
+  });
+
+  test('a refused change of the lead time brings the reason into view, again too', async ({
+    page,
+  }, testInfo) => {
+    await createReminder(page, '2º Leilão', DAY);
+    const real = page.viewportSize();
+    await shortWindow(page, testInfo, 560, 500);
+    await answerWith(page, '**/api/reminders/*', 'PATCH', 429, 'TOO_MANY_REQUESTS');
+    await page.goto('/reminders');
+    const open = page.getByRole('button', { name: /^Editar antecedência/ });
+    await open.click();
+    const dialog = page.getByRole('dialog', { name: 'Alterar antecedência' });
+    await dialog.getByRole('button', { name: '3 dias' }).click();
+    const save = dialog.getByRole('button', { name: 'Salvar' });
+    const alert = dialog.getByRole('alert');
+    for (const press of [1, 2]) {
+      expect(await toEnd(dialog), 'the form is longer than the window').toBeGreaterThan(0);
+      if (press === 2) await expect(alert).not.toBeInViewport();
+      await save.click();
+      await expect(alert).toHaveText(
+        'Muitas solicitações em pouco tempo. Aguarde alguns minutos e tente novamente.',
+      );
+      await expectInDialogView(page, dialog, alert);
+      await expect(save).toBeFocused();
+    }
+
+    if (!SHOTS || !real) return;
+    await dialog.getByRole('button', { name: 'Cancelar' }).click();
+    await page.setViewportSize(real);
+    await open.click();
+    await dialog.getByRole('button', { name: '3 dias' }).click();
+    await toEnd(dialog);
+    await save.click();
+    await expectInDialogView(page, dialog, alert);
+    await windowShot(page, testInfo, 'alterar-antecedencia');
+    await state(page, testInfo, 'f4d-alterar-antecedencia-erro');
+  });
+
+  test('a rate limited switch brings the alert at the top into view, each time', async ({
+    page,
+  }, testInfo) => {
+    await shortWindow(page, testInfo, 560, 500);
+    await answerWith(page, PREFERENCES, 'PUT', 429, 'TOO_MANY_REQUESTS');
+    await openPreferences(page);
+    const toggle = page.getByRole('switch', { name: SWITCH });
+    const limited = page.getByRole('alert').filter({ hasText: TOO_MANY });
+    for (const press of [1, 2]) {
+      // the switch as low in the window as the page lets it be: the top of the page is out of sight
+      await toggle.evaluate((input) => input.scrollIntoView({ block: 'end' }));
+      if (press === 2) await expect(limited).not.toBeInViewport();
+      await toggle.click();
+      await expect(limited).toBeInViewport({ ratio: 1 });
+      await expect(toggle).toBeFocused();
+      // below the top bar, which stays over the page as it scrolls
+      const bar = await page.locator('header').first().boundingBox();
+      const box = await limited.boundingBox();
+      expect(box?.y).toBeGreaterThanOrEqual((bar?.y ?? 0) + (bar?.height ?? 0));
+    }
+  });
+
+  test('a count that fails brings the line under the switch into view, each time', async ({
+    page,
+  }) => {
+    await answerWith(page, COUNT, 'GET', 500, 'INTERNAL_ERROR');
+    await openPreferences(page);
+    const toggle = page.getByRole('switch', { name: SWITCH });
+    const failed = page.getByRole('alert').filter({ hasText: FAILED });
+    for (const press of [1, 2]) {
+      // the switch as low in the window as the page lets it be: the line under it does not fit
+      await toggle.evaluate((input) => input.scrollIntoView({ block: 'end' }));
+      if (press === 2) await expect(failed).not.toBeInViewport({ ratio: 1 });
+      await toggle.click();
+      await expect(failed).toBeInViewport({ ratio: 1 });
+      await expect(toggle).toBeFocused();
+    }
   });
 });

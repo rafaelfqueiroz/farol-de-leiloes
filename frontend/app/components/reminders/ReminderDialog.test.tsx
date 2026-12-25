@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import ReminderDialog, { type ReminderDateOption } from './ReminderDialog';
 import { bumpAuthGeneration } from '@/lib/api-client';
 import { ApiError } from '@/lib/api-error';
@@ -846,5 +846,225 @@ describe('ReminderDialog with reminder e-mails off', () => {
     await screen.findByRole('alert');
 
     expect(await axe(baseElement)).toHaveNoViolations();
+  });
+});
+
+// DS-19, DS-21: the form is longer than a phone's window and its errors stand above the button that
+// brings them, so an error that appears is scrolled into view, each time it appears.
+describe('ReminderDialog, an error comes into view', () => {
+  /** jsdom scrolls nothing: the stub records what was asked into view, and goes with the test. */
+  function watchScrolling() {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = function (this: Element, options) {
+      scrolled(this, options);
+    };
+    onTestFinished(() => {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+    return scrolled;
+  }
+
+  /**
+   * The last thing scrolled holds `alert`: the least movement that shows it, and no `behavior`, so
+   * nothing glides for a person who asked for less motion.
+   */
+  function expectShown(scrolled: ReturnType<typeof watchScrolling>, alert: HTMLElement) {
+    const [element, options] = scrolled.mock.lastCall as [Element, unknown];
+    expect(element).toContainElement(alert);
+    expect(options).toEqual({ block: 'nearest' });
+  }
+
+  async function refuseCreate(error: unknown) {
+    env.createReminder.mockRejectedValue(error);
+    const scrolled = watchScrolling();
+    const user = userEvent.setup();
+    renderCreate();
+    await user.click(create());
+    return { scrolled, user };
+  }
+
+  async function refuseChange(error: unknown) {
+    env.updateReminder.mockRejectedValue(error);
+    const scrolled = watchScrolling();
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ReminderDialog
+        mode="edit"
+        reminder={reminderRecord()}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: '3 dias' }));
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    return { scrolled, user };
+  }
+
+  const REFUSALS: [string, () => unknown, RegExp][] = [
+    [
+      'the 24-hour limit',
+      () => new ApiError('REMINDER_DAILY_LIMIT_REACHED', { limit: 50 }, 409),
+      /criados em 24 horas/,
+    ],
+    [
+      'the limit of scheduled reminders',
+      () => new ApiError('REMINDER_LIMIT_REACHED', { limit: 100 }, 409),
+      /100 lembretes agendados/,
+    ],
+    [
+      'a repeated reminder',
+      () => new ApiError('REMINDER_DUPLICATE', {}, 409),
+      /Você já tem um lembrete igual/,
+    ],
+    [
+      'the rate limit',
+      () => new ApiError('TOO_MANY_REQUESTS', {}, 429),
+      /Muitas solicitações em pouco tempo/,
+    ],
+    ['a failure with no reason of its own', () => new TypeError('fetch failed'), /./],
+  ];
+
+  describe.each([
+    ['creating', refuseCreate],
+    ['changing the lead time', refuseChange],
+  ])('%s', (_mode, refuse) => {
+    it.each(REFUSALS)('shows %s, announced once', async (_why, error, message) => {
+      const { scrolled } = await refuse(error());
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(message);
+      expectShown(scrolled, alert);
+      // one live region: nothing around it would say the same words again
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+      expect(
+        alert.parentElement?.closest('[aria-live], [role="alert"], [role="status"]'),
+      ).toBeNull();
+    });
+  });
+
+  it('shows the same error again when the person presses again, and leaves the focus on the button', async () => {
+    const { scrolled, user } = await refuseCreate(new ApiError('REMINDER_DUPLICATE', {}, 409));
+    const first = await screen.findByRole('alert');
+    expect(create()).toHaveFocus();
+    let refuseAgain: () => void = () => undefined;
+    env.createReminder.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuseAgain = () => reject(new ApiError('REMINDER_DUPLICATE', {}, 409));
+        }),
+    );
+    scrolled.mockClear();
+
+    await user.click(create());
+
+    // gone while asking again, so it is a new one that is announced, once
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await act(async () => refuseAgain());
+    const second = await screen.findByRole('alert');
+    expect(second).not.toBe(first);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    expectShown(scrolled, second);
+    expect(screen.getByRole('button', { name: 'Criar lembrete' })).toHaveFocus();
+  });
+
+  it('shows the whole notice when a create is refused because the e-mails are off', async () => {
+    const { scrolled } = await refuseCreate(new ApiError('REMINDER_EMAILS_OFF', {}, 409));
+
+    const turnOn = await screen.findByRole('button', { name: 'Ligar lembretes por e-mail' });
+    await waitFor(() => expect(turnOn).toHaveFocus());
+    // the words and the button, not only the button the focus brings
+    const [element, options] = scrolled.mock.lastCall as [Element, unknown];
+    expect(element).toContainElement(turnOn);
+    expect(element).toContainElement(screen.getByText('Ligue para criar este lembrete.'));
+    expect(options).toEqual({ block: 'nearest' });
+    // said by the focus on the described button: no live region as well (DS-21)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('shows the notice when the refusal comes after the read has already answered off', async () => {
+    let answerRead: (response: Response) => void = () => undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => (answerRead = resolve))),
+    );
+    let refuse: () => void = () => undefined;
+    env.createReminder.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = () => reject(new ApiError('REMINDER_EMAILS_OFF', {}, 409));
+        }),
+    );
+    const scrolled = watchScrolling();
+    const user = userEvent.setup();
+    renderCreate();
+    // pressed before the preference was read
+    await user.click(create());
+    await act(async () =>
+      answerRead(answer(withEvent(PREFERENCES, 'PROPERTY_DATE_REMINDER', false))),
+    );
+    const turnOn = screen.getByRole('button', { name: 'Ligar lembretes por e-mail' });
+    expect(scrolled).not.toHaveBeenCalled();
+
+    await act(async () => refuse());
+
+    expect(turnOn).toHaveFocus();
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    const [element, options] = scrolled.mock.lastCall as [Element, unknown];
+    expect(element).toContainElement(turnOn);
+    expect(element).toContainElement(screen.getByText('Ligue para criar este lembrete.'));
+    expect(options).toEqual({ block: 'nearest' });
+  });
+
+  it('does not scroll for the notice the form opens with', async () => {
+    vi.stubGlobal('fetch', vi.fn(fetchWithReminderEmails(false)));
+    const scrolled = watchScrolling();
+    renderCreate();
+
+    await screen.findByRole('button', { name: 'Ligar lembretes por e-mail' });
+    await act(async () => undefined);
+
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it('shows why the e-mails could not be turned on (state 9)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(fetchWithReminderEmails(false, async () => json({ code: 'INTERNAL_ERROR' }, 500))),
+    );
+    const scrolled = watchScrolling();
+    const user = userEvent.setup();
+    renderCreate();
+
+    await user.click(await screen.findByRole('button', { name: 'Ligar lembretes por e-mail' }));
+
+    expectShown(scrolled, await screen.findByRole('alert'));
+  });
+
+  it('shows it again when turning them on fails again', async () => {
+    let answerSave: (response: Response) => void = () => undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        fetchWithReminderEmails(
+          false,
+          () => new Promise<Response>((resolve) => (answerSave = resolve)),
+        ),
+      ),
+    );
+    const scrolled = watchScrolling();
+    const user = userEvent.setup();
+    renderCreate();
+    const turnOn = await screen.findByRole('button', { name: 'Ligar lembretes por e-mail' });
+
+    for (const times of [1, 2]) {
+      await user.click(turnOn);
+      // gone while asking again, so it is a new one that is announced
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await act(async () => answerSave(json({ code: 'INTERNAL_ERROR' }, 500)));
+
+      expectShown(scrolled, await screen.findByRole('alert'));
+      expect(scrolled).toHaveBeenCalledTimes(times);
+    }
   });
 });
