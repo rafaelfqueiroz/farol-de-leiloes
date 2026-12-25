@@ -8,7 +8,7 @@
 
 `DIGEST_ENABLED` stays unset (off) until **all** of these are true. Only the owner switches it on.
 
-1. The e-mail layouts are approved and built (SPEC-008 part L), and no placeholder is left. The owner approved the digest's Portuguese wording on 2026-12-25, but three cases have none yet and still hold **placeholders** that name rule ids (`DIGEST_TEXT.unapproved`, `backend/src/email/email-text.ts`): a property followed in more than one way (a favorite and a filter, or several filters); a change that leaves two or more new dates to tell, or none; a change of modality or round with a side that has no name. Switched on now, people in those cases would receive them.
+1. The e-mail layouts are approved and built (SPEC-008 part L). The digest's Portuguese wording is done: the owner approved it on 2026-12-25 (`backend/src/email/email-text.ts`). The layouts are still to come.
 2. The privacy policy that is published says the digest is sent and names the e-mail provider (SC-30, [legal-validation.md](legal-validation.md)).
 3. The e-mail quota check below passes: Amazon SES has production access, its quota fits the digests with room left for confirmation and password-recovery e-mails, and `MAIL_MAX_PER_SECOND` is set below the account's rate.
 4. The daily Caixa import is running and completing ([caixa-import.md](caixa-import.md)): a digest is sent only after a completed update.
@@ -109,4 +109,4 @@ Set `DIGEST_ENABLED=false` and deploy. A message already handed to the sender ca
 ## Known gaps
 
 - No alert of its own: a day with no digest shows only in the collections above.
-- The layout of the e-mail is not done (part L), and three cases have no approved wording (item 1 of "Do not switch it on yet").
+- The layout of the e-mail is not done (part L).
