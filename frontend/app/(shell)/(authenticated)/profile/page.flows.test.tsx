@@ -178,6 +178,27 @@ describe('ProfilePage account data (frames 3.1 to 3.3)', () => {
     expect(bodyOf('/api/auth/profile')).toEqual({ phone: '(84) 3222-1234' });
   });
 
+  it('BR-001-25: sends a name changed back even when the session user was not read again', async () => {
+    signIn(['local']);
+    answers['/api/auth/profile'] = { status: 200 };
+    // the read of the session failed, so the user in memory still has the old name
+    env.loadUser.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<ProfilePage />);
+    await waitFor(() => expect(screen.getByLabelText('Telefone')).toHaveValue('(84) 99999-1234'));
+
+    for (const [index, name] of ['Ana Nova', 'Ana Teste'].entries()) {
+      await user.clear(screen.getByLabelText(/^Nome/));
+      await user.type(screen.getByLabelText(/^Nome/), name);
+      await user.click(screen.getByRole('button', { name: 'Salvar' }));
+      await waitFor(() => expect(callsTo('/api/auth/profile')).toHaveLength(index + 1));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Salvar' })).toBeEnabled());
+    }
+
+    const second = (callsTo('/api/auth/profile')[1]?.[1] as RequestInit).body as string;
+    expect(JSON.parse(second)).toEqual({ name: 'Ana Teste' });
+  });
+
   it('shows a stored landline formatted, and an untouched form sends neither field', async () => {
     signIn(['local']);
     answers['/api/auth/profile/full'] = { status: 200, body: { phone: '+558432221234' } };
