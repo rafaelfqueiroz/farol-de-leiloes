@@ -226,6 +226,14 @@ describe('the html part', () => {
     expect(colourOf({ tone: 'alert' })).toBe(EMAIL_COLOURS.error.light);
   });
 
+  it('draws a box with no sentence before it, and no footer rule for a message without a footer', () => {
+    const bare = render({ blocks: [{ type: 'box', text: 'Sozinha' }], footer: [] });
+    expect(bare.html).toContain('>Sozinha</td>');
+    expect(tagged(bare.html, 'p')).toEqual([]);
+    expect(tagged(bare.html, 'div')).toEqual([]);
+    expect(bare.text).toBe('Titulo de teste\n\nSozinha\n');
+  });
+
   it('links the button to the address it was given', () => {
     expect(tagged(html, 'a').map((anchor) => attributeOf(anchor, 'href'))).toEqual([
       `${LINK}-1`,
