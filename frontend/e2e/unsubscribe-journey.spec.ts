@@ -304,6 +304,8 @@ test.describe('one-click unsubscribe (BR-008-12)', () => {
     await boardHeight(page, testInfo, 843);
     await openLink(page, tokens.reminder);
     await expect(heading(page, ASK_REMINDER)).toBeVisible();
+    // board F5b: the note stands on `info-soft`, in a real browser's cascade
+    await expect(page.getByRole('note')).toHaveCSS('background-color', 'rgb(232, 240, 250)');
     await state(page, testInfo, 'f5b-lembretes');
     await boardHeight(page, testInfo, 752);
     await page.getByRole('button', { name: 'Parar de receber lembretes' }).click();

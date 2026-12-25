@@ -106,13 +106,6 @@ describe('before the click (choice 13 A)', () => {
     }
   });
 
-  it('F5b: draws the note about scheduled reminders on the soft blue of the board', async () => {
-    serve({ status: status('reminder') });
-    await open(ASK_REMINDER);
-
-    expect(getComputedStyle(screen.getByRole('note')).backgroundColor).toContain('info-soft');
-  });
-
   it('shows only the spinner while it reads', () => {
     fetchMock.mockReturnValue(new Promise(() => undefined));
     render(<UnsubscribePage />);
