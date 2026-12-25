@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { jobErrorCode } from '../../common/services/job-error-code.js';
 import { EmailService } from '../../email/email.service.js';
 import { UsersService } from '../../users/users.service.js';
-import { alertContent, alertOutcomeOf } from '../domain/import-alert-text.js';
+import { alertContent, alertOutcomeOf } from '../domain/import-alert-content.js';
 import type { ImportRunRecord } from './import-run.js';
 import { ImportRunService } from './import-run.service.js';
 

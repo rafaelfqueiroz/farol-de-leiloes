@@ -6,8 +6,9 @@ import {
   getPasswordResetEmailTemplate,
 } from './templates/verification.template.js';
 import { getPaymentFailedEmailTemplate } from './templates/payment-failed.template.js';
-import { getImportAlertEmailTemplate } from './templates/import-alert.template.js';
-import type { ImportAlertContent } from '../auctions/domain/import-alert-text.js';
+import { renderEmail } from './layout/render-email.js';
+import { getImportAlertEmail } from './templates/import-alert.template.js';
+import type { ImportAlertContent } from '../auctions/domain/import-alert-content.js';
 import {
   getSupportConfirmationEmail,
   getSupportNoticeEmail,
@@ -209,8 +210,9 @@ export class EmailService {
   /**
    * SPEC-004 BR-004-29: tells a platform admin that the Caixa import of a Brasília day ended badly
    * (failed, rejected list, no new list on a business day, or a blocked collection). The content is
-   * the catalogue text of the run's reason code, never an error message (SC-15); no address is
-   * logged. Throws when SMTP refuses, so the caller can release its claim.
+   * the fixed text of the run's reason code, never an error message (SC-15), in HTML and plain text
+   * (SPEC-008 BR-008-34); no address is logged. Throws when SMTP refuses, so the caller can release
+   * its claim.
    */
   async sendImportAlertEmail(email: string, alert: ImportAlertContent): Promise<void> {
     if (!this.mailer.configured) {
@@ -221,8 +223,10 @@ export class EmailService {
     await this.mailer.send({
       type: 'import-alert',
       to: email,
-      subject: `Importação do Caixa: ${alert.outcomeLabel.toLowerCase()} em ${alert.date} - Farol dos Leilões`,
-      html: getImportAlertEmailTemplate(alert),
+      ...renderEmail(
+        getImportAlertEmail(alert),
+        this.configService.get('FRONTEND_URL', { infer: true }),
+      ),
     });
 
     this.logger.log('Import alert email sent');
