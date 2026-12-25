@@ -1,0 +1,27 @@
+# Plans
+
+How each piece of board work will be built: one file per milestone, spec or issue, all written from [TEMPLATE.md](TEMPLATE.md). `/orchestrate` ([skill](../../.claude/skills/orchestrate/SKILL.md)) writes and follows them (DV-39).
+
+**A plan on `main` is approved.** The owner approves it by merging its pull request, and until then it is only a proposal. Any session can pick the work up from here: read the plan, take the first task that is not ticked and has nothing left to wait for, and check the board to see that nobody else has it.
+
+## Files
+
+| Scope | File |
+|---|---|
+| Milestone overview | `m3.md` |
+| Spec | `spec-011.md` |
+| Any other issue | `issue-326.md` |
+
+## Rules
+
+- **Same sections, same order**, in every plan. A section that does not apply says "None."
+- **Nothing guessed.** Code is cited as `path:line` at the commit in the header, and behaviour by its rule id. Anything else is a question for the owner.
+- **Reviewed before it is approved**, by a new [`plan-reviewer`](../../.claude/agents/plan-reviewer.md) that did not write it.
+- **Short.** Aim for one page for an issue, and for what a person can read in ten minutes for a spec. Link to the spec and the guidelines instead of repeating them.
+- **Kept up to date by the work.** The PR that delivers a task ticks it and logs its decisions. New tasks, a changed migration or rollout, or a dropped rule need the owner's yes first.
+- **The board has the live status**, the spec has the behaviour, and the plan has the path. When a plan and a spec disagree, the spec wins (DV-21).
+- Finished plans stay here, marked Done.
+
+## What stays out
+
+The repository is public. A plan never says that a vulnerability exists on `main` or that one was found (SC-34), whether a production switch is currently on or off, or anything personal, secret or taken from a user's account (SC-16, SC-32). Those go to the owner directly.

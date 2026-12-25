@@ -159,6 +159,7 @@ Product intent lives in the [wiki](https://github.com/rafaelfqueiroz/farol-de-le
 
 ```
 PRD (wiki) ─► Spec (wiki, BR/AC/DL) ─► Issue + implementation plan (board)
+   ─► reviewed and approved plan (docs/plans/, DV-39, with /orchestrate)
    ─► branch ─► tests first for domain rules ─► code
    ─► commit (pre-commit: format + lint staged files)
    ─► push (pre-push: npm run check in each changed package, DV-37)
@@ -172,7 +173,8 @@ An issue that adds a page or changes a page's layout also needs a **page frame a
 | ------------------ | ------------------------------------------- | ------------------------------------------------------ |
 | Product decision   | PRD `D-nn`, `Questões-em-Aberto-e-Decisões` | A new decision or an answered question                 |
 | Behaviour          | Spec `BR-NNN-nn`, `AC`, `DL-NNN-nn`         | A rule changes → the spec changes first, then the code |
-| Plan and progress  | The spec's issue                            | Implementation plan, checklist, links to PRs           |
+| Plan               | `docs/plans/` (DV-39), or the spec's issue  | How it is built, tasks, decision log                   |
+| Progress           | The board and the spec's issue              | Status, checklist, links to PRs                        |
 | Technical decision | ADR (§10)                                   | A choice the specs did not anticipate                  |
 | How we build       | These guidelines                            | Through a PR like any other change                     |
 
@@ -181,6 +183,7 @@ An issue that adds a page or changes a page's layout also needs a **page frame a
 | **DV-21** | Code never silently disagrees with a spec. If implementation shows a rule is wrong, the spec is amended (with a Decision Log entry) in the same cycle, and the PR links the amendment. |
 | **DV-22** | Domain rules are written test-first: the test states the rule with a hand-computed expectation (TS-04), then the code makes it pass.                                                   |
 | **DV-23** | Work that is out of scope for the current PR becomes an issue on the board, not a `TODO` and not a silent expansion of the PR.                                                         |
+| **DV-39** | Work run with `/orchestrate` ([skill](../../.claude/skills/orchestrate/SKILL.md)) is built from a plan in [`docs/plans/`](../plans/README.md), written from its template. A new [`plan-reviewer`](../../.claude/agents/plan-reviewer.md) checks it first, and the owner approves it by merging its PR. Nothing is built before that. |
 
 ## 8. Git and pull requests
 

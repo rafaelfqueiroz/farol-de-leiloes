@@ -18,7 +18,7 @@ The rules live in [`docs/guidelines/`](docs/guidelines/README.md). Read the doc 
 | [SECURITY.md](docs/guidelines/SECURITY.md) | Auth, permissions, owned data, payments, uploads, AI, scraping, any personal data |
 | [DESIGN.md](docs/guidelines/DESIGN.md) | Any frontend change; a new or re-laid-out page needs an approved frame first (DS-30) |
 
-Technical decisions: [`docs/adr/`](docs/adr/README.md). Incidents: [`docs/runbooks/`](docs/runbooks/README.md).
+Approved plans for board work: [`docs/plans/`](docs/plans/README.md), run with `/orchestrate <M3, SPEC-011 or #326>` (DV-39). Technical decisions: [`docs/adr/`](docs/adr/README.md). Incidents: [`docs/runbooks/`](docs/runbooks/README.md).
 
 ## Five rules that carry the most weight
 
