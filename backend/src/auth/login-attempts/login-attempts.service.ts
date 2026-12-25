@@ -39,7 +39,9 @@ export interface AttemptReservation {
  * The origin is counted first: a refused origin is answered before the email's attempt is counted,
  * whether its requests arrive one by one or in parallel. An attempt the email then refuses gives
  * its origin reservation back. Until it does, it counts towards the origin's limit, so such
- * attempts arriving in parallel can reach that limit; a ban they trigger runs its 15 minutes.
+ * attempts arriving in parallel can reach that limit; a ban they trigger runs its 15 minutes. An
+ * origin already holding ten counted attempts is refused, and its ban starts, even when the email
+ * would refuse too.
  */
 @Injectable()
 export class LoginAttemptsService {

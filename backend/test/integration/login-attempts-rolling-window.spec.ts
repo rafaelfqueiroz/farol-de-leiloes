@@ -321,9 +321,11 @@ describe('BR-001-15 rolling attempt window (integration)', () => {
         await service.reserve(`first-${i}-${email}`, ip).catch(() => undefined);
       }
 
-      await Promise.allSettled(
+      const results = await Promise.allSettled(
         Array.from({ length: 25 }, (_, i) => service.reserve(`second-${i}-${email}`, ip)),
       );
+
+      expect(results).toEqual(Array(25).fill({ status: 'rejected', reason: refusal }));
 
       expect(await emailAttempts('second-\\d+-' + email)).toBe(0);
     });

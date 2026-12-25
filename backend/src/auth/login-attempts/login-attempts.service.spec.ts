@@ -80,12 +80,19 @@ describe('LoginAttemptsService', () => {
   it('gives back the origin reservation at the instant it was counted', async () => {
     const { service, repo, clock } = build();
     repo.block('email:ana@example.test');
+    const reserve = repo.reserve.bind(repo);
+    repo.reserve = async (key: string, now: Date) => {
+      const reserved = await reserve(key, now);
+      clock.advance(1);
+      return reserved;
+    };
+    const counted = clock.now();
 
     await expect(service.reserve('ana@example.test', '203.0.113.7')).rejects.toBeInstanceOf(
       DomainError,
     );
 
-    expect(repo.releasedAt).toEqual([clock.now()]);
+    expect(repo.releasedAt).toEqual([counted]);
   });
 
   it('still answers TOO_MANY_ATTEMPTS when giving the origin reservation back fails', async () => {
@@ -100,11 +107,18 @@ describe('LoginAttemptsService', () => {
     );
   });
 
-  it('SC-15: a reservation that cannot be given back is logged by the error name alone', async () => {
+  it.each([
+    [
+      'an error',
+      new TypeError('could not release ip:203.0.113.7 for ana@example.test'),
+      'TypeError',
+    ],
+    ['anything else', 'ip:203.0.113.7', 'unknown'],
+  ])('SC-15: a failed release (%s) is logged without its text', async (_label, thrown, name) => {
     const { service, repo } = build();
     repo.block('email:ana@example.test');
     repo.release = async () => {
-      throw new TypeError('could not release ip:203.0.113.7 for ana@example.test');
+      throw thrown;
     };
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
 
@@ -112,7 +126,7 @@ describe('LoginAttemptsService', () => {
       DomainError,
     );
 
-    expect(warn.mock.calls).toEqual([['sign-in attempt reservation not released: TypeError']]);
+    expect(warn.mock.calls).toEqual([[`sign-in attempt reservation not released: ${name}`]]);
     warn.mockRestore();
   });
 
@@ -126,6 +140,7 @@ describe('LoginAttemptsService', () => {
       const failure = new Error('database unavailable');
       const reserve = repo.reserve.bind(repo);
       repo.reserve = async (key: string, now: Date) => {
+        clock.advance(1);
         if (key.startsWith('email:')) throw failure;
         return reserve(key, now);
       };
@@ -135,10 +150,12 @@ describe('LoginAttemptsService', () => {
         if (releaseFails) throw new Error('release failed');
       };
 
+      const counted = clock.now();
+
       await expect(service.reserve('ana@example.test', '203.0.113.7')).rejects.toBe(failure);
 
       expect(repo.released).toEqual(['ip:203.0.113.7']);
-      expect(repo.releasedAt).toEqual([clock.now()]);
+      expect(repo.releasedAt).toEqual([counted]);
       expect(repo.reserved.get('ip:203.0.113.7')).toBe(0);
     },
   );
