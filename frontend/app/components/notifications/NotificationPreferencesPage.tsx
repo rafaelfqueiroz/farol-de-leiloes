@@ -19,6 +19,7 @@ import Toast from '@/app/components/patterns/Toast';
 import PrivacySection from '@/app/components/privacy/PrivacySection';
 import { useAuth } from '@/app/contexts/AuthContext';
 import { useScheduledReminders } from '@/app/components/reminders/use-scheduled-reminders';
+import { useBringIntoView } from '@/app/components/patterns/use-bring-into-view';
 import { currentAuthGeneration } from '@/lib/api-client';
 import { useApiErrorMessage } from '@/lib/api-error';
 import { reportClientError } from '@/lib/report-client-error';
@@ -160,6 +161,10 @@ function PreferencesContent() {
     focusAfterConfirm.current = false;
     inputs.current.get('PROPERTY_DATE_REMINDER')?.focus();
   }, [confirm]);
+
+  // DS-19, DS-21: the alert at the top is out of sight from a switch low in the page. Declared after
+  // the effects that give a switch its focus back: focusing scrolls too, and the alert is to win
+  const tooManyRef = useBringIntoView<HTMLDivElement>(tooMany ? t('tooManyChanges') : null);
 
   const retry = useCallback(() => {
     setLoad({ name: 'loading' });
@@ -337,9 +342,20 @@ function PreferencesContent() {
       <PageHeader title={t('title')} summary={t('summary')} />
       {user?.emailVerified === false ? <UnconfirmedEmailAlert email={user.email} /> : null}
       {tooMany ? (
-        <InlineAlert severity="info" role="alert">
-          {t('tooManyChanges')}
-        </InlineAlert>
+        // the margin keeps it clear of the top bar, which stays over the page as it scrolls
+        <Box
+          ref={tooManyRef}
+          sx={{
+            scrollMarginTop: (theme) => ({
+              xs: `calc(${theme.layout.topbarCompactHeight}px + ${theme.spacing(2)})`,
+              md: `calc(${theme.layout.topbarHeight}px + ${theme.spacing(2)})`,
+            }),
+          }}
+        >
+          <InlineAlert severity="info" role="alert">
+            {t('tooManyChanges')}
+          </InlineAlert>
+        </Box>
       ) : null}
       {load.name === 'loading' ? <Skeletons /> : null}
       {load.name === 'failed' ? (

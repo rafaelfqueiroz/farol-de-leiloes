@@ -131,7 +131,7 @@ function ReminderForm(props: ReminderDialogProps) {
   // the API said the send time is not in the future (REMINDER_DATE_IN_PAST)
   const [refusedAsPast, setRefusedAsPast] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { emails, failure: turnOnFailure, markOff, turnOn } = useReminderEmails();
+  const { emails, failure: turnOnFailure, refusals, markOff, turnOn } = useReminderEmails();
   const turningOn = emails === 'turningOn';
   // the errors stand above the action that brings them, out of sight in a scrolled dialog
   const failureRef = useBringIntoView<HTMLDivElement>(failure);
@@ -148,27 +148,29 @@ function ReminderForm(props: ReminderDialogProps) {
   const markUsed = () => {
     used.current = true;
   };
-  // the API has just turned the person's own "Criar lembrete" off
-  const refused = useRef(false);
+  // the refusals of the person's own "Criar lembrete" that the effect below has answered
+  const answeredRefusals = useRef(0);
   // DS-21 (frames F4c and F4d). When the notice appears, its button takes the focus from a form
   // nobody has used (nothing in it focused, or the first date, where it opened), or after a refused
   // create; never from a person at work in it. Once on, the focus goes to the form's own action, and
   // to the lead time when that action is off (a lead time not changed yet).
   useEffect(() => {
     if (emails === 'off') {
+      // the API has just turned the person's own "Criar lembrete" off
+      const refused = refusals > answeredRefusals.current;
+      answeredRefusals.current = refusals;
       const form = formRef.current;
       const active = document.activeElement;
       const asOpened =
         !form?.contains(active) || active === form.querySelector('input[type="radio"]');
-      if (refused.current || (!used.current && asOpened)) turnOnRef.current?.focus();
+      if (refused || (!used.current && asOpened)) turnOnRef.current?.focus();
       // the focus brings only the button into view; the words above it say why nothing was created
-      if (refused.current) noticeRef.current?.scrollIntoView?.({ block: 'nearest' });
-      refused.current = false;
+      if (refused) noticeRef.current?.scrollIntoView?.({ block: 'nearest' });
     } else if (emails === 'turnedOn') {
       const submit = submitRef.current;
       (submit?.disabled === false ? submit : amountRef.current)?.focus();
     }
-  }, [emails]);
+  }, [emails, refusals]);
 
   const minutes = leadMinutesOf(amount, unit);
   const sendAt = minutes !== null && dateAt !== null ? sendAtOf(dateAt, minutes) : null;
@@ -219,7 +221,6 @@ function ReminderForm(props: ReminderDialogProps) {
         setRefusedAsPast(true);
       } else if (error instanceof ApiError && error.code === 'REMINDER_EMAILS_OFF') {
         // turned off since the form opened: the notice says so and offers to turn them on
-        refused.current = true;
         markOff();
       } else if (error instanceof ApiError && error.code === 'REMINDER_DUPLICATE') {
         setFailure(t('duplicate', { round: roundLabel, lead: lead.before(minutes) }));
