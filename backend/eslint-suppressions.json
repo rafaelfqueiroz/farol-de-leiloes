@@ -167,10 +167,10 @@
   },
   "src/email/email-text.ts": {
     "farol/module-layers": {
-      "count": 1
+      "count": 2
     },
     "farol/module-public-surface": {
-      "count": 1
+      "count": 2
     }
   },
   "src/email/email.service.ts": {
@@ -252,7 +252,7 @@
   },
   "src/notifications/digest/templates/digest.template.ts": {
     "farol/module-public-surface": {
-      "count": 1
+      "count": 2
     }
   },
   "src/notifications/domain/digest.ts": {
