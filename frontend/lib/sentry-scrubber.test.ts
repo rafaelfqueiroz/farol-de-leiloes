@@ -190,7 +190,7 @@ describe('the token of an unsubscribe link with a percent-encoded character', ()
     ['near the end', `${'c'.repeat(53)}_de`],
   ])('is redacted whole: %s', (_label, token) => {
     expect(token).toHaveLength(56);
-    const path = `/api/unsubscribe/${token.replace('_', '%5F')}`;
+    const path = `/api/unsubscribe/${token.replaceAll('_', '%5F')}`;
 
     const scrubbed = scrubEvent({
       type: undefined,
