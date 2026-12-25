@@ -15,11 +15,13 @@ export type Resource<T> =
  * (the `ApiError` is kept for `useApiErrorMessage`). `reload` reads again; a slower, older answer
  * never replaces a newer one. `quiet` reloads without going back to `loading`, so a page that is
  * waiting for the provider (an upgrade, a confirmation) does not flash its skeleton on every read.
+ * `keepData` makes a failed read leave what is already on screen (the caller still gets the error),
+ * for a read made behind something that must not be torn down, such as an open dialog.
  */
 export function useApiResource<T>(path: string | null): {
   state: Resource<T>;
   /** Reads again; resolves with what was read, or null when a newer read superseded it. */
-  reload: (options?: { quiet?: boolean }) => Promise<Resource<T> | null>;
+  reload: (options?: { quiet?: boolean; keepData?: boolean }) => Promise<Resource<T> | null>;
 } {
   const [state, setState] = useState<Resource<T>>(
     path === null ? { name: 'idle' } : { name: 'loading' },
@@ -27,7 +29,7 @@ export function useApiResource<T>(path: string | null): {
   const reads = useRef(0);
 
   const load = useCallback(
-    async (quiet: boolean): Promise<Resource<T> | null> => {
+    async (quiet: boolean, keepData = false): Promise<Resource<T> | null> => {
       const read = ++reads.current;
       if (path === null) {
         setState({ name: 'idle' });
@@ -41,7 +43,7 @@ export function useApiResource<T>(path: string | null): {
         return { name: 'ready', data };
       } catch (error: unknown) {
         if (reads.current !== read) return null;
-        setState({ name: 'error', error });
+        if (!keepData) setState({ name: 'error', error });
         return { name: 'error', error };
       }
     },
@@ -58,7 +60,8 @@ export function useApiResource<T>(path: string | null): {
   }, [load]);
 
   const reload = useCallback(
-    (options?: { quiet?: boolean }) => load(options?.quiet === true),
+    (options?: { quiet?: boolean; keepData?: boolean }) =>
+      load(options?.quiet === true, options?.keepData),
     [load],
   );
   return { state, reload };

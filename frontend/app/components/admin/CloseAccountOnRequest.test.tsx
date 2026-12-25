@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { fakeBff, refusal } from '@/app/components/support/support-test-support';
@@ -19,6 +19,8 @@ const EMAIL = 'joana.ficticia@example.test';
 const RECORD = `GET /api/admin/accounts/${ID}`;
 const CLOSE = `POST /api/admin/accounts/${ID}/close`;
 const ASKED = 'Titular pediu a exclusão por e-mail ao suporte, do endereço cadastrado.';
+const UNKNOWN_OUTCOME =
+  'Não foi possível confirmar se a conta foi encerrada. Confira o status antes de tentar de novo.';
 
 const record = (over: Record<string, unknown> = {}) => ({
   id: ID,
@@ -73,7 +75,8 @@ function renderDialog({
   plan = null,
   scheme = 'light',
 }: { plan?: { status: string } | null; scheme?: 'light' | 'dark' } = {}) {
-  const told = { onClose: vi.fn(), onDone: vi.fn(), onFailed: vi.fn() };
+  // the page answers a failure with what reading the record again told it
+  const told = { onClose: vi.fn(), onDone: vi.fn(), onFailed: vi.fn(async () => 'read' as const) };
   render(
     <CloseAccountDialog
       account={{ id: ID, name: 'Joana Ficticia', email: EMAIL, plan }}
@@ -185,6 +188,174 @@ describe('BR-009-22: the action on the record', () => {
     await user.click(confirmButton(dialog));
 
     await within(dialog).findByRole('alert');
+    expect(recordReads()).toHaveLength(2);
+  });
+});
+
+describe('BR-009-22: after a failed request, the record says what happened', () => {
+  const CLOSED_TOAST = 'Conta encerrada. Os dados serão apagados em até 30 dias.';
+  const closedByAdmin = () =>
+    record({
+      status: 'closed',
+      history: [
+        {
+          action: 'closed',
+          adminId: 'a',
+          adminName: 'Admin Ficticio',
+          reason: ASKED,
+          at: '2026-12-22T18:40:00.000Z',
+        },
+      ],
+    });
+  const unreachable = () => {
+    throw new TypeError('Failed to fetch');
+  };
+  const top = () =>
+    screen.getByRole('heading', { level: 1, name: 'Joana Ficticia' }).closest('[tabindex="-1"]');
+
+  /** The same end, whether the request succeeded or only its answer was lost. */
+  async function expectClosedRecord() {
+    expect(await screen.findByText(CLOSED_TOAST)).toBeVisible();
+    // announced politely (DS-21)
+    expect(screen.getByText(CLOSED_TOAST).closest('[role="status"]')).not.toBeNull();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(
+      screen.getByText('Conta encerrada por um administrador, a pedido da pessoa'),
+    ).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Histórico da conta' })).toHaveTextContent(ASKED);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => expect(top()).toHaveFocus());
+  }
+
+  async function send() {
+    const opened = await openFromRecord();
+    await fillAll(opened.user, opened.dialog);
+    return opened;
+  }
+
+  it('a success moves focus to the top of the record and says so', async () => {
+    const { user, dialog } = await send();
+    bff.routes[RECORD] = { body: closedByAdmin() };
+
+    await user.click(confirmButton(dialog));
+
+    await expectClosedRecord();
+  });
+
+  it.each([
+    ['an unknown outcome', refusal('INTERNAL_ERROR', 500)],
+    ['a state conflict', refusal('ACCOUNT_STATE_CONFLICT', 409)],
+    ['any other refusal', refusal('TOO_MANY_REQUESTS', 429)],
+  ])('%s, then a record that reads closed: ends as a success does', async (_label, answer) => {
+    const { user, dialog } = await send();
+    bff.routes[CLOSE] = answer;
+    bff.routes[RECORD] = { body: closedByAdmin() };
+
+    await user.click(confirmButton(dialog));
+
+    await expectClosedRecord();
+  });
+
+  it('shows no error while the record is being read again', async () => {
+    const { user, dialog } = await send();
+    bff.routes[CLOSE] = refusal('INTERNAL_ERROR', 500);
+    let finish!: () => void;
+    bff.routes[RECORD] = () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ body: closedByAdmin() });
+      });
+
+    await user.click(confirmButton(dialog));
+    await waitFor(() => expect(recordReads()).toHaveLength(2));
+
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    expect(confirmButton(dialog, 'Encerrando…')).toHaveAttribute('aria-busy', 'true');
+    await act(async () => finish());
+    await expectClosedRecord();
+  });
+
+  it.each([
+    ['an unknown outcome', refusal('INTERNAL_ERROR', 500), UNKNOWN_OUTCOME],
+    [
+      // the conflict text says the screen was updated: it was not, and the account may be closed
+      'a state conflict',
+      refusal('ACCOUNT_STATE_CONFLICT', 409),
+      UNKNOWN_OUTCOME,
+    ],
+    [
+      'a refusal that says nothing changed',
+      refusal('TOO_MANY_REQUESTS', 429),
+      'Muitas solicitações em pouco tempo. Aguarde alguns minutos e tente novamente.',
+    ],
+  ])(
+    '%s, then a record that cannot be read: the dialog stays with everything typed',
+    async (_label, answer, text) => {
+      const { user, dialog } = await send();
+      bff.routes[CLOSE] = answer;
+      bff.routes[RECORD] = unreachable;
+
+      await user.click(confirmButton(dialog));
+
+      const alert = await within(dialog).findByRole('alert');
+      expect(alert).toHaveTextContent(`Não foi possível encerrar a conta${text}`);
+      expect(screen.getByRole('alertdialog')).toBe(dialog);
+      expect(screen.queryByText('Não conseguimos carregar a conta')).not.toBeInTheDocument();
+      expect(reasonField(dialog)).toHaveValue(ASKED);
+      expect(tick(dialog)).toBeChecked();
+      expect(emailField(dialog)).toHaveValue(EMAIL);
+      expect(confirmButton(dialog)).toBeEnabled();
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      expect(screen.queryByText(CLOSED_TOAST)).not.toBeInTheDocument();
+    },
+  );
+
+  it('a retry that finds the account already closed ends as a success does', async () => {
+    const { user, dialog } = await send();
+    bff.routes[CLOSE] = refusal('INTERNAL_ERROR', 500);
+    bff.routes[RECORD] = unreachable;
+    await user.click(confirmButton(dialog));
+    await within(dialog).findByRole('alert');
+    bff.routes[CLOSE] = refusal('ACCOUNT_STATE_CONFLICT', 409);
+    bff.routes[RECORD] = { body: closedByAdmin() };
+
+    await user.click(confirmButton(dialog));
+
+    await expectClosedRecord();
+  });
+
+  it.each([
+    [
+      'is now closed',
+      () => ({ body: closedByAdmin() }),
+      'Conta encerrada por um administrador, a pedido da pessoa',
+    ],
+    ['still cannot be read', unreachable, 'Não conseguimos carregar a conta'],
+  ])(
+    '"Cancelar" after an unread record reads it again, so no old status stays: it %s',
+    async (_label, answer, shown) => {
+      const { user, dialog } = await send();
+      bff.routes[CLOSE] = refusal('INTERNAL_ERROR', 500);
+      bff.routes[RECORD] = unreachable;
+      await user.click(confirmButton(dialog));
+      await within(dialog).findByRole('alert');
+      bff.routes[RECORD] = answer;
+
+      await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+
+      expect(await screen.findByText(shown)).toBeVisible();
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(screen.queryByText(CLOSED_TOAST)).not.toBeInTheDocument();
+    },
+  );
+
+  it('"Cancelar" after a failure the record was read for does not read it again', async () => {
+    const { user, dialog } = await send();
+    bff.routes[CLOSE] = refusal('TOO_MANY_REQUESTS', 429);
+    await user.click(confirmButton(dialog));
+    await within(dialog).findByRole('alert');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+
     expect(recordReads()).toHaveLength(2);
   });
 });
@@ -338,35 +509,101 @@ describe('BR-009-22: the confirmation (DS-27)', () => {
     expect(onFailed).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['a server fault', refusal('INTERNAL_ERROR', 500), 'Nada foi alterado. Tente de novo.'],
-    [
-      'a state conflict',
-      refusal('ACCOUNT_STATE_CONFLICT', 409),
-      'A conta mudou de estado enquanto você confirmava. Atualizamos a tela. Confira o status e tente de novo, se ainda fizer sentido.',
-    ],
-    [
-      'an e-mail the server does not accept',
-      refusal('ACCOUNT_EMAIL_MISMATCH', 400),
-      'O e-mail digitado não é o desta conta.',
-    ],
-  ])('shows %s inside the dialog and keeps the text', async (_label, answer, text) => {
-    bff.routes[CLOSE] = answer;
-    const { user, dialog, onDone, onFailed } = renderDialog();
-    await fillAll(user, dialog);
+  /** Sends the filled dialog and waits for the failure it shows. */
+  async function sendAndFail(answer?: () => void) {
+    const told = renderDialog();
+    await fillAll(told.user, told.dialog);
+    answer?.();
+    await told.user.click(confirmButton(told.dialog));
+    return { ...told, alert: await within(told.dialog).findByRole('alert') };
+  }
 
-    await user.click(confirmButton(dialog));
-
-    const alert = await within(dialog).findByRole('alert');
+  /** The failure is inside the dialog and announced, and nothing typed is lost. */
+  function expectKept(
+    { dialog, alert, onDone, onFailed }: Awaited<ReturnType<typeof sendAndFail>>,
+    text: string,
+  ) {
     // the frame puts it after what the dialog says and above the fields
     expect(comesBefore(within(dialog).getByRole('list'), alert)).toBe(true);
     expect(comesBefore(alert, reasonField(dialog))).toBe(true);
-    expect(alert).toHaveTextContent('Não foi possível encerrar a conta');
-    expect(alert).toHaveTextContent(text);
+    expect(alert).toHaveTextContent(`Não foi possível encerrar a conta${text}`);
     expect(reasonField(dialog)).toHaveValue(ASKED);
     expect(reasonField(dialog)).toBeEnabled();
     expect(onFailed).toHaveBeenCalledTimes(1);
     expect(onDone).not.toHaveBeenCalled();
+  }
+
+  // the server answered and nothing changed: each refusal says its own thing
+  it.each([
+    [
+      'ACCOUNT_STATE_CONFLICT',
+      409,
+      'A conta mudou de estado enquanto você confirmava. Atualizamos a tela. Confira o status e tente de novo, se ainda fizer sentido.',
+    ],
+    ['ACCOUNT_EMAIL_MISMATCH', 400, 'O e-mail digitado não é o desta conta.'],
+    [
+      'VALIDATION_FAILED',
+      400,
+      'Alguns campos estão inválidos. Revise os dados informados e tente novamente.',
+    ],
+    [
+      'BAD_REQUEST',
+      400,
+      'Não foi possível processar a solicitação. Revise os dados e tente novamente.',
+    ],
+    [
+      'PAYLOAD_TOO_LARGE',
+      413,
+      'O conteúdo enviado é grande demais. Reduza o tamanho e tente novamente.',
+    ],
+    [
+      'TOO_MANY_REQUESTS',
+      429,
+      'Muitas solicitações em pouco tempo. Aguarde alguns minutos e tente novamente.',
+    ],
+    ['UNAUTHENTICATED', 401, 'Sua sessão expirou. Entre novamente para continuar.'],
+    ['FORBIDDEN', 403, 'Você não tem permissão para fazer isso.'],
+    ['EMAIL_VERIFICATION_REQUIRED', 403, 'Confirme seu e-mail para continuar.'],
+    [
+      'TERMS_ACCEPTANCE_REQUIRED',
+      403,
+      'Há uma nova versão dos Termos de Uso ou da Política de Privacidade. Aceite-a para continuar usando a sua conta.',
+    ],
+    [
+      'CANNOT_DEACTIVATE_OWN_ACCOUNT',
+      403,
+      'Você não pode desativar a conta com a qual está conectado.',
+    ],
+    ['NOT_FOUND', 404, 'Não encontramos o que você procurou.'],
+  ])(
+    'shows the refusal %s (%i) in its own words and keeps the text',
+    async (code, status, text) => {
+      bff.routes[CLOSE] = refusal(code, status);
+
+      expectKept(await sendAndFail(), text);
+    },
+  );
+
+  const respondsWith = (status: number, body: string) => () =>
+    bff.fetchMock.mockResolvedValueOnce(new Response(body, { status }));
+  const rejectsWith = (error: Error) => () => bff.fetchMock.mockRejectedValueOnce(error);
+  const answersWith = (code: string, status: number) => () => {
+    bff.routes[CLOSE] = refusal(code, status);
+  };
+
+  // no definite answer: the account may or may not be closed, so the dialog claims neither
+  it.each([
+    ['a network failure', rejectsWith(new TypeError('Failed to fetch'))],
+    ['a timeout', rejectsWith(new DOMException('timed out', 'TimeoutError'))],
+    ['a server fault', answersWith('INTERNAL_ERROR', 500)],
+    ['a backend the BFF cannot reach', answersWith('BACKEND_UNAVAILABLE', 502)],
+    ['a gateway page', respondsWith(504, '<html>Gateway Time-out</html>')],
+    ['a 4xx that is not an API answer', respondsWith(413, '<html>Too large</html>')],
+    ['a success whose body cannot be read', respondsWith(200, '{"id":')],
+    ['a code this screen does not know', answersWith('SOMETHING_NEW', 409)],
+    ['a refusal code under a 5xx', answersWith('TOO_MANY_REQUESTS', 503)],
+  ])('after %s, says the outcome is not known and keeps the text', async (_label, answer) => {
+    expectKept(await sendAndFail(answer), UNKNOWN_OUTCOME);
   });
 
   /** jsdom scrolls nothing: the stub records what was asked into view, and goes with the test. */

@@ -32,7 +32,28 @@ const CONSEQUENCES = [
   { key: 'irreversible', icon: BlockOutlined },
 ] as const;
 
-const GENERIC_FAILURES = new Set(['BACKEND_UNAVAILABLE', 'INTERNAL_ERROR', 'UNKNOWN']);
+/**
+ * BR-009-22: the answers that say the server refused and closed nothing. Closing cannot be undone,
+ * so this lists what is known: any other failure (no answer, a 5xx, a body that cannot be read, a
+ * code not listed) leaves the outcome unknown, and the dialog does not say that nothing changed.
+ */
+const REFUSALS = new Set([
+  'ACCOUNT_STATE_CONFLICT',
+  'ACCOUNT_EMAIL_MISMATCH',
+  'VALIDATION_FAILED',
+  'BAD_REQUEST',
+  'PAYLOAD_TOO_LARGE',
+  'TOO_MANY_REQUESTS',
+  'UNAUTHENTICATED',
+  'FORBIDDEN',
+  'EMAIL_VERIFICATION_REQUIRED',
+  'TERMS_ACCEPTANCE_REQUIRED',
+  'CANNOT_DEACTIVATE_OWN_ACCOUNT',
+  'NOT_FOUND',
+]);
+
+const isRefusal = (error: unknown): error is ApiError =>
+  error instanceof ApiError && error.status < 500 && REFUSALS.has(error.code);
 
 /** BR-009-22: the same comparison the server makes: no letter case, no spaces around it. */
 const sameEmail = (typed: string, email: string | null) =>
@@ -51,6 +72,12 @@ function FieldError({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * What reading the record again after a failed request found: the account is closed, it is not, or
+ * the record could not be read.
+ */
+export type Reread = 'closed' | 'read' | 'unread';
+
 export interface CloseAccountDialogProps {
   account: {
     id: string;
@@ -60,8 +87,11 @@ export interface CloseAccountDialogProps {
   };
   onClose: () => void;
   onDone: () => void;
-  /** The API refused or failed: the record is read again, so the screen shows what is true. */
-  onFailed: () => void;
+  /**
+   * The API refused or failed: the record is read again, so the screen shows what is true. On
+   * `closed` the page closes this dialog, as after a success.
+   */
+  onFailed: () => Promise<Reread>;
 }
 
 /**
@@ -116,11 +146,14 @@ export default function CloseAccountDialog({
       onDone();
     } catch (error: unknown) {
       if (!(error instanceof ApiError)) reportClientError(error, { where: 'account close' });
-      const code = error instanceof ApiError ? error.code : 'UNKNOWN';
-      if (code === 'ACCOUNT_STATE_CONFLICT') setFailure(t('conflict'));
-      else setFailure(GENERIC_FAILURES.has(code) ? t('failedText') : apiErrorMessage(error));
+      // busy until the record is read: an account that turns out closed shows no error at all
+      const reread = await onFailed();
+      if (reread === 'closed') return;
+      if (!isRefusal(error)) setFailure(t('unknownOutcome'));
+      else if (error.code !== 'ACCOUNT_STATE_CONFLICT') setFailure(apiErrorMessage(error));
+      // the conflict text says the screen was updated; unread, the account may even be closed
+      else setFailure(reread === 'unread' ? t('unknownOutcome') : t('conflict'));
       setBusy(false);
-      onFailed();
     }
   };
 
