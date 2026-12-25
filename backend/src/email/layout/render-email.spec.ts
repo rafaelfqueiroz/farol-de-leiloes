@@ -250,6 +250,7 @@ describe('what a value can do', () => {
     heading: HOSTILE,
     blocks: [
       { type: 'paragraph', text: HOSTILE },
+      { type: 'paragraph', text: '{nome}', strong: { nome: HOSTILE } },
       { type: 'fields', fields: [{ label: HOSTILE, value: HOSTILE }] },
       { type: 'box', intro: HOSTILE, text: HOSTILE },
       { type: 'button', label: HOSTILE, url: LINK, textForm: 'labelled' },
@@ -264,8 +265,9 @@ describe('what a value can do', () => {
     expect(tagged(html, 'img')).toEqual([]);
     expect(html).not.toContain('<img');
     expect(html).not.toContain('onerror=alert(1)>');
-    // title, h1, paragraph, label, value, intro, box, button, copy intro, deadline, footer.
-    expect(html.split('&lt;img').length - 1).toBe(11);
+    // title, h1, paragraph, bold value, label, value, intro, box, button, copy intro, deadline,
+    // footer.
+    expect(html.split('&lt;img').length - 1).toBe(12);
   });
 
   it('is one line everywhere, so it forges no line of the message', () => {
@@ -298,5 +300,84 @@ describe('what a value can do', () => {
         blocks: [{ type: 'copy-link', intro: 'x', url: 'https://evil.example', only: 'html' }],
       }),
     ).toThrow();
+  });
+});
+
+// The forms boards E3 and E6 to E8 draw.
+describe('a value in bold inside a sentence', () => {
+  const sentence = (value: string) =>
+    render({
+      blocks: [{ type: 'paragraph', text: 'Antes {valor}, depois.', strong: { valor: value } }],
+    });
+
+  it('is bold in the html and plain in the text', () => {
+    const { html, text } = sentence('Fulana');
+    expect(html).toContain('>Antes <strong>Fulana</strong>, depois.</p>');
+    expect(text).toContain('\n\nAntes Fulana, depois.\n\n');
+  });
+
+  it('is escaped, held to one line and never read as a placeholder', () => {
+    const { html, text } = sentence('<b>x</b>\r\nBcc: {valor}');
+    expect(html).toContain(
+      '>Antes <strong>&lt;b&gt;x&lt;/b&gt; Bcc: {valor}</strong>, depois.</p>',
+    );
+    expect(text).toContain('\n\nAntes <b>x</b> Bcc: {valor}, depois.\n\n');
+  });
+
+  it('leaves a placeholder that has no value as written', () => {
+    const { html, text } = render({ blocks: [{ type: 'paragraph', text: 'Antes {outro}.' }] });
+    expect(html).toContain('>Antes {outro}.</p>');
+    expect(text).toContain('Antes {outro}.');
+  });
+});
+
+describe('a block attached to the one before it', () => {
+  it('goes on the next line in the text, and stays a block of its own in the html', () => {
+    const { html, text } = render({
+      blocks: [
+        { type: 'paragraph', text: 'Primeira' },
+        {
+          type: 'fields',
+          fields: [{ label: 'So texto:', value: 'um' }],
+          only: 'text',
+          attached: true,
+        },
+        { type: 'fields', fields: [{ label: 'Ambos:', value: 'dois' }], attached: true },
+      ],
+      footer: [],
+    });
+    expect(text).toBe('Titulo de teste\n\nPrimeira\nSo texto: um\nAmbos: dois\n');
+    expect(bodyText(html)).not.toContain('So texto:');
+    expect(html).toContain('<strong>Ambos:</strong> dois</p>');
+  });
+});
+
+describe('a bold label above a box', () => {
+  it('is bold in the html, 8 px above the box, and the line above it in the text', () => {
+    const { html, text } = render({
+      blocks: [{ type: 'box', intro: 'Rotulo:', strongIntro: true, text: 'Dentro' }],
+      footer: [],
+    });
+    expect(html).toContain('><strong>Rotulo:</strong></p>\n<table');
+    expect(html).toContain('border-collapse:separate;margin:8px 0 0;width:100%');
+    expect(text).toBe('Titulo de teste\n\nRotulo:\nDentro\n');
+  });
+});
+
+describe('a paragraph after the link to copy', () => {
+  it('has 16 px above it, and any other has 12 px', () => {
+    const { html } = render({
+      blocks: [
+        { type: 'copy-link', intro: 'Copie:', url: LINK },
+        { type: 'paragraph', text: 'Depois do link' },
+        { type: 'paragraph', text: 'Depois do paragrafo' },
+      ],
+    });
+    const above = (words: string) =>
+      styleOf(tagged(html, 'p').find((element) => textOf(element) === words) as HtmlElement).get(
+        'margin',
+      );
+    expect(above('Depois do link')).toBe('16px 0 0');
+    expect(above('Depois do paragrafo')).toBe('12px 0 0');
   });
 });

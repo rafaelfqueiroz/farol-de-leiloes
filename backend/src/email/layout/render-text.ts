@@ -1,5 +1,6 @@
 // SPEC-008 part L: the plain-text part, as the boards write it. Takes a message already prepared by
 // render-email.ts (values held to one line, links checked).
+import { fill } from '../fill-text.js';
 import type { Block, EmailContent } from './blocks.js';
 
 interface Chunk {
@@ -11,6 +12,7 @@ interface Chunk {
 function chunkOf(block: Block): Chunk | null {
   switch (block.type) {
     case 'paragraph':
+      return { text: fill(block.text, block.strong ?? {}) };
     case 'deadline':
       return { text: block.text };
     case 'fields':
@@ -30,7 +32,10 @@ function chunkOf(block: Block): Chunk | null {
 export function renderText(content: EmailContent): string {
   const chunks = content.blocks
     .filter((block) => block.only !== 'html')
-    .map(chunkOf)
+    .map((block) => {
+      const chunk = chunkOf(block);
+      return chunk && block.attached ? { ...chunk, attached: true } : chunk;
+    })
     .filter((chunk) => chunk !== null);
   if (content.footer.length > 0) chunks.push({ text: content.footer.join('\n') });
   return (
