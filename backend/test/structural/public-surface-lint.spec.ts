@@ -23,6 +23,8 @@ async function messagesNaming(id: string, code: string, filePath: string): Promi
   return result.messages.map((message) => message.message).filter((text) => text.includes(id));
 }
 
+/** Every message of the module-boundary rules, to show that one import gets one explanation. */
+const boundary = (code: string, filePath = VIRTUAL_FILE) => messagesNaming('AR-', code, filePath);
 const ar53 = (code: string, filePath = VIRTUAL_FILE) => messagesNaming('AR-53', code, filePath);
 const importOf = (specifier: string) => `import { X } from '${specifier}';\nexport const y = X;\n`;
 
@@ -121,5 +123,79 @@ describe("AR-53: a module's public surface", () => {
     expect(await messagesNaming('AR-09', code, VIRTUAL_FILE)).toHaveLength(1);
     // Reported once, by the rule that explains it.
     expect(await ar53(code)).toEqual([]);
+  });
+});
+
+// `no-restricted-imports` visits neither import() nor import('…') types, so the local rule bans the
+// repositories and schemas of other modules in those two forms. The static forms stay with the core
+// rule (cross-module-lint.spec.ts), so AR-09 never reports the same import twice.
+describe('AR-09: a repository or schema of another module, in the forms the core rule skips', () => {
+  const callOf = (specifier: string) => `export const load = () => import('${specifier}');\n`;
+  const typeOf = (specifier: string) => `export type Y = import('${specifier}').X;\n`;
+
+  it.each([
+    ['a repository its module exports', '../subscriptions/subscriptions.repository.js'],
+    ['another exported repository', '../support/support-requests.repository.js'],
+    ['a private repository', '../auctions/changes/property-change.repository.js'],
+    ['a schema of a shared module', '../access/schemas/owner-counter.schema.js'],
+    ['a file under schemas/', '../auctions/schemas/anything.js'],
+    ['the schemas/ folder itself', '../users/schemas'],
+    ['a .schemas file, without its extension', '../auctions/changes/property-change.schemas'],
+    ['a path from src/', 'src/support/support-requests.repository.js'],
+  ])('reports %s once, as import() and as a type', async (_what, specifier) => {
+    for (const code of [callOf(specifier), typeOf(specifier)]) {
+      const messages = await boundary(code);
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toContain(`AR-09: '${specifier}'`);
+      expect(messages[0]).toContain('Ask its exported service');
+    }
+  });
+
+  it('reports it from a domain/ file and from a shared module too', async () => {
+    const code = callOf('../../support/support-requests.repository.js');
+    expect(await boundary(code, 'src/favorites/domain/virtual-probe.ts')).toHaveLength(1);
+    const shared = await messagesNaming('AR-09', code, 'src/common/clock/virtual-probe.ts');
+    expect(shared).toHaveLength(1);
+  });
+
+  it.each([
+    // The access/ repositories other modules are meant to use (AR-12, AR-15).
+    '../access/account-scoped.repository.js',
+    '../access/owner-scoped.repository.js',
+    '../access/owner-counter.repository.js',
+    './favorites.repository.js',
+    './schemas/favorite.schema.js',
+    '../auctions/auctions.service.js',
+  ])('allows %s', async (specifier) => {
+    expect(await boundary(callOf(specifier))).toEqual([]);
+    expect(await boundary(typeOf(specifier))).toEqual([]);
+  });
+
+  it.each([
+    ['import', "import { X } from '../support/support-requests.repository.js';\nexport { X };"],
+    ['export … from', "export { X } from '../support/support-requests.repository.js';"],
+    [
+      'import = require()',
+      "import x = require('../support/support-requests.repository.js');\nexport { x };",
+    ],
+  ])('leaves the static form to the core rule, reported once: %s', async (_form, code) => {
+    expect(await boundary(`${code}\n`)).toHaveLength(1);
+  });
+});
+
+describe('a specifier written as a template literal', () => {
+  it('is read like a string when it has no expressions (AR-53, AR-09)', async () => {
+    expect(
+      await boundary('export const a = () => import(`../auctions/domain/modality.js`);'),
+    ).toEqual([expect.stringContaining('AR-53')]);
+    expect(
+      await boundary('export const a = () => import(`../support/support-requests.repository.js`);'),
+    ).toEqual([expect.stringContaining('AR-09')]);
+  });
+
+  // The limit of a lint: with an expression, the file is only known at run time.
+  it('is not reported when it has an expression, because it cannot be resolved', async () => {
+    const code = 'export const a = (f: string) => import(`../auctions/domain/${f}.js`);';
+    expect(await boundary(code)).toEqual([]);
   });
 });

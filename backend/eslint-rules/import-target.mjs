@@ -21,12 +21,30 @@ export function targetOf(from, specifier) {
   return null;
 }
 
-/** ESLint visitors that call `check(node, source)` for every form of import and re-export. */
-export const importVisitors = (check) => ({
-  ImportDeclaration: (node) => check(node, node.source),
-  ExportNamedDeclaration: (node) => check(node, node.source),
-  ExportAllDeclaration: (node) => check(node, node.source),
-  ImportExpression: (node) => check(node, node.source),
-  TSImportType: (node) => check(node, node.source),
-  TSExternalModuleReference: (node) => check(node, node.expression),
-});
+/**
+ * The text of a specifier: a string, or a template literal without expressions. Null for anything
+ * else: `import(`../${name}.js`)` names its file only at run time, so no lint can judge it.
+ */
+function specifierOf(source) {
+  if (typeof source?.value === 'string') return source.value;
+  if (source?.type === 'TemplateLiteral' && source.expressions.length === 0) {
+    return source.quasis[0].value.cooked;
+  }
+  return null;
+}
+
+/** ESLint visitors that call `check(node, specifier)` for every form of import and re-export. */
+export const importVisitors = (check) => {
+  const visit = (node, source) => {
+    const specifier = specifierOf(source);
+    if (specifier !== null) check(node, specifier);
+  };
+  return {
+    ImportDeclaration: (node) => visit(node, node.source),
+    ExportNamedDeclaration: (node) => visit(node, node.source),
+    ExportAllDeclaration: (node) => visit(node, node.source),
+    ImportExpression: (node) => visit(node, node.source),
+    TSImportType: (node) => visit(node, node.source),
+    TSExternalModuleReference: (node) => visit(node, node.expression),
+  };
+};

@@ -5,6 +5,9 @@
 // A rule of our own because `no-restricted-imports` matches the text of a specifier: it can neither
 // read the `exports` of a Nest module nor tell a module from a subfolder with the same name. Here
 // every specifier is resolved to a file, and what is exported is read from the @Module() decorators.
+//
+// The rule also carries AR-09 where `no-restricted-imports` does not look: import() and
+// import('…') types. The static forms stay with that core rule, so no import gets AR-09 twice.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import ts from 'typescript';
@@ -74,6 +77,13 @@ const isPublic = (module, target) =>
   target.startsWith(`${module}/contracts/`) ||
   exportedBy(module).has(target);
 
+/** AR-09: a repository or schema file, by name, or anything in a schemas/ folder. */
+const isRepositoryOrSchema = (target) =>
+  /\.(repository|schemas?)$/.test(target) || /\/schemas(\/|$)/.test(target);
+
+/** The forms of import that `no-restricted-imports` does not visit. */
+const unseenByCoreRule = ['ImportExpression', 'TSImportType'];
+
 /** @type {import('eslint').Rule.RuleModule} */
 export const modulePublicSurface = {
   meta: {
@@ -83,6 +93,9 @@ export const modulePublicSurface = {
       private:
         "AR-53: '{{target}}' is private to the module '{{module}}'. From another module, " +
         'import its module, an exported service/provider, or a file in its contracts/ folder.',
+      repository:
+        "AR-09: '{{specifier}}' is a repository or schema of the module '{{module}}'. Never " +
+        'import one from another module. Ask its exported service.',
     },
     schema: [
       {
@@ -90,21 +103,30 @@ export const modulePublicSurface = {
         properties: {
           modules: { type: 'array', items: { type: 'string' } },
           shared: { type: 'array', items: { type: 'string' } },
+          sharedRepositories: { type: 'array', items: { type: 'string' } },
         },
-        required: ['modules', 'shared'],
+        required: ['modules', 'shared', 'sharedRepositories'],
         additionalProperties: false,
       },
     ],
   },
   create(context) {
-    const { modules, shared } = context.options[0];
+    const { modules, shared, sharedRepositories } = context.options[0];
     const [self] = srcPath(context.filename).split('/');
 
-    const check = (node, source) => {
-      if (typeof source?.value !== 'string') return;
-      const target = targetOf(context.filename, source.value);
+    const check = (node, specifier) => {
+      const target = targetOf(context.filename, specifier);
       const [module] = target?.split('/') ?? [];
-      if (module === self || !modules.includes(module) || shared.includes(module)) return;
+      if (module === self || !modules.includes(module)) return;
+      if (
+        unseenByCoreRule.includes(node.type) &&
+        isRepositoryOrSchema(target) &&
+        !sharedRepositories.includes(target)
+      ) {
+        context.report({ node, messageId: 'repository', data: { specifier, module } });
+        return;
+      }
+      if (shared.includes(module)) return;
       if (!isPublic(module, target)) {
         context.report({ node, messageId: 'private', data: { target, module } });
       }

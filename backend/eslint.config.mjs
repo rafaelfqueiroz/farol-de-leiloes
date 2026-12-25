@@ -64,6 +64,7 @@ const crossModuleFiles = ['repository', 'schema', 'schemas'].flatMap((kind) => [
 // AR-12: the access/ repositories other modules are meant to use, each listed by name (the rest of
 // access/ stays closed): the two owner-scoped bases a module builds its own repository on, and the
 // plan-limit counters (AR-15), which OwnerCountersModule exports to whoever counts against a limit.
+// The local rule reads the same list for import() and import('…') types.
 const sharedRepositories = [
   'access/account-scoped.repository',
   'access/owner-scoped.repository',
@@ -187,7 +188,10 @@ export default defineConfig(
       },
     },
     rules: {
-      'farol/module-public-surface': ['error', { modules, shared: sharedModules }],
+      'farol/module-public-surface': [
+        'error',
+        { modules, shared: sharedModules, sharedRepositories },
+      ],
       'farol/module-layers': ['error', { layers: moduleLayers }],
     },
   },

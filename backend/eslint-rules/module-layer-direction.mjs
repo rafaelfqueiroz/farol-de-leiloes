@@ -43,9 +43,8 @@ export const moduleLayerDirection = {
     const selfLevel = levelOf(self);
     if (selfLevel === -1) return {};
 
-    return importVisitors((node, source) => {
-      if (typeof source?.value !== 'string') return;
-      const [module] = targetOf(context.filename, source.value)?.split('/') ?? [];
+    return importVisitors((node, specifier) => {
+      const [module] = targetOf(context.filename, specifier)?.split('/') ?? [];
       const level = levelOf(module);
       // A package or a root file of src/ has no layer: its level is -1, never above.
       if (level <= selfLevel) return;

@@ -60,6 +60,10 @@ describe('AR-54: the direction of imports between layers', () => {
     ['export … from', "export { X } from '../auctions/auctions.module.js';"],
     ['export * from', "export * from '../auctions/auctions.module.js';"],
     ['import()', "export const load = () => import('../auctions/auctions.module.js');"],
+    [
+      'import() of a template literal',
+      'export const load = () => import(`../auctions/auctions.module.js`);',
+    ],
     ['an import() type', "export type Y = import('../auctions/auctions.module.js').X;"],
     ['import = require()', "import x = require('../auctions/auctions.module.js');\nexport { x };"],
   ])('sees every form of import: %s', async (_form, code) => {
@@ -80,6 +84,12 @@ describe('AR-54: the direction of imports between layers', () => {
   ])('allows %s', async (_what, filePath, specifier) => {
     expect(await ar54(importOf(specifier), filePath)).toEqual([]);
     expect(await ar54(importTypeOf(specifier), filePath)).toEqual([]);
+  });
+
+  // The limit of a lint: with an expression, the file is only known at run time.
+  it('does not report a template literal with an expression', async () => {
+    const code = 'export const load = (f: string) => import(`../auctions/${f}.js`);\n';
+    expect(await ar54(code, PLATFORM)).toEqual([]);
   });
 
   it('leaves out the composition root and the specs', async () => {

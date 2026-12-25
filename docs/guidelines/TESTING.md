@@ -199,7 +199,7 @@ ESLint rules that carry weight (beyond the recommended sets):
 |---|---|
 | `no-restricted-imports` on `**/domain/**` | AR-05 — the pure core stays pure |
 | `no-restricted-imports` of other modules' `*.repository`, `*.schema(s)` and `schemas/`, with or without `.js`, specs included | AR-09 — another module's data is asked of its service |
-| `farol/module-public-surface` (local rule, `backend/eslint-rules/`), specs excluded | AR-53 — another module is imported only through its public surface |
+| `farol/module-public-surface` (local rule, `backend/eslint-rules/`), specs excluded | AR-53 — another module is imported only through its public surface; AR-09 for `import()` and `import('…')` types, which `no-restricted-imports` does not visit |
 | `farol/module-layers` (local rule, `backend/eslint-rules/`), specs excluded | AR-54 — a module imports only from its own layer or a layer below it; the cycles inside a layer are a structural test |
 | `@typescript-eslint/no-explicit-any`, `no-non-null-assertion` | DV-02, DV-03 |
 | `no-console` | DV-11 |
