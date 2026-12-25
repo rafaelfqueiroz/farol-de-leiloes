@@ -1,7 +1,11 @@
 // TS-07: a small SMTP server on the loopback interface, so a spec can see what the adapter really
-// says on the wire and how it reads the replies. It speaks only what nodemailer asks of it.
+// says on the wire and how it reads the replies. It speaks only what nodemailer asks of it, and, as
+// the mail transport requires TLS (SC-17), takes nothing before STARTTLS. A spec trusts its
+// certificate with `trustCertificate`.
 import { createServer, type Server, type Socket } from 'node:net';
 import type { AddressInfo } from 'node:net';
+import { TLSSocket } from 'node:tls';
+import { type Certificate, selfSignedCertificate } from './test-certificate.js';
 
 export interface ReceivedMail {
   readonly from: string;
@@ -12,6 +16,8 @@ export interface ReceivedMail {
 
 export interface FakeSmtpServer {
   readonly port: number;
+  /** The self-signed certificate it upgrades with. */
+  readonly certificate: Certificate;
   /** Every message whose DATA ended, whatever the server then answered. */
   readonly received: ReceivedMail[];
   /** The reply to the end of DATA of the next messages, in order; default `250 Ok <id>`. */
@@ -28,8 +34,9 @@ export async function startFakeSmtpServer(): Promise<FakeSmtpServer> {
   let accepted = 0;
 
   const state: { rcptReply: string | undefined } = { rcptReply: undefined };
+  const certificate = selfSignedCertificate();
 
-  const server: Server = createServer((socket) => {
+  function converse(socket: Socket, encrypted: boolean): void {
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
     socket.on('error', () => undefined);
@@ -39,10 +46,8 @@ export async function startFakeSmtpServer(): Promise<FakeSmtpServer> {
     let to: string[] = [];
     const reply = (line: string) => socket.write(`${line}\r\n`);
 
-    socket.setEncoding('utf8');
-    reply('220 fake ESMTP');
-    socket.on('data', (chunk: string) => {
-      buffer += chunk;
+    const onData = (chunk: Buffer) => {
+      buffer += chunk.toString('utf8');
       for (;;) {
         if (data !== undefined) {
           const end = buffer.indexOf('\r\n.\r\n');
@@ -60,7 +65,15 @@ export async function startFakeSmtpServer(): Promise<FakeSmtpServer> {
         const line = buffer.slice(0, newline);
         buffer = buffer.slice(newline + 2);
         const command = line.slice(0, 4).toUpperCase();
-        if (command === 'EHLO') reply('250-fake\r\n250 AUTH PLAIN');
+        if (!encrypted && command !== 'QUIT') {
+          if (command === 'EHLO') reply('250-fake\r\n250 STARTTLS');
+          else if (command === 'STAR') {
+            socket.off('data', onData);
+            reply('220 Ready to start TLS');
+            converse(new TLSSocket(socket, { isServer: true, ...certificate }), true);
+            return;
+          } else reply('530 Must issue a STARTTLS command first');
+        } else if (command === 'EHLO') reply('250-fake\r\n250 AUTH PLAIN');
         else if (command === 'AUTH') reply('235 Authentication successful');
         else if (command === 'MAIL') {
           from = /<([^>]*)>/.exec(line)?.[1] ?? '';
@@ -77,13 +90,20 @@ export async function startFakeSmtpServer(): Promise<FakeSmtpServer> {
           socket.end();
         } else reply('250 Ok');
       }
-    });
+    };
+    socket.on('data', onData);
+  }
+
+  const server: Server = createServer((socket) => {
+    converse(socket, false);
+    socket.write('220 fake ESMTP\r\n');
   });
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 
   return {
     port: (server.address() as AddressInfo).port,
+    certificate,
     received,
     dataReplies,
     get rcptReply() {
