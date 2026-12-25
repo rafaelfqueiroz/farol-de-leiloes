@@ -115,11 +115,29 @@ describe('the digest’s reads of the import data (integration)', () => {
       await auctions().insertMany(rows.map((row) => ({ ...row })));
     });
 
+    const goneAmong = (codes: string[]) =>
+      harness.moduleRef.get(AuctionsService).findCodesGoneSinceByJob(cutoff, codes);
+
     it('answers exactly the codes the rule forgets', async () => {
-      const found = await harness.moduleRef.get(AuctionsService).findCodesGoneSinceByJob(cutoff);
+      const found = await goneAmong(rows.map((row) => row.code));
 
       expect(found).toEqual(['GONE']);
       expect(found).toEqual(rows.filter((row) => isForgettable(row, upTo)).map((row) => row.code));
+    });
+
+    it('AR-35: asks only about the codes given, however many they are', async () => {
+      await auctions().insertOne({
+        code: 'OTHER',
+        available: false,
+        listSeenAt: rows[0]?.listSeenAt,
+      });
+
+      await expect(goneAmong(['GONE'])).resolves.toEqual(['GONE']);
+      await expect(goneAmong([])).resolves.toEqual([]);
+      // More than one query's worth, one gone property at each end, a code listed twice once.
+      const many = Array.from({ length: 1200 }, (_, index) => `NONE${index}`);
+      const found = await goneAmong(['OTHER', ...many, 'GONE', 'OTHER']);
+      expect(found.sort()).toEqual(['GONE', 'OTHER']);
     });
   });
 });

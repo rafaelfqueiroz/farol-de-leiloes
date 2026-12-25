@@ -1,5 +1,5 @@
-// SPEC-008 (#8), AR-35: what one tick's accounts share is read once, and only when asked for. Fakes
-// only (TS-03).
+// SPEC-008 (#8), AR-35: what one tick's accounts share is read once, and only when asked for; the
+// forgotten properties are asked for each account's codes. Fakes only (TS-03).
 import { describe, expect, it, vi } from 'vitest';
 import { forgottenBefore } from '../domain/digest-memory.js';
 import {
@@ -57,17 +57,23 @@ describe('DigestWindow', () => {
     expect(changes.findForCodesByJob).toHaveBeenCalledWith(['A'], at(2), at(9));
   });
 
-  it('reads the forgotten codes and the first run’s start once each', async () => {
-    const { window, auctions, primedUpTo } = build();
+  it('BR-008-17: asks which of the codes given are forgotten as of the run’s instant', async () => {
+    const { window, auctions } = build();
 
-    await window.forgotten();
-    await expect(window.forgotten()).resolves.toEqual(new Set(['G']));
-    await window.primedUpTo();
-    await expect(window.primedUpTo()).resolves.toEqual(at(0));
+    await expect(window.forgottenAmong(['G', 'A'])).resolves.toEqual(new Set(['G']));
 
     expect(auctions.findCodesGoneSinceByJob).toHaveBeenCalledExactlyOnceWith(
       forgottenBefore(at(9)),
+      ['G', 'A'],
     );
+  });
+
+  it('reads the first run’s start once', async () => {
+    const { window, primedUpTo } = build();
+
+    await window.primedUpTo();
+    await expect(window.primedUpTo()).resolves.toEqual(at(0));
+
     expect(primedUpTo).toHaveBeenCalledTimes(1);
   });
 

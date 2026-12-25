@@ -1,6 +1,7 @@
-// SPEC-008 (#8): what the accounts of one tick of a digest run share, each read once and only if
-// asked for: the change entries of the run's usual window, the properties gone from Caixa's list for
-// long, and when the last first run started. Nothing here is about an account.
+// SPEC-008 (#8): what one tick of a digest run reads of the import data and of the runs. Shared by
+// its accounts, each read once and only if asked for: the change entries of the run's usual window
+// and when the last first run started. Nothing kept here is about an account; the properties gone
+// from Caixa's list for long are asked for each account's codes alone.
 import type { AuctionsService } from '../../auctions/auctions.service.js';
 import type { PropertyChangeRecord } from '../../auctions/changes/property-change.repository.js';
 import type { PropertyChangeService } from '../../auctions/changes/property-change.service.js';
@@ -33,8 +34,6 @@ function once<T>(read: () => Promise<T>): () => Promise<T> {
 export class DigestWindow {
   /** Nothing from at or before this instant is told (the last first run). */
   readonly primedUpTo: () => Promise<Date | null>;
-  /** The codes the digest forgets (BR-008-17). */
-  readonly forgotten: () => Promise<ReadonlySet<string>>;
   private readonly shared: () => Promise<Map<string, PropertyChangeRecord[]> | null>;
 
   constructor(
@@ -44,9 +43,6 @@ export class DigestWindow {
     private readonly upTo: Date,
   ) {
     this.primedUpTo = once(() => reads.primedUpTo());
-    this.forgotten = once(async () => {
-      return new Set(await reads.auctions.findCodesGoneSinceByJob(forgottenBefore(upTo)));
-    });
     this.shared = once(() => this.readShared());
   }
 
@@ -65,6 +61,12 @@ export class DigestWindow {
       else byCode.set(entry.propertyCode, [entry]);
     }
     return byCode;
+  }
+
+  /** The codes among `codes` that the digest forgets (BR-008-17). */
+  async forgottenAmong(codes: readonly string[]): Promise<ReadonlySet<string>> {
+    const before = forgottenBefore(this.upTo);
+    return new Set(await this.reads.auctions.findCodesGoneSinceByJob(before, codes));
   }
 
   /** The entries of `codes` after `lower` and up to the run's instant. */

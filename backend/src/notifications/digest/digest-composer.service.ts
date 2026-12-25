@@ -234,7 +234,9 @@ export class DigestComposer {
     window: DigestWindow,
   ): Promise<FilterMemoryWrite[]> {
     if (digest.nextFilterStates.length === 0) return [];
-    const forgotten = await window.forgotten();
+    const forgotten = await window.forgottenAmong(
+      digest.nextFilterStates.flatMap((state) => state.known),
+    );
     const storedBy = new Map(follows.filters.map(({ stored }) => [stored.filterId, stored]));
     return digest.nextFilterStates.flatMap((state): FilterMemoryWrite[] => {
       const stored = storedBy.get(state.filterId);
