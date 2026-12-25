@@ -214,11 +214,14 @@ export class DigestRunsRepository {
     }
   }
 
-  /** Counts one account's result and, when paging, moves the cursor past it. */
+  /**
+   * Counts one account's result and, when paging, moves the cursor past it. A run that has ended
+   * takes neither, so no account id is left on it (SC-27).
+   */
   async record(id: string, result: string | null, lastAccountId?: string): Promise<void> {
     if (result === null && lastAccountId === undefined) return;
     await this.model.updateOne(
-      { _id: { $eq: id } },
+      { _id: { $eq: id }, finishedAt: null },
       {
         ...(lastAccountId === undefined ? {} : { $set: { lastAccountId } }),
         ...(result === null ? {} : { $inc: { [`counts.${result}`]: 1 } }),

@@ -623,6 +623,22 @@ describe('the daily digest job (integration)', () => {
     expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['N1', 'F1']);
   });
 
+  it('SC-27: a run that has ended takes no paging position any more', async () => {
+    const runs = app.harness.moduleRef.get(DigestRunsRepository);
+    await followed();
+    await dayTwo();
+    app.mailbox.digestFailures.push(new TemporaryMailError('MAIL_DAILY_QUOTA'));
+    await app.tickAt(morningOf(16));
+    await app.tickAt(morningOf(17));
+    const ended = await runs.find('2099-01-16', 'SEND');
+
+    await runs.record(ended?.id ?? '', 'SENT', '0123456789abcdef01234567');
+
+    expect(await app.rows('digestruns', { kind: 'SEND' })).toMatchObject([
+      { outcome: 'INCOMPLETE', lastAccountId: null },
+    ]);
+  });
+
   it('AR-03, BR-008-24: after the switch was off, a run left unfinished is superseded, not a failure', async () => {
     await followed();
     await dayTwo();
