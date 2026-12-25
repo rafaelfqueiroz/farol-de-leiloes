@@ -549,7 +549,7 @@ describe('the daily digest job (integration)', () => {
     await expect(repository.closeRestByJob(first)).resolves.toBe(2);
 
     const stored = async (userId: Types.ObjectId) =>
-      (await app.rows('digestdeliveries', { userId }, { _id: 0 }))[0];
+      (await app.rows('digestdeliveries', { userId }))[0];
     expect(await stored(ofNewer.userId)).toEqual(ofNewer);
     for (const { userId } of [ofOlder, ofNone]) {
       expect(await stored(userId)).toMatchObject({ state: 'DONE', cutoffAt: first });
