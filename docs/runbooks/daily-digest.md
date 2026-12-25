@@ -8,14 +8,14 @@
 
 `DIGEST_ENABLED` stays unset (off) until **all** of these are true. Only the owner switches it on.
 
-1. The e-mail layouts and the Portuguese wording are approved and built (SPEC-008 part L). Today `backend/src/email/email-text.ts` holds **placeholders** that name rule ids: switched on now, people would receive them.
+1. The e-mail layouts are approved and built (SPEC-008 part L), and no placeholder is left. The owner approved the digest's Portuguese wording on 2026-12-25, but three cases have none yet and still hold **placeholders** that name rule ids (`DIGEST_TEXT.unapproved`, `backend/src/email/email-text.ts`): a property followed in more than one way (a favorite and a filter, or several filters); a change that leaves two or more new dates to tell, or none; a change of modality or round with a side that has no name. Switched on now, people in those cases would receive them.
 2. The privacy policy that is published says the digest is sent and names the e-mail provider (SC-30, [legal-validation.md](legal-validation.md)).
 3. The e-mail quota check below passes: Amazon SES has production access, its quota fits the digests with room left for confirmation and password-recovery e-mails, and `MAIL_MAX_PER_SECOND` is set below the account's rate.
 4. The daily Caixa import is running and completing ([caixa-import.md](caixa-import.md)): a digest is sent only after a completed update.
 5. `UNSUBSCRIBE_SECRET` is set ([deploy-and-rollback.md](deploy-and-rollback.md)). The API refuses to start with the digest on and no secret.
 6. The cost of the reads has been measured on the reference workload: one catalogue query per saved filter with alerts, per day.
 
-Also not confirmed by the owner, and kept in the code as a proposal: where "see all" leads (`DIGEST_SEE_ALL_PATHS`, `backend/src/notifications/digest/templates/digest.template.ts`).
+Where "see all" leads is decided for now (owner, 2026-12-25): `/saved-filters` for a filter section, `/favorites` for the followed changes (`DIGEST_SEE_ALL_PATHS`, `backend/src/notifications/digest/templates/digest.template.ts`). The final target is decided with the e-mail layouts.
 
 ## Check the e-mail quota
 
@@ -109,4 +109,4 @@ Set `DIGEST_ENABLED=false` and deploy. A message already handed to the sender ca
 ## Known gaps
 
 - No alert of its own: a day with no digest shows only in the collections above.
-- The words and the layout of the e-mail are not done (part L).
+- The layout of the e-mail is not done (part L), and three cases have no approved wording (item 1 of "Do not switch it on yet").
