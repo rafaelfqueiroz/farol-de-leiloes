@@ -34,3 +34,24 @@ describe('NotificationLogService.recordReminderDeliveryByJob', () => {
     await expect(service.recordReminderDeliveryByJob(ACCOUNT, attempt)).rejects.toThrow('down');
   });
 });
+
+describe('NotificationLogService.recordAccountEmailByJob', () => {
+  it('SPEC-008 BR-008-33: keeps the sender’s message id of a send that was accepted', async () => {
+    const recordAccountEmailByJob = vi.fn().mockResolvedValue(undefined);
+    const service = new NotificationLogService({
+      recordAccountEmailByJob,
+    } as unknown as NotificationLogsRepository);
+
+    await service.recordAccountEmailByJob(ACCOUNT, {
+      eventType: 'EMAIL_CONFIRMATION',
+      recipient: 'fulana.ficticia@example.test',
+      success: true,
+      senderMessageId: 'mensagem-ficticia-1',
+    });
+
+    expect(recordAccountEmailByJob).toHaveBeenCalledExactlyOnceWith(
+      ACCOUNT,
+      expect.objectContaining({ success: true, senderMessageId: 'mensagem-ficticia-1' }),
+    );
+  });
+});

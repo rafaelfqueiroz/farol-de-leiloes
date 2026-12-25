@@ -23,6 +23,7 @@ import { type PageRequest, type Paginated, paginated } from '../common/paginatio
 import {
   CLAIM_LEASE_MINUTES,
   decideReminder,
+  canStillWait,
   decideUnconfirmed,
   type PropertyFacts,
   type ReminderDecision,
@@ -330,6 +331,14 @@ export class RemindersService {
     });
   }
 
+  /** BR-008-32: whether a reminder that could not be sent may still wait without using an attempt. */
+  mayStillWait(reminder: ReminderTimes, movedDateAt?: Date): boolean {
+    return canStillWait({
+      reminder: { ...factsOf(reminder), ...(movedDateAt ? { dateAt: movedDateAt } : {}) },
+      now: this.clock.now(),
+    });
+  }
+
   /**
    * Scheduler (AR-12, #157): ends the claim the reminder was read with, in ONE write conditional on
    * still holding it (a claim that expired and was taken over writes nothing). Answers whether it
@@ -451,6 +460,7 @@ export class RemindersService {
     recipient: string,
     success: boolean,
     errorMessage?: string,
+    senderMessageId?: string,
   ): Promise<void> {
     await this.notificationLog.recordReminderDeliveryByJob(userId, {
       reminderId,
@@ -459,6 +469,7 @@ export class RemindersService {
       recipient,
       success,
       errorMessage,
+      senderMessageId,
     });
   }
 }

@@ -53,6 +53,8 @@ readonly ENTRIES=(
   "SMTP_SECURE                  variable  backend  optional"
   "SMTP_USER                    variable  backend  required"
   "SMTP_PASS                    secret    backend  required"
+  "MAIL_CONFIGURATION_SET       variable  backend  optional"
+  "MAIL_MAX_PER_SECOND          variable  backend  optional"
   "SUPPORT_EMAIL                variable  backend  required"
   "WHATSAPP_API_KEY             secret    backend  required"
   "OLLAMA_MODEL                 variable  backend  optional"

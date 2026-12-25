@@ -6,9 +6,8 @@
 // send the same mail twice at the same moment.
 //
 // What SMTP cannot give is exactly-once: a crash between "the mail left" and "the mail is marked sent"
-// makes the next round send that one again. The confirmation carries a Message-ID derived from the
-// request (EmailService), so a provider or a mail client can drop the repeat; the notice repeated to
-// the team is harmless. A failure of any kind never fails the request that owes the mail (BR-009-07):
+// makes the next round send that one again, the confirmation and the notice alike: a rare duplicate,
+// accepted, as for reminders. A failure of any kind never fails the request that owes the mail (BR-009-07):
 // it is stored, its protocol shown, and the delivery is retried with a growing delay up to
 // MAX_MAIL_ATTEMPTS rounds (domain/mail-outbox.ts).
 //
@@ -261,7 +260,6 @@ export class SupportMailService {
     if (kind === 'confirmation') {
       return this.email.sendSupportConfirmationEmail({
         to: requester.email,
-        requestId: request._id.toHexString(),
         protocol: request.protocol,
         subject: request.subject,
         message: request.message,

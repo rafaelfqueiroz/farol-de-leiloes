@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   afterFailedSend,
+  canStillWait,
   decideReminder,
   decideUnconfirmed,
   type PropertyFacts,
@@ -225,6 +226,20 @@ describe('decideUnconfirmed (BR-001-04, BR-008-09)', () => {
     expect(decideUnconfirmed({ reminder: fixed, now: at('2027-03-09T13:00:00.000Z') }).action).toBe(
       'FAIL',
     );
+  });
+});
+
+describe('canStillWait (BR-008-32): how long a reminder that was not sent is still kept', () => {
+  it('until the property date for a reminder of a round', () => {
+    const input = { reminder: reminder() };
+    expect(canStillWait({ ...input, now: at('2027-03-09T12:59:59.999Z') })).toBe(true);
+    expect(canStillWait({ ...input, now: at('2027-03-09T13:00:00.000Z') })).toBe(false);
+  });
+
+  it('until 24 hours after its time for a fixed-time one', () => {
+    const fixed = reminder({ roundLabel: null, dateAt: null, leadMinutes: null });
+    expect(canStillWait({ reminder: fixed, now: at('2027-03-09T12:59:59.999Z') })).toBe(true);
+    expect(canStillWait({ reminder: fixed, now: at('2027-03-09T13:00:00.000Z') })).toBe(false);
   });
 });
 

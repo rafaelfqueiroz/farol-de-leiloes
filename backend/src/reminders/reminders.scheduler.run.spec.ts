@@ -6,6 +6,7 @@ import { NotificationChannel } from './schemas/notification-log.schema.js';
 import type { PopulatedReminder } from './interfaces/reminder.interface.js';
 import { RunMode } from '../common/job-execution.js';
 import { currentLogContext } from '../common/observability/log-context.js';
+import { MAIL_WAIT_EXCEEDED, PermanentMailError, TemporaryMailError } from '../email/mailer.js';
 
 type Deps = ConstructorParameters<typeof RemindersScheduler>;
 
@@ -47,11 +48,14 @@ function build(reminders: { enabled: boolean; maxAttempts?: number } = { enabled
     }),
     decide: vi.fn().mockReturnValue({ action: 'KEEP', due: true }),
     decideUnconfirmed: vi.fn(),
+    mayStillWait: vi.fn().mockReturnValue(true),
     settleClaim: vi.fn().mockResolvedValue(true),
     logNotification: vi.fn().mockResolvedValue(undefined),
   };
   const usersService = { findByIdFull: vi.fn().mockResolvedValue(USER) };
-  const emailService = { sendReminderEmail: vi.fn().mockResolvedValue(undefined) };
+  const emailService = {
+    sendReminderEmail: vi.fn().mockResolvedValue({ messageId: 'mensagem-ficticia-1' }),
+  };
   const jobExecutionService = { recordExecution: vi.fn().mockResolvedValue(undefined) };
   const scheduler = new RemindersScheduler(
     remindersService as unknown as Deps[0],
@@ -284,6 +288,7 @@ describe('RemindersScheduler delivery', () => {
       'fulana.ficticia@example.test',
       true,
       undefined,
+      'mensagem-ficticia-1',
     );
     expect(settled(remindersService)).toEqual([{ kind: 'SENT', move: undefined }]);
   });
@@ -333,10 +338,75 @@ describe('RemindersScheduler delivery', () => {
 
     await deliver(aReminder({ attempts: 2 }));
 
-    expect(remindersService.logNotification.mock.calls[0]?.slice(4)).toEqual([false, 'TypeError']);
+    expect(remindersService.logNotification.mock.calls[0]?.slice(4)).toEqual([
+      false,
+      'TypeError',
+      undefined,
+    ]);
     expect(settled(remindersService)).toEqual([{ kind: 'RELEASE', afterSend: true }]);
     expect(logger.loggedText()).toContain('reminder-1 failed');
     expect(logger.loggedText()).not.toContain('fulana');
+  });
+
+  it('BR-008-32: a reminder waiting for the send rate keeps its attempt: released, nothing logged as an attempt', async () => {
+    const logger = spyOnLogger();
+    const { remindersService, emailService, deliver } = build();
+    emailService.sendReminderEmail.mockRejectedValue(new TemporaryMailError(MAIL_WAIT_EXCEEDED));
+    const claimed = aReminder({ attempts: 3 });
+
+    await deliver(claimed);
+
+    expect(remindersService.mayStillWait).toHaveBeenCalledWith(claimed, undefined);
+    expect(settled(remindersService)).toEqual([
+      { kind: 'RELEASE', afterSend: false, move: undefined },
+    ]);
+    expect(remindersService.logNotification).not.toHaveBeenCalled();
+    expect(logger.loggedText()).toContain('reminder-1 not sent');
+  });
+
+  it('BR-007-18, BR-008-32: waiting for the send rate with a moved date: judged on the new date, which is saved', async () => {
+    const { remindersService, emailService, deliver } = build();
+    const move = {
+      dateAt: new Date('2026-02-03T13:00:00.000Z'),
+      sendAt: new Date('2026-02-02T13:00:00.000Z'),
+    };
+    remindersService.decide.mockReturnValue({ action: 'MOVE', due: true, ...move });
+    emailService.sendReminderEmail.mockRejectedValue(new TemporaryMailError(MAIL_WAIT_EXCEEDED));
+    const claimed = aReminder();
+
+    await deliver(claimed);
+
+    expect(remindersService.mayStillWait).toHaveBeenCalledWith(claimed, move.dateAt);
+    expect(settled(remindersService)).toEqual([{ kind: 'RELEASE', afterSend: false, move }]);
+  });
+
+  it('BR-008-32: once it may no longer wait, the wait counts as a failed attempt and is logged', async () => {
+    const { remindersService, emailService, deliver } = build();
+    emailService.sendReminderEmail.mockRejectedValue(new TemporaryMailError(MAIL_WAIT_EXCEEDED));
+    remindersService.mayStillWait.mockReturnValue(false);
+
+    await deliver(aReminder({ attempts: 3 }));
+
+    expect(settled(remindersService)).toEqual([{ kind: 'FAILED', afterSend: true }]);
+    expect(remindersService.logNotification.mock.calls[0]?.slice(4)).toEqual([
+      false,
+      MAIL_WAIT_EXCEEDED,
+      undefined,
+    ]);
+  });
+
+  it.each([
+    ['a refusal the server made', new TemporaryMailError('MAIL_RATE_LIMITED')],
+    ['a timeout', new TemporaryMailError('ETIMEDOUT')],
+    ['a permanent failure', new PermanentMailError('EENVELOPE')],
+  ])('BR-008-32: %s uses an attempt as before', async (_what, failure) => {
+    const { remindersService, emailService, deliver } = build();
+    emailService.sendReminderEmail.mockRejectedValue(failure);
+
+    await deliver(aReminder({ attempts: 2 }));
+
+    expect(settled(remindersService)).toEqual([{ kind: 'RELEASE', afterSend: true }]);
+    expect(remindersService.logNotification).toHaveBeenCalledTimes(1);
   });
 
   it('BR-008-32: a failed e-mail at the cap (REMINDERS_MAX_ATTEMPTS) FAILS the reminder', async () => {

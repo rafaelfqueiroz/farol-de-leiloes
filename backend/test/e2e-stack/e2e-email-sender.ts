@@ -1,4 +1,5 @@
 import type { EmailService } from '../../src/email/email.service.js';
+import type { MailReceipt } from '../../src/email/mailer.js';
 
 type EmailPort = Pick<
   EmailService,
@@ -8,6 +9,7 @@ type EmailPort = Pick<
   | 'sendSupportNoticeEmail'
   | 'sendReminderEmail'
   | 'sendPaymentFailedEmail'
+  | 'sendImportAlertEmail'
 >;
 
 export type RecordedEmail = { kind: keyof EmailPort; to: string };
@@ -22,12 +24,14 @@ export class E2eEmailSender implements EmailPort {
   readonly sent: RecordedEmail[] = [];
 
   // Only the recipient is kept; a method may take fewer parameters than the port declares.
-  async sendVerificationEmail(email: string): Promise<void> {
+  async sendVerificationEmail(email: string): Promise<MailReceipt> {
     this.sent.push({ kind: 'sendVerificationEmail', to: email });
+    return {};
   }
 
-  async sendPasswordResetEmail(email: string): Promise<void> {
+  async sendPasswordResetEmail(email: string): Promise<MailReceipt> {
     this.sent.push({ kind: 'sendPasswordResetEmail', to: email });
+    return {};
   }
 
   async sendSupportConfirmationEmail({ to }: { to: string }): Promise<void> {
@@ -38,11 +42,16 @@ export class E2eEmailSender implements EmailPort {
     this.sent.push({ kind: 'sendSupportNoticeEmail', to });
   }
 
-  async sendReminderEmail(email: string): Promise<void> {
+  async sendReminderEmail(email: string): Promise<MailReceipt> {
     this.sent.push({ kind: 'sendReminderEmail', to: email });
+    return {};
   }
 
   async sendPaymentFailedEmail(email: string): Promise<void> {
     this.sent.push({ kind: 'sendPaymentFailedEmail', to: email });
+  }
+
+  async sendImportAlertEmail(email: string): Promise<void> {
+    this.sent.push({ kind: 'sendImportAlertEmail', to: email });
   }
 }

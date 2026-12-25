@@ -69,7 +69,6 @@ describe('SupportMailService.deliverNow (BR-009-07, BR-009-10)', () => {
     expect(mailbox.supportConfirmations).toEqual([
       {
         to: REQUESTER.email,
-        requestId: id,
         protocol: 'FL-2099-000001',
         subject: 'Assunto ficticio',
         message: 'Mensagem ficticia de teste',

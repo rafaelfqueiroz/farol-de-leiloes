@@ -8,6 +8,7 @@ import { RunMode } from '../common/job-execution.js';
 import { NotificationChannel } from './schemas/notification-log.schema.js';
 import { PopulatedReminder } from './interfaces/reminder.interface.js';
 import type { ReminderEmailInput } from '../email/email.service.js';
+import { MAIL_WAIT_EXCEEDED, TemporaryMailError } from '../email/mailer.js';
 import { afterFailedSend } from './domain/reminder-delivery.js';
 import schedulerConfig, { SchedulerConfig } from '../config/scheduler.config.js';
 import { logSafeError } from '../common/errors/log-safe-error.js';
@@ -16,6 +17,15 @@ import { BRASILIA_TIME_ZONE } from '../common/clock/brasilia-time.js';
 import { InJobContext } from '../common/observability/job-context.js';
 
 export const REMINDERS_JOB = 'reminders-processor';
+
+/** How one reminder's send ended, as it goes into the delivery log. */
+interface SendResult {
+  success: boolean;
+  errorMessage?: string;
+  senderMessageId?: string;
+  /** The send never got its turn under the send rate: the server was given nothing. */
+  waitingForRate?: boolean;
+}
 
 @Injectable()
 export class RemindersScheduler implements OnModuleInit {
@@ -187,6 +197,15 @@ export class RemindersScheduler implements OnModuleInit {
     // SPEC-007 DL-007-05: delivery is by e-mail; the per-reminder channel is gone.
     const result = await this.sendEmailReminder(user, claimed, move?.dateAt);
 
+    // BR-008-32: waiting for the send rate is no attempt. The reminder goes back for the next
+    // cycle, with nothing in the delivery log (BR-008-33 records attempts), for as long as it may
+    // still wait; after that it counts like any failed send.
+    if (result.waitingForRate && this.remindersService.mayStillWait(claimed, move?.dateAt)) {
+      await this.settle(claimed, { kind: 'RELEASE', afterSend: false, move });
+      this.logger.warn(`Reminder ${id} not sent: waiting for the send rate`);
+      return;
+    }
+
     // The outcome is settled FIRST and the attempt logged after, on its own: a notification log that
     // cannot be written (BR-008-32) must never turn a send that happened into a failed attempt, which
     // would be released and mailed again.
@@ -208,7 +227,7 @@ export class RemindersScheduler implements OnModuleInit {
   private async recordAttempt(
     id: string,
     user: { _id: unknown; email: string },
-    result: { success: boolean; errorMessage?: string },
+    result: SendResult,
   ): Promise<void> {
     try {
       await this.remindersService.logNotification(
@@ -218,6 +237,7 @@ export class RemindersScheduler implements OnModuleInit {
         user.email,
         result.success,
         result.errorMessage,
+        result.senderMessageId,
       );
     } catch (error) {
       this.logger.error(`Reminder ${id} attempt not logged: ${jobErrorCode(error)}`);
@@ -249,7 +269,7 @@ export class RemindersScheduler implements OnModuleInit {
     user: { name: string; email: string },
     reminder: PopulatedReminder,
     movedDateAt: Date | undefined,
-  ): Promise<{ success: boolean; errorMessage?: string }> {
+  ): Promise<SendResult> {
     const auction = reminder.auction;
     try {
       // BR-007-13, BR-003-23: the round's label and its date travel together, shown in Brasília time.
@@ -267,10 +287,14 @@ export class RemindersScheduler implements OnModuleInit {
         sendAt: reminder.sendAt,
       };
 
-      await this.emailService.sendReminderEmail(user.email, payload);
-      return { success: true };
+      const receipt = await this.emailService.sendReminderEmail(user.email, payload);
+      return { success: true, senderMessageId: receipt.messageId };
     } catch (error) {
-      return { success: false, errorMessage: logSafeError(error) }; // SC-15: SMTP errors quote addresses
+      return {
+        success: false,
+        errorMessage: logSafeError(error), // SC-15: SMTP errors quote addresses
+        waitingForRate: error instanceof TemporaryMailError && error.code === MAIL_WAIT_EXCEEDED,
+      };
     }
   }
 }

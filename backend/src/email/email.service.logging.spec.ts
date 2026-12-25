@@ -2,6 +2,10 @@
 // simulation (no SMTP) in every environment or when mail is sent. Fake values only (TS-27).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EmailService } from './email.service.js';
+import { SmtpMailer } from './smtp-mailer.js';
+import { FakeClock } from '../../test/fakes/fake-clock.js';
+import { FakeMailer } from '../../test/fakes/fake-mailer.js';
+import { InstantSleeper } from '../../test/fakes/instant-sleeper.js';
 import { testConfigService } from '../../test/support/test-env.js';
 import type { ConfigService } from '@nestjs/config';
 import { expectNoneLogged, spyOnLogger } from '../../test/support/logger-spy.js';
@@ -45,7 +49,6 @@ async function sendAll(service: EmailService) {
   await service.sendPasswordResetEmail(EMAIL, TOKEN, NAME);
   await service.sendSupportConfirmationEmail({
     to: EMAIL,
-    requestId: '64b7f00000000000000a0001',
     protocol: 'FL-2026-000001',
     subject: TITLE,
     message: TEXT,
@@ -68,7 +71,12 @@ describe('EmailService logging', () => {
     'SC-15 / SC-16: logs no personal data or token links in %s without SMTP',
     async (env) => {
       const logger = spyOnLogger();
-      const service = new EmailService(configWith(env));
+      const config = configWith(env);
+      const clock = new FakeClock();
+      const service = new EmailService(
+        config,
+        new SmtpMailer(config, clock, new InstantSleeper(clock)),
+      );
       await sendAll(service);
       const logged = logger.loggedText();
       expectNoneLogged(logged, [
@@ -86,35 +94,61 @@ describe('EmailService logging', () => {
     },
   );
 
-  it('logs no personal data when mail is sent', async () => {
+  function build() {
+    const mailer = new FakeMailer();
+    return { mailer, service: new EmailService(testConfigService(), mailer) };
+  }
+
+  it('logs no personal data when mail is sent, and gives every message its type', async () => {
     const logger = spyOnLogger();
-    const service = new EmailService(testConfigService());
-    (service as unknown as { transporter: unknown }).transporter = {
-      sendMail: vi.fn().mockResolvedValue({}),
-    };
+    const { service, mailer } = build();
     await sendAll(service);
     expectNoneLogged(logger.loggedText(), PERSONAL);
+    expect(mailer.sent.map((mail) => mail.type)).toEqual([
+      'verification',
+      'password-recovery',
+      'support-confirmation',
+      'support-notice',
+      'reminder',
+      'payment-failed',
+      'import-alert',
+    ]);
+    // No caller offers an unsubscribe link yet, and none chooses a Message-ID.
+    for (const mail of mailer.sent) {
+      expect(mail.unsubscribeUrl).toBeUndefined();
+      expect(mail).not.toHaveProperty('messageId');
+    }
   });
 
-  it('logs nothing from an SMTP failure that quotes the recipient', async () => {
+  it('SPEC-008 BR-008-33: answers the sender’s message id for account e-mails and reminders', async () => {
+    const { service, mailer } = build();
+    mailer.receipt = { messageId: 'mensagem-ficticia-1' };
+
+    await expect(service.sendVerificationEmail(EMAIL, TOKEN, NAME)).resolves.toEqual(
+      mailer.receipt,
+    );
+    await expect(service.sendPasswordResetEmail(EMAIL, TOKEN, NAME)).resolves.toEqual(
+      mailer.receipt,
+    );
+    await expect(service.sendReminderEmail(EMAIL, reminder)).resolves.toEqual(mailer.receipt);
+  });
+
+  it('passes a failed send on to the caller and logs nothing of it', async () => {
     const logger = spyOnLogger();
-    const service = new EmailService(testConfigService());
-    (service as unknown as { transporter: unknown }).transporter = {
-      sendMail: vi.fn().mockRejectedValue(new Error(`Invalid recipient ${EMAIL}`)),
-    };
+    const { service, mailer } = build();
+    mailer.failures.push(new Error(`Invalid recipient ${EMAIL}`));
+
     await expect(service.sendReminderEmail(EMAIL, reminder)).rejects.toThrow();
     expect(logger.loggedText()).not.toContain(EMAIL);
   });
 
   it('SPEC-012 BR-012-20: the payment-failed email links to the plan page, greets by name (escaped) and goes to the member', async () => {
-    const sendMail = vi.fn().mockResolvedValue({});
-    const service = new EmailService(testConfigService());
-    (service as unknown as { transporter: unknown }).transporter = { sendMail };
+    const { service, mailer } = build();
 
     await service.sendPaymentFailedEmail(EMAIL, '<b>Fulana</b>');
     await service.sendPaymentFailedEmail(EMAIL);
 
-    const [named, anonymous] = sendMail.mock.calls.map((call) => call[0] as Record<string, string>);
+    const [named, anonymous] = mailer.sent;
     expect(named).toMatchObject({ to: EMAIL, subject: expect.stringContaining('pagamento') });
     expect(named?.html).toContain('http://localhost:3001/office/plan');
     expect(named?.html).toContain('&lt;b&gt;Fulana&lt;/b&gt;');
@@ -124,13 +158,11 @@ describe('EmailService logging', () => {
   });
 
   it('SPEC-004 BR-004-29: the import alert carries the day, outcome, reason text and codes, escaped, to the admin', async () => {
-    const sendMail = vi.fn().mockResolvedValue({});
-    const service = new EmailService(testConfigService());
-    (service as unknown as { transporter: unknown }).transporter = { sendMail };
+    const { service, mailer } = build();
 
     await service.sendImportAlertEmail(EMAIL, alert);
 
-    const [mail] = sendMail.mock.calls.map((call) => call[0] as Record<string, string>);
+    const [mail] = mailer.sent;
     expect(mail).toMatchObject({
       to: EMAIL,
       subject: 'Importação do Caixa: falhou em 23/11/2026 - Farol dos Leilões',
@@ -141,21 +173,15 @@ describe('EmailService logging', () => {
     expect(mail?.html).not.toContain('<script>');
   });
 
-  it('SPEC-004 BR-004-29: an alert with no codes shows a dash, and an SMTP failure leaves no address in the log', async () => {
+  it('SPEC-004 BR-004-29: an alert with no codes shows a dash, and a failed send leaves no address in the log', async () => {
     const logger = spyOnLogger();
-    const sendMail = vi
-      .fn()
-      .mockResolvedValueOnce({})
-      .mockRejectedValueOnce(new Error(`Invalid recipient ${EMAIL}`));
-    const service = new EmailService(testConfigService());
-    (service as unknown as { transporter: unknown }).transporter = { sendMail };
+    const { service, mailer } = build();
 
     await service.sendImportAlertEmail(EMAIL, { ...alert, codes: [] });
+    mailer.failures.push(new Error(`Invalid recipient ${EMAIL}`));
     await expect(service.sendImportAlertEmail(EMAIL, alert)).rejects.toThrow();
 
-    expect((sendMail.mock.calls[0]?.[0] as { html: string }).html).toContain(
-      '<p class="codes">-</p>',
-    );
+    expect(mailer.sent[0]?.html).toContain('<p class="codes">-</p>');
     expectNoneLogged(logger.loggedText(), PERSONAL);
   });
 });

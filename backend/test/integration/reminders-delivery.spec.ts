@@ -14,8 +14,10 @@ import { RemindersRepository } from '../../src/reminders/reminders.repository.js
 import { RemindersScheduler } from '../../src/reminders/reminders.scheduler.js';
 import { RemindersService } from '../../src/reminders/reminders.service.js';
 import { ReminderEntity } from '../../src/reminders/schemas/reminder.schema.js';
+import { NotificationLog } from '../../src/reminders/schemas/notification-log.schema.js';
 import { UserEntity } from '../../src/users/schemas/user.schema.js';
 import { PropertyChangeEntity } from '../../src/auctions/changes/property-change.schema.js';
+import { MAIL_WAIT_EXCEEDED, TemporaryMailError } from '../../src/email/mailer.js';
 import { AUTH_TEST_START } from '../support/auth-test-app.js';
 import { useTestDatabase } from '../support/test-database.js';
 import {
@@ -259,6 +261,62 @@ describe('reminder delivery and date sync (integration)', () => {
       await run(); // over: nothing more is tried
       expect(await stored(id)).toMatchObject({ state: 'FAILED', attempts: 3 });
       expect(mailsTo(fabi)).toEqual([]);
+    });
+
+    it('SPEC-008 BR-008-33: the delivery log keeps the message id the sender answered with', async () => {
+      const hugo = await app.signUp('hugo-id');
+      const code = await property([{ label: '2º Leilão', date: MAR_09 }]);
+      const id = await seed(hugo, code, { sendAt: new Date(AUTH_TEST_START.getTime() - MIN) });
+      const logs = app.harness.moduleRef.get<Model<NotificationLog>>(
+        getModelToken(NotificationLog.name),
+      );
+      app.harness.mailbox.senderMessageId = 'mensagem-ficticia-9';
+      try {
+        await run();
+      } finally {
+        app.harness.mailbox.senderMessageId = undefined;
+      }
+
+      const rows = await logs.collection
+        .find({ reminderId: new Types.ObjectId(String(id)) })
+        .toArray();
+      expect(rows.map((row) => row['senderMessageId'])).toEqual(['mensagem-ficticia-9']);
+    });
+
+    it('a reminder waiting for the send rate keeps its attempt, until it may wait no longer', async () => {
+      const ines = await app.signUp('ines-rate');
+      const code = await property([{ label: '2º Leilão', date: MAR_09 }]);
+      const sendAt = new Date(AUTH_TEST_START.getTime() - MIN);
+      const id = await seed(ines, code, {
+        roundLabel: null,
+        dateAt: null,
+        leadMinutes: null,
+        sendAt,
+      });
+      const logs = app.harness.moduleRef.get<Model<NotificationLog>>(
+        getModelToken(NotificationLog.name),
+      );
+      const rows = () =>
+        logs.collection.find({ reminderId: new Types.ObjectId(String(id)) }).toArray();
+      vi.spyOn(app.harness.mailbox, 'sendReminderEmail').mockRejectedValue(
+        new TemporaryMailError(MAIL_WAIT_EXCEEDED),
+      );
+
+      for (let cycle = 0; cycle < 4; cycle += 1) await run(); // more than the cap of 3
+
+      expect(await stored(id)).toMatchObject({
+        state: 'SCHEDULED',
+        attempts: 0,
+        claimToken: null,
+      });
+      expect(await rows()).toEqual([]);
+
+      setNow(new Date(sendAt.getTime() + DAY * MIN)); // 24 hours after its time
+      await run();
+
+      expect(await stored(id)).toMatchObject({ state: 'SCHEDULED', attempts: 1 });
+      expect((await rows()).map((row) => row['errorMessage'])).toEqual([MAIL_WAIT_EXCEEDED]);
+      vi.restoreAllMocks();
     });
 
     it('a provider that comes back is served on the retry', async () => {
