@@ -982,6 +982,40 @@ describe('ReminderDialog, an error comes into view', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
+  it('shows the notice when the refusal comes after the read has already answered off', async () => {
+    let answerRead: (response: Response) => void = () => undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => (answerRead = resolve))),
+    );
+    let refuse: () => void = () => undefined;
+    env.createReminder.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = () => reject(new ApiError('REMINDER_EMAILS_OFF', {}, 409));
+        }),
+    );
+    const scrolled = watchScrolling();
+    const user = userEvent.setup();
+    renderCreate();
+    // pressed before the preference was read
+    await user.click(create());
+    await act(async () =>
+      answerRead(answer(withEvent(PREFERENCES, 'PROPERTY_DATE_REMINDER', false))),
+    );
+    const turnOn = screen.getByRole('button', { name: 'Ligar lembretes por e-mail' });
+    expect(scrolled).not.toHaveBeenCalled();
+
+    await act(async () => refuse());
+
+    expect(turnOn).toHaveFocus();
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    const [element, options] = scrolled.mock.lastCall as [Element, unknown];
+    expect(element).toContainElement(turnOn);
+    expect(element).toContainElement(screen.getByText('Ligue para criar este lembrete.'));
+    expect(options).toEqual({ block: 'nearest' });
+  });
+
   it('does not scroll for the notice the form opens with', async () => {
     vi.stubGlobal('fetch', vi.fn(fetchWithReminderEmails(false)));
     const scrolled = watchScrolling();
@@ -1005,5 +1039,32 @@ describe('ReminderDialog, an error comes into view', () => {
     await user.click(await screen.findByRole('button', { name: 'Ligar lembretes por e-mail' }));
 
     expectShown(scrolled, await screen.findByRole('alert'));
+  });
+
+  it('shows it again when turning them on fails again', async () => {
+    let answerSave: (response: Response) => void = () => undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        fetchWithReminderEmails(
+          false,
+          () => new Promise<Response>((resolve) => (answerSave = resolve)),
+        ),
+      ),
+    );
+    const scrolled = watchScrolling();
+    const user = userEvent.setup();
+    renderCreate();
+    const turnOn = await screen.findByRole('button', { name: 'Ligar lembretes por e-mail' });
+
+    for (const times of [1, 2]) {
+      await user.click(turnOn);
+      // gone while asking again, so it is a new one that is announced
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await act(async () => answerSave(json({ code: 'INTERNAL_ERROR' }, 500)));
+
+      expectShown(scrolled, await screen.findByRole('alert'));
+      expect(scrolled).toHaveBeenCalledTimes(times);
+    }
   });
 });

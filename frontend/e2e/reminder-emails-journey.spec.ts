@@ -25,6 +25,7 @@ const TITLE = 'Desligar os lembretes por e-mail?';
 const OFF_TITLE = 'Os lembretes por e-mail estão desligados';
 const REASON = 'Lembretes por e-mail desligados nas preferências';
 const FAILED = 'Não foi possível salvar. Tente de novo.';
+const TOO_MANY = 'Você alterou as preferências muitas vezes. Tente de novo em instantes.';
 const DAILY_LIMIT =
   'Você atingiu o limite de lembretes criados em 24 horas. Tente novamente mais tarde.';
 
@@ -579,9 +580,7 @@ test.describe('reminder e-mails off (BR-008-06)', () => {
     await state(page, testInfo, 'f4c-limite-diario');
   });
 
-  test('a repeated reminder and e-mails turned off meanwhile come into view too', async ({
-    page,
-  }, testInfo) => {
+  test('a repeated reminder comes into view too', async ({ page }, testInfo) => {
     await createReminder(page, '1º Leilão', DAY);
     await shortWindow(page, testInfo, 740, 600);
     const dialog = await openReminderForm(page);
@@ -593,9 +592,15 @@ test.describe('reminder e-mails off (BR-008-06)', () => {
     const alert = dialog.getByRole('alert');
     await expect(alert).toHaveText('Você já tem um lembrete igual a este: 1º Leilão, 1 dia antes.');
     await expectInDialogView(page, dialog, alert);
+  });
 
-    // turned off since the form opened: the notice comes into view, with the focus on its button
-    await dialog.getByRole('radio', { name: '2º Leilão' }).check();
+  // turned off since the form opened: the whole notice comes into view, with the focus on its button
+  test('e-mails turned off meanwhile bring the whole notice into view', async ({
+    page,
+  }, testInfo) => {
+    await shortWindow(page, testInfo, 740, 600);
+    const dialog = await openReminderForm(page);
+    const create = dialog.getByRole('button', { name: 'Criar lembrete' });
     await savePreference(page, 'PROPERTY_DATE_REMINDER', false);
     expect(await toEnd(dialog)).toBeGreaterThan(0);
     await create.click();
@@ -641,6 +646,28 @@ test.describe('reminder e-mails off (BR-008-06)', () => {
     await expectInDialogView(page, dialog, alert);
     await windowShot(page, testInfo, 'alterar-antecedencia');
     await state(page, testInfo, 'f4d-alterar-antecedencia-erro');
+  });
+
+  test('a rate limited switch brings the alert at the top into view, each time', async ({
+    page,
+  }, testInfo) => {
+    await shortWindow(page, testInfo, 560, 500);
+    await answerWith(page, PREFERENCES, 'PUT', 429, 'TOO_MANY_REQUESTS');
+    await openPreferences(page);
+    const toggle = page.getByRole('switch', { name: SWITCH });
+    const limited = page.getByRole('alert').filter({ hasText: TOO_MANY });
+    for (const press of [1, 2]) {
+      // the switch as low in the window as the page lets it be: the top of the page is out of sight
+      await toggle.evaluate((input) => input.scrollIntoView({ block: 'end' }));
+      if (press === 2) await expect(limited).not.toBeInViewport();
+      await toggle.click();
+      await expect(limited).toBeInViewport({ ratio: 1 });
+      await expect(toggle).toBeFocused();
+      // below the top bar, which stays over the page as it scrolls
+      const bar = await page.locator('header').first().boundingBox();
+      const box = await limited.boundingBox();
+      expect(box?.y).toBeGreaterThanOrEqual((bar?.y ?? 0) + (bar?.height ?? 0));
+    }
   });
 
   test('a count that fails brings the line under the switch into view, each time', async ({
