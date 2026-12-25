@@ -473,6 +473,8 @@ Deviations, from using the shared components as they are, and states the boards 
 
 - A busy button keeps its colour with the spinner (`BusyButton`), where F5d 1 draws it grey. Undo while it goes says "Ligando…" (the words of F4d).
 - The notices' icon is centred beside the text (`InlineAlert`), where the phone boards draw it at the top; the icons are MUI's outlined set.
+- The logo is the app's `Logo` lockup (two-tone wordmark), where the boards draw a one-colour sketch of it.
+- The F5e warnings keep the app's warning `Alert` colour, as the other reminder notices do; it is a shade off the board's `warning-soft`. The F5b note is set on `info-soft` for that one box, because the app's info `Alert` is grey.
 - "Código …" on the error-opening state is the API's error code, as elsewhere in the app, and is left out when there is none (the board's is a sample).
 - A failed undo shows "Não foi possível salvar. Tente de novo." above its button; the limit shows "Muitas solicitações em pouco tempo. Aguarde alguns minutos e tente novamente.". A confirm or an undo with nothing to give back shows the "already off" state. On `/reminders`, turning the e-mails on can fail with the words of F4d.
 
