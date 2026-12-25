@@ -9,6 +9,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Params } from 'nestjs-pino';
 import { stdTimeFunctions, type LevelWithSilent, type LogFn, type Logger } from 'pino';
 import { logContextFields } from './log-context.js';
+import { redactCapabilities } from './redact-capability.js';
 import { resolveRequestId } from './request-context.js';
 
 export const HEALTH_PATH = '/api/health';
@@ -35,10 +36,10 @@ interface RoutedRequest extends IncomingMessage {
   route?: { path?: unknown };
 }
 
-/** The request path without its query string or fragment. */
+/** The request path without its query string or fragment, and without a link's token. */
 export function pathOf(req: RoutedRequest): string {
   const url = req.originalUrl ?? req.url ?? '';
-  return url.split(/[?#]/, 1)[0] ?? '';
+  return redactCapabilities(url.split(/[?#]/, 1)[0] ?? '');
 }
 
 /**

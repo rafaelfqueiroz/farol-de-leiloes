@@ -61,6 +61,58 @@ describe('ResultScreen', () => {
   });
 });
 
+// SPEC-008 (frames F5a-F5d): the page of an unsubscribe link has the logo above the card and the
+// legal links under it, and titles that keep "e-mail" on one line.
+describe('ResultScreen with the logo and the footer', () => {
+  it('shows neither unless asked', () => {
+    renderWithProviders(<ResultScreen title="Um" />);
+
+    expect(screen.queryByRole('img', { name: 'Farol dos Leilões' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
+  });
+
+  it('shows the lockup and the site footer', async () => {
+    const { container } = renderWithProviders(<ResultScreen title="Um" brand footer />);
+
+    expect(screen.getByRole('contentinfo')).toBeInTheDocument();
+    expect(container.querySelector('main svg')).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveTextContent('Farol dos Leilões');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  // a screen that replaces a loading screen after the person asked for it again
+  it('puts the focus on its title as it arrives, when asked to', () => {
+    renderWithProviders(<ResultScreen title="Um" focusTitle focusOnArrival />);
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Um' })).toHaveFocus();
+  });
+
+  it('takes a title with markup, and moves focus by the key of the state, not on each render', () => {
+    const view = (key: string) => (
+      <ResultScreen
+        title={
+          <>
+            Por <span>e-mail</span>
+          </>
+        }
+        focusKey={key}
+        focusTitle
+      >
+        <button type="button">Seguir</button>
+      </ResultScreen>
+    );
+    const { rerender } = renderWithProviders(view('a'));
+    const button = screen.getByRole('button', { name: 'Seguir' });
+    button.focus();
+
+    rerender(view('a'));
+    expect(button).toHaveFocus();
+
+    rerender(view('b'));
+    expect(screen.getByRole('heading', { level: 1, name: 'Por e-mail' })).toHaveFocus();
+  });
+});
+
 describe('ResultScreen waiting variant (SPEC-012)', () => {
   it.each(['light', 'dark'] as const)(
     'shows the spinner, the text and a polite live status that exists from the first render (%s)',

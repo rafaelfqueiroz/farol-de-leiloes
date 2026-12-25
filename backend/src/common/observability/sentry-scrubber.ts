@@ -4,6 +4,7 @@
 // scrubber removes the rest, as `beforeSend` and `beforeBreadcrumb` (sentry-options.ts). Pure functions over
 // Sentry's event shapes, so the scrubbing is proven by a unit test.
 import type { Breadcrumb, Event } from '@sentry/nestjs';
+import { redactCapabilities } from './redact-capability.js';
 import { USER_HASH_LENGTH } from './user-hash.js';
 
 const USER_HASH = new RegExp(`^[0-9a-f]{${USER_HASH_LENGTH}}$`);
@@ -27,10 +28,10 @@ export const ALLOWED_CONTEXTS: Readonly<Record<string, readonly string[]>> = {
   trace: ['trace_id', 'span_id', 'parent_span_id'],
 };
 
-/** A URL without its query string, fragment or credentials. */
+/** A URL without its query string, fragment, credentials or link token. */
 export function stripQuery(url: string): string {
   const [withoutQuery = ''] = url.split(/[?#]/, 1);
-  return withoutQuery.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, '$1');
+  return redactCapabilities(withoutQuery.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, '$1'));
 }
 
 function scrubRequest(request: NonNullable<Event['request']>): Event['request'] {

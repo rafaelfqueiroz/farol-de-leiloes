@@ -55,6 +55,26 @@ export const SEED_ACCOUNTS = {
     isAdmin: false,
     emailVerified: true,
   },
+  /**
+   * SPEC-008: the unsubscribe journey turns its preferences off with links, so it has its own
+   * account, one for each viewport.
+   */
+  unsubscribeDesktop: {
+    email: 'cancelar-desktop.e2e@farol.test',
+    password: 'Farol-E2E-cancelar-2026',
+    name: 'Cancelamento Teste E2E',
+    role: 'free',
+    isAdmin: false,
+    emailVerified: true,
+  },
+  unsubscribePhone: {
+    email: 'cancelar-celular.e2e@farol.test',
+    password: 'Farol-E2E-cancelar-2026',
+    name: 'Cancelamento Teste E2E',
+    role: 'free',
+    isAdmin: false,
+    emailVerified: true,
+  },
   /** Signed up but never confirmed: the screen that asks to confirm the email (/verify-email). */
   unverified: {
     email: 'nao-verificado.e2e@farol.test',

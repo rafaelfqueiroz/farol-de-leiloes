@@ -2,18 +2,25 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DomainError } from '../common/errors/domain-error.js';
 import { anAccessContext } from '../../test/fakes/fake-access-sources.js';
+import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { NotificationPreferencesService } from './notification-preferences.service.js';
 
 const ctx = await anAccessContext('64b7f0000000000000000001');
 
 const SESSION = { id: 'session' };
+const NOW = new Date('2026-12-24T12:00:00.000Z');
 
 function build(stored: { eventType: string; channel: string; enabled: boolean }[] = []) {
   const repository = {
     findAllOfAccount: vi.fn().mockResolvedValue(stored),
     // as the repository does: the caller's work runs inside the same transaction, on its session
     upsertMany: vi.fn(
-      async (_ctx: unknown, _writes: unknown, within?: (session: unknown) => Promise<void>) => {
+      async (
+        _ctx: unknown,
+        _writes: unknown,
+        _at: Date,
+        within?: (session: unknown) => Promise<void>,
+      ) => {
         await within?.(SESSION);
       },
     ),
@@ -22,7 +29,11 @@ function build(stored: { eventType: string; channel: string; enabled: boolean }[
   return {
     repository,
     effects,
-    service: new NotificationPreferencesService(repository as never, effects as never),
+    service: new NotificationPreferencesService(
+      repository as never,
+      effects as never,
+      new FakeClock(NOW),
+    ),
   };
 }
 
@@ -63,7 +74,8 @@ describe('NotificationPreferencesService.update', () => {
 
     await service.update(ctx, changes);
 
-    expect(repository.upsertMany).toHaveBeenCalledWith(ctx, changes, expect.any(Function));
+    // BR-008-12: the moment the history records
+    expect(repository.upsertMany).toHaveBeenCalledWith(ctx, changes, NOW, expect.any(Function));
   });
 
   it('SPEC-008: what a turned-off event ends runs inside the write’s transaction, and its count is answered', async () => {

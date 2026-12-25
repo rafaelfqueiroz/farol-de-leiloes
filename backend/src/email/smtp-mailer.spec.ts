@@ -94,17 +94,36 @@ describe('SmtpMailer over SMTP', () => {
     expect(headers.match(/x-ses-message-tags:.*/)?.[0]).not.toContain('@');
   });
 
-  it('sets Reply-To and, when a caller gives one, List-Unsubscribe without one-click', async () => {
+  // SPEC-008 BR-008-12, RFC 8058: the two headers travel together.
+  it('sets Reply-To and, when a caller gives one, List-Unsubscribe with one-click', async () => {
     await mailer().send({
       ...message,
       replyTo: 'equipe.ficticia@example.test',
-      unsubscribeUrl: 'https://app.example.test/settings/notifications',
+      unsubscribeUrl: 'https://app.example.test/api/unsubscribe/token',
     });
 
     const data = last()?.data ?? '';
     expect(data).toContain('Reply-To: equipe.ficticia@example.test');
-    expect(data).toContain('List-Unsubscribe: <https://app.example.test/settings/notifications>');
-    expect(data).not.toContain('List-Unsubscribe-Post');
+    expect(data).toContain('List-Unsubscribe: <https://app.example.test/api/unsubscribe/token>');
+    expect(data).toContain('List-Unsubscribe-Post: List-Unsubscribe=One-Click');
+  });
+
+  it('sets neither header without an unsubscribe address, with a configuration set too', async () => {
+    await mailer().send(message);
+    await mailer({ MAIL_CONFIGURATION_SET: 'farol-tests_1' }).send(message);
+
+    for (const { data } of server.received) expect(data).not.toContain('List-Unsubscribe');
+  });
+
+  it('keeps the SES headers beside the one-click one', async () => {
+    await mailer({ MAIL_CONFIGURATION_SET: 'farol-tests_1' }).send({
+      ...message,
+      unsubscribeUrl: 'https://app.example.test/api/unsubscribe/token',
+    });
+
+    const headers = (last()?.data.split('\r\n\r\n')[0] ?? '').toLowerCase();
+    expect(headers).toContain('x-ses-configuration-set: farol-tests_1');
+    expect(headers).toContain('list-unsubscribe-post: list-unsubscribe=one-click');
   });
 
   it('tries a refusal for the sending rate again after a short wait', async () => {

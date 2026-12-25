@@ -226,6 +226,18 @@ describe('logger serializers (SC-15)', () => {
     expect(routeOf(raw({}))).toBe('');
   });
 
+  // SPEC-008 (#8): a link's token is a capability in a URL path; no log line may hold it.
+  it('never writes the token of an unsubscribe link found in an unmatched path', () => {
+    const token = 'Ab1_-'.repeat(12).slice(0, 56);
+
+    const route = routeOf(raw({ originalUrl: `/api/unsubscribe/${token}?x=1` }));
+
+    expect(route).toBe('/api/unsubscribe/[redacted]');
+    expect(routeOf(raw({ url: `/api/unsubscribe/${token}/more` }))).not.toContain(token);
+    // the API's own routes stay readable
+    expect(routeOf(raw({ url: '/api/unsubscribe/one-click' }))).toBe('/api/unsubscribe/one-click');
+  });
+
   it('keeps only the method of a request, and the status of a response', () => {
     const req = raw({ method: 'POST', url: '/api/auth/login?next=1', headers: { cookie: COOKIE } });
     expect(serializeRequest({ raw: req })).toEqual({ method: 'POST' });

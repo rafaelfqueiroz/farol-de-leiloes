@@ -24,10 +24,10 @@ export type TurnOnFailure = 'failed' | 'tooMany';
 
 /**
  * SPEC-008 BR-008-06 (frame F4c, choice 12 A): the account's reminder e-mails as the reminder form
- * needs them, read when the form opens. When they cannot be read the form stays as with them on: the
- * API refuses the create anyway (REMINDER_EMAILS_OFF).
+ * and the reminders list need them, read on opening and again when `version` changes. When they
+ * cannot be read they count as on: the API refuses the create anyway (REMINDER_EMAILS_OFF).
  */
-export function useReminderEmails() {
+export function useReminderEmails(version = 0) {
   const [emails, setEmails] = useState<ReminderEmails>('unknown');
   const [failure, setFailure] = useState<TurnOnFailure | null>(null);
   const [refusals, setRefusals] = useState(0);
@@ -35,8 +35,12 @@ export function useReminderEmails() {
   useEffect(() => {
     let cancelled = false;
     const settle = (read: 'on' | 'off') => {
-      // a refused create (markOff) may have answered first
-      if (!cancelled) setEmails((current) => (current === 'unknown' ? read : current));
+      if (cancelled) return;
+      // on the first read a refused create (markOff) may have answered first; a later read is of a
+      // newer moment, and only a turning on under way outranks it
+      setEmails((current) =>
+        current === 'unknown' || (version > 0 && current !== 'turningOn') ? read : current,
+      );
     };
     readPreferences().then(
       (preferences) => {
@@ -45,13 +49,14 @@ export function useReminderEmails() {
       },
       (error: unknown) => {
         reportClientError(error, { where: 'useReminderEmails.read' });
-        settle('on');
+        // a later read that fails says nothing new: what was read before stands
+        if (!cancelled) setEmails((current) => (current === 'unknown' ? 'on' : current));
       },
     );
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [version]);
 
   /**
    * The API refused a create because they are off (turned off since the form opened). Counted,

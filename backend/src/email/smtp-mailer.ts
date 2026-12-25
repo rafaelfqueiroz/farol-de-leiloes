@@ -155,6 +155,19 @@ export class SmtpMailer extends Mailer {
 
   private compose(message: MailMessage): nodemailer.SendMailOptions {
     const configurationSet = this.config.get('MAIL_CONFIGURATION_SET', { infer: true });
+    const headers: Record<string, string> = {
+      // RFC 8058: says the List-Unsubscribe address takes a one-click POST.
+      ...(message.unsubscribeUrl === undefined
+        ? {}
+        : { 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }),
+      // Amazon SES: the tags carry the message type only, never an address or a person's id.
+      ...(configurationSet === undefined
+        ? {}
+        : {
+            'X-SES-CONFIGURATION-SET': configurationSet,
+            'X-SES-MESSAGE-TAGS': `type=${message.type}`,
+          }),
+    };
     return {
       from: this.config.get('EMAIL_FROM', { infer: true }),
       to: message.to,
@@ -166,15 +179,7 @@ export class SmtpMailer extends Mailer {
       ...(message.unsubscribeUrl === undefined
         ? {}
         : { list: { unsubscribe: message.unsubscribeUrl } }),
-      // Amazon SES: the tags carry the message type only, never an address or a person's id.
-      ...(configurationSet === undefined
-        ? {}
-        : {
-            headers: {
-              'X-SES-CONFIGURATION-SET': configurationSet,
-              'X-SES-MESSAGE-TAGS': `type=${message.type}`,
-            },
-          }),
+      ...(Object.keys(headers).length === 0 ? {} : { headers }),
     };
   }
 }

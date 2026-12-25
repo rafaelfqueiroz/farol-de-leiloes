@@ -31,6 +31,10 @@ export class NotificationPreferencesPersonalData implements PersonalDataProvider
         channel: row.channel,
         enabled: row.enabled,
         changedAt: row.updatedAt ?? null,
+        // BR-008-12: the record of changes
+        ...(row.history?.length
+          ? { history: row.history.map(({ enabled, at, source }) => ({ enabled, at, source })) }
+          : {}),
       })),
       total,
     );
