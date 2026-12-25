@@ -2,6 +2,7 @@
 // digest. The wording is not approved: the text file holds placeholders that name the rule, and these
 // specs read them from there, so approving the text changes no expectation.
 import { describe, expect, it } from 'vitest';
+import { PhaseModality } from '../../../auctions/domain/modality.js';
 import { DIGEST_TEXT } from '../../../email/email-text.js';
 import { composeDigest, type DigestItem, type DigestSection } from '../../domain/digest.js';
 import { DIGEST_SEE_ALL_PATHS, type DigestMessageInput, renderDigest } from './digest.template.js';
@@ -210,18 +211,50 @@ describe('an item', () => {
     );
   });
 
-  it('a modality or round change, its round labels read apart', () => {
-    expect(
-      changedText(change('MODALITY_OR_ROUND_CHANGED', '1º Leilão|2º Leilão', 'Venda Direta')),
-    ).toContain(
-      filled(DIGEST_TEXT.changes.MODALITY_OR_ROUND_CHANGED, {
-        from: '1º Leilão / 2º Leilão',
-        to: 'Venda Direta',
-      }),
-    );
-    expect(changedText(change('MODALITY_OR_ROUND_CHANGED', null, 'Venda Online'))).toContain(
-      filled(DIGEST_TEXT.changes.MODALITY_OR_ROUND_CHANGED, { from: '', to: 'Venda Online' }),
-    );
+  const changedField = (field: string, oldValue: string | null, newValue: string | null) =>
+    changedText({ ...change('MODALITY_OR_ROUND_CHANGED', oldValue, newValue), field });
+  const moved = (from: string, to: string) =>
+    filled(DIGEST_TEXT.changes.MODALITY_OR_ROUND_CHANGED, { from, to });
+
+  it.each(['rounds', 'currentRound'])(
+    'a round change (%s), its labels read apart as Caixa names them',
+    (field) => {
+      expect(changedField(field, '1º Leilão|2º Leilão', 'Venda Direta')).toContain(
+        moved('1º Leilão / 2º Leilão', 'Venda Direta'),
+      );
+    },
+  );
+
+  it.each(Object.values(PhaseModality))(
+    'BR-008-34: a change of modality to or from %s prints no stored code',
+    (code) => {
+      const other =
+        code === PhaseModality.SFI_AUCTION ? PhaseModality.OPEN_BIDDING : PhaseModality.SFI_AUCTION;
+
+      for (const [from, to] of [
+        [code, other],
+        [other, code],
+      ] as const) {
+        const text = changedField('modality', from, to);
+
+        for (const stored of Object.values(PhaseModality)) expect(text).not.toContain(stored);
+        expect(text).toContain(moved(DIGEST_TEXT.modalities[from], DIGEST_TEXT.modalities[to]));
+      }
+    },
+  );
+
+  it('BR-008-34: each modality has its own name', () => {
+    const names = Object.values(PhaseModality).map((code) => DIGEST_TEXT.modalities[code]);
+
+    expect(new Set(names).size).toBe(Object.values(PhaseModality).length);
+  });
+
+  it('BR-008-34: a modality with none before, or one with no name, is left blank', () => {
+    const to = DIGEST_TEXT.modalities[PhaseModality.ONLINE_SALES];
+
+    for (const before of [null, 'SOMETHING_ELSE', 'constructor']) {
+      expect(changedField('modality', before, PhaseModality.ONLINE_SALES)).toContain(moved('', to));
+    }
   });
 
   it('BR-008-34: the new dates only, in Brasília time', () => {

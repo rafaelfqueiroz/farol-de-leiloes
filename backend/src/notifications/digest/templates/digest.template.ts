@@ -54,9 +54,16 @@ function fill(template: string, values: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (placeholder, name: string) => values[name] ?? placeholder);
 }
 
-/** A round label or modality as stored; a list of round labels is kept joined by `|`. */
-function labels(value: DigestChange['oldValue']): string {
+/** A round label, in Caixa's words; a list of them is kept joined by `|`. */
+function roundLabels(value: DigestChange['oldValue']): string {
   return singleLine(String(value ?? '')).replaceAll('|', ' / ');
+}
+
+/** BR-008-34: a modality is stored as a code, so it is named from the text file; else left blank. */
+function modalityName(value: DigestChange['oldValue']): string {
+  const names: Readonly<Record<string, string>> = DIGEST_TEXT.modalities;
+  const code = String(value);
+  return Object.prototype.hasOwnProperty.call(names, code) ? (names[code] as string) : '';
 }
 
 /** The dates a `|`-joined list of instants holds now and did not before (BR-008-34). */
@@ -80,8 +87,10 @@ function changeLine(change: DigestChange): string {
         from: formatReais(String(change.oldValue)),
         to: formatReais(String(change.newValue)),
       });
-    case 'MODALITY_OR_ROUND_CHANGED':
-      return fill(template, { from: labels(change.oldValue), to: labels(change.newValue) });
+    case 'MODALITY_OR_ROUND_CHANGED': {
+      const name = change.field === 'modality' ? modalityName : roundLabels;
+      return fill(template, { from: name(change.oldValue), to: name(change.newValue) });
+    }
     case 'NEW_DATE':
       return fill(template, { date: newDates(change) });
     default:
