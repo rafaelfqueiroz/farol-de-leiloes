@@ -7,6 +7,8 @@ import js from '@eslint/js';
 import globals from 'globals';
 import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
+import { moduleLayerDirection } from './eslint-rules/module-layer-direction.mjs';
+import { moduleLayers } from './eslint-rules/module-layers.mjs';
 import { modulePublicSurface } from './eslint-rules/module-public-surface.mjs';
 
 const rootDir = fileURLToPath(new URL('.', import.meta.url));
@@ -171,13 +173,23 @@ export default defineConfig(
       'no-restricted-imports': ['error', { patterns: [crossModulePatterns(self)] }],
     },
   })),
-  // AR-53. The files directly in src/ are the composition root and may import any module; specs are
-  // out of scope for now.
+  // AR-53 and AR-54. The files directly in src/ are the composition root and may import any module;
+  // specs are out of scope for now.
   {
     files: ['src/*/**/*.ts'],
     ignores: ['src/**/*.spec.ts'],
-    plugins: { farol: { rules: { 'module-public-surface': modulePublicSurface } } },
-    rules: { 'farol/module-public-surface': ['error', { modules, shared: sharedModules }] },
+    plugins: {
+      farol: {
+        rules: {
+          'module-public-surface': modulePublicSurface,
+          'module-layers': moduleLayerDirection,
+        },
+      },
+    },
+    rules: {
+      'farol/module-public-surface': ['error', { modules, shared: sharedModules }],
+      'farol/module-layers': ['error', { layers: moduleLayers }],
+    },
   },
   // AR-42: process.env is read only by the config module; everything else injects typed config.
   // (The domain blocks below replace this rule's options and keep process.env in their list.)

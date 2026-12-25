@@ -1,4 +1,9 @@
 {
+  "src/access/access.module.ts": {
+    "farol/module-layers": {
+      "count": 4
+    }
+  },
   "src/access/decorators/access-guards.decorator.ts": {
     "farol/module-public-surface": {
       "count": 1
@@ -80,6 +85,9 @@
     }
   },
   "src/auth/auth.module.ts": {
+    "farol/module-layers": {
+      "count": 1
+    },
     "farol/module-public-surface": {
       "count": 1
     }
@@ -110,6 +118,9 @@
     }
   },
   "src/auth/auth.service.ts": {
+    "farol/module-layers": {
+      "count": 1
+    },
     "farol/module-public-surface": {
       "count": 5
     }
@@ -144,22 +155,36 @@
       "count": 2
     }
   },
+  "src/common/schemas/job-execution.schema.ts": {
+    "farol/module-layers": {
+      "count": 1
+    }
+  },
   "src/coupons/coupons.controller.ts": {
     "farol/module-public-surface": {
       "count": 1
     }
   },
   "src/email/email-text.ts": {
+    "farol/module-layers": {
+      "count": 1
+    },
     "farol/module-public-surface": {
       "count": 1
     }
   },
   "src/email/email.service.ts": {
+    "farol/module-layers": {
+      "count": 2
+    },
     "farol/module-public-surface": {
       "count": 2
     }
   },
   "src/email/templates/import-alert.template.ts": {
+    "farol/module-layers": {
+      "count": 1
+    },
     "farol/module-public-surface": {
       "count": 1
     }
@@ -190,6 +215,9 @@
     }
   },
   "src/health/health.service.ts": {
+    "farol/module-layers": {
+      "count": 1
+    },
     "farol/module-public-surface": {
       "count": 1
     }
@@ -292,6 +320,11 @@
       "count": 3
     }
   },
+  "src/privacy/rights/account-closure.service.ts": {
+    "farol/module-layers": {
+      "count": 1
+    }
+  },
   "src/privacy/rights/account-purge.job.ts": {
     "farol/module-public-surface": {
       "count": 1
@@ -300,6 +333,11 @@
   "src/privacy/rights/privacy-rights.controller.ts": {
     "farol/module-public-surface": {
       "count": 3
+    }
+  },
+  "src/privacy/rights/privacy-rights.module.ts": {
+    "farol/module-layers": {
+      "count": 1
     }
   },
   "src/reminders/domain/reminder-delivery.ts": {

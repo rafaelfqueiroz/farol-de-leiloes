@@ -6,26 +6,9 @@
 // read the `exports` of a Nest module nor tell a module from a subfolder with the same name. Here
 // every specifier is resolved to a file, and what is exported is read from the @Module() decorators.
 import { readFileSync, readdirSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import ts from 'typescript';
-
-const BACKEND = fileURLToPath(new URL('..', import.meta.url));
-const SRC = join(BACKEND, 'src');
-
-/** `file` as a path inside src/, with `/` and no extension: `auctions/domain/modality`. */
-const srcPath = (file) =>
-  relative(SRC, file)
-    .replaceAll(sep, '/')
-    .replace(/\.[jt]s$/, '');
-
-/** The file a specifier written in `from` points at (as `srcPath`), or null for a package. */
-function targetOf(from, specifier) {
-  if (specifier.startsWith('.')) return srcPath(resolve(dirname(from), specifier));
-  // tsconfig's baseUrl lets the compiler accept this form in a type-only import.
-  if (specifier.startsWith('src/')) return srcPath(join(BACKEND, specifier));
-  return null;
-}
+import { SRC, importVisitors, srcPath, targetOf } from './import-target.mjs';
 
 /** The names in the `exports` array of the @Module() decorators of a file. */
 function exportedNames(syntax) {
@@ -127,13 +110,6 @@ export const modulePublicSurface = {
       }
     };
 
-    return {
-      ImportDeclaration: (node) => check(node, node.source),
-      ExportNamedDeclaration: (node) => check(node, node.source),
-      ExportAllDeclaration: (node) => check(node, node.source),
-      ImportExpression: (node) => check(node, node.source),
-      TSImportType: (node) => check(node, node.source),
-      TSExternalModuleReference: (node) => check(node, node.expression),
-    };
+    return importVisitors(check);
   },
 };
