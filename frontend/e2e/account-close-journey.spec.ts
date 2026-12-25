@@ -2,10 +2,11 @@
 // through the real screens of the stack: the web app, its BFF, the real API and a throwaway MongoDB.
 // The real API answers every state that can be reached with real data: the deactivated record, the
 // empty dialog, the validation errors, the filled dialog and the record after the closure with its
-// history entry and toast. Three states cannot be provoked on demand and are answered by an
-// intercepted response, as marked: the state conflict, the send failure and the "sending" state (a
-// held request); and the subscription warning, because the stack seeds no subscription for a new
-// account (the record is read for real and only its plan is replaced).
+// history entry and toast. Some states cannot be provoked on demand and are answered by an
+// intercepted response, as marked: the state conflict, the send failure, the "sending" state (a
+// held request), a lost answer and a record that cannot be read; and the subscription warning,
+// because the stack seeds no subscription for a new account (the record is read for real and only
+// its plan is replaced).
 // E2E_SCREENSHOT_DIR, when set, receives the pictures of the pull request (DS-30).
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
@@ -132,6 +133,28 @@ async function openDialog(page: Page, name: string) {
   const dialog = page.getByRole('alertdialog', { name: `Encerrar e apagar a conta de ${name}?` });
   await expect(dialog).toBeVisible();
   return dialog;
+}
+
+const UNKNOWN_TITLE = 'Não foi possível confirmar o encerramento';
+const UNKNOWN_OUTCOME =
+  'Não foi possível confirmar se a conta foi encerrada. Confira o status antes de tentar de novo.';
+
+/** The closed record as after a success: no dialog, no error, and focus at the top of it (DS-21). */
+async function expectClosedRecord(page: Page, name: string) {
+  await expect(
+    page.getByText('Conta encerrada. Os dados serão apagados em até 30 dias.'),
+  ).toBeVisible();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(
+    page.getByText('Conta encerrada por um administrador, a pedido da pessoa'),
+  ).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Histórico da conta' })).toContainText(ASKED);
+  await expect(page.getByText('Não foi possível encerrar a conta')).toHaveCount(0);
+  await expect(page.getByText(UNKNOWN_TITLE)).toHaveCount(0);
+  await expect(
+    // the shell's <main> can take focus as well (the skip link): the record's own wrapper is a div
+    page.locator('div[tabindex="-1"]', { has: page.getByRole('heading', { level: 1, name }) }),
+  ).toBeFocused();
 }
 
 const fillAll = async (dialog: ReturnType<Page['getByRole']>, email: string) => {
@@ -282,11 +305,73 @@ test.describe('BR-009-22: closing a deactivated account on its holder’s reques
       route.fulfill({ status: 500, json: { code: 'INTERNAL_ERROR', context: {} } }),
     );
     await dialog.getByRole('button', { name: 'Encerrar e apagar conta' }).click();
-    await expect(dialog.getByText('Nada foi alterado. Tente de novo.')).toBeVisible();
+    await expect(dialog.getByRole('alert')).toContainText(UNKNOWN_TITLE);
+    await expect(dialog.getByRole('alert')).toContainText(UNKNOWN_OUTCOME);
     await expect(
       dialog.getByRole('textbox', { name: 'Como a pessoa pediu (obrigatório)' }),
     ).toHaveValue(ASKED);
     await shoot(page, '08-erro-falha-ao-enviar', 'dialog');
+  });
+
+  test('intercepted: the answer to a closure is lost, and the record read again says closed', async ({
+    page,
+    browser,
+  }) => {
+    const { id, name, email, person } = await deactivatedAccount(page, browser);
+    // the API closes the account for real; a gateway answers the browser instead
+    await page.route(`**/api/admin/accounts/${id}/close`, async (route) => {
+      await route.fetch();
+      await route.fulfill({ status: 504, contentType: 'text/html', body: '<html>Timeout</html>' });
+    });
+    const dialog = await openDialog(page, name);
+    await fillAll(dialog, email);
+
+    await dialog.getByRole('button', { name: 'Encerrar e apagar conta' }).click();
+
+    await expectClosedRecord(page, name);
+    await shoot(page, '11-falha-e-conta-encerrada');
+    await person.context().close();
+  });
+
+  test('intercepted: the answer and the record are both lost, then a retry finds it closed', async ({
+    page,
+    browser,
+  }) => {
+    const { id, name, email, person } = await deactivatedAccount(page, browser);
+    const closeUrl = `**/api/admin/accounts/${id}/close`;
+    const recordUrl = `**/api/admin/accounts/${id}`;
+    const dialog = await openDialog(page, name);
+    await fillAll(dialog, email);
+    // the API closes the account for real; then the network is gone
+    await page.route(closeUrl, async (route) => {
+      await route.fetch();
+      await route.abort('failed');
+    });
+    await page.route(recordUrl, (route) => route.abort('internetdisconnected'));
+    const confirm = dialog.getByRole('button', { name: 'Encerrar e apagar conta' });
+
+    await confirm.click();
+
+    await expect(dialog.getByRole('alert')).toContainText(UNKNOWN_TITLE);
+    await expect(dialog.getByRole('alert')).toContainText(UNKNOWN_OUTCOME);
+    await expect(page.getByText('Não conseguimos carregar a conta')).toHaveCount(0);
+    await expect(
+      dialog.getByRole('textbox', { name: 'Como a pessoa pediu (obrigatório)' }),
+    ).toHaveValue(ASKED);
+    await expect(dialog.getByRole('checkbox')).toBeChecked();
+    await expect(
+      dialog.getByRole('textbox', { name: 'Digite o e-mail da conta para confirmar' }),
+    ).toHaveValue(email);
+    expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+    await shoot(page, '12-falha-e-registro-ilegivel', 'dialog');
+
+    // the network is back: the real API refuses the retry, and the record says why
+    await page.unroute(closeUrl);
+    await page.unroute(recordUrl);
+    await confirm.click();
+
+    await expectClosedRecord(page, name);
+    await person.context().close();
   });
 
   test('real API: an account closed by its holder shows the holder’s notice (no closure entry)', async ({

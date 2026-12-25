@@ -15,7 +15,8 @@ import Typography from '@mui/material/Typography';
 import { visuallyHidden } from '@mui/utils';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import BusyButton from '@/app/components/patterns/BusyButton';
 import DateText from '@/app/components/patterns/DateText';
 import InlineAlert from '@/app/components/patterns/InlineAlert';
 import KeyFactsGrid from '@/app/components/patterns/KeyFactsGrid';
@@ -39,7 +40,7 @@ import {
   SUBSCRIPTION_STATUSES,
   type AccountRecord,
 } from './accounts-api';
-import CloseAccountDialog from './CloseAccountDialog';
+import CloseAccountDialog, { type Reread } from './CloseAccountDialog';
 import StatusChangeDialog, { type StatusChange } from './StatusChangeDialog';
 
 /** The way back to a list from one of its records. */
@@ -130,7 +131,25 @@ function useFacts() {
   };
 }
 
-function Record({ account, reload }: { account: AccountRecord; reload: () => void }) {
+/**
+ * How long a read made after a failed closure is waited for: the dialog cannot be left meanwhile,
+ * and the API that just failed may not answer at all.
+ */
+const REREAD_LIMIT_MS = 10_000;
+
+function Record({
+  account,
+  reload,
+  reread,
+  readAfresh,
+}: {
+  account: AccountRecord;
+  reload: () => void;
+  /** Reads the record again, leaving the screen as it is if that fails. */
+  reread: () => Promise<Reread>;
+  /** Reads the record again; a failure shows the page's load error. */
+  readAfresh: () => Promise<unknown>;
+}) {
   const t = useTranslations('adminAccounts.record');
   const tCommon = useTranslations('common');
   const tAccounts = useTranslations('adminAccounts');
@@ -140,6 +159,28 @@ function Record({ account, reload }: { account: AccountRecord; reload: () => voi
   const [closing, setClosing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const top = useRef<HTMLDivElement>(null);
+  const focusTop = useRef(false);
+  // what is on screen may be out of date after a failed closure: read it again on "Cancelar"
+  const unsettled = useRef(false);
+  // meanwhile no dialog opens: a read that fails replaces the page, and would take it along
+  const [checking, setChecking] = useState(false);
+  const statusBeforeCheck = useRef<AccountRecord['status'] | null>(null);
+
+  // DS-21: after the closure the dialog's opener is gone, so focus goes to the top of the record.
+  // Here, once the dialog has closed: while it is open it takes focus back.
+  useEffect(() => {
+    if (closing || !focusTop.current) return;
+    focusTop.current = false;
+    top.current?.focus();
+  }, [closing]);
+
+  // DS-21: a status read on "Cancelar" may take away the button that has focus
+  useEffect(() => {
+    const before = statusBeforeCheck.current;
+    if (checking || before === null) return;
+    statusBeforeCheck.current = null;
+    if (account.status !== before) top.current?.focus();
+  }, [checking, account.status]);
 
   const own = user?._id === account.id;
   const name = account.name ?? tCommon('notInformed');
@@ -152,11 +193,35 @@ function Record({ account, reload }: { account: AccountRecord; reload: () => voi
     reload();
   };
 
-  const closed = () => {
+  const showClosed = () => {
+    focusTop.current = true;
     setClosing(false);
     setToast(tAccounts('close.done'));
-    top.current?.focus();
+  };
+
+  const closed = () => {
+    showClosed();
     reload();
+  };
+
+  // BR-009-22: the answer to a closure can be lost after the account was closed, so a failure ends
+  // as a success whenever the record says closed.
+  const closeFailed = async (outcomeUnknown: boolean) => {
+    const found = await reread();
+    // a closure can still land after a read that did not see it
+    unsettled.current = outcomeUnknown || found === 'unread';
+    if (found === 'closed') showClosed();
+    return found;
+  };
+
+  const closeDismissed = async () => {
+    setClosing(false);
+    if (!unsettled.current) return;
+    unsettled.current = false;
+    statusBeforeCheck.current = account.status;
+    setChecking(true);
+    await readAfresh();
+    setChecking(false);
   };
 
   // BR-009-22: the closure entry of the history says an admin closed it; the data is erased by the
@@ -196,21 +261,26 @@ function Record({ account, reload }: { account: AccountRecord; reload: () => voi
         spacing={1.5}
         sx={{ width: { xs: '100%', md: 'auto' }, alignItems: { xs: 'stretch', md: 'flex-end' } }}
       >
-        <Button
+        {/* DS-17: held while the record is read again: off, yet focus comes back to it */}
+        <BusyButton
           variant="contained"
           startIcon={<UndoOutlined />}
+          waiting={checking}
+          busyLabel={t('reactivate')}
           onClick={() => setChange('reactivate')}
         >
           {t('reactivate')}
-        </Button>
-        <Button
+        </BusyButton>
+        <BusyButton
           variant="outlined"
           color="destructive"
           startIcon={<DeleteForeverOutlined />}
+          waiting={checking}
+          busyLabel={t('close')}
           onClick={() => setClosing(true)}
         >
           {t('close')}
-        </Button>
+        </BusyButton>
       </Stack>
     );
   } else {
@@ -280,9 +350,9 @@ function Record({ account, reload }: { account: AccountRecord; reload: () => voi
       {closing ? (
         <CloseAccountDialog
           account={{ id: account.id, name, email: account.email, plan: account.plan }}
-          onClose={() => setClosing(false)}
+          onClose={() => void closeDismissed()}
           onDone={closed}
-          onFailed={reload}
+          onFailed={closeFailed}
         />
       ) : null}
       <Toast message={toast} onClose={() => setToast(null)} />
@@ -307,9 +377,26 @@ export default function AccountRecordPage({ id }: { id: string }) {
     state.name === 'error' && state.error instanceof ApiError && state.error.code === 'NOT_FOUND';
   const back = <BackLink href="/admin/accounts" label={t('back')} />;
 
+  const reread = async (): Promise<Reread> => {
+    const read = await reload({
+      quiet: true,
+      timeoutMs: REREAD_LIMIT_MS,
+      accept: (data) => accountRecordSchema.safeParse(data).success,
+    });
+    if (read?.name !== 'ready') return 'unread';
+    return accountRecordSchema.parse(read.data).status === 'closed' ? 'closed' : 'read';
+  };
+
   let content;
   if (account) {
-    content = <Record account={account} reload={() => void reload({ quiet: true })} />;
+    content = (
+      <Record
+        account={account}
+        reload={() => void reload({ quiet: true })}
+        reread={reread}
+        readAfresh={() => reload({ quiet: true, timeoutMs: REREAD_LIMIT_MS })}
+      />
+    );
   } else if (state.name === 'error' || parsed?.success === false) {
     content = (
       <>
