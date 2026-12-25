@@ -4,7 +4,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as nodemailer from 'nodemailer';
-import { alertContent, type AlertOutcome } from '../../src/auctions/domain/import-alert-text.js';
+import { alertContent, type AlertOutcome } from '../../src/auctions/domain/import-alert-content.js';
 import { renderEmail, type RenderedEmail } from '../../src/email/layout/render-email.js';
 import { getImportAlertEmail } from '../../src/email/templates/import-alert.template.js';
 

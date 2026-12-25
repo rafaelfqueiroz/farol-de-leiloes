@@ -1,7 +1,7 @@
 // SPEC-004 BR-004-29: the e-mail every platform admin gets when the Caixa import of a day ends badly
 // (board E9). Fixed text plus the day and the codes of the run: nothing from a list, no personal
 // data. It cannot be turned off and names no address to answer to.
-import type { ImportAlertContent } from '../../auctions/domain/import-alert-text.js';
+import type { ImportAlertContent } from '../../auctions/domain/import-alert-content.js';
 import { IMPORT_ALERT_TEXT as TEXT } from '../email-text.js';
 import { fill } from '../fill-text.js';
 import type { EmailContent } from '../layout/blocks.js';

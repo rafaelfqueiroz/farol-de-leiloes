@@ -6,7 +6,7 @@ import {
   alertOutcomeOf,
   formatBrasiliaDay,
   primaryReason,
-} from './import-alert-text.js';
+} from './import-alert-content.js';
 import type { ListRejectionReason } from './list-validator.js';
 
 const run = (outcome: string, extra: { alertedAt?: Date; blocked?: boolean } = {}) => ({

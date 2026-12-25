@@ -3,7 +3,7 @@
 //
 // The wording is the owner's, approved on 2026-12-25: change none of it without a new approval.
 // `{name}` marks a value the message fills in (fill-text.ts).
-import type { AlertOutcome, KnownReason } from '../auctions/domain/import-alert-text.js';
+import type { AlertOutcome, KnownReason } from '../auctions/domain/import-alert-content.js';
 import type { PhaseModality } from '../auctions/domain/modality.js';
 
 export const DIGEST_TEXT = {
@@ -46,8 +46,8 @@ export const DIGEST_TEXT = {
 export const BRAND_TEXT = { strong: 'Farol', rest: 'dos Leilões' } as const;
 
 // SPEC-004 BR-004-29: the alert every platform admin gets when the Caixa import ends badly (board
-// E9). Outcomes and reasons are keyed by the codes of the run (auctions/domain/import-alert-text.ts):
-// fixed sentences, never an exception's message (SC-15).
+// E9). Outcomes and reasons are keyed by the codes of the run
+// (auctions/domain/import-alert-content.ts): fixed sentences, never an exception's message (SC-15).
 export const IMPORT_ALERT_TEXT = {
   subject: 'Importação da Caixa: {outcome} em {date} - Farol dos Leilões',
   heading: 'Importação da Caixa: {outcome}',

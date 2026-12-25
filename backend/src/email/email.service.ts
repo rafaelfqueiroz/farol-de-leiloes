@@ -8,7 +8,7 @@ import {
 import { getPaymentFailedEmailTemplate } from './templates/payment-failed.template.js';
 import { renderEmail } from './layout/render-email.js';
 import { getImportAlertEmail } from './templates/import-alert.template.js';
-import type { ImportAlertContent } from '../auctions/domain/import-alert-text.js';
+import type { ImportAlertContent } from '../auctions/domain/import-alert-content.js';
 import {
   getSupportConfirmationEmail,
   getSupportNoticeEmail,

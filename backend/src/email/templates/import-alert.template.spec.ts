@@ -3,7 +3,10 @@
 import { parse } from 'parse5';
 import { describe, expect, it } from 'vitest';
 import { elementsOf, textOf } from '../../common/html/html-tree.js';
-import { alertContent, type ImportAlertContent } from '../../auctions/domain/import-alert-text.js';
+import {
+  alertContent,
+  type ImportAlertContent,
+} from '../../auctions/domain/import-alert-content.js';
 import { IMPORT_ALERT_TEXT } from '../email-text.js';
 import { renderEmail } from '../layout/render-email.js';
 import { getImportAlertEmail } from './import-alert.template.js';
