@@ -18,6 +18,28 @@ Everything in SES is in **South America (São Paulo), `sa-east-1`**: check the r
 - The default production quotas, and the exact rates at which AWS reviews or pauses an account, are not confirmed. Read the current quota and account status in the SES console.
 - The daily digest is built and stays off (`DIGEST_ENABLED`; [daily-digest.md](daily-digest.md) says what it waits for). The application's own rate limit, its retries, `MAIL_CONFIGURATION_SET` and `MAIL_MAX_PER_SECOND` are in place (the mail port).
 
+## Samples, and the check in real mail programs
+
+**When:** after a change to the e-mail layout or to an e-mail on it, and **before the daily digest is switched on** ([daily-digest.md](daily-digest.md)). The owner does it: it uses real mailboxes and the SMTP credentials.
+
+1. Write the samples, from `backend/`. `--from` must be an address of the verified domain and `--to` your own mailbox; without them the addresses are fictitious, which is enough to look at a file. With real addresses, give `--out` a folder outside the repository: the files hold the addresses (SC-15).
+
+   ```bash
+   npm run email:samples -- --out <folder> --from <sender> --to <your address>
+   ```
+
+2. Open a file in Apple Mail (double-click it) for a first look. Nothing has been sent.
+3. Send each sample through the real sender to a Gmail and to an Apple Mail account. `curl` asks for the SMTP password, so it stays out of the shell history:
+
+   ```bash
+   curl --ssl-reqd --url "smtp://<SMTP host>:587" --user "<SMTP user>" \
+     --mail-from <sender> --mail-rcpt <your address> --upload-file <folder>/<file>.eml
+   ```
+
+4. In **Gmail and Apple Mail, light and dark, phone and computer**: readable, links right, nothing cut. Apple Mail shows the site's dark colours; Gmail recolours on its own, so check that everything stays readable.
+5. For the digest and the reminder, once they are on the layout: open the received message's source and check that DKIM passes for the domain and that the signature's `h=` list holds both `List-Unsubscribe` and `List-Unsubscribe-Post`. It counts only when sent through Amazon SES.
+6. Delete the files.
+
 ## Refusals in the logs
 
 | Answer from SES                                            | What it means                                                                       | What to do                                                                                                            |

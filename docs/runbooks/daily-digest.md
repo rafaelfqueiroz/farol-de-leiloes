@@ -8,7 +8,9 @@
 
 `DIGEST_ENABLED` stays unset (off) until **all** of these are true. Only the owner switches it on.
 
-1. The e-mail layouts are approved and built (SPEC-008 part L). The digest's Portuguese wording is done: the owner approved it on 2026-12-25 (`backend/src/email/email-text.ts`). The layouts are still to come.
+1. Both of these, about the e-mail layout (SPEC-008 part L). The layouts and the digest's Portuguese wording (`backend/src/email/email-text.ts`) were approved by the owner on 2026-12-25.
+   - The digest is on the shared layout. It is not yet.
+   - The check in real Gmail and Apple Mail accounts, light and dark, and of the unsubscribe headers' signature, has passed ([email-sending.md](email-sending.md#samples-and-the-check-in-real-mail-programs)).
 2. The privacy policy that is published says the digest is sent and names the e-mail provider (SC-30, [legal-validation.md](legal-validation.md)).
 3. The e-mail quota check below passes: Amazon SES has production access, its quota fits the digests with room left for confirmation and password-recovery e-mails, and `MAIL_MAX_PER_SECOND` is set below the account's rate.
 4. The daily Caixa import is running and completing ([caixa-import.md](caixa-import.md)): a digest is sent only after a completed update.

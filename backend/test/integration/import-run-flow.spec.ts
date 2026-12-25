@@ -274,7 +274,7 @@ describe('the import state machine (integration)', () => {
       expect(h.events).toHaveLength(1);
       expect(h.email.importAlertEmails).toHaveLength(2); // one per admin, one alert
       expect(h.email.importAlertEmails[0]?.alert).toMatchObject({
-        outcomeLabel: 'Coleta de detalhes bloqueada',
+        outcome: 'COLLECTION_BLOCKED',
       });
       await h.orchestrator().tick();
       expect(h.email.importAlertEmails).toHaveLength(2);
@@ -328,7 +328,7 @@ describe('the import state machine (integration)', () => {
       ]);
       expect(h.email.importAlertEmails[0]?.alert).toMatchObject({
         date: '23/11/2026',
-        outcomeLabel: 'Sem lista nova em dia útil',
+        outcome: 'NO_NEW_LIST',
       });
       expect(await snapshot()).toEqual(before); // BR-004-10
       expect(await h.kit.runs.lastUpdateAt()).toEqual(lastUpdate); // BR-004-24
@@ -421,8 +421,8 @@ describe('the import state machine (integration)', () => {
       expect(listRequests()).toBe(12);
       expect(h.email.importAlertEmails).toHaveLength(2);
       expect(h.email.importAlertEmails[0]?.alert).toMatchObject({
-        outcomeLabel: 'Falhou',
-        reasonText: expect.stringContaining('Não foi possível obter a lista'),
+        outcome: 'FAILED',
+        reason: 'LIST_UNREACHABLE',
       });
       expect(h.events).toHaveLength(0);
     });
@@ -456,7 +456,7 @@ describe('the import state machine (integration)', () => {
         finishedAt: brasiliaInstant(MONDAY, HH(6)),
       });
       expect(h.email.importAlertEmails).toHaveLength(2);
-      expect(h.email.importAlertEmails[0]?.alert.reasonText).toContain('bloqueou');
+      expect(h.email.importAlertEmails[0]?.alert.reason).toBe('LIST_BLOCKED');
       expect(h.health.recordFailure).toHaveBeenCalledWith(
         'auctions-import',
         'AUTO',
@@ -601,7 +601,7 @@ describe('the import state machine (integration)', () => {
       expect(await h.kit.runs.lastUpdateAt()).toEqual(lastUpdate);
       expect(h.email.importAlertEmails).toHaveLength(2);
       expect(h.email.importAlertEmails[0]?.alert).toMatchObject({
-        outcomeLabel: 'Lista rejeitada',
+        outcome: 'REJECTED_LIST',
         codes: ['TRUNCATED_LIST'],
       });
       expect(h.health.recordFailure).toHaveBeenCalledWith(
@@ -636,7 +636,7 @@ describe('the import state machine (integration)', () => {
       });
       expect(h.email.importAlertEmails).toHaveLength(2);
       expect(h.email.importAlertEmails[0]?.alert).toMatchObject({
-        outcomeLabel: 'Lista rejeitada',
+        outcome: 'REJECTED_LIST',
         codes: ['MALFORMED_CSV'],
       });
     });
@@ -1220,7 +1220,7 @@ describe('the import state machine (integration)', () => {
       });
       expect(listRequests()).toBe(0); // nothing is asked of Caixa after the cutoff
       expect(h.email.importAlertEmails).toHaveLength(2);
-      expect(h.email.importAlertEmails[0]?.alert.reasonText).toContain('Nenhuma tentativa');
+      expect(h.email.importAlertEmails[0]?.alert.reason).toBe('NO_ATTEMPT');
       expect(h.health.recordFailure).toHaveBeenCalledWith('auctions-import', 'AUTO', 'NO_ATTEMPT');
       expect(await snapshot()).toEqual(before);
 
