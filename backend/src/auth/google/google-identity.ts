@@ -2,7 +2,7 @@
 // no framework in sight (AR-05, AR-09). The strategy only translates passport's profile into this
 // shape; the rules about it live in AuthService.
 import type { Profile } from 'passport-google-oauth20';
-import { toPersonName } from '../person-name.js';
+import { toPersonName } from '../../users/domain/person-name.js';
 
 export interface GoogleIdentity {
   /** Google's permanent account identifier (`sub`): never reused, unlike the email (BR-001-11). */

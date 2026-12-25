@@ -2,7 +2,7 @@ import { applyDecorators } from '@nestjs/common';
 import { Transform } from 'class-transformer';
 import { IsNotEmpty, IsString, MaxLength, registerDecorator } from 'class-validator';
 import { isOneLine } from '../../common/text/single-line.js';
-import { NAME_MAX_LENGTH } from '../person-name.js';
+import { NAME_MAX_LENGTH } from '../../users/domain/person-name.js';
 
 function IsOneLine(): PropertyDecorator {
   return (target, propertyKey) => {

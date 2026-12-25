@@ -1,8 +1,8 @@
-// BR-001-25: the rule for the name an account holds, in one place for the three ways in: sign-up,
-// the profile update and Google. Pure (AR-05): no framework, no I/O.
+// The rule for the name an account holds (the field BR-001-25 names), in one place for the three
+// ways in: sign-up, the profile update and Google. Pure (AR-05): no framework, no I/O.
 import { singleLine } from '../common/text/single-line.js';
 
-/** Longest name an account holds, counted in code points. */
+/** Longest name an account holds. */
 export const NAME_MAX_LENGTH = 120;
 
 /**

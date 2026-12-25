@@ -3,7 +3,7 @@ import { Equals } from 'class-validator';
 import { EmailField } from './normalize-email.decorator.js';
 import { NewPasswordField } from './new-password.decorator.js';
 import { PersonNameField } from './person-name.decorator.js';
-import { NAME_MAX_LENGTH } from '../person-name.js';
+import { NAME_MAX_LENGTH } from '../../users/domain/person-name.js';
 import {
   PrivacyVersionField,
   TermsVersionField,

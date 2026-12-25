@@ -6,7 +6,7 @@ import { Transform } from 'class-transformer';
 import { IsEmail, IsOptional, IsString, ValidateIf } from 'class-validator';
 import { normalizeEmail } from '../../common/normalize-email.js';
 import { PhoneField } from '../../users/dto/phone-field.decorator.js';
-import { NAME_MAX_LENGTH } from '../person-name.js';
+import { NAME_MAX_LENGTH } from '../../users/domain/person-name.js';
 import { PersonNameField } from './person-name.decorator.js';
 
 export class UpdateProfileDto {
