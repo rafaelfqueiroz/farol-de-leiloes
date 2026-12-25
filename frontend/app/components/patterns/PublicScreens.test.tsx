@@ -80,6 +80,13 @@ describe('ResultScreen with the logo and the footer', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  // a screen that replaces a loading screen after the person asked for it again
+  it('puts the focus on its title as it arrives, when asked to', () => {
+    renderWithProviders(<ResultScreen title="Um" focusTitle focusOnArrival />);
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Um' })).toHaveFocus();
+  });
+
   it('takes a title with markup, and moves focus by the key of the state, not on each render', () => {
     const view = (key: string) => (
       <ResultScreen

@@ -1092,6 +1092,10 @@ describe('NotificationPreferencesPage: reminder e-mails off with reminders sched
     const note = await screen.findByText(text);
     expect(note.closest('[role="note"]')).not.toBeNull();
     expect(reminders().closest('li')).toContainElement(note);
+    // DS-21: the note is read with its switch, after what the switch is
+    expect(reminders()).toHaveAccessibleDescription(
+      `Um e-mail na hora que você escolheu em cada lembrete. ${text}`,
+    );
   });
 
   it('says nothing with none scheduled, or with the e-mails on, which asks for no count', async () => {

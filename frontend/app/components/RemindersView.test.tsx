@@ -797,6 +797,44 @@ describe('RemindersView with reminder e-mails off', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Lembretes' })).toHaveFocus();
   });
 
+  // BR-008-38: nothing is left to warn about once they are on, wherever they were turned on
+  it.each(['Cancelar', 'Salvar'])(
+    'leaves once they are turned on in the edit form, closed with "%s"',
+    async (closing) => {
+      let enabled = false;
+      preferences.fetch.mockImplementation((url: string, init?: RequestInit) => {
+        if (url === '/api/notifications/preferences' && init?.method === 'PUT') {
+          enabled = true;
+          return Promise.resolve(
+            new Response(JSON.stringify({ preferences: [] }), { status: 200 }),
+          );
+        }
+        return fetchWithReminderEmails(enabled)(url, init);
+      });
+      const user = userEvent.setup();
+      render(<RemindersView />);
+      await notice();
+      const [edit] = screen.getAllByRole('button', { name: /^Editar antecedência/ });
+      await user.click(edit as HTMLElement);
+      const dialog = await screen.findByRole('dialog');
+      await user.click(
+        await within(dialog).findByRole('button', { name: 'Ligar lembretes por e-mail' }),
+      );
+      await within(dialog).findByText(/Lembretes por e-mail ligados\./);
+
+      // "Salvar" is off until the lead time changes
+      if (closing === 'Salvar') {
+        const amount = within(dialog).getByLabelText('Antecedência');
+        await user.clear(amount);
+        await user.type(amount, '2');
+      }
+      await user.click(within(dialog).getByRole('button', { name: closing }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByText(/desligados/)).not.toBeInTheDocument());
+    },
+  );
+
   it('stays when the read after a form closes cannot be answered', async () => {
     preferences.enabled = false;
     const user = userEvent.setup();

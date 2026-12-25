@@ -341,9 +341,24 @@ describe('opening it', () => {
     expect(screen.getByText('Nada foi alterado. Tente novamente.')).toBeVisible();
     expect(screen.getByText('Código BACKEND_UNAVAILABLE')).toBeVisible();
 
+    // on opening, the focus is left where the browser put it
+    expect(h1()).not.toHaveFocus();
+
     await user.click(button('Tentar novamente'));
 
     expect(await screen.findByRole('heading', { level: 1, name: ASK_DIGEST })).toBeVisible();
+    expect(h1()).toHaveFocus();
+  });
+
+  it('moves focus to the title again when trying again fails too', async () => {
+    serve({ status: () => failure(502, 'BACKEND_UNAVAILABLE') });
+    const user = userEvent.setup();
+    await open('Não foi possível abrir esta página');
+
+    await user.click(button('Tentar novamente'));
+
+    await waitFor(() => expect(h1()).toHaveFocus());
+    expect(h1()).toHaveTextContent('Não foi possível abrir esta página');
   });
 
   it('shows no code when the network itself failed', async () => {
