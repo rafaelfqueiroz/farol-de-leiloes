@@ -21,6 +21,16 @@ const CLOSE = `POST /api/admin/accounts/${ID}/close`;
 const ASKED = 'Titular pediu a exclusão por e-mail ao suporte, do endereço cadastrado.';
 const UNKNOWN_OUTCOME =
   'Não foi possível confirmar se a conta foi encerrada. Confira o status antes de tentar de novo.';
+/**
+ * All the alert reads out, title first (DS-21): a refusal says the closure failed; an unknown
+ * outcome only that it could not be confirmed.
+ */
+const alertReads = (text: string) =>
+  `${
+    text === UNKNOWN_OUTCOME
+      ? 'Não foi possível confirmar o encerramento'
+      : 'Não foi possível encerrar a conta'
+  }${text}`;
 
 const record = (over: Record<string, unknown> = {}) => ({
   id: ID,
@@ -297,7 +307,7 @@ describe('BR-009-22: after a failed request, the record says what happened', () 
       await user.click(confirmButton(dialog));
 
       const alert = await within(dialog).findByRole('alert');
-      expect(alert).toHaveTextContent(`Não foi possível encerrar a conta${text}`);
+      expect(alert.textContent).toBe(alertReads(text));
       expect(screen.getByRole('alertdialog')).toBe(dialog);
       expect(screen.queryByText('Não conseguimos carregar a conta')).not.toBeInTheDocument();
       expect(reasonField(dialog)).toHaveValue(ASKED);
@@ -373,7 +383,7 @@ describe('BR-009-22: after a failed request, the record says what happened', () 
 
     await user.click(confirmButton(dialog));
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(UNKNOWN_OUTCOME);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(alertReads(UNKNOWN_OUTCOME));
     expect(screen.getByRole('alertdialog')).toBe(dialog);
     expect(reasonField(dialog)).toHaveValue(ASKED);
     expect(screen.queryByText('Não conseguimos carregar a conta')).not.toBeInTheDocument();
@@ -403,7 +413,7 @@ describe('BR-009-22: after a failed request, the record says what happened', () 
 
     expect(confirmButton(dialog, 'Encerrando…')).toHaveAttribute('aria-busy', 'true');
     await act(() => vi.advanceTimersByTimeAsync(1));
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(UNKNOWN_OUTCOME);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(alertReads(UNKNOWN_OUTCOME));
     expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toBeEnabled();
     expect(reasonField(dialog)).toHaveValue(ASKED);
   });
@@ -451,12 +461,12 @@ describe('BR-009-22: after a failed request, the record says what happened', () 
     bff.routes[CLOSE] = refusal('TOO_MANY_REQUESTS', 429);
 
     // the first attempt may have closed the account, and nothing has said otherwise
-    expect(await alertAfterSending()).toHaveTextContent(UNKNOWN_OUTCOME);
+    expect(await alertAfterSending()).toHaveTextContent(alertReads(UNKNOWN_OUTCOME));
 
     bff.routes[RECORD] = { body: record() };
-    expect(await alertAfterSending()).toHaveTextContent(limited);
+    expect(await alertAfterSending()).toHaveTextContent(alertReads(limited));
     bff.routes[RECORD] = unreachable;
-    expect(await alertAfterSending()).toHaveTextContent(limited);
+    expect(await alertAfterSending()).toHaveTextContent(alertReads(limited));
   });
 
   it('after "Cancelar", gives up on the record after 10 seconds and says it could not load', async () => {
@@ -491,7 +501,7 @@ describe('BR-009-22: after a failed request, the record says what happened', () 
 
     await user.click(confirmButton(dialog));
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(UNKNOWN_OUTCOME);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(alertReads(UNKNOWN_OUTCOME));
   });
 
   it('"Cancelar" after a failure the record was read for does not read it again', async () => {
@@ -672,7 +682,7 @@ describe('BR-009-22: the confirmation (DS-27)', () => {
     // the frame puts it after what the dialog says and above the fields
     expect(comesBefore(within(dialog).getByRole('list'), alert)).toBe(true);
     expect(comesBefore(alert, reasonField(dialog))).toBe(true);
-    expect(alert).toHaveTextContent(`Não foi possível encerrar a conta${text}`);
+    expect(alert.textContent).toBe(alertReads(text));
     expect(reasonField(dialog)).toHaveValue(ASKED);
     expect(reasonField(dialog)).toBeEnabled();
     expect(onFailed).toHaveBeenCalledTimes(1);
@@ -773,10 +783,7 @@ describe('BR-009-22: the confirmation (DS-27)', () => {
     await user.click(confirmButton(dialog));
     await within(dialog).findByRole('alert');
 
-    expect(scrolled).toHaveBeenCalledWith(
-      expect.stringContaining('Não foi possível encerrar a conta'),
-      { block: 'nearest' },
-    );
+    expect(scrolled).toHaveBeenCalledWith(alertReads(UNKNOWN_OUTCOME), { block: 'nearest' });
   });
 
   it('takes the failure away while trying again, then shows and announces it anew', async () => {

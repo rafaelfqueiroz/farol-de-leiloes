@@ -118,7 +118,7 @@ export default function CloseAccountDialog({
   const [typed, setTyped] = useState('');
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ title: string; text: string } | null>(null);
   const failureBox = useRef<HTMLDivElement>(null);
   // the outcome was once shown as not known, and no read since a refusal has said otherwise
   const doubt = useRef(false);
@@ -158,8 +158,12 @@ export default function CloseAccountDialog({
       const conflict = refused?.code === 'ACCOUNT_STATE_CONFLICT';
       if (!refused || (reread === 'unread' && (conflict || doubt.current))) {
         doubt.current = true;
-        setFailure(t('unknownOutcome'));
-      } else setFailure(conflict ? t('conflict') : apiErrorMessage(refused));
+        // the title too: it must not say the closure failed
+        setFailure({ title: t('unknownTitle'), text: t('unknownOutcome') });
+      } else {
+        const text = conflict ? t('conflict') : apiErrorMessage(refused);
+        setFailure({ title: t('failedTitle'), text });
+      }
       setBusy(false);
     }
   };
@@ -209,8 +213,8 @@ export default function CloseAccountDialog({
               `error` slot, which is under them */}
           {failure ? (
             <Box ref={failureBox}>
-              <InlineAlert severity="error" role="alert" title={t('failedTitle')}>
-                {failure}
+              <InlineAlert severity="error" role="alert" title={failure.title}>
+                {failure.text}
               </InlineAlert>
             </Box>
           ) : null}

@@ -135,6 +135,7 @@ async function openDialog(page: Page, name: string) {
   return dialog;
 }
 
+const UNKNOWN_TITLE = 'Não foi possível confirmar o encerramento';
 const UNKNOWN_OUTCOME =
   'Não foi possível confirmar se a conta foi encerrada. Confira o status antes de tentar de novo.';
 
@@ -149,6 +150,7 @@ async function expectClosedRecord(page: Page, name: string) {
   ).toBeVisible();
   await expect(page.getByRole('region', { name: 'Histórico da conta' })).toContainText(ASKED);
   await expect(page.getByText('Não foi possível encerrar a conta')).toHaveCount(0);
+  await expect(page.getByText(UNKNOWN_TITLE)).toHaveCount(0);
   await expect(
     // the shell's <main> can take focus as well (the skip link): the record's own wrapper is a div
     page.locator('div[tabindex="-1"]', { has: page.getByRole('heading', { level: 1, name }) }),
@@ -303,11 +305,8 @@ test.describe('BR-009-22: closing a deactivated account on its holder’s reques
       route.fulfill({ status: 500, json: { code: 'INTERNAL_ERROR', context: {} } }),
     );
     await dialog.getByRole('button', { name: 'Encerrar e apagar conta' }).click();
-    await expect(
-      dialog.getByText(
-        'Não foi possível confirmar se a conta foi encerrada. Confira o status antes de tentar de novo.',
-      ),
-    ).toBeVisible();
+    await expect(dialog.getByRole('alert')).toContainText(UNKNOWN_TITLE);
+    await expect(dialog.getByRole('alert')).toContainText(UNKNOWN_OUTCOME);
     await expect(
       dialog.getByRole('textbox', { name: 'Como a pessoa pediu (obrigatório)' }),
     ).toHaveValue(ASKED);
@@ -353,6 +352,7 @@ test.describe('BR-009-22: closing a deactivated account on its holder’s reques
 
     await confirm.click();
 
+    await expect(dialog.getByRole('alert')).toContainText(UNKNOWN_TITLE);
     await expect(dialog.getByRole('alert')).toContainText(UNKNOWN_OUTCOME);
     await expect(page.getByText('Não conseguimos carregar a conta')).toHaveCount(0);
     await expect(
