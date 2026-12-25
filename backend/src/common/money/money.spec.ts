@@ -1,6 +1,6 @@
 // AR-17..AR-19, TS-04, TS-09, TS-10: the money primitives, with hand-computed expectations.
 import { describe, expect, it } from 'vitest';
-import { Decimal, isMoneyString, parseMoney, toMoneyString } from './money.js';
+import { Decimal, isMoneyString, parseMoney, toMoneyString, formatReais } from './money.js';
 
 describe('TS-10: no drift in a money path', () => {
   it('sums 10,000 × "0.1" to exactly "1000.00" (a float sum drifts)', () => {
@@ -92,5 +92,19 @@ describe('isMoneyString / parseMoney (MONEY_PATTERN)', () => {
     expect(isMoneyString(10)).toBe(false);
     expect(isMoneyString(null)).toBe(false);
     expect(isMoneyString({ $gt: '' })).toBe(false);
+  });
+});
+
+describe('formatReais (SPEC-008 BR-008-34)', () => {
+  it.each([
+    ['0', 'R$ 0,00'],
+    ['7.5', 'R$ 7,50'],
+    ['999.99', 'R$ 999,99'],
+    ['1000', 'R$ 1.000,00'],
+    ['1234567.89', 'R$ 1.234.567,89'],
+    // 17 digits: no `number` could hold the cents.
+    ['123456789012345.67', 'R$ 123.456.789.012.345,67'],
+  ])('writes %s as %s', (amount, written) => {
+    expect(formatReais(amount)).toBe(written);
   });
 });

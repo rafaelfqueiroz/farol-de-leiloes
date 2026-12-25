@@ -10,6 +10,7 @@ export const MAIL_TYPES = [
   'reminder',
   'payment-failed',
   'import-alert',
+  'digest',
 ] as const;
 export type MailType = (typeof MAIL_TYPES)[number];
 
@@ -26,6 +27,7 @@ const PRIORITY: Readonly<Record<MailType, number>> = {
   reminder: BATCH,
   'payment-failed': TRANSACTIONAL,
   'import-alert': TRANSACTIONAL,
+  digest: BATCH,
 };
 
 export function sendPriorityOf(type: MailType): number {

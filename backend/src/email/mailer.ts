@@ -7,7 +7,8 @@ export interface MailMessage {
   readonly type: MailType;
   readonly to: string;
   readonly subject: string;
-  readonly html: string;
+  /** Absent on a text-only e-mail (the daily digest, until its layout is drawn). */
+  readonly html?: string;
   readonly text?: string;
   readonly replyTo?: string;
   /** Becomes the List-Unsubscribe header. No one-click header is sent. */

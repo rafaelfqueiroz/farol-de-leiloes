@@ -56,3 +56,13 @@ export function parseMoney(value: string): Decimal {
 export function toMoneyString(value: Decimal): string {
   return value.toFixed(MONEY_DECIMAL_PLACES, Decimal.ROUND_HALF_EVEN);
 }
+
+/**
+ * SPEC-008 BR-008-34, SPEC-003 BR-003-19: an amount as an e-mail writes it, `R$ 1.234,56`, from a
+ * stored decimal string (AR-17). Screens use the frontend's shared formatter (AR-21); this is the
+ * server's one, for the messages it composes.
+ */
+export function formatReais(amount: string): string {
+  const [units = '', cents = ''] = toMoneyString(new Decimal(amount)).split('.');
+  return `R$ ${units.replace(/\B(?=(\d{3})+$)/g, '.')},${cents}`;
+}

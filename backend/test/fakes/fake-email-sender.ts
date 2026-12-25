@@ -11,6 +11,7 @@ interface EmailPort {
   sendVerificationEmail(...args: Args<'sendVerificationEmail'>): Promise<MailReceipt>;
   sendPasswordResetEmail(...args: Args<'sendPasswordResetEmail'>): Promise<MailReceipt>;
   sendReminderEmail(...args: Args<'sendReminderEmail'>): Promise<MailReceipt>;
+  sendDigestEmail(...args: Args<'sendDigestEmail'>): Promise<MailReceipt>;
   sendSupportConfirmationEmail(...args: Args<'sendSupportConfirmationEmail'>): Promise<void>;
   sendSupportNoticeEmail(...args: Args<'sendSupportNoticeEmail'>): Promise<void>;
   sendPaymentFailedEmail(...args: Args<'sendPaymentFailedEmail'>): Promise<void>;
@@ -41,6 +42,10 @@ export class FakeEmailSender implements EmailPort {
   readonly verificationEmails: Array<{ email: string; token: string; name: string }> = [];
   readonly recoveryEmails: Array<{ email: string; token: string; name: string }> = [];
   readonly reminderEmails: Array<{ email: string; payload: Args<'sendReminderEmail'>[1] }> = [];
+  /** SPEC-008: the daily digests delivered. */
+  readonly digestEmails: Array<{ email: string; message: Args<'sendDigestEmail'>[1] }> = [];
+  /** What the next digest sends reject with, in order. */
+  readonly digestFailures: Error[] = [];
   /** SPEC-009 BR-009-07: the confirmations delivered to requesters. */
   readonly supportConfirmations: Array<Args<'sendSupportConfirmationEmail'>[0]> = [];
   /** SPEC-009 BR-009-10: the notices delivered to the support mailbox. */
@@ -100,6 +105,14 @@ export class FakeEmailSender implements EmailPort {
   async sendReminderEmail(...[email, payload]: Args<'sendReminderEmail'>): Promise<MailReceipt> {
     if (this.failFor.has(email)) throw new Error('mail server unreachable');
     this.reminderEmails.push({ email, payload });
+    return this.receipt();
+  }
+
+  async sendDigestEmail(...[email, message]: Args<'sendDigestEmail'>): Promise<MailReceipt> {
+    const failure = this.digestFailures.shift();
+    if (failure) throw failure;
+    if (this.failFor.has(email)) throw new Error('mail server unreachable');
+    this.digestEmails.push({ email, message });
     return this.receipt();
   }
 
