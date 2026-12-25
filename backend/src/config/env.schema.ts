@@ -175,6 +175,16 @@ export const envSchema = z
     SMTP_SECURE: flag.default(false),
     SMTP_USER: required,
     SMTP_PASS: required,
+    // SPEC-008 (#8): the Amazon SES configuration set. When set, every e-mail names it and is tagged
+    // with its message type in X-SES-* headers; unset (another SMTP server), no such header is sent.
+    MAIL_CONFIGURATION_SET: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,64}$/, 'must be up to 64 letters, digits, - or _')
+      .optional(),
+    // SPEC-008 (#8): the most e-mails a second this process hands to the SMTP server (the sender's
+    // quota). Unset means no limit. Account e-mails go first; a send that would wait more than 5 s
+    // fails as temporary.
+    MAIL_MAX_PER_SECOND: positiveInt.max(1000).optional(),
     // SPEC-009 BR-009-03, BR-009-10: the support team's mailbox. It is where each new support request
     // is sent (BR-009-10) and the address the product shows to people who cannot sign in (BR-009-03,
     // BR-009-20). No default and no placeholder: a missing or malformed value stops the boot, so

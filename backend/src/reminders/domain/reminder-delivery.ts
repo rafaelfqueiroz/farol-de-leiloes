@@ -94,19 +94,29 @@ export function decideReminder(input: {
 }
 
 /**
+ * BR-008-32: whether a reminder that could not be sent, through nothing wrong with the send itself
+ * (an unconfirmed address, the send rate), may still wait without using an attempt: until its date
+ * has passed, or, for a fixed-time one, 24 hours after its time.
+ */
+export function canStillWait(input: { reminder: ReminderFacts; now: Date }): boolean {
+  const { reminder, now } = input;
+  const deadline = isFixedTime(reminder)
+    ? reminder.sendAt.getTime() + FIXED_TIME_DEADLINE_MINUTES * MINUTE_MS
+    : (reminder.dateAt as Date).getTime();
+  return now.getTime() < deadline;
+}
+
+/**
  * BR-001-04, BR-008-09: the owner's address is not confirmed, so nothing is sent. The reminder is
- * deferred (looked at again later, so it never crowds the due batch) until its date has passed, or,
- * for a fixed-time one, 24 hours after its time; then it fails.
+ * deferred (looked at again later, so it never crowds the due batch) while it may still wait
+ * (`canStillWait`); then it fails.
  */
 export function decideUnconfirmed(input: {
   reminder: ReminderFacts;
   now: Date;
 }): { action: 'DEFER'; nextAttemptAt: Date } | { action: 'FAIL'; code: 'EMAIL_NOT_CONFIRMED' } {
-  const { reminder, now } = input;
-  const deadline = isFixedTime(reminder)
-    ? reminder.sendAt.getTime() + FIXED_TIME_DEADLINE_MINUTES * MINUTE_MS
-    : (reminder.dateAt as Date).getTime();
-  if (deadline <= now.getTime()) return { action: 'FAIL', code: 'EMAIL_NOT_CONFIRMED' };
+  const { now } = input;
+  if (!canStillWait(input)) return { action: 'FAIL', code: 'EMAIL_NOT_CONFIRMED' };
   return {
     action: 'DEFER',
     nextAttemptAt: new Date(now.getTime() + UNCONFIRMED_RETRY_MINUTES * MINUTE_MS),

@@ -22,6 +22,7 @@ export interface NotificationLogRecord {
   recipient: string;
   success: boolean;
   errorMessage?: string;
+  senderMessageId?: string;
   createdAt?: Date;
 }
 
@@ -34,6 +35,8 @@ export interface DeliveryAttempt {
   recipient: string;
   success: boolean;
   errorMessage?: string;
+  /** SPEC-008 BR-008-33: the sender's message id of an accepted message. */
+  senderMessageId?: string;
 }
 
 /** SPEC-008 BR-008-33: one attempt of an account e-mail: it delivers no reminder. */
@@ -75,6 +78,7 @@ export class NotificationLogsRepository extends AccountScopedRepository<Notifica
       recipient: attempt.recipient,
       success: attempt.success,
       errorMessage: attempt.errorMessage,
+      senderMessageId: attempt.senderMessageId,
     });
   }
 
@@ -89,6 +93,7 @@ export class NotificationLogsRepository extends AccountScopedRepository<Notifica
       recipient: attempt.recipient,
       success: attempt.success,
       errorMessage: attempt.errorMessage,
+      senderMessageId: attempt.senderMessageId,
     });
   }
 }

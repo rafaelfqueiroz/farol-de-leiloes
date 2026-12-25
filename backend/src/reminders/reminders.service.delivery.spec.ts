@@ -321,3 +321,18 @@ describe('RemindersService.syncPropertyDates (BR-007-18, BR-007-19)', () => {
     expect(repository.codesWithScheduledRemindersAcrossAccounts).toHaveBeenCalledWith(['A1', 'B2']);
   });
 });
+
+describe('RemindersService.mayStillWait (BR-008-32)', () => {
+  const { service } = aService(aRepository());
+  // The stored date is past at NOW; the property's date has since moved ahead.
+  const stale = reminder({ dateAt: new Date('2099-02-27T13:00:00.000Z') }) as never;
+
+  it('judges the reminder on its stored date', () => {
+    expect(service.mayStillWait(stale)).toBe(false);
+    expect(service.mayStillWait(reminder() as never)).toBe(true);
+  });
+
+  it('judges it on the new date when the date moved (BR-007-18)', () => {
+    expect(service.mayStillWait(stale, MAR_16)).toBe(true);
+  });
+});

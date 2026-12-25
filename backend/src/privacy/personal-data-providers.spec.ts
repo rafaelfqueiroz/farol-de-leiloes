@@ -198,6 +198,7 @@ describe('favorites, saved filters, reminders and delivery logs', () => {
       recipient: 'a@example.test',
       success: false,
       errorMessage: 'x',
+      senderMessageId: null,
       sentAt: AT,
     });
     expect(items[1]).toMatchObject({ errorMessage: null, sentAt: null });
@@ -233,6 +234,7 @@ describe('SPEC-008: delivery logs and notification preferences', () => {
           recipient: 'a@example.test',
           success: true,
           errorMessage: null,
+          senderMessageId: null,
           sentAt: AT,
         },
       ],

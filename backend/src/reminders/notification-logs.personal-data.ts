@@ -36,6 +36,8 @@ export class NotificationLogsPersonalData implements PersonalDataProvider {
         recipient: log.recipient,
         success: log.success,
         errorMessage: log.errorMessage ?? null,
+        // The sender's reference of the message.
+        senderMessageId: log.senderMessageId ?? null,
         sentAt: log.createdAt ?? null,
       })),
       total,

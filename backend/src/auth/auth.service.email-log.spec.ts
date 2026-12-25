@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AuthService } from './auth.service.js';
 import type { EmailService } from '../email/email.service.js';
+import type { MailReceipt } from '../email/mailer.js';
 import type { UsersService } from '../users/users.service.js';
 import { NotificationLogService } from '../reminders/notification-log.service.js';
 import type { NotificationLogsRepository } from '../reminders/notification-logs.repository.js';
@@ -284,7 +285,7 @@ describe('account e-mails are recorded in the notification log (BR-008-33)', () 
     users.seed(localAccount());
     // Both the send and the write are held, so the drain certainly begins before the write does.
     let releaseSend!: () => void;
-    const sending = new Promise<void>((resolve) => (releaseSend = resolve));
+    const sending = new Promise<MailReceipt>((resolve) => (releaseSend = () => resolve({})));
     email.sendPasswordResetEmail = () => sending;
     let releaseWrite!: () => void;
     const writing = new Promise<void>((resolve) => (releaseWrite = resolve));

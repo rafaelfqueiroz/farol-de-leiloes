@@ -102,6 +102,22 @@ describe('BR-008-33: account e-mails in the notification log', () => {
     }
   });
 
+  it('keeps the message id the sender answered with, on every account e-mail it has one for', async () => {
+    harness.mailbox.senderMessageId = 'mensagem-ficticia-7';
+    try {
+      const account = await signUp();
+      await recover(account.email).expect(200);
+      await flush();
+
+      expect((await rowsOf(account.id)).map((row) => row['senderMessageId'])).toEqual([
+        'mensagem-ficticia-7',
+        'mensagem-ficticia-7',
+      ]);
+    } finally {
+      harness.mailbox.senderMessageId = undefined;
+    }
+  });
+
   it('SC-05: an address with no account answers like a known one, sends nothing and stores no row', async () => {
     const account = await signUp();
     const before = await logs.countDocuments();
