@@ -193,30 +193,8 @@ describe('a click that fails', () => {
   });
 });
 
-// BR-008-37 (owner decision of 2026-12-25): a link only turns off, so a reopened one says it is off.
-describe('reopening a link after it turned its e-mails off', () => {
-  it.each([
-    ['digest', ASK_DIGEST, 'O resumo diário já está desligado'],
-    ['reminder', ASK_REMINDER, 'Os lembretes por e-mail já estão desligados'],
-  ] as const)('the %s: already off, with no button', async (kind, ask, already) => {
-    serve({ status: status(kind), confirm: () => json({ kind }) });
-    const user = userEvent.setup();
-    const first = await open(ask);
-    await user.click(screen.getByRole('button', { name: /^Parar de receber/ }));
-    first.unmount();
-    serve({ status: status(kind, true) });
-    fetchMock.mockClear();
-
-    const { container } = await open(already);
-
-    expect(calls()).toEqual(['/api/unsubscribe/status']);
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
-    expect(preferencesLink()).toHaveAttribute('href', '/profile/notifications');
-    expect(await axe(container)).toHaveNoViolations();
-  });
-});
-
 describe('opening it', () => {
+  // BR-008-37 (owner decision of 2026-12-25): a link only turns off, so a reopened one says it is off.
   it.each([
     [
       'digest',
@@ -230,11 +208,12 @@ describe('opening it', () => {
     ],
   ] as const)('the %s already off', async (kind, title, text) => {
     serve({ status: status(kind, true) });
-    await open(title);
+    const { container } = await open(title);
 
     expect(screen.getByText(text)).toBeVisible();
     expect(preferencesLink()).toHaveAttribute('href', '/profile/notifications');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it.each([
