@@ -5,8 +5,9 @@
 import type { Breadcrumb, ErrorEvent } from '@sentry/nextjs';
 
 // SPEC-008 (#8): the token of an unsubscribe link is a capability in a URL, in a path (the address a
-// mail program posts to) or in the page's fragment. The routes' own names are short words.
-const LINK_TOKEN = /(\/unsubscribe\/|\/avisos\/cancelar#)[A-Za-z0-9_-]{24,}/g;
+// mail program posts to) or in the page's fragment. The routes' own names are short words. The class
+// is the API's (redact-capability.ts): it takes a percent-encoded character of the token too.
+const LINK_TOKEN = /(\/unsubscribe\/|\/avisos\/cancelar#)[^/?#\s"']{24,}/gi;
 
 /** `value` with every link token in every text of it taken out. */
 function redactLinkTokens<T>(value: T): T {
