@@ -58,7 +58,10 @@ export interface DigestEnabled {
 export interface DigestInput {
   favorites: readonly DigestFavorite[];
   filters: readonly DigestAlertFilter[];
-  /** Every entry (the history-only ones too, they net changes out) of the followed and matching codes. */
+  /**
+   * Every entry (the history-only ones too, they net changes out) of the followed and matching codes.
+   * One after `upTo` is told by a later digest; here it only keeps its property followed.
+   */
   changes: readonly DigestChangeEntry[];
   /** By property code. */
   properties: ReadonlyMap<string, DigestPropertyFacts>;
@@ -238,10 +241,15 @@ export function composeDigest(input: DigestInput): Digest {
       append(follows, code, { reason, since, changes, firstMatch: null });
     }
 
+    // BR-008-17: `matching` is as of now, the window ends at `upTo`: a followed property that a
+    // later import took out has not been told yet, so it stays followed.
+    const changedLater = filter.following.filter((code) =>
+      entries.get(code)?.some((entry) => entry.createdAt > input.upTo),
+    );
     nextFilterStates.push({
       filterId,
       known: [...new Set([...known, ...matching])],
-      following: [...matching],
+      following: [...new Set([...matching, ...changedLater])],
     });
   }
 

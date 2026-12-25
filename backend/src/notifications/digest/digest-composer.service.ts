@@ -114,8 +114,15 @@ export class DigestComposer {
   ): Promise<Composition> {
     const { cutoffAt } = memory;
     const read = await this.followsOf(accountId);
+    // BR-008-17: what a filter follows and no longer matches may have left after the run's instant.
+    const later = await window.entriesAfter(
+      read.filters.flatMap((filter) => {
+        const matching = new Set(filter.matching);
+        return filter.following.filter((code) => !matching.has(code));
+      }),
+    );
     if (run.kind === 'PRIME') {
-      const digest = this.decide(read, cutoffAt, run, { enabled: NOTHING_ON });
+      const digest = this.decide(read, cutoffAt, run, { enabled: NOTHING_ON, changes: later });
       return {
         eligible: false,
         message: null,
@@ -137,7 +144,7 @@ export class DigestComposer {
       ...read.filters.map((filter) => filter.enabledAt),
     ];
     const lower = cutoffAt ?? new Date(Math.min(run.upTo.getTime(), ...starts.map(Number)));
-    const changes = await window.entries(codes, lower);
+    const changes = [...(await window.entries(codes, lower)), ...later];
     const notBefore = await window.primedUpTo();
     const follows = recordedWhereMissed(read, memory, notBefore, changes);
     const properties = await this.factsOfGone(follows, changes);

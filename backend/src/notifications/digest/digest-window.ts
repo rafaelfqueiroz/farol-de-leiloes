@@ -13,6 +13,9 @@ import { forgottenBefore } from '../domain/digest-memory.js';
  */
 export const DIGEST_SHARED_CHANGES_LIMIT = 50_000;
 
+/** No upper bound on an entry's instant: the last one a Date holds. */
+const NO_END = new Date(8_640_000_000_000_000);
+
 export interface DigestWindowReads {
   changes: PropertyChangeService;
   auctions: AuctionsService;
@@ -67,6 +70,12 @@ export class DigestWindow {
   async forgottenAmong(codes: readonly string[]): Promise<ReadonlySet<string>> {
     const before = forgottenBefore(this.upTo);
     return new Set(await this.reads.auctions.findCodesGoneSinceByJob(before, codes));
+  }
+
+  /** The entries of `codes` after the run's instant, a later import's (BR-008-17). */
+  async entriesAfter(codes: readonly string[]): Promise<PropertyChangeRecord[]> {
+    if (codes.length === 0) return [];
+    return this.reads.changes.findForCodesByJob(codes, this.upTo, NO_END);
   }
 
   /** The entries of `codes` after `lower` and up to the run's instant. */

@@ -211,6 +211,23 @@ describe('composeDigest: followed properties', () => {
     expect(result.nextFilterStates).toEqual([{ filterId: 'F1', known: ['A'], following: [] }]);
   });
 
+  it('BR-008-17: one a later import took out, after the window, stays followed for the next run', () => {
+    const before = filter('F1', { known: ['A', 'B'], following: ['A', 'B'], matching: [] });
+    const result = compose({ filters: [before], changes: [removed('A', at(11, 13))] });
+
+    expect(result.sections).toEqual([]);
+    expect(result.nextFilterStates).toEqual([
+      { filterId: 'F1', known: ['A', 'B'], following: ['A'] },
+    ]);
+  });
+
+  it('BR-008-17: a later entry follows nothing that was not followed', () => {
+    const before = filter('F1', { known: ['A'], following: [], matching: [] });
+    const result = compose({ filters: [before], changes: [removed('A', at(11, 13))] });
+
+    expect(result.nextFilterStates).toEqual([{ filterId: 'F1', known: ['A'], following: [] }]);
+  });
+
   it('BR-008-17: one that stops matching with no reported change is dropped silently', () => {
     const before = filter('F1', { known: ['A'], following: ['A'], matching: [] });
     const result = compose({ filters: [before] });

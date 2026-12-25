@@ -77,6 +77,22 @@ describe('the daily digest job (integration)', () => {
     });
   }
 
+  /** The property leaves Caixa's list: flagged, with its change entry. */
+  async function leaves(code: string, at: Date) {
+    await app.collection('auctions').updateOne({ code }, { $set: { available: false } });
+    await app.collection('propertychanges').insertOne({
+      propertyCode: code,
+      importRunId: new Types.ObjectId(),
+      source: 'LIST',
+      type: 'BECAME_UNAVAILABLE',
+      relevant: true,
+      field: 'available',
+      oldValue: true,
+      newValue: false,
+      createdAt: at,
+    });
+  }
+
   const memoryOf = async (filterId: string) =>
     (await app.rows('savedfilteralerts', { savedFilterId: new Types.ObjectId(filterId) }))[0];
 
@@ -351,18 +367,7 @@ describe('the daily digest job (integration)', () => {
       expect((await memoryOf(filterId))?.['knownCodes']).not.toContain('U16');
       failing.mockRestore();
       // BR-008-17: a followed property leaves on the day the memory catches up: that is news.
-      await app.collection('auctions').updateOne({ code: 'K1' }, { $set: { available: false } });
-      await app.collection('propertychanges').insertOne({
-        propertyCode: 'K1',
-        importRunId: new Types.ObjectId(),
-        source: 'LIST',
-        type: 'BECAME_UNAVAILABLE',
-        relevant: true,
-        field: 'available',
-        oldValue: true,
-        newValue: false,
-        createdAt: updateOf(23),
-      });
+      await leaves('K1', updateOf(23));
 
       await day(23, 'N23', { failing: false });
 
@@ -674,6 +679,42 @@ describe('the daily digest job (integration)', () => {
 
     expect(app.emailsTo(ana)[0]?.text).not.toContain('Estranho');
     expect((await memoryOf(badId))?.['knownCodes']).toEqual(['K1']);
+  });
+
+  it('BR-008-17: a followed property a later import takes out while a run goes on is told by the next', async () => {
+    const { ana, filterId } = await followed();
+    await dayTwo();
+    // The next import takes K1 out after this update completed, before the account is composed.
+    await leaves('K1', after(updateOf(16), 5));
+    await app.tickAt(morningOf(16));
+    expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['N1', 'F1']);
+    expect((await memoryOf(filterId))?.['unfollowedCodes'] ?? []).toEqual([]);
+
+    await app.completedImport(17);
+    await app.tickAt(morningOf(17));
+
+    expect(app.codesIn(app.emailsTo(ana)[1]?.text ?? '')).toEqual(['K1']);
+    expect((await memoryOf(filterId))?.['unfollowedCodes']).toEqual(['K1']);
+  });
+
+  it('BR-008-17: the same while a first run waits for an import: the departure is still told', async () => {
+    await app.property('K1');
+    const bia = await app.account();
+    await app.favorite(bia, 'K1');
+    const ana = await app.account();
+    await app.alertFilter(ana, ['K1']);
+    const importRun = new Types.ObjectId();
+    openImportAfterFirstAccount(importRun);
+    await app.tickAt(morningOf(15));
+    await leaves('K1', after(morningOf(15), 1));
+    await app.collection('importruns').deleteOne({ _id: importRun });
+    await app.tickAt(after(morningOf(15), 2));
+    expect(app.mailbox.digestEmails).toEqual([]);
+
+    await app.completedImport(16);
+    await app.tickAt(morningOf(16));
+
+    expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['K1']);
   });
 
   it('BR-008-24: with the switch on, a server down for days loses nothing', async () => {
