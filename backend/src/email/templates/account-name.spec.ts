@@ -1,0 +1,57 @@
+// SPEC-008 part L: the account name as an e-mail prints it: one line, at most NAME_MAX_LENGTH
+// characters, so the greeting always renders on one line. Fake values only (TS-27).
+import { describe, expect, it } from 'vitest';
+import { NAME_MAX_LENGTH } from '../../auth/dto/update-profile.dto.js';
+import { renderEmail } from '../layout/render-email.js';
+import { accountName, greeting } from './account-name.js';
+import { getPaymentFailedEmail } from './payment-failed.template.js';
+import { getSupportNoticeEmail } from './support.template.js';
+import { getPasswordResetEmail, getVerificationEmail } from './verification.template.js';
+
+const SITE = 'https://farol.example.test';
+const LINK = `${SITE}/pagina-ficticia`;
+
+describe('the account name in an e-mail', () => {
+  it('is one line, with no control or bidirectional character', () => {
+    expect(accountName('  Fulana\r\nBcc: x\u202E  Ficticia ')).toBe('Fulana Bcc: x Ficticia');
+  });
+
+  it('is cut at NAME_MAX_LENGTH characters, never in the middle of one', () => {
+    expect(accountName('a'.repeat(NAME_MAX_LENGTH))).toHaveLength(NAME_MAX_LENGTH);
+    expect(accountName('a'.repeat(NAME_MAX_LENGTH + 1))).toBe('a'.repeat(NAME_MAX_LENGTH));
+    expect(accountName('🏠'.repeat(NAME_MAX_LENGTH + 1))).toBe('🏠'.repeat(NAME_MAX_LENGTH));
+  });
+
+  it('leaves no space at the end of a cut name', () => {
+    expect(accountName(`${'a'.repeat(NAME_MAX_LENGTH - 1)} b`)).toBe(
+      'a'.repeat(NAME_MAX_LENGTH - 1),
+    );
+  });
+
+  it.each([undefined, '', ' \n ', '\u202E'])('greets with "Olá." for the name %j', (name) => {
+    expect(greeting(name)).toEqual({ type: 'paragraph', text: 'Olá.' });
+  });
+
+  const LONG = `${'Fulana '.repeat(40)}\nFim`;
+  const CUT = 'Fulana '.repeat(40).slice(0, NAME_MAX_LENGTH).trim();
+
+  it.each([
+    ['verification', () => getVerificationEmail(LONG, LINK), `Olá, ${CUT}.`],
+    ['password recovery', () => getPasswordResetEmail(LONG, LINK), `Olá, ${CUT}.`],
+    ['payment failed', () => getPaymentFailedEmail(LONG, LINK), `Olá, ${CUT}.`],
+    [
+      'support notice',
+      () =>
+        getSupportNoticeEmail({
+          protocol: 'FL-2026-000001',
+          subject: 'Assunto',
+          message: 'Mensagem',
+          requesterName: LONG,
+          requesterEmail: 'fulana.ficticia@example.test',
+        }),
+      `Solicitante: ${CUT} (fulana.ficticia@example.test)`,
+    ],
+  ])('the %s e-mail prints it cut, on one line', (_kind, content, line) => {
+    expect(renderEmail(content(), SITE).text.split('\n')).toContain(line);
+  });
+});

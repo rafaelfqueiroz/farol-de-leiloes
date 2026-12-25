@@ -1,12 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
-import {
-  getVerificationEmailTemplate,
-  getPasswordResetEmailTemplate,
-} from './templates/verification.template.js';
-import { getPaymentFailedEmailTemplate } from './templates/payment-failed.template.js';
-import { renderEmail } from './layout/render-email.js';
+import { getPasswordResetEmail, getVerificationEmail } from './templates/verification.template.js';
+import { getPaymentFailedEmail } from './templates/payment-failed.template.js';
+import type { EmailContent } from './layout/blocks.js';
+import { type RenderedEmail, renderEmail } from './layout/render-email.js';
 import { getImportAlertEmail } from './templates/import-alert.template.js';
 import type { ImportAlertContent } from '../auctions/domain/import-alert-content.js';
 import {
@@ -50,6 +48,11 @@ export class EmailService {
     this.logger.log(`${kind} simulated (SMTP not configured)`);
   }
 
+  /** Both parts of a message on the shared layout (SPEC-008 BR-008-34). */
+  private render(content: EmailContent): RenderedEmail {
+    return renderEmail(content, this.configService.get('FRONTEND_URL', { infer: true }));
+  }
+
   /**
    * The one way a message leaves. A reply reaches the support mailbox, on every e-mail (the owner's
    * decision of 2026-12-22); a message that names its own Reply-To keeps it (the notice to the team).
@@ -73,8 +76,7 @@ export class EmailService {
     const receipt = await this.send({
       type: 'verification',
       to: email,
-      subject: 'Verifique seu e-mail - Farol dos Leilões',
-      html: getVerificationEmailTemplate(name, verificationUrl),
+      ...this.render(getVerificationEmail(name, verificationUrl)),
     });
 
     this.logger.log('Verification email sent');
@@ -93,8 +95,7 @@ export class EmailService {
     const receipt = await this.send({
       type: 'password-recovery',
       to: email,
-      subject: 'Redefinir Senha - Farol dos Leilões',
-      html: getPasswordResetEmailTemplate(name, resetUrl),
+      ...this.render(getPasswordResetEmail(name, resetUrl)),
     });
 
     this.logger.log('Password reset email sent');
@@ -113,14 +114,10 @@ export class EmailService {
       this.logSimulatedEmail('Support confirmation email');
       return;
     }
-    const { html, text } = getSupportConfirmationEmail(input);
-
     await this.send({
       type: 'support-confirmation',
       to: input.to,
-      subject: `Recebemos sua solicitação de suporte ${input.protocol} - Farol dos Leilões`,
-      html,
-      text,
+      ...this.render(getSupportConfirmationEmail(input)),
     });
 
     this.logger.log('Support confirmation email sent');
@@ -136,15 +133,11 @@ export class EmailService {
       this.logSimulatedEmail('Support notice email');
       return;
     }
-    const { html, text } = getSupportNoticeEmail(input);
-
     await this.send({
       type: 'support-notice',
       to: input.to,
       replyTo: input.requesterEmail,
-      subject: `[Suporte] Nova solicitação ${input.protocol}`,
-      html,
-      text,
+      ...this.render(getSupportNoticeEmail(input)),
     });
 
     this.logger.log('Support notice email sent'); // SC-15: no recipient, no content
@@ -188,8 +181,7 @@ export class EmailService {
     await this.send({
       type: 'payment-failed',
       to: email,
-      subject: 'Falha no pagamento do plano - Farol dos Leilões',
-      html: getPaymentFailedEmailTemplate(name, `${frontendUrl}/office/plan`),
+      ...this.render(getPaymentFailedEmail(name, `${frontendUrl}/office/plan`)),
     });
 
     this.logger.log('Payment failed email sent');
@@ -234,10 +226,7 @@ export class EmailService {
     await this.send({
       type: 'import-alert',
       to: email,
-      ...renderEmail(
-        getImportAlertEmail(alert),
-        this.configService.get('FRONTEND_URL', { infer: true }),
-      ),
+      ...this.render(getImportAlertEmail(alert)),
     });
 
     this.logger.log('Import alert email sent');

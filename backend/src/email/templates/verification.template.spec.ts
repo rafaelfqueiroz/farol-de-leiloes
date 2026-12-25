@@ -1,41 +1,44 @@
 // Issue #144 ("every email template"): the account name is text a person typed, so the verification
-// and password reset emails show it as plain text, never as markup. Regression: both interpolated it
-// raw. Fake values only (TS-27).
+// and password recovery e-mails show it as plain text, never as markup. Their links go only to the
+// site, exactly as given. The wording is pinned by email.pt-br.spec.ts. Fake values only (TS-27).
+import { parse } from 'parse5';
 import { describe, expect, it } from 'vitest';
-import {
-  getPasswordResetEmailTemplate,
-  getVerificationEmailTemplate,
-} from './verification.template.js';
+import { attributeOf, elementsOf } from '../../common/html/html-tree.js';
+import { renderEmail } from '../layout/render-email.js';
+import { getPasswordResetEmail, getVerificationEmail } from './verification.template.js';
 
+const SITE = 'https://farol.example.test';
 const NAME = '<img src=x onerror=alert(1)><script>alert(2)</script>"\'&';
 const ESCAPED =
   '&lt;img src=x onerror=alert(1)&gt;&lt;script&gt;alert(2)&lt;/script&gt;&quot;&#39;&amp;';
 
 describe.each([
-  [
-    'verification',
-    getVerificationEmailTemplate,
-    'https://example.test/verify-email/token-ficticio',
-  ],
-  [
-    'password reset',
-    getPasswordResetEmailTemplate,
-    'https://example.test/reset-password/token-ficticio',
-  ],
+  ['verification', getVerificationEmail, `${SITE}/verify-email/token-ficticio`],
+  ['password recovery', getPasswordResetEmail, `${SITE}/reset-password/token-ficticio`],
 ])('the %s email (#144)', (_kind, template, url) => {
-  it('shows the account name as literal text', () => {
-    const html = template(NAME, url);
+  it('shows the account name as literal text in both parts', () => {
+    const { html, text } = renderEmail(template(NAME, url), SITE);
 
     expect(html).not.toContain('<script>');
     expect(html).not.toContain('<img');
-    expect(html).toContain(`<strong>${ESCAPED}</strong>`);
+    expect(html).toContain(`Olá, <strong>${ESCAPED}</strong>.`);
+    expect(text).toContain(`\n\nOlá, ${NAME}.\n\n`);
   });
 
-  it('keeps its link and its layout', () => {
-    const html = template('Fulana Ficticia', url);
+  it('links the button to the address, writes it to copy, and has it in the text', () => {
+    const { html, text } = renderEmail(template('Fulana Ficticia', url), SITE);
+    const anchors = elementsOf(parse(html)).filter((element) => element.tagName === 'a');
 
-    expect(html).toContain('<p>Olá, <strong>Fulana Ficticia</strong>!</p>');
-    expect(html).toContain(`href="${url}"`);
-    expect(html).toContain(`<p class="link-text">${url}</p>`);
+    expect(anchors.map((anchor) => attributeOf(anchor, 'href'))).toEqual([url]);
+    expect(html).toContain(`>${url}</span>`);
+    expect(text.split('\n')).toContain(url);
+  });
+
+  it('cannot be sent with a link to anywhere but the site', () => {
+    const elsewhere = url.replace(SITE, 'https://evil.example');
+
+    expect(() => renderEmail(template('Fulana', elsewhere), SITE)).toThrow(
+      'not a page of the site',
+    );
   });
 });

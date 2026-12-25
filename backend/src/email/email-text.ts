@@ -45,6 +45,78 @@ export const DIGEST_TEXT = {
 /** The brand at the top of every HTML e-mail, as text in two weights (choice 17 of the boards). */
 export const BRAND_TEXT = { strong: 'Farol', rest: 'dos Leilões' } as const;
 
+// The wording of the account, support and payment e-mails (board E10).
+
+/** Without a name to greet, the sentence stands alone. */
+export const GREETING_TEXT = { named: 'Olá, {name}.', unnamed: 'Olá.' } as const;
+
+/** Above the address the button opens, in the html. */
+export const COPY_LINK_TEXT = 'Ou copie e cole o link abaixo no seu navegador:';
+
+/** On the account and payment e-mails; true because a reply reaches the support mailbox. */
+export const SUPPORT_REPLY_TEXT = 'Para falar com o suporte, responda a este e-mail.';
+
+export const VERIFICATION_TEXT = {
+  subject: 'Verifique seu e-mail - Farol dos Leilões',
+  heading: 'Verifique seu e-mail',
+  thanks: 'Obrigado por se cadastrar no Farol dos Leilões.',
+  ask: 'Para completar seu cadastro e ter acesso completo à plataforma, por favor verifique seu e-mail clicando no botão abaixo:',
+  // The text part has no button to point at.
+  askInText: 'Para completar seu cadastro e ter acesso completo à plataforma, abra o link abaixo:',
+  button: 'Verificar e-mail',
+  deadline: 'Este link expira em 24 horas.',
+  ignore: 'Se você não criou uma conta no Farol dos Leilões, por favor ignore este e-mail.',
+} as const;
+
+export const PASSWORD_RECOVERY_TEXT = {
+  subject: 'Redefinir senha - Farol dos Leilões',
+  heading: 'Redefinir senha',
+  received: 'Recebemos uma solicitação para redefinir a senha da sua conta no Farol dos Leilões.',
+  ask: 'Clique no botão abaixo para criar uma nova senha:',
+  askInText: 'Abra o link abaixo para criar uma nova senha:',
+  button: 'Redefinir senha',
+  deadline: 'Este link expira em 1 hora.',
+  ignore:
+    'Se você não solicitou a redefinição de senha, por favor ignore este e-mail. Sua senha permanecerá a mesma.',
+} as const;
+
+// SPEC-009 BR-009-07: the confirmation to the requester.
+export const SUPPORT_CONFIRMATION_TEXT = {
+  subject: 'Recebemos sua solicitação de suporte {protocol} - Farol dos Leilões',
+  heading: 'Recebemos sua solicitação de suporte',
+  protocolSentence: 'Seu número de protocolo é {protocol}. Guarde-o para qualquer acompanhamento.',
+  // In the text part only: the protocol on a line of its own.
+  protocol: 'Protocolo:',
+  requestSubject: 'Assunto:',
+  message: 'Sua mensagem:',
+  answered: 'Nossa equipe responde por e-mail, fora do produto.',
+  footer: 'Este e-mail foi enviado automaticamente para confirmar o registro da sua solicitação.',
+} as const;
+
+// SPEC-009 BR-009-10: the notice to the support team.
+export const SUPPORT_NOTICE_TEXT = {
+  subject: '[Suporte] Nova solicitação {protocol}',
+  heading: 'Nova solicitação de suporte',
+  protocol: 'Protocolo:',
+  requester: 'Solicitante:',
+  requestSubject: 'Assunto:',
+  message: 'Mensagem:',
+  footer: 'Responder a este e-mail responde ao solicitante.',
+} as const;
+
+// SPEC-012 BR-012-20: every member of an office, when a renewal payment fails.
+export const PAYMENT_FAILED_TEXT = {
+  subject: 'Falha no pagamento do plano - Farol dos Leilões',
+  heading: 'Não conseguimos cobrar a renovação do plano',
+  notCharged:
+    'A cobrança da renovação do plano do seu escritório no Farol dos Leilões não foi concluída. Vamos tentar de novo nos próximos dias.',
+  update: 'Para evitar que o plano seja encerrado, atualize a forma de pagamento:',
+  button: 'Atualizar forma de pagamento',
+  meanwhile:
+    'Enquanto a cobrança é tentada, o plano continua valendo e as jornadas em andamento seguem normalmente.',
+  footer: 'Todos os membros do escritório recebem este aviso.',
+} as const;
+
 // SPEC-004 BR-004-29: the alert every platform admin gets when the Caixa import ends badly (board
 // E9). Outcomes and reasons are keyed by the codes of the run
 // (auctions/domain/import-alert-content.ts): fixed sentences, never an exception's message (SC-15).

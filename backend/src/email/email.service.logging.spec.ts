@@ -153,8 +153,9 @@ describe('EmailService logging', () => {
     expect(named?.html).toContain('http://localhost:3001/office/plan');
     expect(named?.html).toContain('&lt;b&gt;Fulana&lt;/b&gt;');
     expect(named?.html).not.toContain('<b>Fulana</b>');
-    expect(anonymous?.html).toContain('Olá!');
+    expect(anonymous?.html).toContain('>Olá.</p>');
     expect(anonymous?.html).not.toContain('undefined');
+    expect(anonymous?.text).not.toContain('undefined');
   });
 
   it('SPEC-004 BR-004-29, SPEC-008 BR-008-34: the import alert reaches the admin in both parts, escaped', async () => {
