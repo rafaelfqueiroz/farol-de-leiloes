@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Clock } from '../../common/clock/clock.js';
 import { DomainError } from '../../common/errors/domain-error.js';
 import { normalizeEmail } from '../../common/normalize-email.js';
@@ -43,6 +43,8 @@ export interface AttemptReservation {
  */
 @Injectable()
 export class LoginAttemptsService {
+  private readonly logger = new Logger(LoginAttemptsService.name);
+
   constructor(
     private readonly attempts: LoginAttemptsRepository,
     private readonly clock: Clock, // AR-24
@@ -80,7 +82,11 @@ export class LoginAttemptsService {
    * window on its own within 15 minutes.
    */
   private async giveBack(origin: string, at: Date): Promise<void> {
-    await this.attempts.release(origin, at).catch(() => undefined);
+    await this.attempts.release(origin, at).catch((error: unknown) => {
+      // SC-15: the name only; the key holds an address and a message could repeat it.
+      const name = error instanceof Error ? error.name : 'unknown';
+      this.logger.warn(`sign-in attempt reservation not released: ${name}`);
+    });
   }
 
   /**

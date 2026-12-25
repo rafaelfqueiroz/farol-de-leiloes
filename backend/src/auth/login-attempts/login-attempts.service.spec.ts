@@ -2,7 +2,8 @@
 // The window, count and ban arithmetic runs inside MongoDB (an aggregation-pipeline upsert), so it
 // is proven against a real database with a fake clock in
 // test/integration/auth-sessions-tokens.spec.ts (TS-02).
-import { describe, expect, it } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { describe, expect, it, vi } from 'vitest';
 import { DomainError } from '../../common/errors/domain-error.js';
 import { FakeClock, MINUTE } from '../../../test/fakes/fake-clock.js';
 import { FakeLoginAttemptsRepository } from '../../../test/fakes/fake-auth-repositories.js';
@@ -97,6 +98,22 @@ describe('LoginAttemptsService', () => {
     await expect(service.reserve('ana@example.test', '203.0.113.7')).rejects.toEqual(
       new DomainError('TOO_MANY_ATTEMPTS'),
     );
+  });
+
+  it('SC-15: a reservation that cannot be given back is logged by the error name alone', async () => {
+    const { service, repo } = build();
+    repo.block('email:ana@example.test');
+    repo.release = async () => {
+      throw new TypeError('could not release ip:203.0.113.7 for ana@example.test');
+    };
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    await expect(service.reserve('ana@example.test', '203.0.113.7')).rejects.toBeInstanceOf(
+      DomainError,
+    );
+
+    expect(warn.mock.calls).toEqual([['sign-in attempt reservation not released: TypeError']]);
+    warn.mockRestore();
   });
 
   it.each([
