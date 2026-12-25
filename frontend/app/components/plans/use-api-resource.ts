@@ -15,13 +15,20 @@ export type Resource<T> =
  * (the `ApiError` is kept for `useApiErrorMessage`). `reload` reads again; a slower, older answer
  * never replaces a newer one. `quiet` reloads without going back to `loading`, so a page that is
  * waiting for the provider (an upgrade, a confirmation) does not flash its skeleton on every read.
- * `keepData` makes a failed read leave what is already on screen (the caller still gets the error),
- * for a read made behind something that must not be torn down, such as an open dialog.
+ * With `accept`, a read that fails, or whose answer it refuses, leaves what is already on screen
+ * (the caller still gets an error), for a read made behind something that must not be torn down,
+ * such as an open dialog. `timeoutMs` gives up on a read that has not answered by then.
  */
+export interface ReadOptions<T> {
+  quiet?: boolean;
+  accept?: (data: T) => boolean;
+  timeoutMs?: number;
+}
+
 export function useApiResource<T>(path: string | null): {
   state: Resource<T>;
   /** Reads again; resolves with what was read, or null when a newer read superseded it. */
-  reload: (options?: { quiet?: boolean; keepData?: boolean }) => Promise<Resource<T> | null>;
+  reload: (options?: ReadOptions<T>) => Promise<Resource<T> | null>;
 } {
   const [state, setState] = useState<Resource<T>>(
     path === null ? { name: 'idle' } : { name: 'loading' },
@@ -29,22 +36,30 @@ export function useApiResource<T>(path: string | null): {
   const reads = useRef(0);
 
   const load = useCallback(
-    async (quiet: boolean, keepData = false): Promise<Resource<T> | null> => {
+    async ({ quiet, accept, timeoutMs }: ReadOptions<T>): Promise<Resource<T> | null> => {
       const read = ++reads.current;
       if (path === null) {
         setState({ name: 'idle' });
         return { name: 'idle' };
       }
       if (!quiet) setState({ name: 'loading' });
+      const giveUp = timeoutMs === undefined ? null : new AbortController();
+      const timer = giveUp ? setTimeout(() => giveUp.abort(), timeoutMs) : undefined;
       try {
-        const data = await apiJson<T>(path);
+        const data = await (giveUp
+          ? apiJson<T>(path, { signal: giveUp.signal })
+          : apiJson<T>(path));
         if (reads.current !== read) return null;
+        if (accept && !accept(data))
+          return { name: 'error', error: new Error('unexpected answer') };
         setState({ name: 'ready', data });
         return { name: 'ready', data };
       } catch (error: unknown) {
         if (reads.current !== read) return null;
-        if (!keepData) setState({ name: 'error', error });
+        if (!accept) setState({ name: 'error', error });
         return { name: 'error', error };
+      } finally {
+        clearTimeout(timer);
       }
     },
     [path],
@@ -52,17 +67,13 @@ export function useApiResource<T>(path: string | null): {
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reading a BFF path starts in an effect
-    void load(false);
+    void load({});
     return () => {
       // an answer to a path that is no longer wanted is dropped
       reads.current += 1;
     };
   }, [load]);
 
-  const reload = useCallback(
-    (options?: { quiet?: boolean; keepData?: boolean }) =>
-      load(options?.quiet === true, options?.keepData),
-    [load],
-  );
+  const reload = useCallback((options: ReadOptions<T> = {}) => load(options), [load]);
   return { state, reload };
 }

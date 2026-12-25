@@ -348,6 +348,112 @@ describe('BR-009-22: after a failed request, the record says what happened', () 
     },
   );
 
+  it('"Cancelar" after an unknown outcome reads the record again: the closure may have landed since', async () => {
+    const { user, dialog } = await send();
+    bff.routes[CLOSE] = refusal('INTERNAL_ERROR', 500);
+    await user.click(confirmButton(dialog));
+    await within(dialog).findByRole('alert');
+    bff.routes[RECORD] = { body: closedByAdmin() };
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+
+    expect(
+      await screen.findByText('Conta encerrada por um administrador, a pedido da pessoa'),
+    ).toBeVisible();
+    expect(recordReads()).toHaveLength(3);
+  });
+
+  it('keeps the dialog when the record answers in a shape the screen does not know', async () => {
+    const { user, dialog } = await send();
+    bff.routes[CLOSE] = refusal('INTERNAL_ERROR', 500);
+    bff.routes[RECORD] = { body: { id: ID } };
+
+    await user.click(confirmButton(dialog));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(UNKNOWN_OUTCOME);
+    expect(screen.getByRole('alertdialog')).toBe(dialog);
+    expect(reasonField(dialog)).toHaveValue(ASKED);
+    expect(screen.queryByText('Não conseguimos carregar a conta')).not.toBeInTheDocument();
+  });
+
+  it('stops waiting for the record after 10 seconds and gives the dialog back', async () => {
+    const { dialog } = await send();
+    bff.routes[CLOSE] = refusal('INTERNAL_ERROR', 500);
+    const answered = bff.fetchMock.getMockImplementation() as typeof fetch;
+    // the record read never answers on its own: only giving up on it ends it
+    bff.fetchMock.mockImplementation((path, init) =>
+      init?.method === 'POST'
+        ? answered(path, init)
+        : new Promise((_resolve, reject) =>
+            init?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('', 'AbortError')),
+            ),
+          ),
+    );
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+
+    fireEvent.click(confirmButton(dialog));
+    await act(() => vi.advanceTimersByTimeAsync(9_999));
+
+    expect(confirmButton(dialog, 'Encerrando…')).toHaveAttribute('aria-busy', 'true');
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(UNKNOWN_OUTCOME);
+    expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toBeEnabled();
+    expect(reasonField(dialog)).toHaveValue(ASKED);
+  });
+
+  it('after "Cancelar", opens no dialog until the record has been read again', async () => {
+    const { user, dialog } = await send();
+    bff.routes[CLOSE] = refusal('INTERNAL_ERROR', 500);
+    await user.click(confirmButton(dialog));
+    await within(dialog).findByRole('alert');
+    let finish!: () => void;
+    bff.routes[RECORD] = () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ body: record() });
+      });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    const opener = screen.getByRole('button', { name: 'Encerrar e apagar conta' });
+
+    // held back, not removed: focus stays on the button that opened the dialog
+    expect(opener).toHaveFocus();
+    for (const name of ['Reativar conta', 'Encerrar e apagar conta']) {
+      const action = screen.getByRole('button', { name });
+      expect(action).toHaveAttribute('aria-disabled', 'true');
+      await user.click(action);
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    }
+
+    await act(async () => finish());
+    expect(opener).not.toHaveAttribute('aria-disabled');
+    await user.click(opener);
+    expect(screen.getByRole('alertdialog')).toBeVisible();
+  });
+
+  it('a refusal after an unknown outcome stays "not known" until the record is read', async () => {
+    const limited = 'Muitas solicitações em pouco tempo. Aguarde alguns minutos e tente novamente.';
+    const { user, dialog } = await send();
+    const alertAfterSending = async () => {
+      await user.click(confirmButton(dialog));
+      return within(dialog).findByRole('alert');
+    };
+    bff.routes[CLOSE] = refusal('INTERNAL_ERROR', 500);
+    bff.routes[RECORD] = unreachable;
+    await alertAfterSending();
+    bff.routes[CLOSE] = refusal('TOO_MANY_REQUESTS', 429);
+
+    // the first attempt may have closed the account, and nothing has said otherwise
+    expect(await alertAfterSending()).toHaveTextContent(UNKNOWN_OUTCOME);
+
+    bff.routes[RECORD] = { body: record() };
+    expect(await alertAfterSending()).toHaveTextContent(limited);
+    bff.routes[RECORD] = unreachable;
+    expect(await alertAfterSending()).toHaveTextContent(limited);
+  });
+
   it('"Cancelar" after a failure the record was read for does not read it again', async () => {
     const { user, dialog } = await send();
     bff.routes[CLOSE] = refusal('TOO_MANY_REQUESTS', 429);

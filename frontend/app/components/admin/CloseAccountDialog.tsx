@@ -89,9 +89,10 @@ export interface CloseAccountDialogProps {
   onDone: () => void;
   /**
    * The API refused or failed: the record is read again, so the screen shows what is true. On
-   * `closed` the page closes this dialog, as after a success.
+   * `closed` the page closes this dialog, as after a success. `outcomeUnknown` is true when the
+   * account may have been closed all the same.
    */
-  onFailed: () => Promise<Reread>;
+  onFailed: (outcomeUnknown: boolean) => Promise<Reread>;
 }
 
 /**
@@ -119,6 +120,8 @@ export default function CloseAccountDialog({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const failureBox = useRef<HTMLDivElement>(null);
+  // an earlier attempt may have closed the account, and no read since a refusal has said otherwise
+  const doubt = useRef(false);
 
   // the admin is at the bottom of a long dialog when the answer arrives: show them the failure
   useEffect(() => {
@@ -147,12 +150,16 @@ export default function CloseAccountDialog({
     } catch (error: unknown) {
       if (!(error instanceof ApiError)) reportClientError(error, { where: 'account close' });
       // busy until the record is read: an account that turns out closed shows no error at all
-      const reread = await onFailed();
+      const refused = isRefusal(error) ? error : null;
+      const reread = await onFailed(!refused);
       if (reread === 'closed') return;
-      if (!isRefusal(error)) setFailure(t('unknownOutcome'));
-      else if (error.code !== 'ACCOUNT_STATE_CONFLICT') setFailure(apiErrorMessage(error));
+      if (refused && reread === 'read') doubt.current = false;
       // the conflict text says the screen was updated; unread, the account may even be closed
-      else setFailure(reread === 'unread' ? t('unknownOutcome') : t('conflict'));
+      const conflict = refused?.code === 'ACCOUNT_STATE_CONFLICT';
+      if (!refused || (reread === 'unread' && (conflict || doubt.current))) {
+        setFailure(t('unknownOutcome'));
+      } else setFailure(conflict ? t('conflict') : apiErrorMessage(refused));
+      if (!refused) doubt.current = true;
       setBusy(false);
     }
   };
