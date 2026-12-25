@@ -17,7 +17,7 @@ function token(name: string): { light: string; dark: string } | undefined {
 }
 
 describe('the colours of the e-mails', () => {
-  it('are the ones board E0 names', () => {
+  it('are the ones the boards use', () => {
     expect(Object.keys(EMAIL_COLOURS).sort()).toEqual([
       'accent',
       'bg',
