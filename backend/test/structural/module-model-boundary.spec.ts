@@ -1,10 +1,12 @@
 // AR-09 / DV-09: importing no foreign schema is not enough: a connection's model registry can
 // still reach another module's data. Production code uses its injected model or a public service;
 // test harnesses may register models and are outside this scan.
+// AR-08: inside a module, only its repositories inject a model; a service asks the repository.
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import * as ts from 'typescript';
+import { parse } from './parsed-source.js';
 
 const SRC = join(import.meta.dirname, '..', '..', 'src');
 
@@ -58,6 +60,59 @@ function modelRegistryLookups(file: string, source: string): string[] {
   visit(syntax);
   return lookups;
 }
+
+function injectsModel(file: string, source: string): boolean {
+  let found = false;
+  function visit(node: ts.Node): void {
+    if (
+      ts.isDecorator(node) &&
+      ts.isCallExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === 'InjectModel'
+    ) {
+      found = true;
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(parse(file, source));
+  return found;
+}
+
+const productionFiles = () =>
+  (readdirSync(SRC, { recursive: true }) as string[])
+    .map((file) => file.replaceAll('\\', '/'))
+    .filter((file) => file.endsWith('.ts') && !file.endsWith('.spec.ts'));
+
+/**
+ * AR-08 debt: services that still inject a model. The list only shrinks: move the queries into a
+ * repository and delete the line. Never add one.
+ */
+const INJECTS_A_MODEL_OUTSIDE_A_REPOSITORY = [
+  'auctions/auctions.service.ts',
+  'auctions/importer/csv-cache.service.ts',
+  'common/services/job-execution.service.ts',
+  'coupons/coupons.service.ts',
+  'users/users.service.ts',
+];
+
+describe('AR-08: only repositories inject a Mongoose model', () => {
+  it('lets no other production file use @InjectModel, and keeps the debt list exact', () => {
+    const offenders = productionFiles()
+      .filter((file) => !file.endsWith('.repository.ts'))
+      .filter((file) => injectsModel(file, readFileSync(join(SRC, file), 'utf8')));
+
+    // Equality, so a new offender fails and so does an entry that has been paid off.
+    expect(offenders.sort()).toEqual([...INJECTS_A_MODEL_OUTSIDE_A_REPOSITORY].sort());
+  });
+
+  it('detects the decorator, not a mention of it', () => {
+    const injected = 'class S { constructor(@InjectModel(A.name) private a: Model<A>) {} }';
+    const mentioned = "// @InjectModel(A.name)\nconst text = '@InjectModel(A.name)';";
+
+    expect(injectsModel('probe/injected.ts', injected)).toBe(true);
+    expect(injectsModel('probe/mentioned.ts', mentioned)).toBe(false);
+  });
+});
 
 describe('AR-09: production modules do not look up models through a connection registry', () => {
   it('uses injected models or exported services instead of db.model/connection.model', () => {
