@@ -6,6 +6,7 @@ import { formatBrasiliaDateTime } from '../../../common/clock/brasilia-time.js';
 import { formatReais } from '../../../common/money/money.js';
 import { singleLine } from '../../../common/text/single-line.js';
 import { DIGEST_TEXT } from '../../../email/email-text.js';
+import { fill } from '../../../email/fill-text.js';
 import type { DigestItem, DigestReason, DigestSection } from '../../domain/digest.js';
 import type { DigestChange } from '../../domain/net-changes.js';
 
@@ -47,11 +48,6 @@ export interface DigestMessage {
   text: string;
   /** The one-click address, for the List-Unsubscribe header (RFC 8058). */
   unsubscribeUrl: string;
-}
-
-/** Puts each value in its `{name}`, in one pass: a value is never read for placeholders. */
-function fill(template: string, values: Record<string, string>): string {
-  return template.replace(/\{(\w+)\}/g, (placeholder, name: string) => values[name] ?? placeholder);
 }
 
 /** A round label, printed as stored; a list of them is kept joined by `|`. */

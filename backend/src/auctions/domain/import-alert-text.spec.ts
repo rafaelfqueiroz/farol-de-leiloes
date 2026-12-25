@@ -1,12 +1,11 @@
-// SPEC-004 BR-004-29: who is alerted about what, and the text chosen by reason code (SC-15).
+// SPEC-004 BR-004-29: who is alerted about what, and the reason chosen by code (SC-15). The sentences
+// are the e-mail's, pinned in email/templates/import-alert.template.spec.ts.
 import { describe, expect, it } from 'vitest';
 import {
   alertContent,
   alertOutcomeOf,
   formatBrasiliaDay,
   primaryReason,
-  REASON_TEXTS,
-  UNKNOWN_REASON_TEXT,
 } from './import-alert-text.js';
 import type { ListRejectionReason } from './list-validator.js';
 
@@ -52,7 +51,7 @@ describe('the reason of an alert, by code', () => {
     expect(primaryReason('REJECTED_LIST', ['MALFORMED_CSV'])).toBe('MALFORMED_CSV');
   });
 
-  it('has a sentence and an alert reason for every code the list validator can give', () => {
+  it('has an alert reason for every code the list validator can give', () => {
     const rejections: Record<ListRejectionReason, true> = {
       UNRECOGNISED_LAYOUT: true,
       MISSING_COLUMNS: true,
@@ -66,7 +65,6 @@ describe('the reason of an alert, by code', () => {
     };
     for (const code of Object.keys(rejections)) {
       expect(primaryReason('REJECTED_LIST', [code])).toBe(code);
-      expect(REASON_TEXTS[code as keyof typeof REASON_TEXTS]).toBeDefined();
     }
   });
 
@@ -74,28 +72,21 @@ describe('the reason of an alert, by code', () => {
     expect(primaryReason('NO_NEW_LIST', [])).toBe('NO_NEW_LIST');
     expect(primaryReason('COLLECTION_BLOCKED', [])).toBe('COLLECTION_BLOCKED');
   });
-
-  it('every catalogue code has a pt-BR sentence that quotes nothing from a run', () => {
-    for (const text of Object.values(REASON_TEXTS)) {
-      expect(text.length).toBeGreaterThan(20);
-      expect(text).not.toMatch(/\{|\$\{|undefined/);
-    }
-  });
 });
 
 describe('the content of an alert', () => {
-  it('has the Brasília day, the outcome label, the catalogue text and the codes', () => {
+  it('has the Brasília day, the outcome, the reason and the codes', () => {
     expect(alertContent('REJECTED_LIST', '2026-11-23', ['TRUNCATED_LIST'])).toEqual({
       date: '23/11/2026',
-      outcomeLabel: 'Lista rejeitada',
-      reasonText: REASON_TEXTS.TRUNCATED_LIST,
+      outcome: 'REJECTED_LIST',
+      reason: 'TRUNCATED_LIST',
       codes: ['TRUNCATED_LIST'],
     });
   });
 
-  it('says so when no code is in the catalogue, and never echoes an unknown one as text', () => {
+  it('has no reason when no code is in the catalogue, and keeps the codes', () => {
     const content = alertContent('FAILED', '2026-01-05', ['SomeError']);
-    expect(content.reasonText).toBe(UNKNOWN_REASON_TEXT);
+    expect(content.reason).toBeNull();
     expect(content.codes).toEqual(['SomeError']);
   });
 

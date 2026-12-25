@@ -1,8 +1,8 @@
 // #136 / BR-003-18, BR-003-22: every email the API sends is correct pt-BR ("e-mail", accents,
 // <html lang="pt-BR">) and reaches the wire as UTF-8. The copy is pinned block by block, then each
 // message is composed by nodemailer itself (stream transport, nothing leaves the process, TS-07).
-// The reminder's html copy is covered by reminder.template.spec.ts; its subject and wire form are
-// pinned here. Fake values only (TS-27).
+// The reminder's html copy is covered by reminder.template.spec.ts and the import alert's by
+// import-alert.template.spec.ts; their subject and wire form are pinned here. Fake values only (TS-27).
 import * as nodemailer from 'nodemailer';
 import { parse } from 'parse5';
 import { describe, expect, it } from 'vitest';
@@ -12,7 +12,6 @@ import { EmailService } from './email.service.js';
 import { SmtpMailer } from './smtp-mailer.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { InstantSleeper } from '../../test/fakes/instant-sleeper.js';
-import { getImportAlertEmailTemplate } from './templates/import-alert.template.js';
 import { getPaymentFailedEmailTemplate } from './templates/payment-failed.template.js';
 import {
   getSupportConfirmationEmail,
@@ -34,8 +33,8 @@ const support = {
 const notice = { ...support, requesterName: NAME, requesterEmail: ADDRESS };
 const alert = {
   date: '23/11/2026',
-  outcomeLabel: 'Falhou',
-  reasonText: 'Motivo ficticio',
+  outcome: 'FAILED' as const,
+  reason: 'LIST_BLOCKED' as const,
   codes: ['LIST_BLOCKED'],
 };
 
@@ -118,21 +117,6 @@ const COPY: [string, () => string, string[]][] = [
       URL,
       'Enquanto a cobrança é tentada, o plano continua valendo e as jornadas em andamento seguem normalmente.',
       'Todos os membros do escritório recebem este aviso.',
-      'Este e-mail foi enviado automaticamente, por favor não responda.',
-    ],
-  ],
-  [
-    'import alert',
-    () => getImportAlertEmailTemplate(alert),
-    [
-      'Importação do Caixa: Falhou',
-      'Dia (horário de Brasília): 23/11/2026',
-      'Resultado: Falhou',
-      'Motivo: Motivo ficticio',
-      'Os dados dos imóveis e o horário da última atualização ficaram como estavam antes, exceto quando o resultado diz que a lista foi aplicada.',
-      'Códigos da execução (para consultar o registro e o runbook):',
-      'LIST_BLOCKED',
-      'Todos os administradores recebem este aviso, uma vez por execução.',
       'Este e-mail foi enviado automaticamente, por favor não responda.',
     ],
   ],
@@ -295,9 +279,9 @@ const WIRE: [string, (service: EmailService) => Promise<unknown>, string, string
   [
     'import alert',
     (service) => service.sendImportAlertEmail(ADDRESS, alert),
-    'Importação do Caixa: falhou em 23/11/2026 - Farol dos Leilões',
-    ['text/html'],
-    'Este e-mail foi enviado automaticamente, por favor não responda.',
+    'Importação da Caixa: falhou em 23/11/2026 - Farol dos Leilões',
+    ['text/plain', 'text/html'],
+    'Todos os administradores recebem este aviso, uma vez por execução.',
   ],
 ];
 

@@ -29,9 +29,9 @@ const reminder = {
 
 const alert = {
   date: '23/11/2026',
-  outcomeLabel: 'Falhou',
-  reasonText: 'O Caixa bloqueou o acesso <script>',
-  codes: ['LIST_BLOCKED', 'HTTP_403'],
+  outcome: 'FAILED' as const,
+  reason: 'LIST_BLOCKED' as const,
+  codes: ['LIST_BLOCKED', 'HTTP_403', '<script>'],
 };
 
 // No SMTP key at all: the transporter is never built.
@@ -157,7 +157,7 @@ describe('EmailService logging', () => {
     expect(anonymous?.html).not.toContain('undefined');
   });
 
-  it('SPEC-004 BR-004-29: the import alert carries the day, outcome, reason text and codes, escaped, to the admin', async () => {
+  it('SPEC-004 BR-004-29, SPEC-008 BR-008-34: the import alert reaches the admin in both parts, escaped, with no reply address', async () => {
     const { service, mailer } = build();
 
     await service.sendImportAlertEmail(EMAIL, alert);
@@ -165,11 +165,13 @@ describe('EmailService logging', () => {
     const [mail] = mailer.sent;
     expect(mail).toMatchObject({
       to: EMAIL,
-      subject: 'Importação do Caixa: falhou em 23/11/2026 - Farol dos Leilões',
+      subject: 'Importação da Caixa: falhou em 23/11/2026 - Farol dos Leilões',
     });
+    expect(mail?.text).toContain('Dia (horário de Brasília): 23/11/2026\nResultado: Falhou\n');
+    expect(mail?.text).toContain('LIST_BLOCKED, HTTP_403, <script>');
+    expect(mail?.replyTo).toBeUndefined();
     expect(mail?.html).toContain('23/11/2026');
-    expect(mail?.html).toContain('LIST_BLOCKED, HTTP_403');
-    expect(mail?.html).toContain('&lt;script&gt;');
+    expect(mail?.html).toContain('LIST_BLOCKED, HTTP_403, &lt;script&gt;');
     expect(mail?.html).not.toContain('<script>');
   });
 
@@ -181,7 +183,8 @@ describe('EmailService logging', () => {
     mailer.failures.push(new Error(`Invalid recipient ${EMAIL}`));
     await expect(service.sendImportAlertEmail(EMAIL, alert)).rejects.toThrow();
 
-    expect(mailer.sent[0]?.html).toContain('<p class="codes">-</p>');
+    expect(mailer.sent[0]?.html).toContain('>-</td>');
+    expect(mailer.sent[0]?.text).toContain('\n-\n');
     expectNoneLogged(logger.loggedText(), PERSONAL);
   });
 });
