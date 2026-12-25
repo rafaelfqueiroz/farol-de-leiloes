@@ -4,13 +4,18 @@
 import {
   COPY_LINK_TEXT,
   PASSWORD_RECOVERY_TEXT as RECOVERY,
-  SUPPORT_REPLY_TEXT,
+  SUPPORT_CONTACT_TEXT,
   VERIFICATION_TEXT as VERIFICATION,
 } from '../email-text.js';
+import { fill } from '../fill-text.js';
 import type { EmailContent } from '../layout/blocks.js';
 import { greeting } from './account-name.js';
 
-export function getVerificationEmail(name: string, url: string): EmailContent {
+export function getVerificationEmail(
+  name: string,
+  url: string,
+  supportAddress: string,
+): EmailContent {
   return {
     subject: VERIFICATION.subject,
     heading: VERIFICATION.heading,
@@ -23,11 +28,15 @@ export function getVerificationEmail(name: string, url: string): EmailContent {
       { type: 'copy-link', intro: COPY_LINK_TEXT, url },
       { type: 'deadline', text: VERIFICATION.deadline },
     ],
-    footer: [VERIFICATION.ignore, SUPPORT_REPLY_TEXT],
+    footer: [VERIFICATION.ignore, fill(SUPPORT_CONTACT_TEXT, { address: supportAddress })],
   };
 }
 
-export function getPasswordResetEmail(name: string, url: string): EmailContent {
+export function getPasswordResetEmail(
+  name: string,
+  url: string,
+  supportAddress: string,
+): EmailContent {
   return {
     subject: RECOVERY.subject,
     heading: RECOVERY.heading,
@@ -40,6 +49,6 @@ export function getPasswordResetEmail(name: string, url: string): EmailContent {
       { type: 'copy-link', intro: COPY_LINK_TEXT, url },
       { type: 'deadline', text: RECOVERY.deadline },
     ],
-    footer: [RECOVERY.ignore, SUPPORT_REPLY_TEXT],
+    footer: [RECOVERY.ignore, fill(SUPPORT_CONTACT_TEXT, { address: supportAddress })],
   };
 }

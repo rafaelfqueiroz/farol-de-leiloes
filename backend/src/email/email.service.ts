@@ -17,7 +17,7 @@ import {
   getAuctionReminderEmailTemplate,
   type ReminderEmailPayload,
 } from '../reminders/templates/reminder.template.js';
-import { type MailMessage, type MailReceipt, Mailer } from './mailer.js';
+import { type MailReceipt, Mailer } from './mailer.js';
 
 /** SPEC-009 BR-009-07: what the confirmation to a requester is made of. */
 export interface SupportConfirmationMail extends SupportConfirmationInput {
@@ -54,14 +54,12 @@ export class EmailService {
   }
 
   /**
-   * The one way a message leaves. A reply reaches the support mailbox, on every e-mail (the owner's
-   * decision of 2026-12-22); a message that names its own Reply-To keeps it (the notice to the team).
+   * The support mailbox. An automatic e-mail does not come from a mailbox anybody reads: it names no
+   * Reply-To and prints this address where it sends a person to the support (owner, 2026-12-25).
+   * Only the two support e-mails take a reply.
    */
-  private send(message: MailMessage): Promise<MailReceipt> {
-    return this.mailer.send({
-      replyTo: this.configService.get('SUPPORT_EMAIL', { infer: true }),
-      ...message,
-    });
+  private supportAddress(): string {
+    return this.configService.get('SUPPORT_EMAIL', { infer: true });
   }
 
   async sendVerificationEmail(email: string, token: string, name: string): Promise<MailReceipt> {
@@ -73,10 +71,10 @@ export class EmailService {
       return {};
     }
 
-    const receipt = await this.send({
+    const receipt = await this.mailer.send({
       type: 'verification',
       to: email,
-      ...this.render(getVerificationEmail(name, verificationUrl)),
+      ...this.render(getVerificationEmail(name, verificationUrl, this.supportAddress())),
     });
 
     this.logger.log('Verification email sent');
@@ -92,10 +90,10 @@ export class EmailService {
       return {};
     }
 
-    const receipt = await this.send({
+    const receipt = await this.mailer.send({
       type: 'password-recovery',
       to: email,
-      ...this.render(getPasswordResetEmail(name, resetUrl)),
+      ...this.render(getPasswordResetEmail(name, resetUrl, this.supportAddress())),
     });
 
     this.logger.log('Password reset email sent');
@@ -105,8 +103,8 @@ export class EmailService {
   /**
    * SPEC-009 BR-009-07: the confirmation to the requester, at the account's current address. The
    * Subject is fixed text plus the protocol, never the requester's words (no header injection, and
-   * nothing typed by a person in a header). No Message-ID is set (the sender replaces it), so the
-   * outbox's claim is what keeps it from being sent twice.
+   * nothing typed by a person in a header). Reply-To is the support mailbox. No Message-ID is set
+   * (the sender replaces it), so the outbox's claim is what keeps it from being sent twice.
    * Throws when the send fails; the caller (the outbox) retries. SC-15: nothing is logged but the kind.
    */
   async sendSupportConfirmationEmail(input: SupportConfirmationMail): Promise<void> {
@@ -114,9 +112,10 @@ export class EmailService {
       this.logSimulatedEmail('Support confirmation email');
       return;
     }
-    await this.send({
+    await this.mailer.send({
       type: 'support-confirmation',
       to: input.to,
+      replyTo: this.supportAddress(), // the requester may answer it
       ...this.render(getSupportConfirmationEmail(input)),
     });
 
@@ -133,7 +132,7 @@ export class EmailService {
       this.logSimulatedEmail('Support notice email');
       return;
     }
-    await this.send({
+    await this.mailer.send({
       type: 'support-notice',
       to: input.to,
       replyTo: input.requesterEmail,
@@ -151,7 +150,7 @@ export class EmailService {
       return {};
     }
 
-    const receipt = await this.send({
+    const receipt = await this.mailer.send({
       type: 'reminder',
       to: email,
       subject: `Lembrete: leilão ${input.auctionCode} - Farol dos Leilões`,
@@ -178,10 +177,12 @@ export class EmailService {
 
     const frontendUrl = this.configService.get('FRONTEND_URL', { infer: true });
 
-    await this.send({
+    await this.mailer.send({
       type: 'payment-failed',
       to: email,
-      ...this.render(getPaymentFailedEmail(name, `${frontendUrl}/office/plan`)),
+      ...this.render(
+        getPaymentFailedEmail(name, `${frontendUrl}/office/plan`, this.supportAddress()),
+      ),
     });
 
     this.logger.log('Payment failed email sent');
@@ -201,7 +202,7 @@ export class EmailService {
       return {};
     }
 
-    return this.send({
+    return this.mailer.send({
       type: 'digest',
       to: email,
       subject: message.subject,
@@ -223,7 +224,7 @@ export class EmailService {
       return;
     }
 
-    await this.send({
+    await this.mailer.send({
       type: 'import-alert',
       to: email,
       ...this.render(getImportAlertEmail(alert)),

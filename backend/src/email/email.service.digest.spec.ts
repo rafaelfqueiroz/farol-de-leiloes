@@ -25,8 +25,7 @@ describe('EmailService.sendDigestEmail', () => {
     mailer.receipt = { messageId: 'fake-1' };
 
     await expect(email.sendDigestEmail(ADDRESS, message)).resolves.toEqual({ messageId: 'fake-1' });
-    const replyTo = testConfigService().get('SUPPORT_EMAIL', { infer: true });
-    expect(mailer.sent).toEqual([{ type: 'digest', to: ADDRESS, replyTo, ...message }]);
+    expect(mailer.sent).toEqual([{ type: 'digest', to: ADDRESS, ...message }]);
     expect(mailer.sent[0]).not.toHaveProperty('html');
   });
 

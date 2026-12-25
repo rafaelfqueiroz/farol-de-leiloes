@@ -53,8 +53,12 @@ export const GREETING_TEXT = { named: 'Olá, {name}.', unnamed: 'Olá.' } as con
 /** Above the address the button opens, in the html. */
 export const COPY_LINK_TEXT = 'Ou copie e cole o link abaixo no seu navegador:';
 
-/** On the account and payment e-mails; true because a reply reaches the support mailbox. */
-export const SUPPORT_REPLY_TEXT = 'Para falar com o suporte, responda a este e-mail.';
+/**
+ * On the automatic e-mails that send a person to the support, which take no reply (owner,
+ * 2026-12-25). `{address}` is the support mailbox (SUPPORT_EMAIL).
+ */
+export const SUPPORT_CONTACT_TEXT =
+  'Este é um e-mail automático, por favor não responda. Para falar com o suporte, escreva para {address}.';
 
 export const VERIFICATION_TEXT = {
   subject: 'Verifique seu e-mail - Farol dos Leilões',

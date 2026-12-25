@@ -10,6 +10,7 @@ import { getPasswordResetEmail, getVerificationEmail } from './verification.temp
 
 const SITE = 'https://farol.example.test';
 const LINK = `${SITE}/pagina-ficticia`;
+const SUPPORT = 'suporte-ficticio@example.test';
 
 describe('the account name in an e-mail', () => {
   it('is one line, with no control or bidirectional character', () => {
@@ -36,9 +37,9 @@ describe('the account name in an e-mail', () => {
   const CUT = 'Fulana '.repeat(40).slice(0, NAME_MAX_LENGTH).trim();
 
   it.each([
-    ['verification', () => getVerificationEmail(LONG, LINK), `Olá, ${CUT}.`],
-    ['password recovery', () => getPasswordResetEmail(LONG, LINK), `Olá, ${CUT}.`],
-    ['payment failed', () => getPaymentFailedEmail(LONG, LINK), `Olá, ${CUT}.`],
+    ['verification', () => getVerificationEmail(LONG, LINK, SUPPORT), `Olá, ${CUT}.`],
+    ['password recovery', () => getPasswordResetEmail(LONG, LINK, SUPPORT), `Olá, ${CUT}.`],
+    ['payment failed', () => getPaymentFailedEmail(LONG, LINK, SUPPORT), `Olá, ${CUT}.`],
     [
       'support notice',
       () =>

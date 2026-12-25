@@ -1,7 +1,7 @@
-// The owner's decision of 2026-12-22: a reply to any e-mail of the product reaches the support
-// mailbox (SUPPORT_EMAIL), which is what makes "responda a este e-mail" true. The one exception is
-// the notice to that mailbox, which replies to the requester (SPEC-009 BR-009-10). Fake values only
-// (TS-27).
+// The owner's decision of 2026-12-25: an automatic e-mail names no Reply-To, because it does not come
+// from a mailbox anybody reads. The two support e-mails do: the confirmation replies to the support
+// mailbox (SUPPORT_EMAIL) and the notice to that mailbox replies to the requester (SPEC-009
+// BR-009-07, BR-009-10). Fake values only (TS-27).
 import { describe, expect, it } from 'vitest';
 import { FakeMailer } from '../../test/fakes/fake-mailer.js';
 import { testConfigService } from '../../test/support/test-env.js';
@@ -11,10 +11,9 @@ const MAILBOX = 'equipe-ficticia@example.test';
 const ADDRESS = 'fulana.ficticia@example.test';
 const support = { protocol: 'FL-2026-000001', subject: 'Assunto', message: 'Mensagem' };
 
-const SENDS: [string, (service: EmailService) => Promise<unknown>][] = [
+const AUTOMATIC: [string, (service: EmailService) => Promise<unknown>][] = [
   ['verification', (s) => s.sendVerificationEmail(ADDRESS, 'token-ficticio', 'Fulana')],
   ['password-recovery', (s) => s.sendPasswordResetEmail(ADDRESS, 'token-ficticio', 'Fulana')],
-  ['support-confirmation', (s) => s.sendSupportConfirmationEmail({ ...support, to: ADDRESS })],
   [
     'reminder',
     (s) =>
@@ -58,12 +57,23 @@ function setup() {
 }
 
 describe('the Reply-To of an e-mail', () => {
-  it.each(SENDS)('is the support mailbox on the %s e-mail', async (type, send) => {
+  it.each(AUTOMATIC)('is absent from the automatic %s e-mail', async (type, send) => {
     const { mailer, service } = setup();
 
     await send(service);
 
-    expect(mailer.sent.map((mail) => [mail.type, mail.replyTo])).toEqual([[type, MAILBOX]]);
+    expect(mailer.sent.map((mail) => mail.type)).toEqual([type]);
+    expect(mailer.sent[0]).not.toHaveProperty('replyTo');
+  });
+
+  it('is the support mailbox on the confirmation to the requester (BR-009-07)', async () => {
+    const { mailer, service } = setup();
+
+    await service.sendSupportConfirmationEmail({ ...support, to: ADDRESS });
+
+    expect(mailer.sent.map((mail) => [mail.type, mail.replyTo])).toEqual([
+      ['support-confirmation', MAILBOX],
+    ]);
   });
 
   it('is the requester on the notice to the support team (BR-009-10)', async () => {

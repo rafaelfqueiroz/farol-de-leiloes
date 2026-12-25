@@ -38,7 +38,9 @@ const alert = {
   codes: ['LIST_BLOCKED'],
 };
 
-const REPLY = 'Para falar com o suporte, responda a este e-mail.';
+// The address is the SUPPORT_EMAIL of testEnv().
+const SUPPORT_LINE =
+  'Este é um e-mail automático, por favor não responda. Para falar com o suporte, escreva para suporte-ficticio@example.test.';
 const COPY_LINK = 'Ou copie e cole o link abaixo no seu navegador:';
 
 /** What EmailService hands to the sender. */
@@ -86,7 +88,7 @@ const COPY: Copy[] = [
       VERIFY,
       'Este link expira em 24 horas.',
       'Se você não criou uma conta no Farol dos Leilões, por favor ignore este e-mail.',
-      REPLY,
+      SUPPORT_LINE,
     ],
     links: [VERIFY],
     text: [
@@ -102,7 +104,7 @@ const COPY: Copy[] = [
       'Este link expira em 24 horas.',
       '',
       'Se você não criou uma conta no Farol dos Leilões, por favor ignore este e-mail.',
-      REPLY,
+      SUPPORT_LINE,
       '',
     ],
   },
@@ -120,7 +122,7 @@ const COPY: Copy[] = [
       RESET,
       'Este link expira em 1 hora.',
       'Se você não solicitou a redefinição de senha, por favor ignore este e-mail. Sua senha permanecerá a mesma.',
-      REPLY,
+      SUPPORT_LINE,
     ],
     links: [RESET],
     text: [
@@ -136,7 +138,7 @@ const COPY: Copy[] = [
       'Este link expira em 1 hora.',
       '',
       'Se você não solicitou a redefinição de senha, por favor ignore este e-mail. Sua senha permanecerá a mesma.',
-      REPLY,
+      SUPPORT_LINE,
       '',
     ],
   },
@@ -214,7 +216,7 @@ const COPY: Copy[] = [
       PLAN,
       'Enquanto a cobrança é tentada, o plano continua valendo e as jornadas em andamento seguem normalmente.',
       'Todos os membros do escritório recebem este aviso.',
-      REPLY,
+      SUPPORT_LINE,
     ],
     links: [PLAN],
     text: [
@@ -230,7 +232,7 @@ const COPY: Copy[] = [
       'Enquanto a cobrança é tentada, o plano continua valendo e as jornadas em andamento seguem normalmente.',
       '',
       'Todos os membros do escritório recebem este aviso.',
-      REPLY,
+      SUPPORT_LINE,
       '',
     ],
   },
@@ -269,6 +271,25 @@ describe('the greeting of a payment failure with no name (board E8)', () => {
 
     expect(blocks(html)[1]).toBe('Olá.');
     expect(text).toContain('\n\nOlá.\n\n');
+  });
+});
+
+// The address of the line is the deployment's setting, a value like any other: escaped in the html.
+describe.each([
+  ['verification', (s: EmailService) => s.sendVerificationEmail(ADDRESS, TOKEN, NAME)],
+  ['password recovery', (s: EmailService) => s.sendPasswordResetEmail(ADDRESS, TOKEN, NAME)],
+  ['payment failed', (s: EmailService) => s.sendPaymentFailedEmail(ADDRESS, NAME)],
+])('the support address of the %s email', (_kind, send) => {
+  it('is SUPPORT_EMAIL, as text in both parts and never a link', async () => {
+    const mailer = new FakeMailer();
+    await send(
+      new EmailService(testConfigService({ SUPPORT_EMAIL: "d'equipe@example.test" }), mailer),
+    );
+    const { html = '', text } = mailer.sent[0] ?? {};
+
+    expect(text).toContain("Para falar com o suporte, escreva para d'equipe@example.test.\n");
+    expect(html).toContain('Para falar com o suporte, escreva para d&#39;equipe@example.test.</p>');
+    expect(html).not.toContain('mailto:');
   });
 });
 

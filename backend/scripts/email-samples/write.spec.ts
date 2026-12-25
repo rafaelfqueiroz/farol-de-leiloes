@@ -89,6 +89,18 @@ describe('writeEmailSamples', () => {
     for (const line of lines) expect(eml).toContain(`\r\n${line}\r\n`);
   });
 
+  // The line about answering, on the three e-mails that carry it, with a mailbox that does not exist.
+  it.each(['verification.eml', 'password-recovery.eml', 'payment-failed.eml'])(
+    '%s says not to reply and where to write to the support',
+    async (name) => {
+      await writeEmailSamples({ out: dir });
+
+      expect(unquoted(await read(name))).toContain(
+        '\r\nEste é um e-mail automático, por favor não responda. Para falar com o suporte, escreva para suporte@farol.example.test.\r\n',
+      );
+    },
+  );
+
   it('writes whole messages: HTML and text in UTF-8, CRLF lines, fictitious addresses, no reply-to header', async () => {
     await writeEmailSamples({ out: dir });
 

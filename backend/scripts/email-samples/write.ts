@@ -21,6 +21,8 @@ import {
 const SITE = 'https://farol.example.test';
 const FROM = 'Farol dos Leilões <avisos@farol.example.test>';
 const TO = 'admin@example.test';
+/** The support mailbox the e-mails print: fictitious, as the site is. */
+const SUPPORT_ADDRESS = 'suporte@farol.example.test';
 const DAY = '2027-01-15';
 
 const importAlert = (outcome: AlertOutcome, code: string) =>
@@ -36,9 +38,15 @@ const SUPPORT = {
 
 const SAMPLES: Record<string, () => RenderedEmail> = {
   verification: () =>
-    renderEmail(getVerificationEmail(NAME, `${SITE}/verify-email/exemplo-ficticio`), SITE),
+    renderEmail(
+      getVerificationEmail(NAME, `${SITE}/verify-email/exemplo-ficticio`, SUPPORT_ADDRESS),
+      SITE,
+    ),
   'password-recovery': () =>
-    renderEmail(getPasswordResetEmail(NAME, `${SITE}/reset-password/exemplo-ficticio`), SITE),
+    renderEmail(
+      getPasswordResetEmail(NAME, `${SITE}/reset-password/exemplo-ficticio`, SUPPORT_ADDRESS),
+      SITE,
+    ),
   'support-confirmation': () => renderEmail(getSupportConfirmationEmail(SUPPORT), SITE),
   'support-notice': () =>
     renderEmail(
@@ -49,7 +57,8 @@ const SAMPLES: Record<string, () => RenderedEmail> = {
       }),
       SITE,
     ),
-  'payment-failed': () => renderEmail(getPaymentFailedEmail(NAME, `${SITE}/office/plan`), SITE),
+  'payment-failed': () =>
+    renderEmail(getPaymentFailedEmail(NAME, `${SITE}/office/plan`, SUPPORT_ADDRESS), SITE),
   'import-alert-failed': () => importAlert('FAILED', 'LIST_BLOCKED'),
   'import-alert-rejected-list': () => importAlert('REJECTED_LIST', 'TRUNCATED_LIST'),
   'import-alert-no-new-list': () => importAlert('NO_NEW_LIST', 'NO_NEW_LIST'),

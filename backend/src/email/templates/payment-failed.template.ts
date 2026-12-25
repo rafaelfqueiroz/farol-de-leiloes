@@ -1,10 +1,19 @@
 // SPEC-012 BR-012-20: the e-mail every member of an office gets when a renewal payment fails (board
 // E8), with a link to update the payment method. The name is a member's own text.
-import { COPY_LINK_TEXT, PAYMENT_FAILED_TEXT as TEXT, SUPPORT_REPLY_TEXT } from '../email-text.js';
+import {
+  COPY_LINK_TEXT,
+  PAYMENT_FAILED_TEXT as TEXT,
+  SUPPORT_CONTACT_TEXT,
+} from '../email-text.js';
+import { fill } from '../fill-text.js';
 import type { EmailContent } from '../layout/blocks.js';
 import { greeting } from './account-name.js';
 
-export function getPaymentFailedEmail(name: string | undefined, planUrl: string): EmailContent {
+export function getPaymentFailedEmail(
+  name: string | undefined,
+  planUrl: string,
+  supportAddress: string,
+): EmailContent {
   return {
     subject: TEXT.subject,
     heading: TEXT.heading,
@@ -16,6 +25,6 @@ export function getPaymentFailedEmail(name: string | undefined, planUrl: string)
       { type: 'copy-link', intro: COPY_LINK_TEXT, url: planUrl },
       { type: 'paragraph', text: TEXT.meanwhile },
     ],
-    footer: [TEXT.footer, SUPPORT_REPLY_TEXT],
+    footer: [TEXT.footer, fill(SUPPORT_CONTACT_TEXT, { address: supportAddress })],
   };
 }
