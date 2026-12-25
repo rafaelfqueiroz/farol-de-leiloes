@@ -86,8 +86,8 @@ For each issue, take the first row that fits, then check the last two rows as we
 | What you find | What to do |
 |---|---|
 | Its plan is on `main` | It is approved. If it is marked Done, say so and stop. Otherwise resume at step 5, from the first open task, or at step 8 if every task is ticked |
+| A plan PR for it is open | Resume at step 4 |
 | Only the milestone overview is on `main` | A spec still needs its own plan: step 3. An issue planned inside the overview goes to step 5 |
-| A plan PR is open | Resume at step 4 |
 | Work has started with no plan: it is In progress or In review, or has a branch or an open PR | Ask before touching it. A plan written now covers only what is left |
 | Another session owns it: it has the issue's open PR, or is working on it now | Ask whether to leave it there or take it over. An idle session with a matching name owns nothing |
 | Something it depends on is not finished | Ask whether to go on. Read "Depends on" and the text: a dependency can also be part of another issue, or a setting on the server. If you cannot check it, it is a question |
@@ -126,7 +126,7 @@ Nothing is built before that merge: no branch, no code, no session for a later i
 
 - **One session per issue**, each in its own worktree. After approval, the issue's session goes on to its tasks. Side work that does not need its files (research, a comparison, an audit) gets its own session.
 - **At most two sessions working at once**, and never two that edit the same files.
-- **Claim before working.** Before any work on a task, its session looks for an open PR whose body says `Claims #<issue> T<n>`. If there is none, it pushes the branch with an empty commit (`git commit --allow-empty`), opens a draft PR with that line, and looks again: the older claim keeps the task. To take over a claim whose session is gone, name its PR in the new session's brief.
+- **Claim before working.** Before any work on a task, its session looks for an open PR whose body says `Claims #<issue> T<n>`. If there is none, it pushes the branch with an empty commit (`git commit --allow-empty`), opens a draft PR with that line, and looks again: the older claim keeps the task. To take over a claim whose session is gone, name its PR in the new session's brief. First look at the old worktree (`git worktree list`): if it has uncommitted or unpushed work, ask the owner before anything replaces it.
 - **Model:** the cheapest that fits the task (CLAUDE.md, "Model Routing Table"), usually Sonnet. Planning a spec may use Opus.
 - **Frames first:** a new or re-laid-out page waits for its approved frame (DS-30). Backend tasks do not wait for it.
 - **Each PR updates the plan in the same PR:** it ticks its own task with its PR number, and logs the decisions made on the way. For an issue planned inside the overview, that row is in the overview. When two PRs touch the same table, keep both sides.
@@ -145,7 +145,7 @@ The owner follows the work on the board. Update it at every step, not at the end
 
 ## 8. Close
 
-**An issue with no spec:** its last PR proves the issue's own "done" points, ticks its task, marks its plan Done if it has one, and says `Closes #<n>`.
+**An issue with no spec:** its last PR proves the issue's own "done" points, ticks its task, and says `Closes #<n>`. It also marks the issue's own plan file Done, if there is one, and ticks its row in the milestone overview, if there is one. It never marks the overview itself Done. If any of this was missed, a closing PR like the one below does it.
 
 **A spec:** its PRs say `Part of #<n>`. Once the last one is live:
 

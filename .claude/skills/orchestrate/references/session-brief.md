@@ -29,6 +29,7 @@ If you are building:
 - Claim each task first: look for an open PR whose body says "Claims #<issue> T<n>". If there is one that is not yours to continue, stop and report. If not, push the branch with an empty commit, open a draft PR with that line, and look again: the older claim keeps the task.
 - Tests first (TESTING.md). `npm run check` passes in every package touched. Never use --no-verify.
 - In the same PR, tick your task in the plan with the PR number, and log your decisions.
+- On the last task of an issue with no spec, also do the first paragraph of step 8 in .claude/skills/orchestrate/SKILL.md, in the same PR.
 - Put deploy notes in the PR description: migrations and whether each can be undone, backup, the owner's steps, new settings and their default.
 - Run /pr-review and post the reports DV-38 requires. Then run `gh pr ready <n>`, report the PR, its commit and any open point, and stop.
 
