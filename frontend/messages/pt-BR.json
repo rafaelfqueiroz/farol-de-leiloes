@@ -2025,7 +2025,8 @@
       "confirm": "Encerrar e apagar conta",
       "busy": "Encerrando…",
       "failedTitle": "Não foi possível encerrar a conta",
-      "failedText": "Nada foi alterado. Tente de novo.",
+      "unknownTitle": "Não foi possível confirmar o encerramento",
+      "unknownOutcome": "Não foi possível confirmar se a conta foi encerrada. Confira o status antes de tentar de novo.",
       "conflict": "A conta mudou de estado enquanto você confirmava. Atualizamos a tela. Confira o status e tente de novo, se ainda fizer sentido.",
       "done": "Conta encerrada. Os dados serão apagados em até 30 dias."
     }
