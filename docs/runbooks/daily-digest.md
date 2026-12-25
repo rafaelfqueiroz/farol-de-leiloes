@@ -38,9 +38,14 @@ Also not confirmed by the owner, and kept in the code as a proposal: where "see 
    ```js
    db.favorites.aggregate([
      { $project: { userId: 1 } },
-     { $unionWith: { coll: 'savedfilteralerts', pipeline: [{ $project: { userId: 1 } }] } },
-     { $group: { _id: '$userId' } },
-     { $count: 'accounts' },
+     {
+       $unionWith: {
+         coll: "savedfilteralerts",
+         pipeline: [{ $project: { userId: 1 } }],
+       },
+     },
+     { $group: { _id: "$userId" } },
+     { $count: "accounts" },
    ]);
    ```
 
@@ -51,22 +56,22 @@ Also not confirmed by the owner, and kept in the code as a proposal: where "see 
    ```js
    db.notificationlogs.countDocuments({
      createdAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
-     eventType: { $ne: 'DAILY_DIGEST' },
+     eventType: { $ne: "DAILY_DIGEST" },
      success: true,
    });
    ```
 
 4. **The rate the app is held to:** `gh variable get MAIL_MAX_PER_SECOND --env deploy-production`. Not found means the app sets no limit.
 
-5. **Judge.** `load` = step 2 + step 3, or step 2 + `sent` when `sent` is the larger and the digest is still off.
+5. **Judge.** `load` = step 2 + step 3. While the digest is off, `sent` holds no digest, so use it in place of step 3 if it is larger (it also counts anything the delivery log does not).
 
-   | Result | Meaning | What to do |
-   |---|---|---|
-   | `production` is false, or `enforcement` is not `HEALTHY` | The sender cannot take this traffic | Keep the digest off (or switch it off). Tell the owner |
-   | `load` above `quota` | Account e-mails would be refused | Switch it off, or keep it off. The owner asks AWS for a higher quota |
-   | `load` above 80% of `quota` | Little room left | Tell the owner to ask AWS for a higher quota now |
-   | The rate variable is missing, or not below `rate` | Refusals for sending too fast | The owner sets it below `rate` and deploys |
-   | None of the above | Passes | Report the four numbers |
+   | Result                                                   | Meaning                             | What to do                                                           |
+   | -------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------- |
+   | `production` is false, or `enforcement` is not `HEALTHY` | The sender cannot take this traffic | Keep the digest off (or switch it off). Tell the owner               |
+   | `load` above `quota`                                     | Account e-mails would be refused    | Switch it off, or keep it off. The owner asks AWS for a higher quota |
+   | `load` above 80% of `quota`                              | Little room left                    | Tell the owner to ask AWS for a higher quota now                     |
+   | The rate variable is missing, or not below `rate`        | Refusals for sending too fast       | The owner sets it below `rate` and deploys                           |
+   | None of the above                                        | Passes                              | Report the four numbers                                              |
 
 The agent does not switch the digest, change a variable or ask AWS for anything: it reports, and those stay the owner's.
 
