@@ -2,9 +2,7 @@
 // product writes in a message the API composes lives here, so it is approved and checked in one place.
 //
 // The wording is the owner's, approved on 2026-12-25: change none of it without a new approval.
-// `{name}` marks a value the message fills in. Only what is under `unapproved` has no approved
-// wording: each of those entries is a PLACEHOLDER that names the rule it serves, never final or
-// draft wording, and the digest stays switched off (DIGEST_ENABLED) while any is left.
+// `{name}` marks a value the message fills in.
 import type { PhaseModality } from '../auctions/domain/modality.js';
 
 export const DIGEST_TEXT = {
@@ -29,26 +27,16 @@ export const DIGEST_TEXT = {
     DIRECT_ONLINE_SALES: 'Venda Direta Online',
     ONLINE_SALES: 'Venda Online',
   } satisfies Record<PhaseModality, string>,
-  // Why the property is in the message, when it is followed in one way.
-  reasons: {
-    favorite: 'Você acompanha porque: está nos seus favoritos',
-    filter: 'Você acompanha porque: filtro "{name}"',
-  },
+  // Said once when the modality or round has no nameable value before.
+  modalityOrRoundNow: 'Modalidade ou etapa mudou: agora é {to}',
+  // A change of dates that leaves no date to tell.
+  dateChanged: 'Data alterada',
+  // Why the property is in the message: every way it is followed, joined by "; ".
+  reasons: 'Você acompanha porque: {reasons}',
+  favoriteReason: 'está nos seus favoritos',
+  filterReason: 'filtro "{name}"',
   more: 'Mostrando {shown} de {total}. Ver todos: {link}',
   footer: 'Você recebe este e-mail porque tem favoritos ou filtros salvos com alerta ligado.',
   preferences: 'Ajustar preferências: {link}',
   unsubscribe: 'Não quero mais receber este resumo: {link}',
-  // NOT APPROVED YET.
-  unapproved: {
-    // Followed in more than one way: a favorite and a filter, or several filters.
-    severalReasons: {
-      line: 'BR-008-12 reasons {reasons}',
-      favorite: 'BR-008-12 reason favorite',
-      filter: 'BR-008-12 reason filter {name}',
-    },
-    // A change of dates that leaves two or more to tell, or none.
-    notOneNewDate: 'BR-008-18 new date {date}',
-    // A change of modality or round with a side that has no name.
-    unnamedModalityOrRound: 'BR-008-18 modality or round changed {from} {to}',
-  },
 } as const;

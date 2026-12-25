@@ -1,6 +1,6 @@
 // SPEC-008 BR-008-12, BR-008-16, BR-008-18, BR-008-19, BR-008-27, BR-008-34 (#8): the plain-text
 // digest. The approved wording is asserted as written (owner, 2026-12-25), never read back from the
-// text file. The few cases with no approved wording are read from `DIGEST_TEXT.unapproved`.
+// text file.
 import { describe, expect, it } from 'vitest';
 import { PhaseModality } from '../../../auctions/domain/modality.js';
 import { DIGEST_TEXT } from '../../../email/email-text.js';
@@ -9,9 +9,6 @@ import { DIGEST_SEE_ALL_PATHS, type DigestMessageInput, renderDigest } from './d
 
 const SITE = 'https://app.example.test';
 const FILTER = 'f1';
-const filled = (template: string, values: Record<string, string> = {}) =>
-  Object.entries(values).reduce((text, [key, value]) => text.replace(`{${key}}`, value), template);
-
 const FOLLOWED_HEADING = 'Mudanças nos imóveis que você acompanha';
 const FOOTER = [
   'Você recebe este e-mail porque tem favoritos ou filtros salvos com alerta ligado.',
@@ -100,15 +97,8 @@ describe('the digest’s subject and frame', () => {
     expect(text).not.toContain(FOLLOWED_HEADING);
   });
 
-  it('BR-008-34: no rule id is left in the wording, but where no wording is approved', () => {
-    const { unapproved, ...approved } = DIGEST_TEXT;
-
-    expect(JSON.stringify(approved)).not.toMatch(/BR-\d/);
-    expect(Object.keys(unapproved)).toEqual([
-      'severalReasons',
-      'notOneNewDate',
-      'unnamedModalityOrRound',
-    ]);
+  it('BR-008-34: no placeholder is left in the wording', () => {
+    expect(JSON.stringify(DIGEST_TEXT)).not.toMatch(/BR-\d/);
   });
 });
 
@@ -182,20 +172,34 @@ describe('an item', () => {
     expect(text).toContain(`${SITE}/auction/Z%2F9`);
   });
 
-  it('BR-008-12, BR-008-19: names every way it is followed (wording not approved)', () => {
-    const reasons: DigestItem['reasons'] = [
-      { kind: 'FAVORITE' },
-      { kind: 'FILTER', filterId: FILTER },
-    ];
-    const { text } = render([filterSection([item('A1', { reasons })])]);
-    const words = DIGEST_TEXT.unapproved.severalReasons;
+  const favorite = { kind: 'FAVORITE' } as const;
+  const byFilter = (filterId: string) => ({ kind: 'FILTER', filterId }) as const;
 
-    expect(text).toContain(
-      `  ${filled(words.line, {
-        reasons: `${words.favorite}; ${filled(words.filter, { name: 'Natal casas' })}`,
-      })}\n`,
-    );
-    expect(text).not.toContain('Você acompanha porque');
+  it.each([
+    [
+      'a favorite and a filter',
+      [favorite, byFilter(FILTER)],
+      'está nos seus favoritos; filtro "Natal casas"',
+    ],
+    [
+      'two filters',
+      [byFilter(FILTER), byFilter('f2')],
+      'filtro "Natal casas"; filtro "Mossoró terrenos"',
+    ],
+    [
+      'a favorite and two filters',
+      [favorite, byFilter(FILTER), byFilter('f2')],
+      'está nos seus favoritos; filtro "Natal casas"; filtro "Mossoró terrenos"',
+    ],
+  ])('BR-008-12, BR-008-19: names every way it is followed: %s', (_case, reasons, words) => {
+    const { text } = render([filterSection([item('A1', { reasons })])], {
+      filterNames: new Map([
+        [FILTER, 'Natal casas'],
+        ['f2', 'Mossoró terrenos'],
+      ]),
+    });
+
+    expect(text).toContain(`\n  Você acompanha porque: ${words}\n`);
   });
 
   const at = new Date('2099-03-09T09:00:00.000Z');
@@ -266,39 +270,65 @@ describe('an item', () => {
     for (const stored of Object.values(PhaseModality)) expect(text).not.toContain(stored);
   });
 
-  it('BR-008-34: a modality with none before, or one with no name, has no approved line', () => {
+  it('BR-008-34: with no modality before, or one with no name, says what it is now', () => {
     for (const before of [null, 'SOMETHING_ELSE', 'constructor']) {
       const text = changedField('modality', before, PhaseModality.ONLINE_SALES);
 
-      expect(text).toContain(
-        filled(DIGEST_TEXT.unapproved.unnamedModalityOrRound, { from: '', to: 'Venda Online' }),
-      );
-      expect(text).not.toContain('Modalidade ou etapa mudou');
+      expect(text).toContain('  Modalidade ou etapa mudou: agora é Venda Online\n');
+      expect(text).not.toContain('mudou: de');
     }
   });
+
+  it('BR-008-34: with no round before, says the round it is now', () => {
+    expect(changedField('currentRound', null, '2º Leilão')).toContain(
+      '  Modalidade ou etapa mudou: agora é 2º Leilão\n',
+    );
+  });
+
+  it.each([
+    ['modality', PhaseModality.ONLINE_SALES, 'SOMETHING_ELSE'],
+    ['modality', null, null],
+    ['rounds', '1º Leilão', ''],
+  ])(
+    'BR-008-34: a new %s with no name has no line, and the property is still told',
+    (field, before, after) => {
+      expect(changedField(field, before, after)).toContain(
+        [
+          '- Casa em Natal, NATAL/RN',
+          '  Você acompanha porque: filtro "Natal casas"',
+          `  ${SITE}/auction/A1`,
+        ].join('\n'),
+      );
+    },
+  );
 
   const before = '2099-04-01T13:00:00.000Z|open';
   const after = '2099-04-01T13:00:00.000Z|2099-04-15T13:30:00.000Z';
 
   it('BR-008-34, BR-003-23: the one new date, in Brasília time', () => {
     expect(changedText(change('NEW_DATE', before, after))).toContain(
-      '  Nova data: 15/04/2099 10:30 (horário de Brasília)\n',
+      '- Casa em Natal, NATAL/RN\n  Nova data: 15/04/2099 10:30 (horário de Brasília)\n  Você',
     );
   });
 
-  it('BR-008-34: several new dates, or none, have no approved line', () => {
-    const line = (date: string) => filled(DIGEST_TEXT.unapproved.notOneNewDate, { date });
-    // Only the order changed: every date is given.
-    const swapped = '2099-04-15T13:30:00.000Z|2099-04-01T13:00:00.000Z';
+  it('BR-008-34: one line for each new date', () => {
+    const moved = '2099-05-01T13:00:00.000Z|2099-05-15T13:30:00.000Z';
 
-    expect(changedText(change('NEW_DATE', after, swapped))).toContain(
-      line('15/04/2099 10:30 (horário de Brasília), 01/04/2099 10:00 (horário de Brasília)'),
+    expect(changedText(change('NEW_DATE', after, moved))).toContain(
+      [
+        '  Nova data: 01/05/2099 10:00 (horário de Brasília)',
+        '  Nova data: 15/05/2099 10:30 (horário de Brasília)',
+        '  Você acompanha porque: filtro "Natal casas"',
+      ].join('\n'),
     );
+  });
+
+  it('BR-008-34: with no date left to tell, says the date changed', () => {
     // No date at all any more, and a value that is no date: nothing is invented.
     for (const value of ['open', 'x', null]) {
       const text = changedText(change('NEW_DATE', before, value));
 
-      expect(text).toContain(line(''));
+      expect(text).toContain('\n  Data alterada\n');
       expect(text).not.toContain('Nova data');
     }
   });

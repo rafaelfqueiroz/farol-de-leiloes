@@ -2,10 +2,7 @@
 // daily digest of one account, out of the sections composeDigest answered. Pure; every word comes
 // from the server's text file. The filter name (the user's) and the property's title and place
 // (Caixa's) are put on ONE line each, so neither can forge a line of the message.
-import {
-  formatBrasiliaDateTime,
-  formatBrasiliaDateTimeMarked,
-} from '../../../common/clock/brasilia-time.js';
+import { formatBrasiliaDateTime } from '../../../common/clock/brasilia-time.js';
 import { formatReais } from '../../../common/money/money.js';
 import { singleLine } from '../../../common/text/single-line.js';
 import { DIGEST_TEXT } from '../../../email/email-text.js';
@@ -79,32 +76,35 @@ function newDates({ oldValue, newValue }: DigestChange): Date[] {
   return (added.length > 0 ? added : now).map((value) => new Date(value));
 }
 
-function changeLine(change: DigestChange): string {
+/**
+ * The lines one change says: usually one; one per new date; none for a modality or round whose new
+ * value has no name (the property is still told).
+ */
+function changeLines(change: DigestChange): string[] {
   const template = DIGEST_TEXT.changes[change.type];
   switch (change.type) {
     case 'PRICE_DROPPED':
       // Both are decimal strings: netChanges reports a drop only from two of them (AR-17).
-      return fill(template, {
-        from: formatReais(String(change.oldValue)),
-        to: formatReais(String(change.newValue)),
-      });
+      return [
+        fill(template, {
+          from: formatReais(String(change.oldValue)),
+          to: formatReais(String(change.newValue)),
+        }),
+      ];
     case 'MODALITY_OR_ROUND_CHANGED': {
       const name = change.field === 'modality' ? modalityName : roundLabels;
       const sides = { from: name(change.oldValue), to: name(change.newValue) };
-      const named = sides.from !== '' && sides.to !== '';
-      return fill(named ? template : DIGEST_TEXT.unapproved.unnamedModalityOrRound, sides);
+      if (sides.to === '') return [];
+      return [fill(sides.from === '' ? DIGEST_TEXT.modalityOrRoundNow : template, sides)];
     }
     case 'NEW_DATE': {
-      const [date, ...others] = newDates(change);
-      if (date && others.length === 0) {
-        // The approved line says whose clock it is.
-        return fill(template, { date: formatBrasiliaDateTime(date) });
-      }
-      const all = (date ? [date, ...others] : []).map(formatBrasiliaDateTimeMarked);
-      return fill(DIGEST_TEXT.unapproved.notOneNewDate, { date: all.join(', ') });
+      const dates = newDates(change);
+      if (dates.length === 0) return [DIGEST_TEXT.dateChanged];
+      // The approved line says whose clock it is.
+      return dates.map((date) => fill(template, { date: formatBrasiliaDateTime(date) }));
     }
     default:
-      return template;
+      return [template];
   }
 }
 
@@ -113,20 +113,10 @@ export function renderDigest(input: DigestMessageInput): DigestMessage {
   const date = input.dataDate.split('-').reverse().join('/');
   const filterName = (filterId: string) => singleLine(filterNames.get(filterId) ?? '');
 
-  const reason = (way: DigestReason, words: { favorite: string; filter: string }) =>
+  const reason = (way: DigestReason) =>
     way.kind === 'FAVORITE'
-      ? words.favorite
-      : fill(words.filter, { name: filterName(way.filterId) });
-
-  /** BR-008-12: why the property is here. An item has at least one way. */
-  const why = (ways: readonly DigestReason[]) => {
-    const [way, ...others] = ways;
-    if (way && others.length === 0) return reason(way, DIGEST_TEXT.reasons);
-    const { severalReasons } = DIGEST_TEXT.unapproved;
-    return fill(severalReasons.line, {
-      reasons: ways.map((each) => reason(each, severalReasons)).join('; '),
-    });
-  };
+      ? DIGEST_TEXT.favoriteReason
+      : fill(DIGEST_TEXT.filterReason, { name: filterName(way.filterId) });
 
   const item = ({ code, kind, changes, reasons }: DigestItem) => {
     const property = properties.get(code);
@@ -136,8 +126,8 @@ export function renderDigest(input: DigestMessageInput): DigestMessage {
     return [
       // A new one is labelled where it is named; a changed one says what changed under its name.
       kind === 'NEW' ? `- ${DIGEST_TEXT.newItem}: ${named}` : `- ${named}`,
-      ...(kind === 'NEW' ? [] : changes.map(changeLine)).map((line) => `  ${line}`),
-      `  ${why(reasons)}`,
+      ...(kind === 'NEW' ? [] : changes.flatMap(changeLines)).map((line) => `  ${line}`),
+      `  ${fill(DIGEST_TEXT.reasons, { reasons: reasons.map(reason).join('; ') })}`,
       `  ${siteUrl}/auction/${encodeURIComponent(code)}`,
     ].join('\n');
   };
