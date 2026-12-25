@@ -199,3 +199,78 @@ describe('a specifier written as a template literal', () => {
     expect(await boundary(code)).toEqual([]);
   });
 });
+
+// A contracts/ file and a Nest module file are public, so what they re-export is public too.
+describe('AR-09/AR-53: a public file does not pass a repository or schema on', () => {
+  const CONTRACT = 'src/auctions/contracts/virtual-probe.ts';
+  const NEST_MODULE = 'src/auctions/virtual-probe.module.ts';
+
+  it.each([
+    ['export … from', "export { X } from '../changes/property-change.repository.js';"],
+    ['export type … from', "export type { X } from '../changes/property-change.schema.js';"],
+    ['export * from', "export * from '../schemas/auction.schema.js';"],
+    ['import', "import { X } from '../changes/property-change.schemas';\nexport const y = X;"],
+    ['import type', "import type { X } from '../schemas/anything.js';\nexport type Y = X;"],
+    ['import()', "export const load = () => import('../auctions.repository.js');"],
+    ['an import() type', "export type Y = import('../auctions.repository.js').X;"],
+    ['import = require()', "import x = require('../auctions.repository.js');\nexport { x };"],
+    // Open to the modules that build on it (AR-12), but still not something to hand on.
+    ['an open access/ repository', "export { X } from '../../access/owner-scoped.repository.js';"],
+  ])('reports it once in a contracts/ file: %s', async (_form, code) => {
+    const messages = await boundary(`${code}\n`, CONTRACT);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('AR-09/AR-53');
+    expect(messages[0]).toContain('contracts/');
+  });
+
+  it('reports a repository or schema file kept in contracts/', async () => {
+    const code = 'export const x = 1;\n';
+    for (const file of ['auction.repository.ts', 'ports/auction.schema.ts', 'schemas/auction.ts']) {
+      const messages = await boundary(code, `src/auctions/contracts/${file}`);
+      expect(messages).toEqual([expect.stringContaining('AR-53')]);
+    }
+  });
+
+  it('leaves the repository of another module to AR-09, reported once', async () => {
+    const code = "export { X } from '../../support/support-requests.repository.js';\n";
+    expect(await boundary(code, CONTRACT)).toHaveLength(1);
+    const call = "export type Y = import('../../support/support-requests.repository.js').X;\n";
+    expect(await boundary(call, CONTRACT)).toHaveLength(1);
+  });
+
+  it('lets a contracts/ file import the rest of its module', async () => {
+    const code = "import type { X } from '../domain/modality.js';\nexport type Y = X;\n";
+    expect(await boundary(code, CONTRACT)).toEqual([]);
+    expect(await boundary("export { X } from '../domain/modality.js';\n", CONTRACT)).toEqual([]);
+  });
+
+  it.each([
+    ['export … from', "export { X } from './auctions.repository.js';"],
+    ['export * from', "export * from './schemas/auction.schema.js';"],
+    ['an import exported later', "import { X } from './auctions.repository.js';\nexport { X };"],
+    [
+      'an import exported later under another name',
+      "import type { X as A } from './schemas/auction.schema.js';\nexport type { A as B };",
+    ],
+    ['a default export', "import { X } from './auctions.repository.js';\nexport default X;"],
+  ])('reports a re-export in a module file once: %s', async (_form, code) => {
+    const messages = await boundary(`${code}\n`, NEST_MODULE);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('AR-09/AR-53');
+    expect(messages[0]).toContain('module file');
+  });
+
+  it('lets a module file import its repository and schema to register them', async () => {
+    const code =
+      "import { R } from './auctions.repository.js';\n" +
+      "import { S } from './schemas/auction.schema.js';\n" +
+      "import { P } from './auctions.service.js';\n" +
+      'export class ProbeModule { parts = [R, S]; }\nexport { P };\n';
+    expect(await boundary(code, NEST_MODULE)).toEqual([]);
+  });
+
+  it('lets any other file of the module re-export them: it is private', async () => {
+    const code = "export { X } from './auctions.repository.js';\n";
+    expect(await boundary(code, 'src/auctions/virtual-probe.ts')).toEqual([]);
+  });
+});

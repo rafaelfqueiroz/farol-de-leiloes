@@ -8,6 +8,8 @@
 //
 // The rule also carries AR-09 where `no-restricted-imports` does not look: import() and
 // import('…') types. The static forms stay with that core rule, so no import gets AR-09 twice.
+// And it keeps the public files clean: contracts/ holds, imports and re-exports no repository or
+// schema, and a Nest module file re-exports none.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import ts from 'typescript';
@@ -84,6 +86,16 @@ const isRepositoryOrSchema = (target) =>
 /** The forms of import that `no-restricted-imports` does not visit. */
 const unseenByCoreRule = ['ImportExpression', 'TSImportType'];
 
+const reExports = ['ExportNamedDeclaration', 'ExportAllDeclaration'];
+
+/** The specifier that a file imports `name` from, or undefined when it does not import it. */
+const importedFrom = (program, name) =>
+  program.body.find(
+    (statement) =>
+      statement.type === 'ImportDeclaration' &&
+      statement.specifiers.some(({ local }) => local.name === name),
+  )?.source.value;
+
 /** @type {import('eslint').Rule.RuleModule} */
 export const modulePublicSurface = {
   meta: {
@@ -96,6 +108,15 @@ export const modulePublicSurface = {
       repository:
         "AR-09: '{{specifier}}' is a repository or schema of the module '{{module}}'. Never " +
         'import one from another module. Ask its exported service.',
+      inContract:
+        "AR-09/AR-53: '{{specifier}}' is a repository or schema. A contracts/ file is public, so it " +
+        'never imports or re-exports one. Declare the type or port here instead.',
+      reExported:
+        "AR-09/AR-53: '{{specifier}}' is a repository or schema. A Nest module file is public: " +
+        'import one to register it, never re-export it.',
+      keptInContracts:
+        "AR-53: '{{file}}' is a repository or schema by its name or folder. contracts/ is public and " +
+        'never holds one.',
     },
     schema: [
       {
@@ -112,26 +133,59 @@ export const modulePublicSurface = {
   },
   create(context) {
     const { modules, shared, sharedRepositories } = context.options[0];
-    const [self] = srcPath(context.filename).split('/');
+    const file = srcPath(context.filename);
+    const [self] = file.split('/');
+    const isContract = file.startsWith(`${self}/contracts/`);
+    const isNestModule = file.endsWith('.module');
 
     const check = (node, specifier) => {
       const target = targetOf(context.filename, specifier);
       const [module] = target?.split('/') ?? [];
-      if (module === self || !modules.includes(module)) return;
-      if (
-        unseenByCoreRule.includes(node.type) &&
-        isRepositoryOrSchema(target) &&
-        !sharedRepositories.includes(target)
-      ) {
-        context.report({ node, messageId: 'repository', data: { specifier, module } });
-        return;
+      if (!modules.includes(module)) return;
+
+      if (isRepositoryOrSchema(target)) {
+        const closed = module !== self && !sharedRepositories.includes(target);
+        if (closed && unseenByCoreRule.includes(node.type)) {
+          context.report({ node, messageId: 'repository', data: { specifier, module } });
+          return;
+        }
+        if (!closed && isContract) {
+          context.report({ node, messageId: 'inContract', data: { specifier } });
+          return;
+        }
+        if (!closed && isNestModule && reExports.includes(node.type)) {
+          context.report({ node, messageId: 'reExported', data: { specifier } });
+          return;
+        }
       }
-      if (shared.includes(module)) return;
+
+      if (module === self || shared.includes(module)) return;
       if (!isPublic(module, target)) {
         context.report({ node, messageId: 'private', data: { target, module } });
       }
     };
 
-    return importVisitors(check);
+    // A module file imports its repositories and schemas to register them, so there only the export
+    // is wrong: `import { X } from './x.repository.js'; export { X };`.
+    const checkExportOf = (node, exported) => {
+      if (!isNestModule || exported.type !== 'Identifier') return;
+      const source = importedFrom(context.sourceCode.ast, exported.name);
+      if (source && isRepositoryOrSchema(targetOf(context.filename, source) ?? '')) {
+        context.report({ node, messageId: 'reExported', data: { specifier: source } });
+      }
+    };
+
+    return {
+      ...importVisitors(check),
+      Program(node) {
+        if (isContract && isRepositoryOrSchema(file)) {
+          context.report({ node, messageId: 'keptInContracts', data: { file } });
+        }
+      },
+      ExportSpecifier(node) {
+        if (!node.parent.source) checkExportOf(node, node.local);
+      },
+      ExportDefaultDeclaration: (node) => checkExportOf(node, node.declaration),
+    };
   },
 };
