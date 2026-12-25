@@ -84,6 +84,8 @@ services:
       SMTP_USER: e2e
       SMTP_PASS: e2e
       SUPPORT_EMAIL: suporte@farol.test
+      # SPEC-008: the key of the unsubscribe links, the same as e2e/support/unsubscribe-link.ts.
+      UNSUBSCRIBE_SECRET: e2e-only-unsubscribe-link-key-not-used-anywhere-else
       WHATSAPP_API_KEY: e2e-fake
       LLM_PROVIDER: ollama
       # A closed loopback port: an AI search fails at once instead of reaching a model.

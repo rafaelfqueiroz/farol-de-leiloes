@@ -72,7 +72,7 @@ export interface ResultScreenProps {
   /** Shows a spinner in place of the icon disc while the result is not known yet. */
   loading?: boolean;
   /** The page's only <h1> in this state. */
-  title: string;
+  title: ReactNode;
   description?: ReactNode;
   /**
    * The "waiting" variant (SPEC-012 frame r1): a live region under the text that says the page is
@@ -85,6 +85,20 @@ export interface ResultScreenProps {
    * replace each other, and a keyboard or screen-reader user is told which one they are in.
    */
   focusTitle?: boolean;
+  /**
+   * Names the state for `focusTitle` when the title is more than a string: focus moves when this
+   * changes, not on every render.
+   */
+  focusKey?: string;
+  /**
+   * With `focusTitle`: the title takes the focus on the first render too. For a screen that takes
+   * the place of another after something the person did, such as trying again.
+   */
+  focusOnArrival?: boolean;
+  /** The logo lockup above the card, as on the form screens (frames F5a-F5c). */
+  brand?: boolean;
+  /** The legal links under the screen (BR-010-02). */
+  footer?: boolean;
   /** Alerts and the next step (DS-19). */
   children?: ReactNode;
 }
@@ -98,20 +112,28 @@ export function ResultScreen({
   description,
   liveStatus,
   focusTitle = false,
+  focusKey,
+  focusOnArrival = false,
+  brand = false,
+  footer = false,
   children,
 }: ResultScreenProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
+    const arriving = first.current;
+    first.current = false;
+    if (arriving && !focusOnArrival) return;
     if (focusTitle) heading.current?.focus();
-  }, [title, focusTitle]);
+  }, [focusKey ?? title, focusTitle]); // eslint-disable-line react-hooks/exhaustive-deps -- one identity of the state
 
   return (
-    <Centered>
+    <Centered footer={footer}>
+      {brand ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+          <Logo variant="lockup" size={40} />
+        </Box>
+      ) : null}
       <Card>
         <CardContent sx={{ px: { xs: 2, sm: 4 }, py: { xs: 4, sm: 6 } }}>
           <Stack spacing={2} sx={{ alignItems: 'center', textAlign: 'center' }}>

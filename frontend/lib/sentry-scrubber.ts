@@ -4,11 +4,29 @@
 // `beforeBreadcrumb`. When in doubt, drop.
 import type { Breadcrumb, ErrorEvent } from '@sentry/nextjs';
 
-/** A URL without its query string and fragment; anything unparseable is dropped, not guessed. */
+// SPEC-008 (#8): the token of an unsubscribe link is a capability in a URL, in a path (the address a
+// mail program posts to) or in the page's fragment. The routes' own names are short words. The class
+// is the API's (redact-capability.ts): it takes a percent-encoded character of the token too.
+const LINK_TOKEN = /(\/unsubscribe\/|\/avisos\/cancelar#)[^/?#\s"']{24,}/gi;
+
+/** `value` with every link token in every text of it taken out. */
+function redactLinkTokens<T>(value: T): T {
+  if (typeof value === 'string') return value.replace(LINK_TOKEN, '$1[redacted]') as T;
+  if (Array.isArray(value)) return value.map(redactLinkTokens) as T;
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [key, redactLinkTokens(entry)]),
+  ) as T;
+}
+
+/**
+ * A URL without its query string, fragment and link token; anything unparseable is dropped, not
+ * guessed.
+ */
 export function stripQuery(url: unknown): string | undefined {
   if (typeof url !== 'string') return undefined;
   const cut = url.search(/[?#]/);
-  return cut === -1 ? url : url.slice(0, cut);
+  return redactLinkTokens(cut === -1 ? url : url.slice(0, cut));
 }
 
 export function scrubEvent(event: ErrorEvent): ErrorEvent {
@@ -32,7 +50,8 @@ export function scrubEvent(event: ErrorEvent): ErrorEvent {
     });
   }
 
-  return event;
+  // last, over everything left: Next's own context holds the request path, for one
+  return redactLinkTokens(event);
 }
 
 const URL_KEYS = ['url', 'from', 'to'] as const;

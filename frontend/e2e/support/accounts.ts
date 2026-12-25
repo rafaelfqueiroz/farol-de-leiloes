@@ -22,6 +22,15 @@ export const ACCOUNTS = {
     email: 'lembretes-celular.e2e@farol.test',
     password: 'Farol-E2E-lembretes-2026',
   },
+  /** SPEC-008: the unsubscribe journey's own accounts, one for each viewport. */
+  unsubscribeDesktop: {
+    email: 'cancelar-desktop.e2e@farol.test',
+    password: 'Farol-E2E-cancelar-2026',
+  },
+  unsubscribePhone: {
+    email: 'cancelar-celular.e2e@farol.test',
+    password: 'Farol-E2E-cancelar-2026',
+  },
   /** Never confirmed its email: what /verify-email is for. */
   unverified: {
     email: 'nao-verificado.e2e@farol.test',

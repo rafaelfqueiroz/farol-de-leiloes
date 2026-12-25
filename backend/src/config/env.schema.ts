@@ -12,6 +12,10 @@ import { isCalendarDate } from '../common/domain/business-day.js';
 export const DEFAULT_SEARCH_MAX_TIME_MS = 5_000;
 
 const required = z.string().min(1);
+// A key material of at least 256 bits. The message never echoes the value (SC-16).
+const signingKey = z
+  .string()
+  .refine((value) => Buffer.byteLength(value, 'utf8') >= 32, 'must be at least 32 bytes');
 const url = z.url();
 const flag = z.stringbool();
 const positiveInt = z.coerce.number().int().positive();
@@ -185,6 +189,11 @@ export const envSchema = z
     // quota). Unset means no limit. Account e-mails go first; a send that would wait more than 5 s
     // fails as temporary.
     MAIL_MAX_PER_SECOND: positiveInt.max(1000).optional(),
+    // SPEC-008 BR-008-12 (#8): the key of the one-click unsubscribe links. Optional: unset, no link or
+    // header is built and every link is answered as invalid. To rotate it, move the old value to
+    // UNSUBSCRIBE_PREVIOUS_SECRET: links already sent keep working while it is there.
+    UNSUBSCRIBE_SECRET: signingKey.optional(),
+    UNSUBSCRIBE_PREVIOUS_SECRET: signingKey.optional(),
     // SPEC-009 BR-009-03, BR-009-10: the support team's mailbox. It is where each new support request
     // is sent (BR-009-10) and the address the product shows to people who cannot sign in (BR-009-03,
     // BR-009-20). No default and no placeholder: a missing or malformed value stops the boot, so

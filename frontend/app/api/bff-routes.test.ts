@@ -67,6 +67,8 @@ import { POST as sendSupport } from './support/route';
 import { GET as supportContact } from './support/contact/route';
 import { GET as myRequests } from './support/mine/route';
 import { POST as withdrawAccess } from './support/mine/[id]/withdraw-data-access/route';
+import { POST as unsubscribeConfirm } from './unsubscribe/confirm/route';
+import { POST as unsubscribeStatus } from './unsubscribe/status/route';
 import { GET as searchAccounts } from './admin/accounts/route';
 import { GET as importRuns } from './admin/import-runs/route';
 import { GET as accountRecord } from './admin/accounts/[id]/route';
@@ -124,6 +126,8 @@ interface RouteCase {
   backendPath: string;
   /** Whether the route needs a signed-in caller. */
   auth: boolean;
+  /** A public route whose answer is still about one account, so it is never stored. */
+  unstored?: boolean;
 }
 
 const publicRoute = (
@@ -254,6 +258,9 @@ const routes: RouteCase[] = [
   // SPEC-008 BR-008-02: the preferences of the signed-in account, read and changed
   signedInRoute('GET', '/api/notifications/preferences', notificationPreferences),
   signedInRoute('PUT', '/api/notifications/preferences', saveNotificationPreferences),
+  // SPEC-008 BR-008-12: the unsubscribe page's own calls; the token is the authority, not a session
+  { ...publicRoute('POST', '/api/unsubscribe/status', unsubscribeStatus), unstored: true },
+  { ...publicRoute('POST', '/api/unsubscribe/confirm', unsubscribeConfirm), unstored: true },
 ];
 
 const hasBody = (method: string) => method !== 'GET' && method !== 'DELETE';
@@ -376,7 +383,7 @@ describe.each(routes)('$name', (route) => {
   }
 
   // SC-33 finding 3: a private answer is never stored; a public one keeps its own caching
-  const isPrivate = route.auth || startsSession.has(route.name);
+  const isPrivate = route.auth || route.unstored === true || startsSession.has(route.name);
 
   it(`${isPrivate ? 'forbids storing its answers' : 'leaves caching alone'} (success, error and fault)`, async () => {
     const cacheControl = async (

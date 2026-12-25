@@ -20,6 +20,7 @@ import ErrorState from './patterns/ErrorState';
 import PageHeader from './patterns/PageHeader';
 import Toast from './patterns/Toast';
 import ReminderDialog from './reminders/ReminderDialog';
+import ReminderEmailsOffWarning from './reminders/ReminderEmailsOffWarning';
 import ReminderRow from './reminders/ReminderRow';
 import { useApiErrorMessage } from '@/lib/api-error';
 import PreferencesLink from './notifications/PreferencesLink';
@@ -61,6 +62,8 @@ function RemindersContent() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // SPEC-008 (frame F5e): the edit form can turn reminder e-mails on; its closing re-reads them
+  const [formsClosed, setFormsClosed] = useState(0);
   // DS-21: when a deleted row takes focus with it, the next row's heading (else the previous one's,
   // else the page's h1) gets it, once the list no longer holds the row
   const headings = useRef(new Map<string, HTMLHeadingElement>());
@@ -117,6 +120,8 @@ function RemindersContent() {
     .filter((reminder) => !isUpcoming(reminder))
     .sort((a, b) => shownTime(b) - shownTime(a));
   const shown = tab === 'scheduled' ? scheduled : history;
+  // one being sent is left to its delivery; only these are cancelled at their send time
+  const waiting = scheduled.filter((reminder) => reminder.state === 'SCHEDULED').length;
 
   // BR-007-17: the confirmation repeats the send time, in Brasília time (DS-29, BR-003-23)
   const sendTime = (reminder: Reminder) =>
@@ -155,6 +160,13 @@ function RemindersContent() {
         })}
         titleRef={titleRef}
       />
+      {waiting > 0 ? (
+        <ReminderEmailsOffWarning
+          count={waiting}
+          version={formsClosed}
+          onTurnedOn={() => titleRef.current?.focus()}
+        />
+      ) : null}
       <Tabs
         value={tab}
         onChange={(_event, value: TabName) => setTab(value)}
@@ -238,7 +250,10 @@ function RemindersContent() {
         <ReminderDialog
           mode="edit"
           reminder={editing}
-          onClose={() => setEditing(null)}
+          onClose={() => {
+            setEditing(null);
+            setFormsClosed((current) => current + 1);
+          }}
           onSaved={(saved) => setToast(t('updated', { date: sendTime(saved) }))}
         />
       )}

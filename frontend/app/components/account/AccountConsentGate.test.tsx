@@ -102,4 +102,14 @@ describe('AccountConsentGate', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     },
   );
+
+  // SPEC-008 BR-008-12: stopping the e-mails never waits for the new terms
+  it('never covers the unsubscribe page', () => {
+    env.pathname = '/avisos/cancelar';
+    env.auth = member({ termsAcceptanceRequired: true });
+
+    render(<AccountConsentGate />);
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
 });

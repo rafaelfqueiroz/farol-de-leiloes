@@ -8,6 +8,12 @@ import { AccountScopedRepository } from '../access/account-scoped.repository.js'
 import type { AccessContext } from '../access/access-context.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { isDuplicateKey } from '../common/mongo/duplicate-key.js';
+import { DEFAULT_PREFERENCE, type EventType } from './domain/notification-events.js';
+import {
+  MAX_PREFERENCE_HISTORY,
+  type PreferenceHistoryEntry,
+  type PreferenceSource,
+} from './domain/unsubscribe.js';
 import { NotificationPreferenceEntity } from './schemas/notification-preference.schema.js';
 
 /** A preference the account changed, as stored. */
@@ -17,6 +23,7 @@ export interface NotificationPreferenceRecord {
   eventType: string;
   channel: string;
   enabled: boolean;
+  history?: PreferenceHistoryEntry[];
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -29,6 +36,28 @@ export interface PreferenceWrite {
 
 /** AR-37: a lost upsert race is retried this many times before the fault is raised. */
 const UPSERT_ATTEMPTS = 3;
+
+/**
+ * One update, as a pipeline, so the value and its history change together with no read before (a row
+ * not there yet is on, BR-008-04). Only a change of the value is recorded, and the newest
+ * MAX_PREFERENCE_HISTORY entries are kept (AR-15).
+ */
+function setRecorded(enabled: boolean, at: Date, source: PreferenceSource) {
+  const changes = { $ne: [{ $ifNull: ['$enabled', DEFAULT_PREFERENCE.enabled] }, enabled] };
+  const added = [{ $literal: { enabled, at, source } }];
+  const appended = { $concatArrays: [{ $ifNull: ['$history', []] }, added] };
+  return [
+    {
+      $set: {
+        history: {
+          $cond: [changes, { $slice: [appended, -MAX_PREFERENCE_HISTORY] }, '$history'],
+        },
+        enabled,
+        createdAt: { $ifNull: ['$createdAt', at] },
+      },
+    },
+  ];
+}
 
 @Injectable()
 export class NotificationPreferencesRepository extends AccountScopedRepository<NotificationPreferenceRecord> {
@@ -50,38 +79,72 @@ export class NotificationPreferencesRepository extends AccountScopedRepository<N
    * index; the loser of a race on the same key is refused by the index (E11000), which ends its
    * transaction, and the whole transaction is run again (AR-37, never a 500). The callback uses the
    * session only and has no effect outside the database (it may be re-run by the driver).
+   * `at` is the moment recorded in the history of each value that changes (BR-008-12).
    * `within` is the caller's work that must commit with them, after the upserts, on the same session;
    * it may run again too.
    */
   async upsertMany(
     ctx: AccessContext,
     writes: readonly PreferenceWrite[],
+    at: Date,
     within?: (session: ClientSession) => Promise<void>,
   ): Promise<void> {
     if (ctx.readOnly) throw new DomainError('FORBIDDEN');
     if (writes.length === 0) return; // ADR-006: nothing to write, so no session
+    await this.inTransaction(async (session) => {
+      for (const write of writes) {
+        await this.model.updateOne(
+          this.ownedBy(ctx, {
+            eventType: { $eq: write.eventType },
+            channel: { $eq: write.channel },
+          }),
+          setRecorded(write.enabled, at, 'PREFERENCES_PAGE'),
+          { upsert: true, session, updatePipeline: true },
+        );
+      }
+      await within?.(session);
+    });
+  }
+
+  /**
+   * AR-12: the SYSTEM PATH of an unsubscribe link, and of nothing else (SPEC-008 BR-008-12). There is
+   * no session: `accountId` is the one sealed in a token the server itself made, opened and checked
+   * by UnsubscribeService. Never an id that came in a request.
+   */
+  findAllOfAccountByUnsubscribeLink(accountId: string): Promise<NotificationPreferenceRecord[]> {
+    return this.findAcrossAccountsForJob({ userId: { $eq: accountId } });
+  }
+
+  /**
+   * AR-12, BR-008-37: the unsubscribe link's path (see findAllOfAccountByUnsubscribeLink), and its
+   * only write: it turns the e-mail of each event off, all or none, and records each change. It ends
+   * nothing else: what is scheduled is left to the check made when it is sent (BR-008-38).
+   */
+  async turnOffByUnsubscribeLink(
+    accountId: string,
+    eventTypes: readonly EventType[],
+    at: Date,
+  ): Promise<void> {
+    await this.inTransaction(async (session) => {
+      for (const eventType of eventTypes) {
+        await this.model.updateOne(
+          {
+            userId: { $eq: accountId },
+            eventType: { $eq: eventType },
+            channel: { $eq: DEFAULT_PREFERENCE.channel },
+          },
+          setRecorded(false, at, 'ONE_CLICK'),
+          { upsert: true, session, updatePipeline: true },
+        );
+      }
+    });
+  }
+
+  /** ADR-006, AR-37: one transaction, run again when an upsert lost a race for the unique index. */
+  private async inTransaction(work: (session: ClientSession) => Promise<void>): Promise<void> {
     for (let attempt = 1; ; attempt++) {
       try {
-        await this.model.db.transaction(async (session) => {
-          for (const write of writes) {
-            await this.model.updateOne(
-              this.ownedBy(ctx, {
-                eventType: { $eq: write.eventType },
-                channel: { $eq: write.channel },
-              }),
-              {
-                $set: { enabled: write.enabled },
-                $setOnInsert: {
-                  userId: ctx.accountId,
-                  eventType: write.eventType,
-                  channel: write.channel,
-                },
-              },
-              { upsert: true, session },
-            );
-          }
-          await within?.(session);
-        });
+        await this.model.db.transaction(work);
         return;
       } catch (error) {
         if (!isDuplicateKey(error) || attempt >= UPSERT_ATTEMPTS) throw error;

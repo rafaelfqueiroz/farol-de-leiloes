@@ -20,6 +20,8 @@ interface PreferenceSwitchRowProps {
   saving: boolean;
   /** The inline error of a save that failed, under the row (frame state 3). */
   failure?: string | null;
+  /** What follows from the switch as it stands (frame F5e), under the row. */
+  note?: ReactNode;
   onChange: (enabled: boolean) => void;
   inputRef?: Ref<HTMLInputElement>;
 }
@@ -35,12 +37,18 @@ export default function PreferenceSwitchRow({
   checked,
   saving,
   failure,
+  note,
   onChange,
   inputRef,
 }: PreferenceSwitchRowProps): ReactNode {
   const inputId = useId();
   const descriptionId = useId();
   const failureId = useId();
+  const noteId = useId();
+  // the note and the failure are part of the description only while they show (code review P3-5)
+  const describedBy = [descriptionId, note ? noteId : null, failure ? failureId : null]
+    .filter(Boolean)
+    .join(' ');
   const failureRef = useBringIntoView<HTMLDivElement>(failure ?? null);
   return (
     <Box component="li" sx={{ borderTop: 1, borderColor: 'divider', py: 1 }}>
@@ -82,13 +90,20 @@ export default function PreferenceSwitchRow({
           slotProps={{
             input: {
               role: 'switch',
-              // the failure is part of the description only while it shows (code review P3-5)
-              'aria-describedby': failure ? `${descriptionId} ${failureId}` : descriptionId,
+              'aria-describedby': describedBy,
               'aria-busy': saving || undefined,
             },
           }}
         />
       </Stack>
+      {note ? (
+        <Box sx={{ pt: 1 }}>
+          <InlineAlert severity="warning" role="note">
+            {/* the id is on the words alone, so the alert's icon stays out of the description */}
+            <span id={noteId}>{note}</span>
+          </InlineAlert>
+        </Box>
+      ) : null}
       {failure ? (
         <Box
           id={failureId}

@@ -114,6 +114,8 @@ jobs:
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           MAIL_CONFIGURATION_SET: ${{ vars.MAIL_CONFIGURATION_SET }}
           MAIL_MAX_PER_SECOND: ${{ vars.MAIL_MAX_PER_SECOND }}
+          UNSUBSCRIBE_SECRET: ${{ secrets.UNSUBSCRIBE_SECRET }}
+          UNSUBSCRIBE_PREVIOUS_SECRET: ${{ secrets.UNSUBSCRIBE_PREVIOUS_SECRET }}
           SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
           WHATSAPP_API_KEY: ${{ secrets.WHATSAPP_API_KEY }}
           OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL }}
