@@ -13,6 +13,6 @@
       "Edit(.env.production)",
       "Edit(.env.test)"
     ],
-    "ask": ["Bash(gh issue comment:*)", "Bash(gh pr comment:*)", "Bash(gh pr review:*)"]
+    "ask": ["Bash(gh issue comment:*)", "Bash(gh pr comment:*)", "Bash(gh pr review:*)", "Bash(gh pr merge:*)"]
   }
 }
