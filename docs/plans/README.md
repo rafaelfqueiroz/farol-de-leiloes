@@ -12,14 +12,24 @@ How each piece of board work will be built: one file per milestone, spec or issu
 | Spec | `spec-011.md` |
 | Any other issue | `issue-326.md` |
 
+## Status
+
+| Status | Meaning | Who sets it |
+|---|---|---|
+| Approved | On `main`, and no task delivered yet | The owner, by merging the plan's PR |
+| In progress | At least one task is on `main`, and some are still open | The first PR that delivers a task. For a milestone overview, the first PR that delivers a task of any of its issues |
+| Done, with the date | Everything is delivered and checked | The PR that closes the issue or the milestone |
+
+A plan delivered by a single PR goes straight from Approved to Done. A plan can also be replaced: its status then links to the new one.
+
 ## Rules
 
 - **Same sections, same order**, in every plan. A section that does not apply says "None."
 - **Nothing guessed.** Code is cited as `path:line` at the commit in the header, and behaviour by its rule id. Anything else is a question for the owner.
 - **Reviewed before it is approved**, by a new [`plan-reviewer`](../../.claude/agents/plan-reviewer.md) that did not write it.
 - **Short.** Aim for one page for an issue, and for what a person can read in ten minutes for a spec. Link to the spec and the guidelines instead of repeating them.
-- **Kept up to date by the work.** The PR that delivers a task ticks it and logs its decisions. New tasks, a changed migration or rollout, or a dropped rule need the owner's yes first.
-- **The board has the live status**, the spec has the behaviour, and the plan has the path. When a plan and a spec disagree, the spec wins (DV-21).
+- **Kept up to date by the work.** The PR that delivers a task ticks it, updates the status and logs its decisions. New tasks, a changed migration or rollout, or a dropped rule need the owner's yes first.
+- **The board has the live status of each issue**, the spec has the behaviour, and the plan has the path. When a plan and a spec disagree, the spec wins (DV-21).
 - Finished plans stay here, marked Done.
 
 ## What stays out

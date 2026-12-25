@@ -5,7 +5,7 @@
 | **Scope** | <#11, or label `M3`: #11, #12> |
 | **Spec** | <wiki link, or none> |
 | **Milestone overview** | <[m3.md](m3.md), or none> |
-| **Status** | Approved once this file is on `main` <or: Done, 2027-01-15 · Replaced by (link)> |
+| **Status** | Approved once this file is on `main` <then: In progress · Done, 2027-01-15 · Replaced by (link)> |
 | **Checked against** | `main` at `<sha>`, <date> |
 
 <!--
@@ -62,7 +62,7 @@ The repository is public: read "What stays out" in README.md before writing.
 ## 4. Tasks
 
 <!-- One row = one PR, small enough to review in one sitting. In a milestone overview, one row = one issue.
-The PR that delivers a task ticks it: put [x] in the first column and the PR number in the last. The board holds the live status. -->
+The PR that delivers a task ticks it: put [x] in the first column and the PR number in the last. The first one also changes the plan's status to In progress. The board holds the live status. -->
 
 | Done | Task | Issue | What it delivers | Rules | Depends on | Model | PR |
 |---|---|---|---|---|---|---|---|

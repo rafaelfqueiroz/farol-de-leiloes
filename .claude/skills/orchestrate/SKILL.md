@@ -85,7 +85,7 @@ For each issue, take the first row that fits, then check the last two rows as we
 
 | What you find | What to do |
 |---|---|
-| Its plan is on `main` | It is approved. If it is marked Done, say so and stop. Otherwise resume at step 5, from the first open task, or at step 8 if every task is ticked |
+| Its plan is on `main` | It is approved. If it is marked Done, say so and stop. If it is Approved or In progress, resume at step 5, from the first open task, or at step 8 if every task is ticked |
 | A plan PR for it is open | Resume at step 4 |
 | Only the milestone overview is on `main` | A spec still needs its own plan: step 3. An issue planned inside the overview goes to step 5 |
 | Work has started with no plan: it is In progress or In review, or has a branch or an open PR | Ask before touching it. A plan written now covers only what is left |
@@ -129,7 +129,7 @@ Nothing is built before that merge: no branch, no code, no session for a later i
 - **Claim before working.** Before any work on a task, its session looks for an open PR whose body says `Claims #<issue> T<n>`. If there is none, it pushes the branch with an empty commit (`git commit --allow-empty`), opens a draft PR with that line, and looks again: the older claim keeps the task. To take over a claim whose session is gone, name its PR in the new session's brief. First look at the old worktree (`git worktree list`): if it has uncommitted or unpushed work, ask the owner before anything replaces it.
 - **Model:** the cheapest that fits the task (CLAUDE.md, "Model Routing Table"), usually Sonnet. Planning a spec may use Opus.
 - **Frames first:** a new or re-laid-out page waits for its approved frame (DS-30). Backend tasks do not wait for it.
-- **Each PR updates the plan in the same PR:** it ticks its own task with its PR number, and logs the decisions made on the way. For an issue planned inside the overview, that row is in the overview. When two PRs touch the same table, keep both sides.
+- **Each PR updates the plan in the same PR:** it ticks its own task with its PR number, and logs the decisions made on the way. If the plan's status is still Approved, it changes it to In progress, and does the same in the milestone overview, if there is one. For an issue planned inside the overview, that row is in the overview. When two PRs touch the same table, keep both sides.
 - **The plan does not fit reality:** stop that task and tell the owner. New tasks, a changed migration or rollout, or a dropped rule need the owner's yes, then a line in the decision log. Out-of-scope findings become issues on the board (DV-23).
 - **A report is not proof.** Check the PR, CI, issue or wiki yourself before calling something done.
 
