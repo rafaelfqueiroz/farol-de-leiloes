@@ -22,7 +22,7 @@ Also not confirmed by the owner, and kept in the code as a proposal: where "see 
 Set `DIGEST_ENABLED` (`true` or `false`) in the `deploy-production` variables and deploy ([deploy-and-rollback.md](deploy-and-rollback.md)). There is no switch without a deploy.
 
 - **Every time it is switched on**, the first time included, the first run sends nothing: it records what already matches and the cut-off, closes anything left pending, and e-mails start with the next completed daily update. It waits while an import is running. Nothing from before is ever sent, however short the pause.
-- **Off**, a process writes one note that it was (`digestruns`, `kind: "OFF"`, the latest instant, no account data) and reads and writes nothing else. That note is what makes the next switch-on start fresh.
+- **Off**, a process writes once, to `digestruns` only: the note that it was (`kind: "OFF"`, the latest instant, no account data), and in the same write it clears the paging cursor of any unfinished run. It reads nothing. That note is what makes the next switch-on start fresh.
 - **With the switch on, nothing is lost by a gap**: a day with no run (server down, import failed, the sender down) is told by the next digest.
 - **After 7 failed days in a row for one account** (owner, 2026-12-25), what was kept for it is dropped: from then on each attempt holds that day's news only, until one succeeds and the count starts again.
 - **Rolling back to an image without the digest, and forward again, does not count as off**: that image writes no note, so it is like the server having been down, and the next digest tells what happened meanwhile. If nothing from that time should be sent, deploy once with `DIGEST_ENABLED=false`, then switch it on.

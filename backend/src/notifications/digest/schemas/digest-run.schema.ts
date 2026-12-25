@@ -48,7 +48,7 @@ export class DigestRunEntity extends Document {
 
   /**
    * The paging cursor: the last account id handled, so that a restart goes on from there. Cleared
-   * when the paging ends.
+   * when the paging ends, when the run ends or is left behind, and when the switch is seen off.
    */
   @Prop({ type: String, default: null })
   lastAccountId!: string | null;
@@ -75,7 +75,7 @@ export const DigestRunSchema = SchemaFactory.createForClass(DigestRunEntity);
 markIsolation(DigestRunSchema, {
   kind: 'public',
   reason:
-    'SPEC-008: the job’s own run record (days, instants, counts, codes); no account data beyond the paging cursor of a run under way, an id that is cleared when paging ends',
+    'SPEC-008: the job’s own run record (days, instants, counts, codes); no account data beyond the paging cursor of a run under way, an id that is cleared when paging or the run ends or the switch is seen off',
 });
 
 // Built in production by migration 0022-digest-indexes (AR-29).

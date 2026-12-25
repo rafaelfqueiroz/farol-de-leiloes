@@ -661,6 +661,21 @@ describe('the daily digest job (integration)', () => {
       expect(app.emailsTo(ana)).toHaveLength(1);
     });
 
+    it('going off clears the cursor of a run under way', async () => {
+      await app.property('F1');
+      const ana = await app.account();
+      const bia = await app.account();
+      await app.favorite(ana, 'F1');
+      await app.favorite(bia, 'F1');
+      openImportAfterFirstAccount(new Types.ObjectId());
+      await app.tickAt(morningOf(15));
+      expect(await primes()).toMatchObject([{ lastAccountId: ana.id, finishedAt: null }]);
+
+      await app.restart(false).tickAt(after(morningOf(15), 1));
+
+      expect(await primes()).toMatchObject([{ lastAccountId: null, finishedAt: null }]);
+    });
+
     it('off and on the same day, twice: primed again each time, and only what comes next is told', async () => {
       const { ana, filterId } = await followed();
       await dayTwo();

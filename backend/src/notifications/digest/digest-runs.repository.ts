@@ -101,13 +101,29 @@ export class DigestRunsRepository {
     return (await this.first({ day: DIGEST_OFF_DAY, kind: 'OFF' }))?.upTo ?? null;
   }
 
-  /** Notes the switch was seen off at `at`: one note in all, holding the latest instant. */
+  /**
+   * Notes the switch was seen off at `at`: one note in all, holding the latest instant. The same
+   * bulk write clears the cursor of the runs left unfinished, the one account id a run holds:
+   * switching on again starts fresh, so none of them goes on from it.
+   */
   async markOff(at: Date): Promise<void> {
-    await this.model.updateOne(
-      { day: DIGEST_OFF_DAY, kind: 'OFF' },
-      { $max: { upTo: at }, $setOnInsert: { startedAt: at } },
-      { upsert: true, timestamps: false, setDefaultsOnInsert: false },
-    );
+    await this.model.bulkWrite([
+      {
+        updateOne: {
+          filter: { day: DIGEST_OFF_DAY, kind: 'OFF' },
+          update: { $max: { upTo: at }, $setOnInsert: { startedAt: at } },
+          upsert: true,
+          timestamps: false,
+          setDefaultsOnInsert: false,
+        },
+      },
+      {
+        updateMany: {
+          filter: { finishedAt: null, lastAccountId: serverOperators({ $ne: null }) },
+          update: { $set: { lastAccountId: null } },
+        },
+      },
+    ]);
   }
 
   /**

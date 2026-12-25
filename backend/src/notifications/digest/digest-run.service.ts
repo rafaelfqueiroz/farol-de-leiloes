@@ -61,7 +61,10 @@ export class DigestRunService {
     return this.runs.finish(run.id, this.clock.now(), failed > 0 ? 'PARTIAL_FAILURE' : 'SUCCESS');
   }
 
-  /** AR-04: notes that this process runs with the switch off. No account data is read or written. */
+  /**
+   * AR-04: notes that this process runs with the switch off, and clears the paging cursor of a run
+   * left unfinished. No account data is read.
+   */
   markSwitchedOff(): Promise<void> {
     return this.runs.markOff(this.clock.now());
   }

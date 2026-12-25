@@ -1,11 +1,11 @@
 // SPEC-008 BR-008-22, AR-03, AR-04, AR-25, AR-46 (#8): the daily digest job. It looks every minute,
 // reading the database (the completion signal is not replayed after a restart), and works when the
-// day's update has completed. Switched off (DIGEST_ENABLED), a process writes one note that it was,
-// with no account data, and reads and writes nothing else: that is what makes the digest start fresh
-// when it is on again (domain/digest-policy.ts). One tick at a time
-// in a process; two replicas are kept apart by each account's claim. A tick that had nothing to do
-// records nothing; a run that ends, or a tick that fails, is recorded. Logs carry counts and codes
-// only (SC-15).
+// day's update has completed. Switched off (DIGEST_ENABLED), a process writes once to the run records
+// alone: the note that it was, and no paging cursor left on an unfinished run. It reads nothing and
+// touches no other collection. The note is what makes the digest start fresh when it is on again
+// (domain/digest-policy.ts). One tick at a time in a process; two replicas are kept apart by each
+// account's claim. A tick that had nothing to do records nothing; a run that ends, or a tick that
+// fails, is recorded. Logs carry counts and codes only (SC-15).
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { BRASILIA_TIME_ZONE } from '../../common/clock/brasilia-time.js';
