@@ -20,7 +20,7 @@ A good plan lets a session that knows nothing else build the right thing without
 
 1. Read `docs/plans/README.md`, `docs/plans/TEMPLATE.md`, `docs/guidelines/DEVELOPMENT.md`, and the other guidelines that govern what the plan touches.
 2. Read the scope at its source: the issue, and the whole spec page in the wiki (`git clone --depth 1 https://github.com/rafaelfqueiroz/farol-de-leiloes.wiki.git`). For a milestone, read the board items with its label (`gh project item-list 4 --owner rafaelfqueiroz --limit 1000 --format json`).
-3. Open every `path:line` the plan cites. Then look for what it does not cite: other callers, existing code that already does the job, and earlier decisions in ADRs and other plans, the Done ones included.
+3. Open every `path:line` the plan cites. Then look for what it does not cite: other callers, existing code that already does the job, and earlier decisions in ADRs. Read another plan only when this one, the issue or the code names it and it matters here: never go through them all.
 4. Walk through the tasks in order, as the session that will build them. Note each point where you would have to guess.
 
 ## Checklist

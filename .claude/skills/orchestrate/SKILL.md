@@ -109,7 +109,7 @@ Use [`docs/plans/TEMPLATE.md`](../../../docs/plans/TEMPLATE.md) every time, with
 
 **No guessing.** Every statement about the code cites `path:line` read on `origin/main` at the commit named in the header. Every behaviour cites its spec rule, read in the wiki. The issue's own implementation plan is a starting point: check it against `main` and list what is no longer true. Whatever could not be confirmed is a question for the owner (the plan's section 2), never a silent assumption.
 
-**Learn from what was done.** Read the Done plans that touch the same area, above all their decision logs, and link the ones you use in the header. They describe the code as it was then: check what you take from them against `main`. Never edit one. An issue added to a milestone whose overview is Done gets its own plan.
+**Done plans are read only on reference.** Open one only when the issue, the code or another plan names it and it matters to this work, and link it in the header. Never read them all, or search through them: they keep growing, and would fill your context. They describe the code as it was then: check what you take from them against `main`. Never edit one. An issue added to a milestone whose overview is Done gets its own plan.
 
 **Keep the path short.** Take the smallest set of PRs that meets the rules, one approach and not a survey. No work for later milestones.
 
