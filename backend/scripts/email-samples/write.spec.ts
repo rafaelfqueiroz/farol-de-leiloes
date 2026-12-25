@@ -21,6 +21,17 @@ afterEach(() => rm(dir, { recursive: true, force: true }));
 
 const read = (name: string) => readFile(join(dir, name), 'utf8');
 
+/** Undoes quoted-printable, which breaks the long lines of a part and writes its accents in hex. */
+const unquoted = (eml: string) =>
+  Buffer.from(
+    eml
+      .replaceAll('=\r\n', '')
+      .replaceAll(/=([0-9A-F]{2})/g, (_match, hex: string) =>
+        String.fromCharCode(Number(`0x${hex}`)),
+      ),
+    'latin1',
+  ).toString('utf8');
+
 describe('writeEmailSamples', () => {
   it('writes one import alert per outcome into the folder it is given, made if absent', async () => {
     const out = join(dir, 'new-folder');
@@ -29,6 +40,19 @@ describe('writeEmailSamples', () => {
 
     expect((await readdir(out)).sort()).toEqual(FILES);
     expect(written.sort()).toEqual(FILES.map((name) => join(out, name)));
+  });
+
+  it.each([
+    ['import-alert-failed.eml', 'Falhou', 'LIST_BLOCKED'],
+    ['import-alert-rejected-list.eml', 'Lista rejeitada', 'TRUNCATED_LIST'],
+    ['import-alert-no-new-list.eml', 'Sem lista nova em dia útil', 'NO_NEW_LIST'],
+    ['import-alert-blocked-collection.eml', 'Coleta de detalhes bloqueada', 'COLLECTION_BLOCKED'],
+  ])('%s holds the alert its name says: %s', async (name, result, code) => {
+    await writeEmailSamples({ out: dir });
+
+    const eml = unquoted(await read(name));
+    expect(eml).toContain(`\r\nResultado: ${result}\r\n`);
+    expect(eml).toContain(`\r\n${code}\r\n`);
   });
 
   it('writes whole messages: HTML and text in UTF-8, CRLF lines, fictitious addresses, no reply address', async () => {
