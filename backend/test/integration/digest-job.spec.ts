@@ -592,6 +592,47 @@ describe('the daily digest job (integration)', () => {
     expect(app.emailsTo(bia)).toHaveLength(1);
   });
 
+  it('AR-03: a run the day ends before it finished is ended and recorded, and covers nothing', async () => {
+    const { ana } = await followed();
+    await dayTwo();
+    app.mailbox.digestFailures.push(new TemporaryMailError('MAIL_DAILY_QUOTA'));
+    await app.tickAt(morningOf(16));
+    const failures = () => app.rows('jobexecutions', { errorCode: 'DIGEST_INCOMPLETE' });
+    expect(await failures()).toEqual([]);
+
+    // No update on the 17th, so no new run: the day alone is over.
+    await app.tickAt(morningOf(17));
+    await app.tickAt(after(morningOf(17), 1));
+
+    expect(await app.rows('digestruns', { kind: 'SEND' })).toMatchObject([
+      { day: '2099-01-16', outcome: 'INCOMPLETE', finishedAt: morningOf(17), lastAccountId: null },
+    ]);
+    expect(await failures()).toMatchObject([{ jobName: 'daily-digest', status: 'FAILED' }]);
+    expect(await app.rows('digestruns', { kind: 'PRIME', outcome: 'SUCCESS' })).toHaveLength(1);
+    const runs = app.harness.moduleRef.get(DigestRunsRepository);
+    await expect(runs.findCoveredUpTo()).resolves.toEqual(morningOf(15));
+
+    app.clock.set(updateOf(18));
+    await app.completedImport(18);
+    await app.tickAt(morningOf(18));
+    expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['N1', 'F1']);
+  });
+
+  it('AR-03, BR-008-24: after the switch was off, a run left unfinished is superseded, not a failure', async () => {
+    await followed();
+    await dayTwo();
+    app.mailbox.digestFailures.push(new TemporaryMailError('MAIL_DAILY_QUOTA'));
+    await app.tickAt(morningOf(16));
+    await app.restart(false).tickAt(after(morningOf(16), 1));
+
+    await app.restart(true).tickAt(morningOf(17));
+
+    expect(await app.rows('digestruns', { kind: 'SEND' })).toMatchObject([
+      { outcome: 'SUPERSEDED' },
+    ]);
+    expect(await app.rows('jobexecutions', { errorCode: 'DIGEST_INCOMPLETE' })).toEqual([]);
+  });
+
   it('BR-008-32: no turn under the send rate is not an attempt and is not logged', async () => {
     const { ana } = await followed();
     await dayTwo();

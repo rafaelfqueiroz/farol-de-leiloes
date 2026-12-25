@@ -36,7 +36,7 @@ Do not copy an address, a filter name or a message into an issue, a PR or an AI 
 3. **The run:** `db.digestruns.find({ day: "YYYY-MM-DD" })`: `kind` (`PRIME` sends nothing), `finishedAt`, `counts` by outcome, `resumeAt` (a pause for the sender's daily quota).
 4. **The account:** `db.digestdeliveries.findOne({ userId: ObjectId("...") })`: `outcome` `EMPTY` is nothing new to tell, `NOT_ELIGIBLE` is an account that may not be written to (not active, address not confirmed, or both digest preferences off, the unsubscribe link included); `state` `RETRY` will be tried again the same day; `FAILED` gave up for the day, and the next one holds the same changes.
 5. **The send:** `db.notificationlogs.find({ userId: ObjectId("..."), eventType: "DAILY_DIGEST" })`. "Sent" means the sender accepted the message, not that it arrived.
-6. **Job faults:** `db.jobexecutions.find({ jobName: "daily-digest" })`; `DIGEST_GAVE_UP` means at least one account's digest was given up that day.
+6. **Job faults:** `db.jobexecutions.find({ jobName: "daily-digest" })`; `DIGEST_GAVE_UP` means at least one account's digest was given up that day. `DIGEST_INCOMPLETE` means a day ended before its run finished (server down, the sender's daily quota, or too many accounts for what was left of the day): that run has `outcome: "INCOMPLETE"`, its `counts` say how far it got, and the accounts it did not reach get the changes in the next digest. If it repeats without an outage, check the quota and how long a run takes.
 
 ## A digest arrived twice
 

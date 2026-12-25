@@ -1,7 +1,8 @@
 // SPEC-008 BR-008-22..25, BR-008-32, BR-008-33, AR-03, AR-35 (#8): a tick of the digest: which run
 // is due or under way (read from the database, so a restart goes on where it was), the day's retries,
 // then the accounts with favorites or alerts, a page at a time and one after another, until the tick's
-// time is up. A run ends when every account was paged and none is left to retry.
+// time is up. A run ends when every account was paged and none is left to retry; a SEND the day ends
+// first is ended as INCOMPLETE.
 import { Injectable } from '@nestjs/common';
 import { ImportRunService } from '../../auctions/import-runs/import-run.service.js';
 import { brasiliaToday } from '../../common/clock/brasilia-time.js';
@@ -59,6 +60,18 @@ export class DigestRunService {
     if (await this.deliveries.hasPendingByJob(run.day)) return null;
     const failed = (await this.runs.find(run.day, run.kind))?.counts['FAILED'] ?? 0;
     return this.runs.finish(run.id, this.clock.now(), failed > 0 ? 'PARTIAL_FAILURE' : 'SUCCESS');
+  }
+
+  /**
+   * AR-03: ends the SEND runs their day ended before they finished, and answers them to be
+   * reported. A first run is not one: it resumes.
+   */
+  async endIncomplete(): Promise<DigestRunRecord[]> {
+    return this.runs.endIncompleteBefore(
+      brasiliaToday(this.clock),
+      await this.runs.findOffSeenAt(),
+      this.clock.now(),
+    );
   }
 
   /**
@@ -143,7 +156,6 @@ export class DigestRunService {
     if (decision === 'SEND') {
       // decideDigestRun answers SEND only with a completed update.
       if (!latest) return null;
-      await this.runs.dropCursorsBefore(today);
       return this.runs.open({
         day: today,
         kind: 'SEND',

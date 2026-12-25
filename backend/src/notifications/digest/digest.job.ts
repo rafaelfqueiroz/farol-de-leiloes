@@ -4,8 +4,9 @@
 // alone: the note that it was, and no paging cursor left on an unfinished run. It reads nothing and
 // touches no other collection. The note is what makes the digest start fresh when it is on again
 // (domain/digest-policy.ts). One tick at a time in a process; two replicas are kept apart by each
-// account's claim. A tick that had nothing to do records nothing; a run that ends, or a tick that
-// fails, is recorded. Logs carry counts and codes only (SC-15).
+// account's claim. A tick that had nothing to do records nothing; a run that ends, finished or cut
+// off by the end of its day, or a tick that fails, is recorded. Logs carry counts and codes only
+// (SC-15).
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { BRASILIA_TIME_ZONE } from '../../common/clock/brasilia-time.js';
@@ -38,6 +39,7 @@ export class DigestJob {
     if (this.running) return;
     this.running = true;
     try {
+      for (const left of await this.runs.endIncomplete()) await this.reportIncomplete(left);
       const finished = await this.runs.advance();
       if (finished) await this.report(finished);
     } catch (error) {
@@ -58,6 +60,11 @@ export class DigestJob {
     } catch (error) {
       this.logger.error(`${DIGEST_JOB} could not note that it is off: ${jobErrorCode(error)}`);
     }
+  }
+
+  private async reportIncomplete({ day, counts }: DigestRunRecord): Promise<void> {
+    this.logger.error(`Daily digest SEND of ${day} ended incomplete: ${JSON.stringify(counts)}`);
+    await this.jobs.recordFailure(DIGEST_JOB, RunMode.AUTO, 'DIGEST_INCOMPLETE');
   }
 
   private async report({ kind, day, counts }: DigestRunRecord): Promise<void> {

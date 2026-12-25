@@ -13,24 +13,26 @@ const finished = (counts: Record<string, number>) =>
 function build(enabled = true) {
   const advance = vi.fn<() => Promise<DigestRunRecord | null>>().mockResolvedValue(null);
   const markSwitchedOff = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  const endIncomplete = vi.fn<() => Promise<DigestRunRecord[]>>().mockResolvedValue([]);
   const jobs = { recordExecution: vi.fn(), recordFailure: vi.fn() };
   const job = new DigestJob(
-    { advance, markSwitchedOff } as unknown as DigestRunService,
+    { advance, markSwitchedOff, endIncomplete } as unknown as DigestRunService,
     jobs as unknown as JobExecutionService,
     { digest: { enabled } } as SchedulerConfig,
   );
-  return { job, advance, markSwitchedOff, jobs };
+  return { job, advance, markSwitchedOff, endIncomplete, jobs };
 }
 
 describe('DigestJob.tick', () => {
   it('AR-04: switched off, only notes it was seen off, once in the process', async () => {
-    const { job, advance, markSwitchedOff, jobs } = build(false);
+    const { job, advance, markSwitchedOff, endIncomplete, jobs } = build(false);
 
     await job.tick();
     await job.tick();
 
     expect(markSwitchedOff).toHaveBeenCalledTimes(1);
     expect(advance).not.toHaveBeenCalled();
+    expect(endIncomplete).not.toHaveBeenCalled();
     expect(jobs.recordExecution).not.toHaveBeenCalled();
     expect(jobs.recordFailure).not.toHaveBeenCalled();
   });
@@ -85,6 +87,17 @@ describe('DigestJob.tick', () => {
     advance.mockResolvedValueOnce(finished({ SENT: 1, FAILED: 1 }));
     await job.tick();
     expect(jobs.recordFailure).toHaveBeenCalledWith('daily-digest', 'AUTO', 'DIGEST_GAVE_UP');
+  });
+
+  it('AR-03: records as a failure each run its day ended before it finished', async () => {
+    const { job, endIncomplete, jobs } = build();
+    endIncomplete.mockResolvedValueOnce([finished({ SENT: 2 })]);
+
+    await job.tick();
+    await job.tick();
+
+    expect(jobs.recordFailure.mock.calls).toEqual([['daily-digest', 'AUTO', 'DIGEST_INCOMPLETE']]);
+    expect(jobs.recordExecution).not.toHaveBeenCalled();
   });
 
   it('AR-03: a tick that fails is recorded with a code, and the next one runs', async () => {

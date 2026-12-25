@@ -85,9 +85,18 @@ export class DigestRunsRepository {
     }
   }
 
-  /** The end of the newest window a FINISHED run covered; null before the first. */
+  /**
+   * The end of the newest window a FINISHED run covered; null before the first. A run ended
+   * INCOMPLETE covered none.
+   */
   async findCoveredUpTo(): Promise<Date | null> {
-    const run = await this.first({ finishedAt: serverOperators({ $ne: null }) }, { upTo: -1 });
+    const run = await this.first(
+      {
+        finishedAt: serverOperators({ $ne: null }),
+        outcome: serverOperators({ $ne: 'INCOMPLETE' }),
+      },
+      { upTo: -1 },
+    );
     return run?.upTo ?? null;
   }
 
@@ -176,18 +185,33 @@ export class DigestRunsRepository {
   }
 
   /**
-   * A run left unfinished on an earlier day is not gone on with; its cursor, the one account id a
-   * run holds, is cleared.
+   * AR-03: ends as INCOMPLETE the SEND runs of days before `day` left unfinished, clearing the
+   * cursor, and answers those this call ended. One whose window closed at or before `offSeenAt` is
+   * left to the first run that supersedes it.
    */
-  async dropCursorsBefore(day: string): Promise<void> {
-    await this.model.updateMany(
-      {
-        kind: 'SEND',
-        day: serverOperators({ $lt: day }),
-        lastAccountId: serverOperators({ $ne: null }),
-      },
-      { $set: { lastAccountId: null } },
-    );
+  async endIncompleteBefore(
+    day: string,
+    offSeenAt: Date | null,
+    at: Date,
+  ): Promise<DigestRunRecord[]> {
+    const ended: DigestRunRecord[] = [];
+    for (;;) {
+      const row = await this.model
+        .findOneAndUpdate(
+          {
+            kind: 'SEND',
+            day: serverOperators({ $lt: day }),
+            finishedAt: null,
+            upTo: serverOperators({ $gt: offSeenAt ?? new Date(0) }),
+          },
+          { $set: { finishedAt: at, outcome: 'INCOMPLETE', lastAccountId: null } },
+          { returnDocument: 'after' },
+        )
+        .lean<Row>()
+        .exec();
+      if (!row) return ended;
+      ended.push(toRecord(row));
+    }
   }
 
   /** Counts one account's result and, when paging, moves the cursor past it. */

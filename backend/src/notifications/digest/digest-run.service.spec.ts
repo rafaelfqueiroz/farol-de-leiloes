@@ -47,7 +47,7 @@ function build() {
         Promise.resolve(record({ day, kind: 'PRIME', upTo: at, importRunId: null })),
       ),
     supersede: vi.fn(),
-    dropCursorsBefore: vi.fn(),
+    endIncompleteBefore: vi.fn().mockResolvedValue([]),
     record: vi.fn(),
     markPaged: vi.fn(),
     pause: vi.fn(),
@@ -110,7 +110,6 @@ describe('DigestRunService.advance', () => {
       ['r1', null, 'c'],
     ]);
     expect(runs.markPaged).toHaveBeenCalledWith('r1');
-    expect(runs.dropCursorsBefore).toHaveBeenCalledWith('2099-01-16');
   });
 
   it('ends as a partial failure when an account was given up', async () => {
@@ -271,6 +270,18 @@ describe('DigestRunService.advance', () => {
 
       expect(favorites.pageAccountIdsByJob).not.toHaveBeenCalled();
     });
+  });
+
+  it('AR-03: ends the unfinished runs of earlier days, but those from before the switch was off', async () => {
+    const { service, runs } = build();
+    const offSeenAt = new Date(NOW.getTime() - 3_600_000);
+    const left = record({ day: '2099-01-15', upTo: BEFORE });
+    runs.findOffSeenAt.mockResolvedValue(offSeenAt);
+    runs.endIncompleteBefore.mockResolvedValue([left]);
+
+    await expect(service.endIncomplete()).resolves.toEqual([left]);
+
+    expect(runs.endIncompleteBefore).toHaveBeenCalledWith('2099-01-16', offSeenAt, NOW);
   });
 
   it('notes the switch off at this instant', async () => {

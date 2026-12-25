@@ -9,8 +9,16 @@ import { markIsolation } from '../../../access/isolation-mark.js';
 export const DIGEST_RUN_KINDS = ['PRIME', 'SEND', 'OFF'] as const;
 export type DigestRunKind = (typeof DIGEST_RUN_KINDS)[number];
 
-/** SUPERSEDED: left unfinished when a first run started over. */
-export const DIGEST_RUN_OUTCOMES = ['SUCCESS', 'PARTIAL_FAILURE', 'SUPERSEDED'] as const;
+/**
+ * SUPERSEDED: left unfinished when a first run started over. INCOMPLETE: a SEND whose day ended
+ * before it finished.
+ */
+export const DIGEST_RUN_OUTCOMES = [
+  'SUCCESS',
+  'PARTIAL_FAILURE',
+  'SUPERSEDED',
+  'INCOMPLETE',
+] as const;
 export type DigestRunOutcome = (typeof DIGEST_RUN_OUTCOMES)[number];
 
 /** The day of the OFF note: there is one in all, not one a day. */
