@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'fs';
 import { join, sep } from 'path';
 import * as ts from 'typescript';
+import { NotificationPreferencesRepository } from '../../src/notifications/notification-preferences.repository.js';
 
 const SRC = join(import.meta.dirname, '..', '..', 'src');
 const CALLER = 'notifications/unsubscribe.service.ts';
@@ -38,11 +39,19 @@ const usesOf = (file: string) => uses(file, readFileSync(join(SRC, file), 'utf8'
 
 describe('AR-12: the unsubscribe link’s repository path has one caller', () => {
   it('is used by UnsubscribeService (the check is not looking at nothing)', () => {
-    expect(usesOf(CALLER).length).toBeGreaterThanOrEqual(3);
+    expect(usesOf(CALLER).length).toBeGreaterThanOrEqual(2);
   });
 
   it('is used by no other production file', () => {
     expect(production.filter((file) => file !== CALLER).flatMap(usesOf)).toEqual([]);
+  });
+
+  it('BR-008-37: is one read and one write, and the write only turns off', () => {
+    const marked = Object.getOwnPropertyNames(NotificationPreferencesRepository.prototype)
+      .filter((name) => MARKED.test(name))
+      .sort();
+
+    expect(marked).toEqual(['findAllOfAccountByUnsubscribeLink', 'turnOffByUnsubscribeLink']);
   });
 
   it('can fail: it flags another file that calls one, by dot or by name', () => {

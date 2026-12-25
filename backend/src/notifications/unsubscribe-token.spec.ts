@@ -8,13 +8,10 @@ const KEY = 'current-link-signing-value-for-tests-0001';
 const OLD_KEY = 'previous-link-signing-value-for-tests-002';
 
 describe('the unsubscribe link token', () => {
-  it('opens to the account and the kind it was sealed with, and names its own link', () => {
+  it('opens to the account and the kind it was sealed with, and nothing else', () => {
     const token = sealUnsubscribeToken(KEY, ACCOUNT, 'reminder');
 
-    const opened = openUnsubscribeToken([KEY], token);
-
-    expect(opened).toMatchObject({ accountId: ACCOUNT, kind: 'reminder' });
-    expect(opened?.link).toMatch(/^[A-Za-z0-9_-]{16}$/);
+    expect(openUnsubscribeToken([KEY], token)).toEqual({ accountId: ACCOUNT, kind: 'reminder' });
   });
 
   it('is URL-safe, of one length, and holds neither the account id nor the kind in clear', () => {
@@ -31,9 +28,6 @@ describe('the unsubscribe link token', () => {
     const second = sealUnsubscribeToken(KEY, ACCOUNT, 'digest');
 
     expect(first).not.toBe(second);
-    expect(openUnsubscribeToken([KEY], first)?.link).not.toBe(
-      openUnsubscribeToken([KEY], second)?.link,
-    );
   });
 
   it('SC-16: a token sealed with the previous key still opens while it is accepted', () => {

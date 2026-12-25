@@ -1,7 +1,8 @@
 // SPEC-008 BR-008-12 (frames F5a to F5e with the texts of 24/12, owner-approved on issue #8): one
 // click unsubscribe through the real stack (web app, BFF, API). The page changes nothing until its
-// button is pressed; the mail program's POST, with no origin and no cookie, acts at once; reminders
-// stay scheduled and the list and the preferences say so. The states a real API does not hold still
+// button is pressed; the mail program's POST, with no origin and no cookie, acts at once; a link only
+// turns off, and the way back is the signed-in preferences; reminders stay scheduled and the list and
+// the preferences say so. The states a real API does not hold still
 // (saving, a failure, a refusal for the limit, loading, an error opening) are held or answered by the
 // test in the BFF's place. It signs in as its own seeded account, one for each viewport. TS-23:
 // desktop and 360 px, axe and no horizontal scroll in every state, light and dark.
@@ -211,7 +212,7 @@ test.describe('one-click unsubscribe (BR-008-12)', () => {
     tokens = { digest: unsubscribeToken(id, 'digest'), reminder: unsubscribeToken(id, 'reminder') };
   });
 
-  test('the digest: nothing until the button, then off, given back, and already off', async ({
+  test('the digest: nothing until the button, then off, and already off', async ({
     page,
   }, testInfo) => {
     // SC-15, DS: the page asks nothing of another site, and sends no referrer
@@ -267,39 +268,38 @@ test.describe('one-click unsubscribe (BR-008-12)', () => {
     await expect(heading(page, 'Resumo diário desligado')).toBeFocused();
     await state(page, testInfo, 'f5d-03-desligado');
 
-    // --- undo held: the busy button
-    const undo = await hold(page, 'undo');
-    await page.getByRole('button', { name: 'Voltar a receber o resumo' }).click();
-    const restoring = await undo.request;
-    await expect(page.getByRole('button', { name: 'Ligando…' })).toBeVisible();
-    await state(page, testInfo, 'f5d-03-ligando');
-    await restoring.continue();
+    // BR-008-37: the link only turns off; the way back is the signed-in preferences
+    await expect(page.getByRole('button')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: ALL_PREFERENCES })).toHaveAttribute(
+      'href',
+      '/profile/notifications',
+    );
 
-    // --- F5d 4
-    await expect(heading(page, 'Resumo diário ligado de novo')).toBeFocused();
-    await state(page, testInfo, 'f5d-04-ligado-de-novo');
+    // a former undo request is not found, and changes nothing
+    const undo = await page.request.post('/api/unsubscribe/undo', {
+      data: { token: tokens.digest },
+      headers: headers(),
+    });
+    expect(undo.status()).toBe(404);
     await signIn(page, testInfo);
-    expect(await preference(page, 'SAVED_FILTER_NEW_PROPERTIES')).toBe(true);
-    expect(await preference(page, 'FOLLOWED_PROPERTY_CHANGE')).toBe(true);
+    expect(await preference(page, 'SAVED_FILTER_NEW_PROPERTIES')).toBe(false);
+    expect(await preference(page, 'FOLLOWED_PROPERTY_CHANGE')).toBe(false);
 
-    // --- the mail program's button acted; the link in the same e-mail can still undo it (BR-008-37)
+    // --- turned on again on the preferences; then the mail program's button acts, on its own
+    await savePreference(page, 'SAVED_FILTER_NEW_PROPERTIES', true);
+    await savePreference(page, 'FOLLOWED_PROPERTY_CHANGE', true);
     expect(await mailProgramPosts(testInfo, tokens.digest)).toEqual({ status: 200, body: '' });
     expect(await preference(page, 'SAVED_FILTER_NEW_PROPERTIES')).toBe(false);
     expect(await preference(page, 'PROPERTY_DATE_REMINDER')).toBe(true);
-    const id = await accountId(page);
+
+    // --- F5d 5: the same link reopened says it is off, with no button
     await openLink(page, tokens.digest);
-    await expect(heading(page, 'Resumo diário desligado')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Voltar a receber o resumo' })).toBeVisible();
-    await state(page, testInfo, 'f5d-05-reaberto-com-desfazer');
+    await expect(heading(page, 'O resumo diário já está desligado')).toBeVisible();
+    await expect(page.getByRole('button')).toHaveCount(0);
+    await state(page, testInfo, 'f5d-05-ja-desligado');
     // opening it changed nothing
     await signIn(page, testInfo);
     expect(await preference(page, 'SAVED_FILTER_NEW_PROPERTIES')).toBe(false);
-
-    // --- F5d 5: a link with nothing of its own to give back, here another e-mail's
-    await openLink(page, unsubscribeToken(id, 'digest'));
-    await expect(heading(page, 'O resumo diário já está desligado')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Voltar a receber/ })).toHaveCount(0);
-    await state(page, testInfo, 'f5d-05-ja-desligado');
 
     expect(elsewhere).toEqual([]);
   });
@@ -339,23 +339,20 @@ test.describe('one-click unsubscribe (BR-008-12)', () => {
     );
     await state(page, testInfo, 'f5e-preferencias');
 
-    // --- F5d 10: another e-mail's link has nothing of its own to give back
-    await signIn(page, testInfo);
-    const id = await accountId(page);
+    // --- F5d 10: the link reopened says they are off, with no button
     await boardHeight(page, testInfo, 752);
-    await openLink(page, unsubscribeToken(id, 'reminder'));
+    await openLink(page, tokens.reminder);
     await expect(heading(page, 'Os lembretes por e-mail já estão desligados')).toBeVisible();
+    await expect(page.getByRole('button')).toHaveCount(0);
     await state(page, testInfo, 'f5d-10-lembretes-ja-desligados');
 
-    // --- F5d 9: the link that turned them off, reopened, gives them back, and they are all there
-    await openLink(page, tokens.reminder);
-    await expect(heading(page, 'Lembretes por e-mail desligados')).toBeVisible();
-    await state(page, testInfo, 'f5c-reaberto-com-desfazer');
-    await page.getByRole('button', { name: 'Voltar a receber lembretes' }).click();
-    await expect(heading(page, 'Lembretes por e-mail ligados de novo')).toBeFocused();
-    await state(page, testInfo, 'f5d-09-lembretes-ligados');
+    // --- the way back: the signed-in preferences, and the three reminders are all there
     await signIn(page, testInfo);
-    expect(await preference(page, 'PROPERTY_DATE_REMINDER')).toBe(true);
+    await page.goto('/profile/notifications');
+    const toggle = page.getByRole('switch', { name: SWITCH });
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect.poll(() => preference(page, 'PROPERTY_DATE_REMINDER')).toBe(true);
     expect(await scheduled(page)).toHaveLength(3);
   });
 

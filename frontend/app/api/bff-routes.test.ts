@@ -69,7 +69,6 @@ import { GET as myRequests } from './support/mine/route';
 import { POST as withdrawAccess } from './support/mine/[id]/withdraw-data-access/route';
 import { POST as unsubscribeConfirm } from './unsubscribe/confirm/route';
 import { POST as unsubscribeStatus } from './unsubscribe/status/route';
-import { POST as unsubscribeUndo } from './unsubscribe/undo/route';
 import { GET as searchAccounts } from './admin/accounts/route';
 import { GET as importRuns } from './admin/import-runs/route';
 import { GET as accountRecord } from './admin/accounts/[id]/route';
@@ -262,7 +261,6 @@ const routes: RouteCase[] = [
   // SPEC-008 BR-008-12: the unsubscribe page's own calls; the token is the authority, not a session
   { ...publicRoute('POST', '/api/unsubscribe/status', unsubscribeStatus), unstored: true },
   { ...publicRoute('POST', '/api/unsubscribe/confirm', unsubscribeConfirm), unstored: true },
-  { ...publicRoute('POST', '/api/unsubscribe/undo', unsubscribeUndo), unstored: true },
 ];
 
 const hasBody = (method: string) => method !== 'GET' && method !== 'DELETE';

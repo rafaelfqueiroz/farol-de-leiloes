@@ -1,35 +1,24 @@
 // SPEC-008 (#8, owner decisions of 2026-12-22 to 24): what a one-click unsubscribe link says and
-// does. Pure: the kinds and their events, what a click turns off, what undo may give back, the
-// bytes the token seals and the two addresses built from it.
+// does. Pure: the kinds and their events, what a click turns off, the bytes the token seals and the
+// two addresses built from it.
 import { describe, expect, it } from 'vitest';
 import {
   decodeUnsubscribePayload,
   encodeUnsubscribePayload,
   eventsStillOn,
-  eventsToRestore,
   isKindOff,
   MAX_PREFERENCE_HISTORY,
   PREFERENCE_SOURCES,
-  UNDO_WINDOW_MS,
   UNSUBSCRIBE_KINDS,
   unsubscribeEventsOf,
   unsubscribeUrls,
-  type PreferenceHistoryEntry,
   type UnsubscribeKind,
 } from './unsubscribe.js';
 
 const ACCOUNT = '64b7f0000000000000000a01';
-const LINK = 'link-of-this-e-mail';
-const AT = new Date('2026-12-24T12:00:00.000Z');
 
 const off = (eventType: string) => ({ eventType, channel: 'EMAIL', enabled: false });
 const on = (eventType: string) => ({ eventType, channel: 'EMAIL', enabled: true });
-const by = (link: string | undefined, enabled: boolean): PreferenceHistoryEntry => ({
-  enabled,
-  at: AT,
-  source: link === undefined ? 'PREFERENCES_PAGE' : 'ONE_CLICK',
-  ...(link === undefined ? {} : { link }),
-});
 
 describe('BR-008-12: what one click turns off is the kind of e-mail it came from', () => {
   it('knows the two optional kinds and their events', () => {
@@ -69,55 +58,6 @@ describe('BR-008-12: what one click turns off is the kind of e-mail it came from
     expect(isKindOff('reminder', stored)).toBe(false);
     expect(isKindOff('reminder', [off('PROPERTY_DATE_REMINDER')])).toBe(true);
     expect(isKindOff('reminder', [on('PROPERTY_DATE_REMINDER')])).toBe(false);
-  });
-});
-
-describe('BR-008-37: undo gives back only what that link turned off', () => {
-  it('restores the events whose latest change is this link turning them off', () => {
-    const rows = [
-      { ...off('SAVED_FILTER_NEW_PROPERTIES'), history: [by(LINK, false)] },
-      // turned off before, on the preferences page: not this link's to give back
-      { ...off('FOLLOWED_PROPERTY_CHANGE'), history: [by(undefined, false)] },
-    ];
-
-    expect(eventsToRestore('digest', rows, LINK, AT)).toEqual(['SAVED_FILTER_NEW_PROPERTIES']);
-  });
-
-  it('restores nothing changed since, by another link or with no history', () => {
-    const changedSince = [
-      { ...off('PROPERTY_DATE_REMINDER'), history: [by(LINK, false), by(undefined, false)] },
-    ];
-    const another = [{ ...off('PROPERTY_DATE_REMINDER'), history: [by('another', false)] }];
-    const onAgain = [
-      { ...on('PROPERTY_DATE_REMINDER'), history: [by(LINK, false), by(undefined, true)] },
-    ];
-
-    expect(eventsToRestore('reminder', changedSince, LINK, AT)).toEqual([]);
-    expect(eventsToRestore('reminder', another, LINK, AT)).toEqual([]);
-    expect(eventsToRestore('reminder', onAgain, LINK, AT)).toEqual([]);
-    expect(eventsToRestore('reminder', [off('PROPERTY_DATE_REMINDER')], LINK, AT)).toEqual([]);
-    expect(
-      eventsToRestore('reminder', [{ ...off('PROPERTY_DATE_REMINDER'), history: [] }], LINK, AT),
-    ).toEqual([]);
-    expect(eventsToRestore('reminder', [], LINK, AT)).toEqual([]);
-  });
-
-  it('restores only for 24 hours after the link’s own off', () => {
-    const rows = [{ ...off('PROPERTY_DATE_REMINDER'), history: [by(LINK, false)] }];
-    const after = (ms: number) => new Date(AT.getTime() + ms);
-
-    expect(UNDO_WINDOW_MS).toBe(24 * 60 * 60 * 1000);
-    expect(eventsToRestore('reminder', rows, LINK, after(UNDO_WINDOW_MS - 1))).toEqual([
-      'PROPERTY_DATE_REMINDER',
-    ]);
-    expect(eventsToRestore('reminder', rows, LINK, after(UNDO_WINDOW_MS))).toEqual([]);
-    expect(eventsToRestore('reminder', rows, LINK, after(30 * UNDO_WINDOW_MS))).toEqual([]);
-  });
-
-  it('never restores an event of the other kind', () => {
-    const rows = [{ ...off('PROPERTY_DATE_REMINDER'), history: [by(LINK, false)] }];
-
-    expect(eventsToRestore('digest', rows, LINK, AT)).toEqual([]);
   });
 });
 

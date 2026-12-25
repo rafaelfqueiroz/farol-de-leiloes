@@ -3,56 +3,47 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { DomainError } from '../common/errors/domain-error.js';
-import type { PreferenceWithHistory } from './domain/unsubscribe.js';
+import type { StoredPreference } from './domain/notification-events.js';
 import { UnsubscribeService } from './unsubscribe.service.js';
 
 const ACCOUNT = '64b7f0000000000000000a01';
-const LINK = 'this-link';
 const NOW = new Date('2026-12-24T12:00:00.000Z');
 const REMINDER = 'PROPERTY_DATE_REMINDER';
 const INVALID = new DomainError('UNSUBSCRIBE_LINK_INVALID');
 
-const row = (enabled: boolean, link?: string): PreferenceWithHistory => ({
+const row = (enabled: boolean): StoredPreference => ({
   eventType: REMINDER,
   channel: 'EMAIL',
   enabled,
-  ...(link ? { history: [{ enabled, at: NOW, source: 'ONE_CLICK', link }] } : {}),
 });
 
+type Opened = { accountId: string; kind: 'digest' | 'reminder' };
+
 function build({
-  reads = [[]],
+  stored = [],
   account = { status: 'active' } as { status?: string } | null,
-  opened = { accountId: ACCOUNT, kind: 'reminder' as const, link: LINK } as {
-    accountId: string;
-    kind: 'digest' | 'reminder';
-    link: string;
-  } | null,
+  opened = { accountId: ACCOUNT, kind: 'reminder' } as Opened | null,
 }: {
-  reads?: PreferenceWithHistory[][];
+  stored?: StoredPreference[];
   account?: { status?: string } | null;
-  opened?: { accountId: string; kind: 'digest' | 'reminder'; link: string } | null;
+  opened?: Opened | null;
 } = {}) {
-  const queue = [...reads];
   const repository = {
-    findAllOfAccountByUnsubscribeLink: vi.fn(
-      async () => (queue.length > 1 ? queue.shift() : queue[0]) ?? [],
-    ),
+    findAllOfAccountByUnsubscribeLink: vi.fn().mockResolvedValue(stored),
     turnOffByUnsubscribeLink: vi.fn().mockResolvedValue(undefined),
-    restoreByUnsubscribeLink: vi.fn().mockResolvedValue(undefined),
   };
   const links = { read: vi.fn(() => opened) };
   const users = { findById: vi.fn().mockResolvedValue(account) };
-  const clock = new FakeClock(NOW);
   const service = new UnsubscribeService(
     links as never,
     repository as never,
     users as never,
-    clock,
+    new FakeClock(NOW),
   );
-  return { service, repository, users, clock };
+  return { service, repository, users };
 }
 
-const actions = ['status', 'confirm', 'oneClick', 'undo'] as const;
+const actions = ['status', 'confirm', 'oneClick'] as const;
 
 describe('UnsubscribeService', () => {
   describe('SC-05: one refusal for every link that is not good', () => {
@@ -77,97 +68,40 @@ describe('UnsubscribeService', () => {
     });
   });
 
-  it('status reads and writes nothing', async () => {
-    const { service, repository } = build({ reads: [[row(false)]] });
+  it('status says the kind and whether it is off, and writes nothing', async () => {
+    const off = build({ stored: [row(false)] });
+    const on = build();
 
-    expect(await service.status('x')).toEqual({ kind: 'reminder', off: true, undoable: false });
+    expect(await off.service.status('x')).toEqual({ kind: 'reminder', off: true });
+    expect(await on.service.status('x')).toEqual({ kind: 'reminder', off: false });
 
-    expect(repository.turnOffByUnsubscribeLink).not.toHaveBeenCalled();
-    expect(repository.restoreByUnsubscribeLink).not.toHaveBeenCalled();
+    expect(off.repository.turnOffByUnsubscribeLink).not.toHaveBeenCalled();
+    expect(on.repository.turnOffByUnsubscribeLink).not.toHaveBeenCalled();
   });
 
-  it('BR-008-37: status says whether this link can still undo, by the same rule as undo', async () => {
-    const mine = build({ reads: [[row(false, LINK)]] });
-
-    expect(await mine.service.status('x')).toEqual({
-      kind: 'reminder',
-      off: true,
-      undoable: true,
-    });
-
-    mine.clock.advance(24 * 60 * 60 * 1000);
-    expect(await mine.service.status('x')).toEqual({
-      kind: 'reminder',
-      off: true,
-      undoable: false,
-    });
-    expect(mine.repository.restoreByUnsubscribeLink).not.toHaveBeenCalled();
-  });
-
-  it('turns off what is still on, naming the link and the moment', async () => {
+  it('turns off the kind of the link, at this moment', async () => {
     const { service, repository } = build();
 
     await service.oneClick('x');
 
-    expect(repository.turnOffByUnsubscribeLink).toHaveBeenCalledWith(ACCOUNT, [REMINDER], {
-      at: NOW,
-      link: LINK,
-    });
+    expect(repository.turnOffByUnsubscribeLink).toHaveBeenCalledWith(ACCOUNT, [REMINDER], NOW);
   });
 
-  it('hands on every event of the kind, already off or not, so that this off is the latest', async () => {
-    const { service, repository } = build({
-      reads: [
-        [
-          { eventType: 'SAVED_FILTER_NEW_PROPERTIES', channel: 'EMAIL', enabled: false },
-          { eventType: 'FOLLOWED_PROPERTY_CHANGE', channel: 'EMAIL', enabled: false },
-        ],
-      ],
-      opened: { accountId: ACCOUNT, kind: 'digest', link: LINK },
-    });
+  it('confirm turns off as one click does, and answers the kind alone', async () => {
+    const { service, repository } = build({ opened: { accountId: ACCOUNT, kind: 'digest' } });
 
-    await service.oneClick('x');
+    expect(await service.confirm('x')).toEqual({ kind: 'digest' });
 
     expect(repository.turnOffByUnsubscribeLink).toHaveBeenCalledWith(
       ACCOUNT,
       ['SAVED_FILTER_NEW_PROPERTIES', 'FOLLOWED_PROPERTY_CHANGE'],
-      { at: NOW, link: LINK },
+      NOW,
     );
   });
 
-  it('confirm answers whether this link can give it back', async () => {
-    const mine = build({ reads: [[row(false, LINK)]] });
-    const theirs = build({ reads: [[row(false, 'another')]] });
+  it('BR-008-37: has nothing that turns e-mails on: its whole surface is status and turning off', () => {
+    const own = Object.getOwnPropertyNames(UnsubscribeService.prototype).sort();
 
-    expect(await mine.service.confirm('x')).toEqual({ kind: 'reminder', undoable: true });
-    expect(await theirs.service.confirm('x')).toEqual({ kind: 'reminder', undoable: false });
-  });
-
-  it('a day after its off, a link gives nothing back and is not undoable', async () => {
-    const old = build({ reads: [[row(false, LINK)]] });
-    old.clock.advance(24 * 60 * 60 * 1000);
-
-    expect(await old.service.undo('x')).toEqual({ kind: 'reminder', off: true });
-    expect(await old.service.confirm('x')).toEqual({ kind: 'reminder', undoable: false });
-    expect(old.repository.restoreByUnsubscribeLink).not.toHaveBeenCalled();
-  });
-
-  it('undo restores what this link turned off and answers the state after', async () => {
-    const { service, repository } = build({ reads: [[row(false, LINK)], [row(true, LINK)]] });
-
-    expect(await service.undo('x')).toEqual({ kind: 'reminder', off: false });
-
-    expect(repository.restoreByUnsubscribeLink).toHaveBeenCalledWith(ACCOUNT, [REMINDER], {
-      at: NOW,
-      link: LINK,
-    });
-  });
-
-  it('undo writes nothing when this link turned nothing off', async () => {
-    const { service, repository } = build({ reads: [[row(false, 'another')]] });
-
-    expect(await service.undo('x')).toEqual({ kind: 'reminder', off: true });
-
-    expect(repository.restoreByUnsubscribeLink).not.toHaveBeenCalled();
+    expect(own).toEqual(['confirm', 'constructor', 'oneClick', 'open', 'status', 'turnOff']);
   });
 });

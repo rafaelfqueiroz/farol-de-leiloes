@@ -133,7 +133,7 @@ isolationSpecFor('NotificationPreferenceEntity', () => {
   });
   // SPEC-008 BR-008-12: the unsubscribe link is the one path to these records with no session. The
   // account it acts for is sealed in it, so it reaches that account's rows and no other's.
-  it('AR-12 / TS-16: A’s link changes A’s rows only, and its undo gives back A’s only', async () => {
+  it('AR-12 / TS-16: A’s link changes A’s rows only', async () => {
     const post = (action: string, token: string) =>
       request(app.harness.app.getHttpServer() as Parameters<typeof request>[0])
         .post(`/api/unsubscribe/${action}`)
@@ -147,8 +147,8 @@ isolationSpecFor('NotificationPreferenceEntity', () => {
     expect(await enabledOf(a, 'PROPERTY_DATE_REMINDER')).toBe(false);
     expect(await enabledOf(b, 'PROPERTY_DATE_REMINDER')).toBe(true);
 
+    await set(a, 'PROPERTY_DATE_REMINDER', true).expect(200);
     await post('one-click', ofB).expect(204);
-    await post('undo', token).expect(200);
     expect(await enabledOf(a, 'PROPERTY_DATE_REMINDER')).toBe(true);
     expect(await enabledOf(b, 'PROPERTY_DATE_REMINDER')).toBe(false);
     // a query or body naming another account is refused: the token alone says who

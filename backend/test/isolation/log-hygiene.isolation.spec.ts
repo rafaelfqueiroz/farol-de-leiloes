@@ -478,7 +478,7 @@ describe('BR-002-28 / SC-15: no client or personal data in logs or error answers
         sealUnsubscribeToken('another-key-of-thirty-two-bytes-00', member.id, 'digest'),
       );
       for (const token of linkTokens) {
-        for (const action of ['status', 'confirm', 'undo', 'one-click']) {
+        for (const action of ['status', 'confirm', 'one-click']) {
           await call(request(server()).post(`/api/unsubscribe/${action}`).send({ token }));
         }
       }

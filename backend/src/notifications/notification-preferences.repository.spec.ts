@@ -112,3 +112,31 @@ describe('NotificationPreferencesRepository.upsertMany', () => {
     expect(transaction).not.toHaveBeenCalled();
   });
 });
+
+// SPEC-008 BR-008-12, BR-008-37: the write of a public link.
+describe('NotificationPreferencesRepository.turnOffByUnsubscribeLink', () => {
+  const account = '64b7f0000000000000000001';
+
+  it('writes only "off", recorded with its moment and source and nothing of the link', async () => {
+    const updateOne = vi.fn().mockResolvedValue({});
+    const { repository } = build(updateOne);
+
+    await repository.turnOffByUnsubscribeLink(
+      account,
+      ['SAVED_FILTER_NEW_PROPERTIES', 'FOLLOWED_PROPERTY_CHANGE'],
+      AT,
+    );
+
+    expect(updateOne).toHaveBeenCalledTimes(2);
+    for (const [, pipeline] of updateOne.mock.calls) {
+      const [{ $set }] = pipeline as [{ $set: Record<string, unknown> }];
+      expect($set['enabled']).toBe(false);
+      const written = JSON.stringify(pipeline);
+      expect(written).toContain(
+        JSON.stringify({ $literal: { enabled: false, at: AT, source: 'ONE_CLICK' } }),
+      );
+      expect(written).not.toContain('"enabled":true');
+      expect(written).not.toContain('link');
+    }
+  });
+});

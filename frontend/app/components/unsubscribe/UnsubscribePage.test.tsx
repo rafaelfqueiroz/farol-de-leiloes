@@ -24,7 +24,7 @@ const json = (body: unknown, status = 200) =>
 const failure = (status: number, code: string) => json({ code, context: {} }, status);
 
 /** The answers of the three routes, by action. */
-function serve(answers: Partial<Record<'status' | 'confirm' | 'undo', () => Response>>) {
+function serve(answers: Partial<Record<'status' | 'confirm', () => Response>>) {
   fetchMock.mockImplementation(async (url: string) => {
     const action = url.slice('/api/unsubscribe/'.length) as 'status';
     const answer = answers[action];
@@ -34,9 +34,9 @@ function serve(answers: Partial<Record<'status' | 'confirm' | 'undo', () => Resp
 }
 const calls = () => fetchMock.mock.calls.map(([url]) => url as string);
 const status =
-  (kind: 'digest' | 'reminder', off = false, undoable = false) =>
+  (kind: 'digest' | 'reminder', off = false) =>
   () =>
-    json({ kind, off, undoable });
+    json({ kind, off });
 
 const h1 = () => screen.getByRole('heading', { level: 1 });
 const button = (name: string) => screen.getByRole('button', { name });
@@ -120,7 +120,7 @@ describe('the click', () => {
     let answer: (response: Response) => void = () => undefined;
     fetchMock.mockImplementation(async (url: string) =>
       url.endsWith('status')
-        ? json({ kind: 'digest', off: false, undoable: false })
+        ? json({ kind: 'digest', off: false })
         : new Promise<Response>((resolve) => (answer = resolve)),
     );
     const user = userEvent.setup();
@@ -130,21 +130,19 @@ describe('the click', () => {
     const busy = button('Desligando…');
     expect(busy).toHaveAttribute('aria-busy', 'true');
     await user.click(busy);
-    await act(async () => answer(json({ kind: 'digest', undoable: true })));
+    await act(async () => answer(json({ kind: 'digest' })));
 
     expect(calls()).toEqual(['/api/unsubscribe/status', '/api/unsubscribe/confirm']);
     expect(h1()).toHaveTextContent('Resumo diário desligado');
     expect(h1()).toHaveFocus();
     expect(screen.getByText('Você não vai mais receber o resumo diário por e-mail.')).toBeVisible();
-    expect(button('Voltar a receber o resumo')).toBeVisible();
-    expect(preferencesLink()).toBeVisible();
+    // BR-008-37: the link only turns off; the way back is the signed-in preferences
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(preferencesLink()).toHaveAttribute('href', '/profile/notifications');
   });
 
   it('F5c: reminders off, with what becomes of the scheduled ones', async () => {
-    serve({
-      status: status('reminder'),
-      confirm: () => json({ kind: 'reminder', undoable: true }),
-    });
+    serve({ status: status('reminder'), confirm: () => json({ kind: 'reminder' }) });
     const user = userEvent.setup();
     const { container } = await open(ASK_REMINDER);
 
@@ -156,77 +154,9 @@ describe('the click', () => {
         'Os lembretes já agendados continuam na sua conta. Cada um será cancelado na hora do envio, se você não ligar os lembretes antes.',
       ),
     ).toBeVisible();
-    expect(button('Voltar a receber lembretes')).toBeVisible();
-    expect(await axe(container)).toHaveNoViolations();
-  });
-
-  it.each([
-    ['digest', 'Resumo diário ligado de novo', 'Seus avisos voltaram como estavam antes.'],
-    [
-      'reminder',
-      'Lembretes por e-mail ligados de novo',
-      'Os lembretes já agendados serão enviados no horário previsto.',
-    ],
-  ] as const)('undo of the %s', async (kind, title, text) => {
-    serve({
-      status: status(kind),
-      confirm: () => json({ kind, undoable: true }),
-      undo: () => json({ kind, off: false }),
-    });
-    const user = userEvent.setup();
-    render(<UnsubscribePage />);
-    await user.click(await screen.findByRole('button', { name: /^Parar de receber/ }));
-
-    await user.click(screen.getByRole('button', { name: /^Voltar a receber/ }));
-
-    expect(h1()).toHaveTextContent(title);
-    expect(h1()).toHaveFocus();
-    expect(screen.getByText(text)).toBeVisible();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
-    expect(preferencesLink()).toBeVisible();
-  });
-
-  it('holds undo with "Ligando…" while it goes', async () => {
-    fetchMock.mockImplementation(async (url: string) => {
-      if (url.endsWith('status')) return json({ kind: 'digest', off: false, undoable: false });
-      if (url.endsWith('confirm')) return json({ kind: 'digest', undoable: true });
-      return new Promise<Response>(() => undefined);
-    });
-    const user = userEvent.setup();
-    await open(ASK_DIGEST);
-    await user.click(button('Parar de receber o resumo'));
-
-    await user.click(button('Voltar a receber o resumo'));
-
-    expect(button('Ligando…')).toHaveAttribute('aria-busy', 'true');
-  });
-
-  it.each([
-    ['confirm', () => json({ kind: 'digest', undoable: false }), 'Parar de receber o resumo'],
-  ] as const)('offers no undo when %s had nothing to give back', async (_name, confirm, label) => {
-    serve({ status: status('digest'), confirm });
-    const user = userEvent.setup();
-    await open(ASK_DIGEST);
-
-    await user.click(button(label));
-
-    expect(h1()).toHaveTextContent('O resumo diário já está desligado');
-    expect(screen.queryByRole('button', { name: /Voltar/ })).not.toBeInTheDocument();
-  });
-
-  it('says it is still off when undo could give nothing back', async () => {
-    serve({
-      status: status('reminder'),
-      confirm: () => json({ kind: 'reminder', undoable: true }),
-      undo: () => json({ kind: 'reminder', off: true }),
-    });
-    const user = userEvent.setup();
-    await open(ASK_REMINDER);
-    await user.click(button('Parar de receber lembretes'));
-
-    await user.click(button('Voltar a receber lembretes'));
-
-    expect(h1()).toHaveTextContent('Os lembretes por e-mail já estão desligados');
+    expect(preferencesLink()).toHaveAttribute('href', '/profile/notifications');
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 
@@ -252,22 +182,6 @@ describe('a click that fails', () => {
     expect(JSON.stringify(env.reportClientError.mock.calls)).not.toContain(TOKEN);
   });
 
-  it('keeps the undo button when undo fails', async () => {
-    serve({
-      status: status('digest'),
-      confirm: () => json({ kind: 'digest', undoable: true }),
-      undo: () => failure(502, 'BACKEND_UNAVAILABLE'),
-    });
-    const user = userEvent.setup();
-    await open(ASK_DIGEST);
-    await user.click(button('Parar de receber o resumo'));
-
-    await user.click(button('Voltar a receber o resumo'));
-
-    expect(screen.getByRole('alert')).toHaveTextContent('Não foi possível salvar. Tente de novo.');
-    expect(button('Voltar a receber o resumo')).toBeVisible();
-  });
-
   it('says the link is not good when the click finds it so', async () => {
     serve({ status: status('digest'), confirm: () => failure(404, 'UNSUBSCRIBE_LINK_INVALID') });
     const user = userEvent.setup();
@@ -279,30 +193,27 @@ describe('a click that fails', () => {
   });
 });
 
-// BR-008-37 (owner decision of 2026-12-25): for 24 hours after its own off, the page's click or the
-// mail program's, a reopened link still offers the undo.
-describe('reopening a link that can still undo', () => {
+// BR-008-37 (owner decision of 2026-12-25): a link only turns off, so a reopened one says it is off.
+describe('reopening a link after it turned its e-mails off', () => {
   it.each([
-    ['digest', 'Resumo diário desligado', 'Voltar a receber o resumo'],
-    ['reminder', 'Lembretes por e-mail desligados', 'Voltar a receber lembretes'],
-  ] as const)(
-    'the %s: the off state with its undo, and nothing changed',
-    async (kind, title, undo) => {
-      serve({ status: status(kind, true, true), undo: () => json({ kind, off: false }) });
-      const user = userEvent.setup();
-      const { container } = await open(title);
+    ['digest', ASK_DIGEST, 'O resumo diário já está desligado'],
+    ['reminder', ASK_REMINDER, 'Os lembretes por e-mail já estão desligados'],
+  ] as const)('the %s: already off, with no button', async (kind, ask, already) => {
+    serve({ status: status(kind), confirm: () => json({ kind }) });
+    const user = userEvent.setup();
+    const first = await open(ask);
+    await user.click(screen.getByRole('button', { name: /^Parar de receber/ }));
+    first.unmount();
+    serve({ status: status(kind, true) });
+    fetchMock.mockClear();
 
-      expect(calls()).toEqual(['/api/unsubscribe/status']);
-      expect(h1()).not.toHaveFocus();
-      expect(preferencesLink()).toBeVisible();
-      expect(await axe(container)).toHaveNoViolations();
+    const { container } = await open(already);
 
-      await user.click(button(undo));
-
-      expect(calls()).toEqual(['/api/unsubscribe/status', '/api/unsubscribe/undo']);
-      expect(h1()).toHaveTextContent(/ligados? de novo/);
-    },
-  );
+    expect(calls()).toEqual(['/api/unsubscribe/status']);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(preferencesLink()).toHaveAttribute('href', '/profile/notifications');
+    expect(await axe(container)).toHaveNoViolations();
+  });
 });
 
 describe('opening it', () => {

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readdirSync } from 'node:fs';
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { publicEnv } from '@/lib/env';
@@ -6,7 +7,6 @@ import { sessionCookie } from '@/test/bff-requests';
 import { GET, POST } from './[token]/route';
 import { POST as confirm } from './confirm/route';
 import { POST as status } from './status/route';
-import { POST as undo } from './undo/route';
 
 // SPEC-008 BR-008-12, RFC 8058, SC-02: the address in List-Unsubscribe. A mail program posts to it
 // with no Origin and no cookie; a person or a scanner may open it, which changes nothing. The
@@ -151,7 +151,6 @@ describe('the page’s own routes keep the origin check (SC-02)', () => {
   it.each([
     ['status', status],
     ['confirm', confirm],
-    ['undo', undo],
   ])('refuses %s from another origin, without calling the API', async (name, handler) => {
     const response = await handler(
       new NextRequest(`http://localhost:3001/api/unsubscribe/${name}`, {
@@ -164,5 +163,31 @@ describe('the page’s own routes keep the origin check (SC-02)', () => {
     expect(response.status).toBe(403);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+// Owner decision of 2026-12-25: a link only turns e-mails off.
+describe('BR-008-37: nothing public turns e-mails on', () => {
+  it('serves one-click, status and confirm, and no other route', () => {
+    const routes = readdirSync(__dirname, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+
+    expect(routes).toEqual(['[token]', 'confirm', 'status']);
+  });
+
+  it('a former undo request reaches the one-click address as a token, and is not found', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ code: 'UNSUBSCRIBE_LINK_INVALID', context: {} }), {
+        status: 404,
+      }),
+    );
+
+    const response = await oneClick('undo');
+
+    expect(response.status).toBe(404);
+    expect(sent()[0]).toBe('http://backend:3000/api/unsubscribe/one-click');
+    expect(JSON.parse(sent()[1].body as string)).toEqual({ token: 'undo' });
   });
 });
