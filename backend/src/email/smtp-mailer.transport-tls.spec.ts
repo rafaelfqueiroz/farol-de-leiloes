@@ -112,7 +112,7 @@ async function startSmtpServer(kind: ServerKind): Promise<SmtpServer> {
   };
 }
 
-/** Sends with the service's options; `trustedCa` adds only the certificate to trust. */
+/** Sends over a bare transport with the adapter's options; `trustedCa` adds only the certificate to trust. */
 function send(port: number, secure: boolean, trustedCa?: Buffer) {
   const options = smtpTransportOptions({ host: '127.0.0.1', port, secure, ...ACCOUNT });
   const transport = nodemailer.createTransport({
