@@ -21,8 +21,8 @@ function controllerViolations(file: string, source: string): string[] {
     if (
       ts.isImportDeclaration(node) &&
       ts.isStringLiteral(node.moduleSpecifier) &&
-      // A repository, or a service that exists only for jobs (`*-job-reader.service`).
-      /(\.repository|-job-reader\.service)(\.js)?$/.test(node.moduleSpecifier.text)
+      // A repository, or a service that exists only for jobs (`*-job-reader`, `*-job-writer`).
+      /(\.repository|-job-(reader|writer)\.service)(\.js)?$/.test(node.moduleSpecifier.text)
     ) {
       found.push(`${file}:${at(node)} imports ${node.moduleSpecifier.text}`);
     }
@@ -68,6 +68,15 @@ describe('AR-12: no controller reaches a job-only or across-accounts repository 
       'bad.controller.ts:1 imports ./support-requests.repository.js',
       'bad.controller.ts:2 uses .claimDeliveryByJob',
       'bad.controller.ts:3 uses .findByIdAcrossAccounts',
+    ]);
+  });
+
+  it('can fail: it flags a controller that imports a job-only writer', () => {
+    const bad =
+      "import { SavedFilterAlertsJobWriter } from '../saved-filters/saved-filter-alerts-job-writer.service.js';";
+
+    expect(controllerViolations('bad.controller.ts', bad)).toEqual([
+      'bad.controller.ts:1 imports ../saved-filters/saved-filter-alerts-job-writer.service.js',
     ]);
   });
 

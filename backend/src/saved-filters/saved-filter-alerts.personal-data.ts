@@ -37,6 +37,8 @@ export class SavedFilterAlertsPersonalData implements PersonalDataProvider {
         savedFilterId: alert.savedFilterId.toHexString(),
         baselineAt: alert.baselineAt,
         knownCodes: alert.knownCodesCount,
+        // SPEC-008 BR-008-17: and how many of them the filter stopped following.
+        unfollowedCodes: alert.unfollowedCodesCount,
       })),
       total,
     );

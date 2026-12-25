@@ -20,6 +20,7 @@ export interface SavedFilterAlertRecord {
   savedFilterId: Types.ObjectId;
   baselineAt: Date;
   knownCodes: string[];
+  unfollowedCodes?: string[];
 }
 
 /** What the export holds of a baseline: when, and HOW MANY codes (never the list, see the provider). */
@@ -27,6 +28,7 @@ export interface SavedFilterAlertSummary {
   savedFilterId: Types.ObjectId;
   baselineAt: Date;
   knownCodesCount: number;
+  unfollowedCodesCount: number;
 }
 
 @Injectable()
@@ -60,6 +62,8 @@ export class SavedFilterAlertsRepository extends AccountScopedRepository<SavedFi
       this.ownedBy(ctx, { savedFilterId: { $eq: savedFilterId } }),
       {
         $set: { baselineAt, knownCodes: [...knownCodes] },
+        // A new baseline follows all it knows (BR-008-15).
+        $unset: { unfollowedCodes: '' },
         $setOnInsert: { userId: ctx.accountId, savedFilterId },
       },
       { upsert: true, session },
@@ -100,6 +104,7 @@ export class SavedFilterAlertsRepository extends AccountScopedRepository<SavedFi
               savedFilterId: 1,
               baselineAt: 1,
               knownCodesCount: { $size: { $ifNull: ['$knownCodes', []] } },
+              unfollowedCodesCount: { $size: { $ifNull: ['$unfollowedCodes', []] } },
             },
           },
         ])
@@ -117,6 +122,32 @@ export class SavedFilterAlertsRepository extends AccountScopedRepository<SavedFi
   /** AR-12: JOB ONLY (the digest), never from a request. The baselines of one account. */
   findOfAccountByJob(accountId: string): Promise<SavedFilterAlertRecord[]> {
     return this.findAcrossAccountsForJob({ userId: { $eq: accountId } });
+  }
+
+  /**
+   * AR-12 / SPEC-008: JOB ONLY (the digest), never from a request. Sets what one filter of the
+   * account remembers, in the job's transaction (ADR-006). It matches only the baseline that was
+   * read (`baselineAt`) and never inserts, so alerts turned off, or off and on again, meanwhile win.
+   * False when none matched.
+   */
+  async saveMemoryByJob(
+    accountId: string,
+    savedFilterId: string,
+    baselineAt: Date,
+    memory: { knownCodes: readonly string[]; unfollowedCodes: readonly string[] },
+    session: ClientSession,
+  ): Promise<boolean> {
+    const result = await this.model.updateOne(
+      { userId: accountId, savedFilterId: { $eq: savedFilterId }, baselineAt },
+      {
+        $set: {
+          knownCodes: [...memory.knownCodes],
+          unfollowedCodes: [...memory.unfollowedCodes],
+        },
+      },
+      { session },
+    );
+    return result.matchedCount === 1;
   }
 
   /**
