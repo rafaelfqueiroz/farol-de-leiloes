@@ -228,10 +228,13 @@ Browser requests reach the backend by two paths: browser, Caddy, backend (the Go
 The default is DNS-only (ADR-002). Behind the proxy (orange cloud), Cloudflare is one more hop. Caddy [ignores incoming `X-Forwarded-For` from an untrusted peer](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults), so `TRUST_PROXY_HOPS=2` alone makes the backend see Cloudflare's edge address, and per-origin limits (SC-04) then treat many users as one. Do these in order, while the records are still DNS-only:
 
 1. **Update the subprocessor table and the privacy policy** (SC-30): Cloudflare would then see the site's traffic.
-2. **Trust Cloudflare's ranges in Caddy, and only those.** Copy the current [IPv4](https://www.cloudflare.com/ips-v4/) and [IPv6](https://www.cloudflare.com/ips-v6/) lists into a global block at the top of the `Caddyfile`, through a reviewed change:
+2. **Trust Cloudflare's ranges in Caddy, and only those.** Copy the current [IPv4](https://www.cloudflare.com/ips-v4/) and [IPv6](https://www.cloudflare.com/ips-v6/) lists into the `Caddyfile`'s existing global block, through a reviewed change. The `servers` lines go inside that block, after `log default`, which stays as it is:
 
    ```caddyfile
    {
+   	log default {
+   		# as it is today
+   	}
    	servers {
    		trusted_proxies static <every Cloudflare IPv4 and IPv6 range>
    	}
