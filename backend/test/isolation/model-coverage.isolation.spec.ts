@@ -99,6 +99,7 @@ describe('TS-14: every model the API registers is classified, and every owned on
     const account = models.filter((model) => model.mark?.kind === 'account');
 
     expect(account.map((model) => model.name)).toEqual([
+      'DigestDeliveryEntity',
       'FavoriteEntity',
       'NotificationLog',
       'NotificationPreferenceEntity',
