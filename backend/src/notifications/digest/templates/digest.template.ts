@@ -2,7 +2,10 @@
 // daily digest of one account, out of the sections composeDigest answered. Pure; every word comes
 // from the server's text file. The filter name (the user's) and the property's title and place
 // (Caixa's) are put on ONE line each, so neither can forge a line of the message.
-import { formatBrasiliaDateTimeMarked } from '../../../common/clock/brasilia-time.js';
+import {
+  formatBrasiliaDateTime,
+  formatBrasiliaDateTimeMarked,
+} from '../../../common/clock/brasilia-time.js';
 import { formatReais } from '../../../common/money/money.js';
 import { singleLine } from '../../../common/text/single-line.js';
 import { DIGEST_TEXT } from '../../../email/email-text.js';
@@ -10,8 +13,8 @@ import type { DigestItem, DigestReason, DigestSection } from '../../domain/diges
 import type { DigestChange } from '../../domain/net-changes.js';
 
 /**
- * (d), NOT CONFIRMED BY THE OWNER: where "see all" leads from a cut section. No page lists only the
- * new items today; the final target is decided with the e-mail frames.
+ * (d): where "see all" leads from a cut section, decided for now (owner, 2026-12-25). No page lists
+ * only the new items; the final target is decided with the e-mail layouts.
  */
 export const DIGEST_SEE_ALL_PATHS = {
   FILTER: '/saved-filters',
@@ -54,7 +57,7 @@ function fill(template: string, values: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (placeholder, name: string) => values[name] ?? placeholder);
 }
 
-/** A round label, in Caixa's words; a list of them is kept joined by `|`. */
+/** A round label, printed as stored; a list of them is kept joined by `|`. */
 function roundLabels(value: DigestChange['oldValue']): string {
   return singleLine(String(value ?? '')).replaceAll('|', ' / ');
 }
@@ -67,15 +70,13 @@ function modalityName(value: DigestChange['oldValue']): string {
 }
 
 /** The dates a `|`-joined list of instants holds now and did not before (BR-008-34). */
-function newDates({ oldValue, newValue }: DigestChange): string {
+function newDates({ oldValue, newValue }: DigestChange): Date[] {
   const before = new Set(String(oldValue).split('|'));
   const now = String(newValue)
     .split('|')
     .filter((value) => !Number.isNaN(Date.parse(value)));
   const added = now.filter((value) => !before.has(value));
-  return (added.length > 0 ? added : now)
-    .map((value) => formatBrasiliaDateTimeMarked(new Date(value)))
-    .join(', ');
+  return (added.length > 0 ? added : now).map((value) => new Date(value));
 }
 
 function changeLine(change: DigestChange): string {
@@ -89,10 +90,19 @@ function changeLine(change: DigestChange): string {
       });
     case 'MODALITY_OR_ROUND_CHANGED': {
       const name = change.field === 'modality' ? modalityName : roundLabels;
-      return fill(template, { from: name(change.oldValue), to: name(change.newValue) });
+      const sides = { from: name(change.oldValue), to: name(change.newValue) };
+      const named = sides.from !== '' && sides.to !== '';
+      return fill(named ? template : DIGEST_TEXT.unapproved.unnamedModalityOrRound, sides);
     }
-    case 'NEW_DATE':
-      return fill(template, { date: newDates(change) });
+    case 'NEW_DATE': {
+      const [date, ...others] = newDates(change);
+      if (date && others.length === 0) {
+        // The approved line says whose clock it is.
+        return fill(template, { date: formatBrasiliaDateTime(date) });
+      }
+      const all = (date ? [date, ...others] : []).map(formatBrasiliaDateTimeMarked);
+      return fill(DIGEST_TEXT.unapproved.notOneNewDate, { date: all.join(', ') });
+    }
     default:
       return template;
   }
@@ -103,21 +113,31 @@ export function renderDigest(input: DigestMessageInput): DigestMessage {
   const date = input.dataDate.split('-').reverse().join('/');
   const filterName = (filterId: string) => singleLine(filterNames.get(filterId) ?? '');
 
-  const reason = (way: DigestReason) =>
+  const reason = (way: DigestReason, words: { favorite: string; filter: string }) =>
     way.kind === 'FAVORITE'
-      ? DIGEST_TEXT.favoriteReason
-      : fill(DIGEST_TEXT.filterReason, { name: filterName(way.filterId) });
+      ? words.favorite
+      : fill(words.filter, { name: filterName(way.filterId) });
+
+  /** BR-008-12: why the property is here. An item has at least one way. */
+  const why = (ways: readonly DigestReason[]) => {
+    const [way, ...others] = ways;
+    if (way && others.length === 0) return reason(way, DIGEST_TEXT.reasons);
+    const { severalReasons } = DIGEST_TEXT.unapproved;
+    return fill(severalReasons.line, {
+      reasons: ways.map((each) => reason(each, severalReasons)).join('; '),
+    });
+  };
 
   const item = ({ code, kind, changes, reasons }: DigestItem) => {
     const property = properties.get(code);
     const title = singleLine(property?.title ?? '') || code;
     const place = singleLine([property?.city, property?.state].filter(Boolean).join('/'));
+    const named = place ? `${title}, ${place}` : title;
     return [
-      `- ${place ? `${title} - ${place}` : title}`,
-      ...(kind === 'NEW' ? [DIGEST_TEXT.newItem] : changes.map(changeLine)).map(
-        (line) => `  ${line}`,
-      ),
-      `  ${fill(DIGEST_TEXT.reasons, { reasons: reasons.map(reason).join('; ') })}`,
+      // A new one is labelled where it is named; a changed one says what changed under its name.
+      kind === 'NEW' ? `- ${DIGEST_TEXT.newItem}: ${named}` : `- ${named}`,
+      ...(kind === 'NEW' ? [] : changes.map(changeLine)).map((line) => `  ${line}`),
+      `  ${why(reasons)}`,
       `  ${siteUrl}/auction/${encodeURIComponent(code)}`,
     ].join('\n');
   };

@@ -123,10 +123,10 @@ describe('the daily digest job (integration)', () => {
 
     const [message, ...rest] = app.emailsTo(ana);
     expect(rest).toEqual([]);
-    expect(message?.subject).toBe('BR-008-27 subject 16/01/2099');
+    expect(message?.subject).toBe('Seu resumo de imóveis de 16/01/2099');
     expect(app.codesIn(message?.text ?? '')).toEqual(['N1', 'F1']);
-    expect(message?.text).toContain('R$ 200.000,00 R$ 150.000,00');
-    expect(message?.text).toContain('BR-008-27 filter section Casas no RN');
+    expect(message?.text).toContain('Preço caiu de R$ 200.000,00 para R$ 150.000,00');
+    expect(message?.text).toContain('Novidades no filtro "Casas no RN"');
     expect(await app.deliveryOf(ana)).toMatchObject({
       state: 'DONE',
       outcome: 'SENT',
@@ -288,7 +288,7 @@ describe('the daily digest job (integration)', () => {
     await app.tickAt(morningOf(17));
 
     const [message] = app.emailsTo(ana);
-    expect(message?.subject).toBe('BR-008-27 subject 17/01/2099');
+    expect(message?.subject).toBe('Seu resumo de imóveis de 17/01/2099');
     expect(app.codesIn(message?.text ?? '').sort()).toEqual(['F1', 'N1', 'N2']);
     expect(await app.deliveryOf(ana)).toMatchObject({ state: 'DONE', failedDays: 0 });
   });
@@ -373,7 +373,7 @@ describe('the daily digest job (integration)', () => {
 
       const text = app.emailsTo(ana)[0]?.text ?? '';
       expect(app.codesIn(text)).toEqual(['N23', 'K1']);
-      expect(text).toContain('BR-008-18 became unavailable');
+      expect(text).toContain('Ficou indisponível');
       expect((await memoryOf(filterId))?.['knownCodes']).toContain('U16');
     });
   });
@@ -388,7 +388,7 @@ describe('the daily digest job (integration)', () => {
     await app.tickAt(new Date('2099-01-17T03:31:00.000Z'));
 
     expect(app.emailsTo(ana).map((message) => message.subject)).toEqual([
-      'BR-008-27 subject 16/01/2099',
+      'Seu resumo de imóveis de 16/01/2099',
     ]);
     expect(await app.deliveryOf(ana)).toMatchObject({ day: '2099-01-17' });
   });
