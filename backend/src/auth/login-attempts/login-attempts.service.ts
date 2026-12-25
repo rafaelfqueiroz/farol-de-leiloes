@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Clock } from '../../common/clock/clock.js';
 import { DomainError } from '../../common/errors/domain-error.js';
 import { normalizeEmail } from '../../common/normalize-email.js';
@@ -35,9 +35,18 @@ export interface AttemptReservation {
  * simply keeps the count it reserved. The 10th attempt may still succeed; the 11th within the
  * window is refused even with the right password, and the ban then runs 15 minutes from that
  * refusal.
+ *
+ * The origin is counted first: a refused origin is answered before the email's attempt is counted,
+ * whether its requests arrive one by one or in parallel. An attempt the email then refuses gives
+ * its origin reservation back. Until it does, it counts towards the origin's limit, so such
+ * attempts arriving in parallel can reach that limit; a ban they trigger runs its 15 minutes. An
+ * origin already holding ten counted attempts is refused, and its ban starts, even when the email
+ * would refuse too.
  */
 @Injectable()
 export class LoginAttemptsService {
+  private readonly logger = new Logger(LoginAttemptsService.name);
+
   constructor(
     private readonly attempts: LoginAttemptsRepository,
     private readonly clock: Clock, // AR-24
@@ -49,15 +58,37 @@ export class LoginAttemptsService {
    */
   async reserve(email: string, ip: string): Promise<AttemptReservation> {
     const now = this.clock.now();
-    // The email first: an attempt refused for the email is not charged to the origin, so locking
-    // a victim's email cannot also run up the victim's own origin.
-    if (isRefused(await this.attempts.reserve(emailKey(email), now, LOGIN_ATTEMPT_RULE), now)) {
+    const origin = ipKey(ip);
+    if (isRefused(await this.attempts.reserve(origin, now, LOGIN_ATTEMPT_RULE), now)) {
       throw new DomainError('TOO_MANY_ATTEMPTS');
     }
-    if (isRefused(await this.attempts.reserve(ipKey(ip), now, LOGIN_ATTEMPT_RULE), now)) {
+    let counted: ReservedAttempt;
+    try {
+      counted = await this.attempts.reserve(emailKey(email), now, LOGIN_ATTEMPT_RULE);
+    } catch (error) {
+      await this.giveBack(origin, now);
+      throw error;
+    }
+    if (isRefused(counted, now)) {
+      // An attempt refused for the email is not charged to the origin, so locking a victim's
+      // email does not also run up the victim's own origin.
+      await this.giveBack(origin, now);
       throw new DomainError('TOO_MANY_ATTEMPTS');
     }
     return { at: now };
+  }
+
+  /**
+   * Returns the origin reservation of an attempt that goes no further. Best effort, so the caller
+   * answers with what stopped the attempt: an entry that could not be removed leaves the
+   * window on its own within 15 minutes.
+   */
+  private async giveBack(origin: string, at: Date): Promise<void> {
+    await this.attempts.release(origin, at).catch((error: unknown) => {
+      // SC-15: the name only; the key holds an address and a message could repeat it.
+      const name = error instanceof Error ? error.name : 'unknown';
+      this.logger.warn(`sign-in attempt reservation not released: ${name}`);
+    });
   }
 
   /**
