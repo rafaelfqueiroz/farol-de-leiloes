@@ -3,19 +3,16 @@
 // providers, emailVerified...) into a 400 that changes nothing, whatever else the body carries.
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEmail, IsNotEmpty, IsOptional, IsString, MaxLength, ValidateIf } from 'class-validator';
+import { IsEmail, IsOptional, IsString, ValidateIf } from 'class-validator';
 import { normalizeEmail } from '../../common/normalize-email.js';
 import { PhoneField } from '../../users/dto/phone-field.decorator.js';
-
-export const NAME_MAX_LENGTH = 120;
+import { NAME_MAX_LENGTH } from '../../users/domain/person-name.js';
+import { PersonNameField } from './person-name.decorator.js';
 
 export class UpdateProfileDto {
   @ApiPropertyOptional({ type: String, maxLength: NAME_MAX_LENGTH })
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(NAME_MAX_LENGTH)
+  @PersonNameField()
   name?: string;
 
   // BR-001-26 / D-63: the email of an account cannot be changed by anyone. It stays in this DTO

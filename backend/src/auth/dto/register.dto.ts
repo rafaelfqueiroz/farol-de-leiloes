@@ -1,8 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
-import { Equals, IsNotEmpty, IsString } from 'class-validator';
+import { Equals } from 'class-validator';
 import { EmailField } from './normalize-email.decorator.js';
 import { NewPasswordField } from './new-password.decorator.js';
+import { PersonNameField } from './person-name.decorator.js';
+import { NAME_MAX_LENGTH } from '../../users/domain/person-name.js';
 import {
   PrivacyVersionField,
   TermsVersionField,
@@ -20,10 +21,8 @@ export class RegisterDto {
   @NewPasswordField()
   password!: string;
 
-  @ApiProperty({ type: String })
-  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString()
-  @IsNotEmpty()
+  @ApiProperty({ type: String, maxLength: NAME_MAX_LENGTH })
+  @PersonNameField()
   name!: string;
 
   // BR-001-02: sign-up requires accepting the current terms and privacy policy; a missing or false

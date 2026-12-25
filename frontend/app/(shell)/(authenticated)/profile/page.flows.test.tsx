@@ -160,7 +160,46 @@ describe('ProfilePage account data (frames 3.1 to 3.3)', () => {
     expect(env.loadUser).toHaveBeenCalled();
   });
 
-  it('shows a stored landline formatted, and saving the name leaves it out of the request', async () => {
+  it('BR-001-25: saves a changed phone without re-sending a stored name the API would refuse', async () => {
+    signIn(['local']);
+    // a name stored before the one-line rule
+    (env.auth['user'] as { name: string }).name = 'Ana\u200FSouza';
+    answers['/api/auth/profile'] = { status: 200 };
+    env.loadUser.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<ProfilePage />);
+    await waitFor(() => expect(screen.getByLabelText('Telefone')).toHaveValue('(84) 99999-1234'));
+
+    await user.clear(screen.getByLabelText('Telefone'));
+    await user.type(screen.getByLabelText('Telefone'), '(84) 3222-1234');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await screen.findByText('Perfil salvo');
+    expect(bodyOf('/api/auth/profile')).toEqual({ phone: '(84) 3222-1234' });
+  });
+
+  it('BR-001-25: sends a name changed back even when the session user was not read again', async () => {
+    signIn(['local']);
+    answers['/api/auth/profile'] = { status: 200 };
+    // the read of the session failed, so the user in memory still has the old name
+    env.loadUser.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<ProfilePage />);
+    await waitFor(() => expect(screen.getByLabelText('Telefone')).toHaveValue('(84) 99999-1234'));
+
+    for (const [index, name] of ['Ana Nova', 'Ana Teste'].entries()) {
+      await user.clear(screen.getByLabelText(/^Nome/));
+      await user.type(screen.getByLabelText(/^Nome/), name);
+      await user.click(screen.getByRole('button', { name: 'Salvar' }));
+      await waitFor(() => expect(callsTo('/api/auth/profile')).toHaveLength(index + 1));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Salvar' })).toBeEnabled());
+    }
+
+    const second = (callsTo('/api/auth/profile')[1]?.[1] as RequestInit).body as string;
+    expect(JSON.parse(second)).toEqual({ name: 'Ana Teste' });
+  });
+
+  it('shows a stored landline formatted, and an untouched form sends neither field', async () => {
     signIn(['local']);
     answers['/api/auth/profile/full'] = { status: 200, body: { phone: '+558432221234' } };
     answers['/api/auth/profile'] = { status: 200 };
@@ -172,7 +211,7 @@ describe('ProfilePage account data (frames 3.1 to 3.3)', () => {
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
 
     await screen.findByText('Perfil salvo');
-    expect(bodyOf('/api/auth/profile')).toEqual({ name: 'Ana Teste' });
+    expect(bodyOf('/api/auth/profile')).toEqual({});
   });
 
   it('keeps a stored value it cannot read as a Brazilian number as it is', async () => {
@@ -490,7 +529,7 @@ describe('ProfilePage reads the stored phone before it can save (DS-19)', () => 
       await user.click(screen.getByRole('button', { name: 'Salvar' }));
       await screen.findByText('Perfil salvo');
 
-      expect(bodyOf('/api/auth/profile')).toEqual({ name: 'Ana Teste', phone: '' });
+      expect(bodyOf('/api/auth/profile')).toEqual({ phone: '' });
     });
 
     it('sends the phone as typed and never the e-mail', async () => {
@@ -518,7 +557,7 @@ describe('ProfilePage reads the stored phone before it can save (DS-19)', () => 
       const second = JSON.parse(
         (callsTo('/api/auth/profile')[1]?.[1] as RequestInit).body as string,
       ) as Record<string, unknown>;
-      expect(second).toEqual({ name: 'Ana Teste' });
+      expect(second).toEqual({});
     });
   });
 });

@@ -87,6 +87,8 @@ function AccountFormSkeleton({ label }: { label: string }) {
 export default function ProfilePage() {
   const { user, isAuthenticated, loading: authLoading, loadUser } = useAuth();
   const [name, setName] = useState(user?.name || '');
+  // the name the API holds, as far as the form knows: what an edit is compared with
+  const [savedName, setSavedName] = useState(name);
   const [stored, setStored] = useState<StoredPhone>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [phone, setPhone] = useState('');
@@ -108,7 +110,10 @@ export default function ProfilePage() {
   const [syncedUser, setSyncedUser] = useState(user);
   if (user !== syncedUser) {
     setSyncedUser(user);
-    if (user) setName(user.name || '');
+    if (user) {
+      setName(user.name || '');
+      setSavedName(user.name || '');
+    }
   }
 
   // The phone is not in the session user: read it from the full profile. A retry bumps `attempt`.
@@ -148,15 +153,18 @@ export default function ProfilePage() {
     setSavingAccount(true);
 
     try {
-      // BR-001-25: the page sends name and phone only, never the e-mail. The phone goes only when
-      // the person changed it, exactly as typed (the API normalises it, BR-001-27); an emptied
-      // phone is sent as '' and removes it. An untouched phone is omitted, so saving the name never
-      // rewrites or unsets the stored one.
+      // BR-001-25: the page sends name and phone only, never the e-mail, and each only when the
+      // person changed it, so saving one never rewrites or unsets the other, and a stored name the
+      // API would no longer accept does not block the phone. The phone goes exactly as typed (the
+      // API normalises it, BR-001-27); an emptied phone is sent as '' and removes it.
+      const nameChanged = name !== savedName;
       const phoneChanged = phone !== stored.value;
       await apiJson('/api/auth/profile', {
         method: 'PATCH',
-        json: phoneChanged ? { name, phone } : { name },
+        json: { ...(nameChanged && { name }), ...(phoneChanged && { phone }) },
       });
+      // the saved values are the new baseline even if reading the session again fails
+      if (nameChanged) setSavedName(name);
       if (phoneChanged) setStored({ status: 'ready', value: phone });
       setToast(t('account.saved'));
       await loadUser();
