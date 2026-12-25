@@ -538,7 +538,7 @@ The theme, tokens, shared patterns, formatters and logo from issue #38 are in pl
 
 ## 13. Outgoing e-mails
 
-The API composes them, so the theme and the components do not reach them. SPEC-008 part L (owner-approved on 2026-12-25, Quadro 3, boards E0 to E10): every e-mail goes on the shared layout of `backend/src/email/layout/` (ARCHITECTURE §13). The import alert is on it; the others follow. A new e-mail or a new block needs an approved frame first (DS-30), and its words approved in `email-text.ts` (DS-20).
+The API composes them, so the theme and the components do not reach them. SPEC-008 part L (owner-approved on 2026-12-25, Quadro 3, boards E0 to E10): every e-mail goes on the shared layout of `backend/src/email/layout/` (ARCHITECTURE §13). The confirmation, password recovery, support, payment-failed and import-alert e-mails are on it; the reminder and the digest follow. A new e-mail or a new block needs an approved frame first (DS-30), and its words approved in `email-text.ts` (DS-20).
 
 - **Two parts, one wording.** HTML and plain text say the same. The two parts differ only where the boards draw it: the brand, a button's label or link to copy, and the sentences E10 marks as text only.
 - **No image** (the brand is text under the amber line), script, web font or hidden preview text.

@@ -18,7 +18,13 @@ Everything in SES is in **South America (São Paulo), `sa-east-1`**: check the r
 - The default production quotas, and the exact rates at which AWS reviews or pauses an account, are not confirmed. Read the current quota and account status in the SES console.
 - The daily digest is built and stays off (`DIGEST_ENABLED`; [daily-digest.md](daily-digest.md) says what it waits for). The application's own rate limit, its retries, `MAIL_CONFIGURATION_SET` and `MAIL_MAX_PER_SECOND` are in place (the mail port).
 
+## Where a reply goes
+
+Every e-mail the application sends names the support mailbox (`SUPPORT_EMAIL`) as its `Reply-To`, so that mailbox receives what people answer, automatic replies included. The notice of a support request, which goes to that mailbox, replies to the requester instead. To check after a deploy: ask for a confirmation or password-recovery e-mail on your own account and reply to it.
+
 ## Samples, and the check in real mail programs
+
+The samples are the e-mails on the layout: the confirmation of the address, password recovery, the two support e-mails, payment failed and the four import alerts. They carry no `Reply-To` header: the application adds it when it sends.
 
 **When:** after a change to the e-mail layout or to an e-mail on it, and **before the daily digest is switched on** ([daily-digest.md](daily-digest.md)). The owner does it: it uses real mailboxes and the SMTP credentials.
 

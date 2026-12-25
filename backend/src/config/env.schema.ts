@@ -196,8 +196,9 @@ export const envSchema = z
     UNSUBSCRIBE_PREVIOUS_SECRET: signingKey.optional(),
     // SPEC-009 BR-009-03, BR-009-10: the support team's mailbox. It is where each new support request
     // is sent (BR-009-10) and the address the product shows to people who cannot sign in (BR-009-03,
-    // BR-009-20). No default and no placeholder: a missing or malformed value stops the boot, so
-    // the product never publishes an address nobody reads (AR-41).
+    // BR-009-20). It is also the Reply-To of every e-mail (SPEC-008 part L). No default and no
+    // placeholder: a missing or malformed value stops the boot, so the product never publishes an
+    // address nobody reads (AR-41).
     SUPPORT_EMAIL: z.email(),
 
     // Notifications
