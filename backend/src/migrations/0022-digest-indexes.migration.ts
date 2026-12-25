@@ -18,7 +18,9 @@ import { Logger } from '@nestjs/common';
 import type { mongo } from 'mongoose';
 import type { Migration } from './migration.js';
 
-export const DIGEST_INDEXES: Readonly<Record<string, readonly mongo.IndexDescription[]>> = {
+export const DIGEST_INDEXES: Readonly<
+  Record<'digestdeliveries' | 'digestruns' | 'auctions', readonly mongo.IndexDescription[]>
+> = {
   digestdeliveries: [{ key: { userId: 1 }, unique: true }, { key: { day: 1, state: 1 } }],
   digestruns: [{ key: { day: 1, kind: 1 }, unique: true }],
   auctions: [{ key: { available: 1, listSeenAt: 1 } }],
@@ -26,11 +28,14 @@ export const DIGEST_INDEXES: Readonly<Record<string, readonly mongo.IndexDescrip
 
 /** Creates every index above; answers the index names per collection. */
 export async function createDigestIndexes(db: mongo.Db): Promise<Record<string, string[]>> {
-  const created: Record<string, string[]> = {};
-  for (const [collection, indexes] of Object.entries(DIGEST_INDEXES)) {
-    created[collection] = await db.collection(collection).createIndexes([...indexes]);
-  }
-  return created;
+  // Each collection is named where it is used, so the source-level guards can read the name.
+  const create = (collection: mongo.Collection, name: keyof typeof DIGEST_INDEXES) =>
+    collection.createIndexes([...DIGEST_INDEXES[name]]);
+  return {
+    digestdeliveries: await create(db.collection('digestdeliveries'), 'digestdeliveries'),
+    digestruns: await create(db.collection('digestruns'), 'digestruns'),
+    auctions: await create(db.collection('auctions'), 'auctions'),
+  };
 }
 
 export const digestIndexes: Migration = {
