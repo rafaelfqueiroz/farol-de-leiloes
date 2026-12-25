@@ -2,7 +2,8 @@
 // The window, count and ban arithmetic runs inside MongoDB (an aggregation-pipeline upsert), so it
 // is proven against a real database with a fake clock in
 // test/integration/auth-sessions-tokens.spec.ts (TS-02).
-import { describe, expect, it } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { describe, expect, it, vi } from 'vitest';
 import { DomainError } from '../../common/errors/domain-error.js';
 import { FakeClock, MINUTE } from '../../../test/fakes/fake-clock.js';
 import { FakeLoginAttemptsRepository } from '../../../test/fakes/fake-auth-repositories.js';
@@ -59,8 +60,105 @@ describe('LoginAttemptsService', () => {
       DomainError,
     );
 
-    expect(repo.reserved.has('ip:203.0.113.7')).toBe(false);
+    // Counted first, then given back: the origin's count is where it was.
+    expect(repo.reserved.get('ip:203.0.113.7')).toBe(0);
+    expect(repo.released).toEqual(['ip:203.0.113.7']);
   });
+
+  it('BR-001-15: a refused origin is answered before the email attempt is counted', async () => {
+    const { service, repo } = build();
+    repo.block('ip:203.0.113.7');
+
+    await expect(service.reserve('ana@example.test', '203.0.113.7')).rejects.toEqual(
+      new DomainError('TOO_MANY_ATTEMPTS'),
+    );
+
+    expect([...repo.reserved.keys()]).toEqual(['ip:203.0.113.7']);
+    expect(repo.released).toEqual([]);
+  });
+
+  it('gives back the origin reservation at the instant it was counted', async () => {
+    const { service, repo, clock } = build();
+    repo.block('email:ana@example.test');
+    const reserve = repo.reserve.bind(repo);
+    repo.reserve = async (key: string, now: Date) => {
+      const reserved = await reserve(key, now);
+      clock.advance(1);
+      return reserved;
+    };
+    const counted = clock.now();
+
+    await expect(service.reserve('ana@example.test', '203.0.113.7')).rejects.toBeInstanceOf(
+      DomainError,
+    );
+
+    expect(repo.releasedAt).toEqual([counted]);
+  });
+
+  it('still answers TOO_MANY_ATTEMPTS when giving the origin reservation back fails', async () => {
+    const { service, repo } = build();
+    repo.block('email:ana@example.test');
+    repo.release = async () => {
+      throw new Error('release failed');
+    };
+
+    await expect(service.reserve('ana@example.test', '203.0.113.7')).rejects.toEqual(
+      new DomainError('TOO_MANY_ATTEMPTS'),
+    );
+  });
+
+  it.each([
+    [
+      'an error',
+      new TypeError('could not release ip:203.0.113.7 for ana@example.test'),
+      'TypeError',
+    ],
+    ['anything else', 'ip:203.0.113.7', 'unknown'],
+  ])('SC-15: a failed release (%s) is logged without its text', async (_label, thrown, name) => {
+    const { service, repo } = build();
+    repo.block('email:ana@example.test');
+    repo.release = async () => {
+      throw thrown;
+    };
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    await expect(service.reserve('ana@example.test', '203.0.113.7')).rejects.toBeInstanceOf(
+      DomainError,
+    );
+
+    expect(warn.mock.calls).toEqual([[`sign-in attempt reservation not released: ${name}`]]);
+    warn.mockRestore();
+  });
+
+  it.each([
+    ['succeeds', false],
+    ['fails too', true],
+  ])(
+    'gives the origin reservation back when counting the email fails, and keeps that error (release %s)',
+    async (_label, releaseFails) => {
+      const { service, repo, clock } = build();
+      const failure = new Error('database unavailable');
+      const reserve = repo.reserve.bind(repo);
+      repo.reserve = async (key: string, now: Date) => {
+        clock.advance(1);
+        if (key.startsWith('email:')) throw failure;
+        return reserve(key, now);
+      };
+      const release = repo.release.bind(repo);
+      repo.release = async (key: string, at: Date) => {
+        await release(key, at);
+        if (releaseFails) throw new Error('release failed');
+      };
+
+      const counted = clock.now();
+
+      await expect(service.reserve('ana@example.test', '203.0.113.7')).rejects.toBe(failure);
+
+      expect(repo.released).toEqual(['ip:203.0.113.7']);
+      expect(repo.releasedAt).toEqual([counted]);
+      expect(repo.reserved.get('ip:203.0.113.7')).toBe(0);
+    },
+  );
 
   it('allows when neither the email nor the origin is banned', async () => {
     const { service, repo, clock } = build();

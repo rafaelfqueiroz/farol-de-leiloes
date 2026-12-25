@@ -677,9 +677,15 @@ describe('SPEC-001 sessions, tokens and sign-in (integration)', () => {
       // 11th to 25th are refused without a comparison (429).
       expect(statuses.filter((status) => status === 401)).toHaveLength(10);
       expect(statuses.filter((status) => status === 429)).toHaveLength(15);
-      expect(await collection('loginAttempts').findOne({ key: `email:${email}` })).toMatchObject({
+      // The origin refuses the 11th before the email is counted: the email holds its ten.
+      expect(await collection('loginAttempts').findOne({ key: `ip:${origin}` })).toMatchObject({
         count: 11,
       });
+      expect(await collection('loginAttempts').findOne({ key: `email:${email}` })).toMatchObject({
+        count: 10,
+      });
+      // So the email's own 11th is refused from any other origin too.
+      await signIn(email, PASSWORD, '203.0.113.71').expect(429);
     });
 
     it('BR-001-15: the 10th attempt with the right password succeeds; the 11th is refused', async () => {
