@@ -466,6 +466,77 @@ describe('the daily digest job (integration)', () => {
     expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['N1', 'F1']);
   });
 
+  it('DL-008-05: what matches at the first run is recorded as known, and never told', async () => {
+    const ana = await app.account();
+    await app.property('K1');
+    const filterId = await app.alertFilter(ana, ['K1']);
+    await app.property('N0'); // matches since the alerts were turned on, before the first run
+
+    await app.tickAt(morningOf(15));
+
+    expect((await memoryOf(filterId))?.['knownCodes']).toEqual(['K1', 'N0']);
+    app.clock.set(updateOf(16));
+    await app.property('N1');
+    await app.completedImport(16);
+    await app.tickAt(morningOf(16));
+    expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['N1']);
+  });
+
+  it('nothing from before the first run’s start is told, to an account it did not record', async () => {
+    await app.property('F1');
+    const ana = await app.account();
+    await app.favorite(ana, 'F1', new Date('2099-01-01T12:00:00.000Z'));
+    await app.priceDrop('F1', new Date('2099-01-10T12:00:00.000Z'));
+    await app.tickAt(morningOf(15));
+    await app.collection('digestdeliveries').deleteMany({});
+    await app.completedImport(16);
+
+    await app.tickAt(morningOf(16));
+
+    expect(app.emailsTo(ana)).toEqual([]);
+    expect(await app.deliveryOf(ana)).toMatchObject({ outcome: 'EMPTY' });
+  });
+
+  it('the first run stops while an import is open, and goes on after it', async () => {
+    await app.property('F1');
+    const ana = await app.account();
+    const bia = await app.account();
+    await app.favorite(ana, 'F1');
+    await app.favorite(bia, 'F1');
+    const accounts = app.harness.moduleRef.get(DigestAccountService);
+    const deliver = accounts.deliver.bind(accounts);
+    const importRun = new Types.ObjectId();
+    vi.spyOn(accounts, 'deliver').mockImplementationOnce(async (...args) => {
+      const result = await deliver(...args);
+      await app.collection('importruns').insertOne({
+        _id: importRun,
+        brasiliaDate: '2099-01-15',
+        startedAt: morningOf(15),
+        outcome: 'RUNNING',
+        updateCompletedAt: null,
+      });
+      return result;
+    });
+
+    await app.tickAt(morningOf(15));
+    await app.tickAt(after(morningOf(15), 1));
+
+    expect(await app.deliveryOf(ana)).toMatchObject({ outcome: 'PRIMED' });
+    expect(await app.deliveryOf(bia)).toBeUndefined();
+    expect(await app.rows('digestruns')).toMatchObject([{ kind: 'PRIME', finishedAt: null }]);
+
+    await app
+      .collection('importruns')
+      .updateOne(
+        { _id: importRun },
+        { $set: { outcome: 'SUCCESS', updateCompletedAt: after(morningOf(15), 2) } },
+      );
+    await app.tickAt(after(morningOf(15), 3));
+
+    expect(await app.deliveryOf(bia)).toMatchObject({ outcome: 'PRIMED', cutoffAt: morningOf(15) });
+    expect(app.mailbox.digestEmails).toEqual([]);
+  });
+
   it('the first run waits while an import is open', async () => {
     const ana = await app.account();
     await app.property('F1');

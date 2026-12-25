@@ -42,18 +42,19 @@ export class DigestRunService {
     const run = await this.currentRun(started);
     if (!run || (run.resumeAt && run.resumeAt > started)) return null;
     const window = this.accounts.changeWindow(await this.runs.findCoveredUpTo(), run.upTo);
-    const inTime = () => {
+    const mayGoOn = async () => {
       const now = this.clock.now();
       if (now.getTime() - started.getTime() >= DIGEST_TICK_BUDGET_MS) return false;
       // BR-008-23: a day's digest is not sent on another day; the next run holds its events.
-      return run.kind === 'PRIME' || brasiliaToday(this.clock) === run.day;
+      if (run.kind === 'SEND') return brasiliaToday(this.clock) === run.day;
+      return !(await this.importOpen());
     };
 
     const due = await this.deliveries.findDueByJob(run.day, started, DIGEST_ACCOUNT_BATCH);
     for (const accountId of due) {
-      if (!inTime() || !(await this.one(accountId, run, window, false))) return null;
+      if (!(await mayGoOn()) || !(await this.one(accountId, run, window, false))) return null;
     }
-    if (!(await this.page(run, window, inTime))) return null;
+    if (!(await this.page(run, window, mayGoOn))) return null;
     if (await this.deliveries.hasPendingByJob(run.day)) return null;
     const failed = (await this.runs.find(run.day, run.kind))?.counts['FAILED'] ?? 0;
     return this.runs.finish(run.id, this.clock.now(), failed > 0 ? 'PARTIAL_FAILURE' : 'SUCCESS');
@@ -63,12 +64,12 @@ export class DigestRunService {
   private async page(
     run: DigestRunRecord,
     window: DigestWindow,
-    inTime: () => boolean,
+    mayGoOn: () => Promise<boolean>,
   ): Promise<boolean> {
     if (run.paged) return true;
     let after = run.lastAccountId;
     for (;;) {
-      if (!inTime()) return false;
+      if (!(await mayGoOn())) return false;
       const request = { after, limit: DIGEST_ACCOUNT_BATCH };
       const page = mergeAccountPages(
         await this.favorites.pageAccountIdsByJob(request),
@@ -76,7 +77,7 @@ export class DigestRunService {
         DIGEST_ACCOUNT_BATCH,
       );
       for (const accountId of page.accountIds) {
-        if (!inTime() || !(await this.one(accountId, run, window, true))) return false;
+        if (!(await mayGoOn()) || !(await this.one(accountId, run, window, true))) return false;
       }
       if (page.next === null) break;
       after = page.next;
@@ -102,6 +103,14 @@ export class DigestRunService {
     const counted = UNCOUNTED.includes(result) || result === 'RETRY' ? null : result;
     await this.runs.record(run.id, counted, paging ? accountId : undefined);
     return true;
+  }
+
+  /**
+   * DL-008-05: a first run records what matches, so it works only while no import is writing the
+   * catalogue: asked before the run and before each of its accounts.
+   */
+  private async importOpen(): Promise<boolean> {
+    return (await this.imports.findOpen()).length > 0;
   }
 
   /** The run under way, or the one that is now due (domain/digest-policy.ts). */
@@ -137,8 +146,7 @@ export class DigestRunService {
         startedAt: now,
       });
     }
-    // A first run records what matches: not while an import is writing it.
-    if ((await this.imports.findOpen()).length > 0) return null;
+    if (await this.importOpen()) return null;
     if (decision === 'CONTINUE_PRIME') return openPrime;
     const opened = await this.runs.open({
       day: today,

@@ -1,25 +1,23 @@
 // SPEC-008 BR-008-22..BR-008-25, DL-008-17 (#8): which run of the daily digest is due, and when an
 // account that keeps failing is moved to the present. Pure (AR-05): the instants are arguments.
 //
-// NOT CONFIRMED BY THE OWNER: the three constants below are proposals. Changing one changes the
-// behaviour and nothing else.
+// The silent first run is the owner's decision (2026-12-25): before any finished run, the digest
+// records what already matches and the cut-off and sends nothing, and e-mails start with the next
+// completed daily update. NOT CONFIRMED BY THE OWNER: the two numbers below are proposals; changing
+// one changes the behaviour and nothing else.
 import { isSameBrasiliaDay } from '../../common/clock/brasilia-time.js';
 
-/** (a) The first run records what already matches and sends nothing; e-mails start at the next update. */
-export const DIGEST_FIRST_RUN_SILENT = true;
 /** (b) Days a completed update may stay untold (digest off, server down) before starting fresh. */
 export const DIGEST_BACKLOG_DAYS = 7;
 /** (c) Days in a row an account's digest may fail before its events are no longer kept. */
 export const DIGEST_FAILED_DAYS_BEFORE_SKIP = 7;
 
 export interface DigestRules {
-  firstRunSilent: boolean;
   backlogDays: number;
   failedDaysBeforeSkip: number;
 }
 
 export const DIGEST_RULES: DigestRules = {
-  firstRunSilent: DIGEST_FIRST_RUN_SILENT,
   backlogDays: DIGEST_BACKLOG_DAYS,
   failedDaysBeforeSkip: DIGEST_FAILED_DAYS_BEFORE_SKIP,
 };
@@ -52,7 +50,8 @@ export function decideDigestRun(
   const tooOld = (instant: Date) => instant.getTime() < oldest;
 
   if (openPrimeUpTo && !tooOld(openPrimeUpTo)) return 'CONTINUE_PRIME';
-  if (coveredUpTo === null && rules.firstRunSilent) return 'PRIME';
+  // The first run is silent.
+  if (coveredUpTo === null) return 'PRIME';
   // (b): only a COMPLETED update counts, so an import outage never starts fresh.
   if (facts.oldestUncoveredAt && tooOld(facts.oldestUncoveredAt)) return 'PRIME';
 
@@ -61,7 +60,7 @@ export function decideDigestRun(
     !facts.sendOpenedToday &&
     latestUpdateAt !== null &&
     isSameBrasiliaDay(latestUpdateAt, now) &&
-    (coveredUpTo === null || latestUpdateAt > coveredUpTo);
+    latestUpdateAt > coveredUpTo;
   return due ? 'SEND' : 'NONE';
 }
 

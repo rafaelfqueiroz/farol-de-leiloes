@@ -6,7 +6,6 @@ import {
   decideDigestRun,
   DIGEST_BACKLOG_DAYS,
   DIGEST_FAILED_DAYS_BEFORE_SKIP,
-  DIGEST_FIRST_RUN_SILENT,
   DIGEST_RULES,
   type DigestRunFacts,
   skipsToPresent,
@@ -30,15 +29,10 @@ const facts = (changes: Partial<DigestRunFacts> = {}): DigestRunFacts => ({
   ...changes,
 });
 
-describe('the rules as proposed (to be confirmed by the owner)', () => {
-  it('silent first run, 7 days of backlog, 7 failed days', () => {
-    expect([DIGEST_FIRST_RUN_SILENT, DIGEST_BACKLOG_DAYS, DIGEST_FAILED_DAYS_BEFORE_SKIP]).toEqual([
-      true,
-      7,
-      7,
-    ]);
+describe('the numbers as proposed (to be confirmed by the owner)', () => {
+  it('7 days of backlog, 7 failed days', () => {
+    expect([DIGEST_BACKLOG_DAYS, DIGEST_FAILED_DAYS_BEFORE_SKIP]).toEqual([7, 7]);
     expect(DIGEST_RULES).toEqual({
-      firstRunSilent: DIGEST_FIRST_RUN_SILENT,
       backlogDays: DIGEST_BACKLOG_DAYS,
       failedDaysBeforeSkip: DIGEST_FAILED_DAYS_BEFORE_SKIP,
     });
@@ -77,7 +71,7 @@ describe('BR-008-22, BR-008-25: opening the day’s run', () => {
   });
 });
 
-describe('(a) the first run', () => {
+describe('the first run is silent (owner, 2026-12-25)', () => {
   const first = { coveredUpTo: null, oldestUncoveredAt: null };
 
   it('before any finished run, records what matches and sends nothing (PRIME)', () => {
@@ -85,11 +79,10 @@ describe('(a) the first run', () => {
     expect(decideDigestRun(facts({ ...first, latestUpdateAt: null }))).toBe('PRIME');
   });
 
-  it('with the rule off, the first completed update is told at once', () => {
-    const rules = { ...DIGEST_RULES, firstRunSilent: false };
+  it('even with an update completed today, and whatever the numbers', () => {
+    const rules = { backlogDays: 0, failedDaysBeforeSkip: 1 };
 
-    expect(decideDigestRun(facts(first), rules)).toBe('SEND');
-    expect(decideDigestRun(facts({ ...first, latestUpdateAt: null }), rules)).toBe('NONE');
+    expect(decideDigestRun(facts(first), rules)).toBe('PRIME');
   });
 
   it('an unfinished PRIME run goes on', () => {
