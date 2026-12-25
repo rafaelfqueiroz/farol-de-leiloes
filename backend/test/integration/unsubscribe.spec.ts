@@ -213,10 +213,14 @@ describe('one-click unsubscribe (integration)', () => {
 
       const before = await call('status', token).expect(200);
 
-      expect(before.body).toEqual({ kind: 'digest', off: false });
+      expect(before.body).toEqual({ kind: 'digest', off: false, undoable: false });
       expect(await rows(who)).toEqual({});
       await call('one-click', token).expect(204);
-      expect((await call('status', token).expect(200)).body).toEqual({ kind: 'digest', off: true });
+      expect((await call('status', token).expect(200)).body).toEqual({
+        kind: 'digest',
+        off: true,
+        undoable: true,
+      });
     });
 
     it('confirm turns it off and says undo can give it back, twice alike', async () => {
@@ -398,6 +402,60 @@ describe('one-click unsubscribe (integration)', () => {
         });
 
       expect(await enabled(who)).toEqual([true, true, false]);
+    });
+  });
+
+  // Owner decision of 2026-12-25: a link reopened within 24 hours of its own off can still undo it.
+  describe('BR-008-37: what a reopened link says', () => {
+    const status = async (token: string) => (await call('status', token).expect(200)).body;
+
+    it('after the mail program’s one-click: off, and it can still be undone; asking changes nothing', async () => {
+      const who = await account();
+      const token = tokenOf(who, 'reminder');
+      await call('one-click', token).expect(204);
+      const before = await rows(who);
+
+      const answer = await status(token);
+
+      // the kind and the two flags, nothing of the person and no count
+      expect(answer).toEqual({ kind: 'reminder', off: true, undoable: true });
+      expect(await rows(who)).toEqual(before);
+      expect((await call('undo', token).expect(200)).body).toEqual({
+        kind: 'reminder',
+        off: false,
+      });
+    });
+
+    it('can be undone just inside 24 hours, and no longer at 24 hours', async () => {
+      const who = await account();
+      const token = tokenOf(who, 'digest');
+      await call('one-click', token).expect(204);
+
+      app.harness.clock.advance(24 * HOUR - 1);
+      expect(await status(token)).toEqual({ kind: 'digest', off: true, undoable: true });
+
+      app.harness.clock.advance(1);
+      expect(await status(token)).toEqual({ kind: 'digest', off: true, undoable: false });
+    });
+
+    it('cannot after a later off on the preferences page', async () => {
+      const who = await account();
+      const token = tokenOf(who, 'reminder');
+      await call('confirm', token).expect(200);
+      await setOnPage(who, REMINDER, false);
+
+      expect(await status(token)).toEqual({ kind: 'reminder', off: true, undoable: false });
+    });
+
+    it('cannot after a later off by another link, and neither can that one', async () => {
+      const who = await account();
+      const older = tokenOf(who, 'digest');
+      const newer = tokenOf(who, 'digest');
+      await call('one-click', older).expect(204);
+      await call('one-click', newer).expect(204);
+
+      expect(await status(older)).toEqual({ kind: 'digest', off: true, undoable: false });
+      expect(await status(newer)).toEqual({ kind: 'digest', off: true, undoable: false });
     });
   });
 

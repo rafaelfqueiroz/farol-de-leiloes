@@ -282,12 +282,23 @@ test.describe('one-click unsubscribe (BR-008-12)', () => {
     expect(await preference(page, 'SAVED_FILTER_NEW_PROPERTIES')).toBe(true);
     expect(await preference(page, 'FOLLOWED_PROPERTY_CHANGE')).toBe(true);
 
-    // --- F5d 5: the mail program's button acted, and the link in the e-mail says so
+    // --- the mail program's button acted; the link in the same e-mail can still undo it (BR-008-37)
     expect(await mailProgramPosts(testInfo, tokens.digest)).toEqual({ status: 200, body: '' });
     expect(await preference(page, 'SAVED_FILTER_NEW_PROPERTIES')).toBe(false);
     expect(await preference(page, 'PROPERTY_DATE_REMINDER')).toBe(true);
+    const id = await accountId(page);
     await openLink(page, tokens.digest);
+    await expect(heading(page, 'Resumo diário desligado')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Voltar a receber o resumo' })).toBeVisible();
+    await state(page, testInfo, 'f5d-05-reaberto-com-desfazer');
+    // opening it changed nothing
+    await signIn(page, testInfo);
+    expect(await preference(page, 'SAVED_FILTER_NEW_PROPERTIES')).toBe(false);
+
+    // --- F5d 5: a link with nothing of its own to give back, here another e-mail's
+    await openLink(page, unsubscribeToken(id, 'digest'));
     await expect(heading(page, 'O resumo diário já está desligado')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Voltar a receber/ })).toHaveCount(0);
     await state(page, testInfo, 'f5d-05-ja-desligado');
 
     expect(elsewhere).toEqual([]);
@@ -328,15 +339,18 @@ test.describe('one-click unsubscribe (BR-008-12)', () => {
     );
     await state(page, testInfo, 'f5e-preferencias');
 
-    // --- F5d 9: undo restores, and the reminders are all there
-    await openLink(page, tokens.reminder);
-    await expect(heading(page, 'Os lembretes por e-mail já estão desligados')).toBeVisible();
-    await boardHeight(page, testInfo, 752);
-    await state(page, testInfo, 'f5d-10-lembretes-ja-desligados');
+    // --- F5d 10: another e-mail's link has nothing of its own to give back
     await signIn(page, testInfo);
-    await savePreference(page, 'PROPERTY_DATE_REMINDER', true);
+    const id = await accountId(page);
+    await boardHeight(page, testInfo, 752);
+    await openLink(page, unsubscribeToken(id, 'reminder'));
+    await expect(heading(page, 'Os lembretes por e-mail já estão desligados')).toBeVisible();
+    await state(page, testInfo, 'f5d-10-lembretes-ja-desligados');
+
+    // --- F5d 9: the link that turned them off, reopened, gives them back, and they are all there
     await openLink(page, tokens.reminder);
-    await page.getByRole('button', { name: 'Parar de receber lembretes' }).click();
+    await expect(heading(page, 'Lembretes por e-mail desligados')).toBeVisible();
+    await state(page, testInfo, 'f5c-reaberto-com-desfazer');
     await page.getByRole('button', { name: 'Voltar a receber lembretes' }).click();
     await expect(heading(page, 'Lembretes por e-mail ligados de novo')).toBeFocused();
     await state(page, testInfo, 'f5d-09-lembretes-ligados');

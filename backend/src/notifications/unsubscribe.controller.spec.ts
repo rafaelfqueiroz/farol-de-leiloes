@@ -24,7 +24,10 @@ afterEach(async () => {
 
 async function boot(nodeEnv: string) {
   const service = {
-    status: vi.fn().mockResolvedValue({ kind: 'digest', off: false }),
+    // more than the answer may carry: only the documented fields leave the API (AR-36)
+    status: vi
+      .fn()
+      .mockResolvedValue({ kind: 'digest', off: true, undoable: true, count: 3, name: 'x' }),
     confirm: vi.fn().mockResolvedValue({ kind: 'digest', undoable: true }),
     undo: vi.fn().mockResolvedValue({ kind: 'digest', off: false }),
     oneClick: vi.fn().mockResolvedValue(undefined),
@@ -57,7 +60,11 @@ describe('UnsubscribeController', () => {
   it('answers without a session, with the answer of each action', async () => {
     const { post, service } = await boot('test');
 
-    expect((await post('status', 't').expect(200)).body).toEqual({ kind: 'digest', off: false });
+    expect((await post('status', 't').expect(200)).body).toEqual({
+      kind: 'digest',
+      off: true,
+      undoable: true,
+    });
     expect((await post('confirm', 't').expect(200)).body).toEqual({
       kind: 'digest',
       undoable: true,

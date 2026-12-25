@@ -34,9 +34,9 @@ function serve(answers: Partial<Record<'status' | 'confirm' | 'undo', () => Resp
 }
 const calls = () => fetchMock.mock.calls.map(([url]) => url as string);
 const status =
-  (kind: 'digest' | 'reminder', off = false) =>
+  (kind: 'digest' | 'reminder', off = false, undoable = false) =>
   () =>
-    json({ kind, off });
+    json({ kind, off, undoable });
 
 const h1 = () => screen.getByRole('heading', { level: 1 });
 const button = (name: string) => screen.getByRole('button', { name });
@@ -120,7 +120,7 @@ describe('the click', () => {
     let answer: (response: Response) => void = () => undefined;
     fetchMock.mockImplementation(async (url: string) =>
       url.endsWith('status')
-        ? json({ kind: 'digest', off: false })
+        ? json({ kind: 'digest', off: false, undoable: false })
         : new Promise<Response>((resolve) => (answer = resolve)),
     );
     const user = userEvent.setup();
@@ -188,7 +188,7 @@ describe('the click', () => {
 
   it('holds undo with "Ligando…" while it goes', async () => {
     fetchMock.mockImplementation(async (url: string) => {
-      if (url.endsWith('status')) return json({ kind: 'digest', off: false });
+      if (url.endsWith('status')) return json({ kind: 'digest', off: false, undoable: false });
       if (url.endsWith('confirm')) return json({ kind: 'digest', undoable: true });
       return new Promise<Response>(() => undefined);
     });
@@ -277,6 +277,32 @@ describe('a click that fails', () => {
 
     expect(h1()).toHaveTextContent('Link inválido ou expirado');
   });
+});
+
+// BR-008-37 (owner decision of 2026-12-25): for 24 hours after its own off, the page's click or the
+// mail program's, a reopened link still offers the undo.
+describe('reopening a link that can still undo', () => {
+  it.each([
+    ['digest', 'Resumo diário desligado', 'Voltar a receber o resumo'],
+    ['reminder', 'Lembretes por e-mail desligados', 'Voltar a receber lembretes'],
+  ] as const)(
+    'the %s: the off state with its undo, and nothing changed',
+    async (kind, title, undo) => {
+      serve({ status: status(kind, true, true), undo: () => json({ kind, off: false }) });
+      const user = userEvent.setup();
+      const { container } = await open(title);
+
+      expect(calls()).toEqual(['/api/unsubscribe/status']);
+      expect(h1()).not.toHaveFocus();
+      expect(preferencesLink()).toBeVisible();
+      expect(await axe(container)).toHaveNoViolations();
+
+      await user.click(button(undo));
+
+      expect(calls()).toEqual(['/api/unsubscribe/status', '/api/unsubscribe/undo']);
+      expect(h1()).toHaveTextContent(/ligados? de novo/);
+    },
+  );
 });
 
 describe('opening it', () => {

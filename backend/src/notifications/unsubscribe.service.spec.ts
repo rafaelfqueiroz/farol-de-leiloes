@@ -80,10 +80,28 @@ describe('UnsubscribeService', () => {
   it('status reads and writes nothing', async () => {
     const { service, repository } = build({ reads: [[row(false)]] });
 
-    expect(await service.status('x')).toEqual({ kind: 'reminder', off: true });
+    expect(await service.status('x')).toEqual({ kind: 'reminder', off: true, undoable: false });
 
     expect(repository.turnOffByUnsubscribeLink).not.toHaveBeenCalled();
     expect(repository.restoreByUnsubscribeLink).not.toHaveBeenCalled();
+  });
+
+  it('BR-008-37: status says whether this link can still undo, by the same rule as undo', async () => {
+    const mine = build({ reads: [[row(false, LINK)]] });
+
+    expect(await mine.service.status('x')).toEqual({
+      kind: 'reminder',
+      off: true,
+      undoable: true,
+    });
+
+    mine.clock.advance(24 * 60 * 60 * 1000);
+    expect(await mine.service.status('x')).toEqual({
+      kind: 'reminder',
+      off: true,
+      undoable: false,
+    });
+    expect(mine.repository.restoreByUnsubscribeLink).not.toHaveBeenCalled();
   });
 
   it('turns off what is still on, naming the link and the moment', async () => {
