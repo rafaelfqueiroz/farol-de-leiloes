@@ -15,7 +15,7 @@ export class UnsubscribeTokenDto {
   token!: string;
 }
 
-export class UnsubscribeConfirmedDto {
+class UnsubscribeKindDto {
   @ApiProperty({ enum: UNSUBSCRIBE_KINDS, description: 'The kind of e-mail the link came from' })
   kind: UnsubscribeKind;
 
@@ -24,7 +24,9 @@ export class UnsubscribeConfirmedDto {
   }
 }
 
-export class UnsubscribeStatusDto extends UnsubscribeConfirmedDto {
+export class UnsubscribeConfirmedDto extends UnsubscribeKindDto {}
+
+export class UnsubscribeStatusDto extends UnsubscribeKindDto {
   @ApiProperty({ type: Boolean, description: 'Whether that kind of e-mail is off' })
   off: boolean;
 
