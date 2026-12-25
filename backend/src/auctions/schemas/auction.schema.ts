@@ -240,7 +240,3 @@ AuctionSchema.index({ lastChangedRunId: 1 }); // the run's "changed" count (BR-0
 AuctionSchema.index({ available: 1, propertyType: 1 });
 AuctionSchema.index({ available: 1, paymentMethods: 1 });
 AuctionSchema.index({ available: 1, occupancy: 1 });
-
-// SPEC-008 (#8): the properties gone from the list for 6 months, which the digest forgets. Built in
-// production by migration 0022-digest-indexes.
-AuctionSchema.index({ available: 1, listSeenAt: 1 });

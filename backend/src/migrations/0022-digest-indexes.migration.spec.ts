@@ -16,20 +16,18 @@ function fakeDb() {
 }
 
 describe('createDigestIndexes', () => {
-  it('creates the indexes of the two digest collections and the one of auctions', async () => {
+  it('creates the indexes of the two digest collections and no other', async () => {
     const { db, collection, createIndexes } = fakeDb();
 
     await expect(createDigestIndexes(db)).resolves.toEqual({
       digestdeliveries: ['userId', 'day_state'],
       digestruns: ['day_kind'],
-      auctions: ['available_listSeenAt'],
     });
 
-    expect(collection.mock.calls).toEqual([['digestdeliveries'], ['digestruns'], ['auctions']]);
+    expect(collection.mock.calls).toEqual([['digestdeliveries'], ['digestruns']]);
     expect(createIndexes.mock.calls).toEqual([
       [[{ key: { userId: 1 }, unique: true }, { key: { day: 1, state: 1 } }]],
       [[{ key: { day: 1, kind: 1 }, unique: true }]],
-      [[{ key: { available: 1, listSeenAt: 1 } }]],
     ]);
   });
 

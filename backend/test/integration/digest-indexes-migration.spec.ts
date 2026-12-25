@@ -37,7 +37,7 @@ describe('0022-digest-indexes (integration)', () => {
     expect(await allNames()).toEqual({
       digestdeliveries: ['_id_', 'day_1_state_1', 'userId_1'],
       digestruns: ['_id_', 'day_1_kind_1'],
-      auctions: ['_id_', 'available_1_listSeenAt_1'],
+      auctions: ['_id_'],
     });
     expect(await db.collection('auctions').findOne({}, { projection: { _id: 0 } })).toEqual({
       code: 'A1',

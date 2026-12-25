@@ -5,9 +5,8 @@
 //                    row (BR-008-28)
 //   digestdeliveries { day: 1, state: 1 }: the day's retries and expired claims
 //   digestruns       { day: 1, kind: 1 } unique: one run a day and kind
-//   auctions         { available: 1, listSeenAt: 1 }: the properties gone from the list for 6 months
 //
-// Expand only (AR-28): two new collections and one new index; no document is read or written and
+// Expand only (AR-28): two new collections and their indexes; no document is read or written and
 // the previous release runs on the result. A rollback is the previous image (AR-29): the indexes may
 // stay.
 //
@@ -19,11 +18,10 @@ import type { mongo } from 'mongoose';
 import type { Migration } from './migration.js';
 
 export const DIGEST_INDEXES: Readonly<
-  Record<'digestdeliveries' | 'digestruns' | 'auctions', readonly mongo.IndexDescription[]>
+  Record<'digestdeliveries' | 'digestruns', readonly mongo.IndexDescription[]>
 > = {
   digestdeliveries: [{ key: { userId: 1 }, unique: true }, { key: { day: 1, state: 1 } }],
   digestruns: [{ key: { day: 1, kind: 1 }, unique: true }],
-  auctions: [{ key: { available: 1, listSeenAt: 1 } }],
 };
 
 /** Creates every index above; answers the index names per collection. */
@@ -34,14 +32,12 @@ export async function createDigestIndexes(db: mongo.Db): Promise<Record<string, 
   return {
     digestdeliveries: await create(db.collection('digestdeliveries'), 'digestdeliveries'),
     digestruns: await create(db.collection('digestruns'), 'digestruns'),
-    auctions: await create(db.collection('auctions'), 'auctions'),
   };
 }
 
 export const digestIndexes: Migration = {
   id: '0022-digest-indexes',
-  description:
-    'digestdeliveries and digestruns indexes, and auctions { available, listSeenAt } (SPEC-008)',
+  description: 'digestdeliveries and digestruns indexes (SPEC-008)',
   async up(db) {
     const created = await createDigestIndexes(db);
     // Index names only: no document content reaches the log (SC-15).
