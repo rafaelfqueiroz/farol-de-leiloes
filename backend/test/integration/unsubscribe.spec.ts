@@ -8,6 +8,7 @@ import { Types, type Model } from 'mongoose';
 import request from 'supertest';
 import { AuctionsModule } from '../../src/auctions/auctions.module.js';
 import { AuctionEntity } from '../../src/auctions/schemas/auction.schema.js';
+import { NotificationPreferencesRepository } from '../../src/notifications/notification-preferences.repository.js';
 import { NotificationPreferencesPersonalData } from '../../src/notifications/notification-preferences.personal-data.js';
 import { NotificationPreferenceEntity } from '../../src/notifications/schemas/notification-preference.schema.js';
 import { UnsubscribeLinks } from '../../src/notifications/unsubscribe-links.js';
@@ -32,6 +33,7 @@ const CODE = 'UNSUB01';
 const DATE = new Date('2099-03-09T13:00:00.000Z'); // 10h00 Brasília
 const SEND_AT = new Date('2099-03-08T13:00:00.000Z');
 const SITE = 'http://localhost:3001';
+const HOUR = 60 * 60 * 1000;
 const KEY = 'current-link-signing-value-for-tests-0001';
 const OLD_KEY = 'previous-link-signing-value-for-tests-002';
 const INVALID = { code: 'UNSUBSCRIBE_LINK_INVALID', context: {} };
@@ -154,7 +156,6 @@ describe('one-click unsubscribe (integration)', () => {
       await call('one-click', token).expect(204);
 
       await call('one-click', token).expect(204);
-      await call('one-click', tokenOf(who, 'digest')).expect(204);
 
       for (const type of DIGEST) {
         expect(await changes(who, type)).toEqual([[false, 'ONE_CLICK']]);
@@ -258,7 +259,54 @@ describe('one-click unsubscribe (integration)', () => {
         [false, 'ONE_CLICK'],
         [true, 'ONE_CLICK'],
       ]);
-      expect(await changes(who, 'FOLLOWED_PROPERTY_CHANGE')).toEqual([[false, 'PREFERENCES_PAGE']]);
+      // already off on the page: the link's click is recorded after it, and its undo leaves it off
+      expect(await changes(who, 'FOLLOWED_PROPERTY_CHANGE')).toEqual([
+        [false, 'PREFERENCES_PAGE'],
+        [false, 'ONE_CLICK'],
+      ]);
+    });
+
+    it('a later off on the preferences page takes the link’s undo away', async () => {
+      const who = await account();
+      const token = tokenOf(who, 'reminder');
+      await call('confirm', token).expect(200);
+      await setOnPage(who, REMINDER, false);
+
+      const undone = await call('undo', token).expect(200);
+
+      expect(undone.body).toEqual({ kind: 'reminder', off: true });
+      expect(await changes(who, REMINDER)).toEqual([
+        [false, 'ONE_CLICK'],
+        [false, 'PREFERENCES_PAGE'],
+      ]);
+    });
+
+    it('a later off by another link takes the older one’s undo away, and has none itself', async () => {
+      const who = await account();
+      const older = tokenOf(who, 'digest');
+      const newer = tokenOf(who, 'digest');
+      await call('confirm', older).expect(200);
+
+      expect((await call('confirm', newer).expect(200)).body).toEqual({
+        kind: 'digest',
+        undoable: false,
+      });
+
+      expect((await call('undo', older).expect(200)).body).toEqual({ kind: 'digest', off: true });
+      expect((await call('undo', newer).expect(200)).body).toEqual({ kind: 'digest', off: true });
+      expect(await enabled(who)).toEqual([false, false, true]);
+    });
+
+    it('a link clicked again after a later off does not get its undo back', async () => {
+      const who = await account();
+      const token = tokenOf(who, 'reminder');
+      await call('confirm', token).expect(200);
+      await setOnPage(who, REMINDER, false);
+
+      const again = await call('confirm', token).expect(200);
+
+      expect(again.body).toEqual({ kind: 'reminder', undoable: false });
+      expect((await call('undo', token).expect(200)).body).toEqual({ kind: 'reminder', off: true });
     });
 
     it('undo never overrides a later choice made on the preferences page', async () => {
@@ -275,7 +323,104 @@ describe('one-click unsubscribe (integration)', () => {
     });
   });
 
+  describe('the 24 hours of undo (owner decision of 2026-12-25)', () => {
+    const off = async () => {
+      const who = await account();
+      const token = tokenOf(who, 'reminder');
+      await call('confirm', token).expect(200);
+      return { who, token };
+    };
+
+    it('gives it back just inside 24 hours', async () => {
+      const { who, token } = await off();
+      app.harness.clock.advance(24 * HOUR - 1);
+
+      expect((await call('undo', token).expect(200)).body).toEqual({
+        kind: 'reminder',
+        off: false,
+      });
+      expect(await enabled(who)).toEqual([true, true, true]);
+    });
+
+    it('gives nothing back at 24 hours, and says it is off with no undo', async () => {
+      const { who, token } = await off();
+      app.harness.clock.advance(24 * HOUR);
+
+      expect((await call('undo', token).expect(200)).body).toEqual({
+        kind: 'reminder',
+        off: true,
+      });
+      expect((await call('confirm', token).expect(200)).body).toEqual({
+        kind: 'reminder',
+        undoable: false,
+      });
+      expect(await enabled(who)).toEqual([true, true, false]);
+    });
+
+    it('a repeat by the same link while off does not start the 24 hours again', async () => {
+      const { who, token } = await off();
+      app.harness.clock.advance(23 * HOUR);
+      await call('one-click', token).expect(204);
+      await call('confirm', token).expect(200);
+
+      app.harness.clock.advance(HOUR);
+
+      expect((await call('undo', token).expect(200)).body).toEqual({
+        kind: 'reminder',
+        off: true,
+      });
+      expect((await rows(who))[REMINDER]?.history?.map((entry) => entry.at)).toEqual([
+        AUTH_TEST_START,
+      ]);
+    });
+
+    it('turning off still works long after, and that off can be given back', async () => {
+      const { who, token } = await off();
+      await setOnPage(who, REMINDER, true);
+      app.harness.clock.advance(100 * 24 * HOUR);
+
+      expect((await call('confirm', token).expect(200)).body).toEqual({
+        kind: 'reminder',
+        undoable: true,
+      });
+      expect(await enabled(who)).toEqual([true, true, false]);
+    });
+
+    it('the write itself keeps to the 24 hours', async () => {
+      const { who } = await off();
+      const link = (await rows(who))[REMINDER]?.history?.[0]?.link ?? '';
+
+      await app.harness.moduleRef
+        .get(NotificationPreferencesRepository)
+        .restoreByUnsubscribeLink(who.id, [REMINDER], {
+          at: new Date(AUTH_TEST_START.getTime() + 24 * HOUR),
+          link,
+        });
+
+      expect(await enabled(who)).toEqual([true, true, false]);
+    });
+  });
+
   describe('the record of changes', () => {
+    it('AR-15: one link turned off and on again and again keeps one entry of each, and no other leaves', async () => {
+      const who = await account();
+      await setOnPage(who, REMINDER, false);
+      await setOnPage(who, REMINDER, true);
+      const token = tokenOf(who, 'reminder');
+
+      for (let round = 0; round < 10; round += 1) {
+        await call('confirm', token).expect(200);
+        await call('undo', token).expect(200);
+      }
+
+      expect(await changes(who, REMINDER)).toEqual([
+        [false, 'PREFERENCES_PAGE'],
+        [true, 'PREFERENCES_PAGE'],
+        [false, 'ONE_CLICK'],
+        [true, 'ONE_CLICK'],
+      ]);
+    });
+
     it('keeps a preferences-page change only when the value changes', async () => {
       const who = await account();
 

@@ -100,6 +100,17 @@ describe('UnsubscribeController', () => {
     await post('one-click', 'one-more', '203.0.113.2').expect(204);
   });
 
+  it('SC-04: counts every address of one IPv6 /64 as one origin, and another /64 as another', async () => {
+    const { post } = await boot('development');
+    for (let i = 0; i < UNSUBSCRIBE_ORIGIN_RATE_LIMIT.limit; i += 1) {
+      await post('one-click', `link-${i}`, `2001:db8:1:2::${(i + 1).toString(16)}`).expect(204);
+    }
+
+    await post('one-click', 'one-more', '2001:db8:1:2:ffff:ffff:ffff:ffff').expect(429);
+
+    await post('one-click', 'one-more', '2001:db8:1:3::1').expect(204);
+  });
+
   it('allows a mail provider far more than a person: 300 in 15 minutes from one address', () => {
     expect(UNSUBSCRIBE_ORIGIN_RATE_LIMIT).toEqual({ limit: 300, ttl: 15 * 60 * 1000 });
     expect(UNSUBSCRIBE_LINK_RATE_LIMIT).toEqual({ limit: 30, ttl: 60 * 60 * 1000 });

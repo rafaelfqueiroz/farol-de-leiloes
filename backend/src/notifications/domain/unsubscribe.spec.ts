@@ -10,6 +10,7 @@ import {
   isKindOff,
   MAX_PREFERENCE_HISTORY,
   PREFERENCE_SOURCES,
+  UNDO_WINDOW_MS,
   UNSUBSCRIBE_KINDS,
   unsubscribeEventsOf,
   unsubscribeUrls,
@@ -79,7 +80,7 @@ describe('BR-008-12: undo gives back only what that link turned off', () => {
       { ...off('FOLLOWED_PROPERTY_CHANGE'), history: [by(undefined, false)] },
     ];
 
-    expect(eventsToRestore('digest', rows, LINK)).toEqual(['SAVED_FILTER_NEW_PROPERTIES']);
+    expect(eventsToRestore('digest', rows, LINK, AT)).toEqual(['SAVED_FILTER_NEW_PROPERTIES']);
   });
 
   it('restores nothing changed since, by another link or with no history', () => {
@@ -91,20 +92,32 @@ describe('BR-008-12: undo gives back only what that link turned off', () => {
       { ...on('PROPERTY_DATE_REMINDER'), history: [by(LINK, false), by(undefined, true)] },
     ];
 
-    expect(eventsToRestore('reminder', changedSince, LINK)).toEqual([]);
-    expect(eventsToRestore('reminder', another, LINK)).toEqual([]);
-    expect(eventsToRestore('reminder', onAgain, LINK)).toEqual([]);
-    expect(eventsToRestore('reminder', [off('PROPERTY_DATE_REMINDER')], LINK)).toEqual([]);
+    expect(eventsToRestore('reminder', changedSince, LINK, AT)).toEqual([]);
+    expect(eventsToRestore('reminder', another, LINK, AT)).toEqual([]);
+    expect(eventsToRestore('reminder', onAgain, LINK, AT)).toEqual([]);
+    expect(eventsToRestore('reminder', [off('PROPERTY_DATE_REMINDER')], LINK, AT)).toEqual([]);
     expect(
-      eventsToRestore('reminder', [{ ...off('PROPERTY_DATE_REMINDER'), history: [] }], LINK),
+      eventsToRestore('reminder', [{ ...off('PROPERTY_DATE_REMINDER'), history: [] }], LINK, AT),
     ).toEqual([]);
-    expect(eventsToRestore('reminder', [], LINK)).toEqual([]);
+    expect(eventsToRestore('reminder', [], LINK, AT)).toEqual([]);
+  });
+
+  it('restores only for 24 hours after the link’s own off', () => {
+    const rows = [{ ...off('PROPERTY_DATE_REMINDER'), history: [by(LINK, false)] }];
+    const after = (ms: number) => new Date(AT.getTime() + ms);
+
+    expect(UNDO_WINDOW_MS).toBe(24 * 60 * 60 * 1000);
+    expect(eventsToRestore('reminder', rows, LINK, after(UNDO_WINDOW_MS - 1))).toEqual([
+      'PROPERTY_DATE_REMINDER',
+    ]);
+    expect(eventsToRestore('reminder', rows, LINK, after(UNDO_WINDOW_MS))).toEqual([]);
+    expect(eventsToRestore('reminder', rows, LINK, after(30 * UNDO_WINDOW_MS))).toEqual([]);
   });
 
   it('never restores an event of the other kind', () => {
     const rows = [{ ...off('PROPERTY_DATE_REMINDER'), history: [by(LINK, false)] }];
 
-    expect(eventsToRestore('digest', rows, LINK)).toEqual([]);
+    expect(eventsToRestore('digest', rows, LINK, AT)).toEqual([]);
   });
 });
 

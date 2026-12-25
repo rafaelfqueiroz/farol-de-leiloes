@@ -49,7 +49,7 @@ function build({
     users as never,
     clock,
   );
-  return { service, repository, users };
+  return { service, repository, users, clock };
 }
 
 const actions = ['status', 'confirm', 'oneClick', 'undo'] as const;
@@ -97,12 +97,24 @@ describe('UnsubscribeService', () => {
     });
   });
 
-  it('writes nothing when it is already off', async () => {
-    const { service, repository } = build({ reads: [[row(false)]] });
+  it('hands on every event of the kind, already off or not, so that this off is the latest', async () => {
+    const { service, repository } = build({
+      reads: [
+        [
+          { eventType: 'SAVED_FILTER_NEW_PROPERTIES', channel: 'EMAIL', enabled: false },
+          { eventType: 'FOLLOWED_PROPERTY_CHANGE', channel: 'EMAIL', enabled: false },
+        ],
+      ],
+      opened: { accountId: ACCOUNT, kind: 'digest', link: LINK },
+    });
 
     await service.oneClick('x');
 
-    expect(repository.turnOffByUnsubscribeLink).not.toHaveBeenCalled();
+    expect(repository.turnOffByUnsubscribeLink).toHaveBeenCalledWith(
+      ACCOUNT,
+      ['SAVED_FILTER_NEW_PROPERTIES', 'FOLLOWED_PROPERTY_CHANGE'],
+      { at: NOW, link: LINK },
+    );
   });
 
   it('confirm answers whether this link can give it back', async () => {
@@ -111,6 +123,15 @@ describe('UnsubscribeService', () => {
 
     expect(await mine.service.confirm('x')).toEqual({ kind: 'reminder', undoable: true });
     expect(await theirs.service.confirm('x')).toEqual({ kind: 'reminder', undoable: false });
+  });
+
+  it('a day after its off, a link gives nothing back and is not undoable', async () => {
+    const old = build({ reads: [[row(false, LINK)]] });
+    old.clock.advance(24 * 60 * 60 * 1000);
+
+    expect(await old.service.undo('x')).toEqual({ kind: 'reminder', off: true });
+    expect(await old.service.confirm('x')).toEqual({ kind: 'reminder', undoable: false });
+    expect(old.repository.restoreByUnsubscribeLink).not.toHaveBeenCalled();
   });
 
   it('undo restores what this link turned off and answers the state after', async () => {
