@@ -35,7 +35,18 @@ function build() {
     find: vi.fn().mockResolvedValue(null),
     open: vi.fn().mockImplementation((opened: DigestRunRecord) => Promise.resolve(record(opened))),
     findCoveredUpTo: vi.fn().mockResolvedValue(BEFORE),
-    findOpenPrime: vi.fn().mockResolvedValue(null),
+    // The digest has been on since a finished first run.
+    findLatestPrime: vi
+      .fn()
+      .mockResolvedValue(record({ id: 'p0', kind: 'PRIME', upTo: BEFORE, finishedAt: BEFORE })),
+    findOffSeenAt: vi.fn().mockResolvedValue(null),
+    markOff: vi.fn(),
+    openPrime: vi
+      .fn()
+      .mockImplementation((day: string, at: Date) =>
+        Promise.resolve(record({ day, kind: 'PRIME', upTo: at, importRunId: null })),
+      ),
+    supersede: vi.fn(),
     dropCursorsBefore: vi.fn(),
     record: vi.fn(),
     markPaged: vi.fn(),
@@ -45,6 +56,7 @@ function build() {
   const deliveries = {
     findDueByJob: vi.fn().mockResolvedValue([]),
     hasPendingByJob: vi.fn().mockResolvedValue(false),
+    closeRestByJob: vi.fn(),
   };
   const results: DigestAccountResult[] = [];
   const accounts = {
@@ -55,7 +67,6 @@ function build() {
     lastCompletedUpdate: vi
       .fn()
       .mockResolvedValue({ importRunId: 'i1', brasiliaDate: '2099-01-16', completedAt: UPDATE }),
-    oldestCompletedUpdateAfter: vi.fn().mockResolvedValue(UPDATE),
     findOpen: vi.fn().mockResolvedValue([]),
   };
   const page = (accountIds: string[]) => ({
@@ -80,7 +91,6 @@ describe('DigestRunService.advance', () => {
   it('BR-008-25: with no run due, reads no account', async () => {
     const { service, imports, favorites } = build();
     imports.lastCompletedUpdate.mockResolvedValue(null);
-    imports.oldestCompletedUpdateAfter.mockResolvedValue(null);
 
     await expect(service.advance()).resolves.toBeNull();
 
@@ -198,19 +208,29 @@ describe('DigestRunService.advance', () => {
   describe('the first run (DL-008-05)', () => {
     const first = () => {
       const built = build();
+      built.runs.findLatestPrime.mockResolvedValue(null);
       built.runs.findCoveredUpTo.mockResolvedValue(null);
       return built;
     };
+    const unfinished = () => record({ id: 'p1', kind: 'PRIME', upTo: BEFORE });
 
-    it('opens as PRIME, up to now', async () => {
-      const { service, runs, imports } = first();
+    it('opens as PRIME, up to now, and closes what it did not page before ending', async () => {
+      const { service, runs, deliveries } = first();
 
       await service.advance();
 
-      expect(runs.open).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'PRIME', upTo: NOW, importRunId: null }),
-      );
-      expect(imports.oldestCompletedUpdateAfter).not.toHaveBeenCalled();
+      expect(runs.openPrime).toHaveBeenCalledWith('2099-01-16', NOW, null);
+      expect(runs.supersede).toHaveBeenCalledWith(NOW);
+      expect(deliveries.closeRestByJob).toHaveBeenCalledWith(NOW);
+      expect(runs.finish).toHaveBeenCalled();
+    });
+
+    it('a SEND closes nothing', async () => {
+      const { service, deliveries } = build();
+
+      await service.advance();
+
+      expect(deliveries.closeRestByJob).not.toHaveBeenCalled();
     });
 
     it('opens nothing while an import is open', async () => {
@@ -219,26 +239,45 @@ describe('DigestRunService.advance', () => {
 
       await expect(service.advance()).resolves.toBeNull();
 
-      expect(runs.open).not.toHaveBeenCalled();
+      expect(runs.openPrime).not.toHaveBeenCalled();
     });
 
     it('goes on with the unfinished one', async () => {
       const { service, runs } = first();
-      runs.findOpenPrime.mockResolvedValue(record({ id: 'p1', kind: 'PRIME', upTo: BEFORE }));
+      runs.findLatestPrime.mockResolvedValue(unfinished());
 
       await service.advance();
 
-      expect(runs.open).not.toHaveBeenCalled();
+      expect(runs.openPrime).not.toHaveBeenCalled();
       expect(runs.markPaged).toHaveBeenCalledWith('p1');
+    });
+
+    it('starts over when the switch was seen off since, before today’s unfinished SEND', async () => {
+      const { service, runs } = build();
+      const offSeenAt = new Date(NOW.getTime() - 1);
+      runs.findOffSeenAt.mockResolvedValue(offSeenAt);
+      runs.find.mockResolvedValue(record());
+
+      await service.advance();
+
+      expect(runs.openPrime).toHaveBeenCalledWith('2099-01-16', NOW, offSeenAt);
     });
 
     it('does nothing when the day’s first run already finished', async () => {
       const { service, runs, favorites } = first();
-      runs.open.mockResolvedValue(record({ kind: 'PRIME', finishedAt: NOW }));
+      runs.openPrime.mockResolvedValue(record({ kind: 'PRIME', finishedAt: NOW }));
 
       await expect(service.advance()).resolves.toBeNull();
 
       expect(favorites.pageAccountIdsByJob).not.toHaveBeenCalled();
     });
+  });
+
+  it('notes the switch off at this instant', async () => {
+    const { service, runs } = build();
+
+    await service.markSwitchedOff();
+
+    expect(runs.markOff).toHaveBeenCalledWith(NOW);
   });
 });

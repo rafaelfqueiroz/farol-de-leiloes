@@ -1,38 +1,36 @@
-// SPEC-008 BR-008-22..BR-008-25, DL-008-17 (#8): which run of the daily digest is due, and when an
-// account that keeps failing is moved to the present. Pure (AR-05): the instants are arguments.
+// SPEC-008 BR-008-22..BR-008-25, DL-008-17 (#8): which run of the daily digest is due, when an
+// account that keeps failing is moved to the present, and what a first run did not record. Pure
+// (AR-05): the instants are arguments.
 //
-// The silent first run is the owner's decision (2026-12-25): before any finished run, the digest
-// records what already matches and the cut-off and sends nothing, and e-mails start with the next
-// completed daily update. NOT CONFIRMED BY THE OWNER: the two numbers below are proposals; changing
-// one changes the behaviour and nothing else.
+// The owner's decisions (2026-12-25): the first run is silent (it records what already matches and
+// the cut-off and sends nothing; e-mails start with the next completed daily update), and after the
+// switch was off, however briefly, the digest starts fresh with such a run. With the switch on,
+// nothing is dropped for being old: a missed or failed day's events are told by the next digest.
+// NOT CONFIRMED BY THE OWNER: the number below is a proposal.
 import { isSameBrasiliaDay } from '../../common/clock/brasilia-time.js';
 
-/** (b) Days a completed update may stay untold (digest off, server down) before starting fresh. */
-export const DIGEST_BACKLOG_DAYS = 7;
 /** (c) Days in a row an account's digest may fail before its events are no longer kept. */
 export const DIGEST_FAILED_DAYS_BEFORE_SKIP = 7;
 
 export interface DigestRules {
-  backlogDays: number;
   failedDaysBeforeSkip: number;
 }
 
 export const DIGEST_RULES: DigestRules = {
-  backlogDays: DIGEST_BACKLOG_DAYS,
   failedDaysBeforeSkip: DIGEST_FAILED_DAYS_BEFORE_SKIP,
 };
-
-const DAY_MS = 86_400_000;
 
 /** What the job knows when it decides whether a run is due. */
 export interface DigestRunFacts {
   now: Date;
-  /** The `upTo` of the newest FINISHED run of either kind; null before the first. */
+  /** When the latest first run (PRIME) started; null before any. */
+  primeStartedAt: Date | null;
+  /** That run has not finished. */
+  primeOpen: boolean;
+  /** The latest instant a process was seen with the switch off; null: never. */
+  offSeenAt: Date | null;
+  /** The `upTo` of the newest FINISHED run; null before the first. */
   coveredUpTo: Date | null;
-  /** The `upTo` of the newest unfinished PRIME run; null when there is none. */
-  openPrimeUpTo: Date | null;
-  /** The oldest completed daily update after `coveredUpTo`; null when none (or nothing covered). */
-  oldestUncoveredAt: Date | null;
   /** The newest completed daily update (BR-004-23); null before the first. */
   latestUpdateAt: Date | null;
   /** Today already has a SEND run, finished or not (BR-008-23). */
@@ -41,27 +39,34 @@ export interface DigestRunFacts {
 
 export type DigestRunDecision = 'PRIME' | 'CONTINUE_PRIME' | 'SEND' | 'NONE';
 
-export function decideDigestRun(
-  facts: DigestRunFacts,
-  rules: DigestRules = DIGEST_RULES,
-): DigestRunDecision {
-  const { now, coveredUpTo, openPrimeUpTo, latestUpdateAt } = facts;
-  const oldest = now.getTime() - rules.backlogDays * DAY_MS;
-  const tooOld = (instant: Date) => instant.getTime() < oldest;
+export function decideDigestRun(facts: DigestRunFacts): DigestRunDecision {
+  const { now, primeStartedAt, offSeenAt, coveredUpTo, latestUpdateAt } = facts;
 
-  if (openPrimeUpTo && !tooOld(openPrimeUpTo)) return 'CONTINUE_PRIME';
-  // The first run is silent.
-  if (coveredUpTo === null) return 'PRIME';
-  // (b): only a COMPLETED update counts, so an import outage never starts fresh.
-  if (facts.oldestUncoveredAt && tooOld(facts.oldestUncoveredAt)) return 'PRIME';
+  // Never primed, or switched off since: start fresh.
+  if (!primeStartedAt || (offSeenAt && offSeenAt > primeStartedAt)) return 'PRIME';
+  if (facts.primeOpen) return 'CONTINUE_PRIME';
 
   // BR-008-25: only today's completed update, and only one the last run did not cover.
   const due =
     !facts.sendOpenedToday &&
     latestUpdateAt !== null &&
     isSameBrasiliaDay(latestUpdateAt, now) &&
-    latestUpdateAt > coveredUpTo;
+    (!coveredUpTo || latestUpdateAt > coveredUpTo);
   return due ? 'SEND' : 'NONE';
+}
+
+/**
+ * Whether the latest first run missed a follow it should have recorded: one begun before it
+ * started, of an account it left no cut-off for (the account was not paged, or could not be
+ * recorded). What such a follow matches is recorded then, and not told.
+ */
+export function missedByFirstRun(
+  followedAt: Date,
+  cutoffAt: Date | null,
+  primeStartedAt: Date | null,
+): boolean {
+  if (!primeStartedAt || followedAt >= primeStartedAt) return false;
+  return !cutoffAt || cutoffAt < primeStartedAt;
 }
 
 /**

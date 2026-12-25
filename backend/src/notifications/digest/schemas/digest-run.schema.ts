@@ -2,12 +2,19 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { markIsolation } from '../../../access/isolation-mark.js';
 
-/** PRIME records what already matches and sends nothing; SEND tells a completed daily update. */
-export const DIGEST_RUN_KINDS = ['PRIME', 'SEND'] as const;
+/**
+ * PRIME records what already matches and sends nothing; SEND tells a completed daily update. OFF is
+ * no run: the one note that a process was seen with the switch off, `upTo` the latest instant.
+ */
+export const DIGEST_RUN_KINDS = ['PRIME', 'SEND', 'OFF'] as const;
 export type DigestRunKind = (typeof DIGEST_RUN_KINDS)[number];
 
-export const DIGEST_RUN_OUTCOMES = ['SUCCESS', 'PARTIAL_FAILURE'] as const;
+/** SUPERSEDED: left unfinished when a first run started over. */
+export const DIGEST_RUN_OUTCOMES = ['SUCCESS', 'PARTIAL_FAILURE', 'SUPERSEDED'] as const;
 export type DigestRunOutcome = (typeof DIGEST_RUN_OUTCOMES)[number];
+
+/** The day of the OFF note: there is one in all, not one a day. */
+export const DIGEST_OFF_DAY = 'switch';
 
 /** The record of one run of the digest (AR-03): one a Brasília day and kind. */
 @Schema({ collection: 'digestruns', timestamps: true })
@@ -26,7 +33,10 @@ export class DigestRunEntity extends Document {
   @Prop({ type: String, default: null })
   dataDate!: string | null;
 
-  /** The end of the window: the update's completion (SEND) or the run's start (PRIME). */
+  /**
+   * The end of the window: the update's completion (SEND) or the run's start (PRIME). On the OFF
+   * note, the latest instant the switch was seen off.
+   */
   @Prop({ type: Date, required: true })
   upTo!: Date;
 

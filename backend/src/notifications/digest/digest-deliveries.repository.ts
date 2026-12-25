@@ -26,6 +26,7 @@ export interface DigestDeliveryRecord {
   outcome: DigestDeliveryOutcome | null;
   attempts: number;
   nextAttemptAt: Date | null;
+  runUpTo: Date | null;
   claimToken: string | null;
   leaseUntil: Date | null;
   failedDays: number;
@@ -53,24 +54,24 @@ export class DigestDeliveriesRepository extends AccountScopedRepository<DigestDe
 
   /**
    * AR-12: JOB ONLY. Takes the account's row for this run, creating it the first time; null when
-   * it may not be taken: another caller's lease holds, the day's digest is done or given up, a
-   * retry is not due, or this first run already recorded the account. The unique userId settles
-   * two first claims.
+   * it may not be taken. The unique userId settles two first claims.
    *
-   * `attempts` counts the claims of the run's day; `failedDays` the days in a row before it that
+   * For a SEND: null while another caller's lease holds, once the day's digest is done or given up,
+   * and while a retry is not due. A first run (PRIME) starts over: it takes any row it has not
+   * recorded yet, whatever an earlier run left pending on it.
+   *
+   * `attempts` counts the claims of this run; `failedDays` the days in a row before `day` that
    * ended without the digest being done (a day left unfinished is counted when the next one
    * claims, one given up was counted then).
    */
   async claimByJob(accountId: string, claim: DigestClaim): Promise<DigestDeliveryRecord | null> {
     const { kind, day, upTo, now } = claim;
-    const held = { state: 'SENDING', leaseUntil: serverOperators({ $gt: now }) };
-    const notDue = { state: 'RETRY', nextAttemptAt: serverOperators({ $gt: now }) };
     const filter: Record<string, unknown> =
       kind === 'PRIME'
-        ? { userId: accountId, $nor: [held, notDue, { state: 'DONE', cutoffAt: upTo }] }
+        ? { userId: accountId, $nor: [{ state: 'DONE', cutoffAt: upTo }] }
         : {
             userId: accountId,
-            $nor: [held],
+            $nor: [{ state: 'SENDING', leaseUntil: serverOperators({ $gt: now }) }],
             $or: [
               { day: serverOperators({ $ne: day }) },
               { state: 'RETRY', nextAttemptAt: serverOperators({ $lte: now }) },
@@ -86,7 +87,7 @@ export class DigestDeliveriesRepository extends AccountScopedRepository<DigestDe
           [
             {
               $set: {
-                attempts: { $cond: [sameDay, { $add: ['$attempts', 1] }, 1] },
+                attempts: { $cond: [{ $eq: ['$runUpTo', upTo] }, { $add: ['$attempts', 1] }, 1] },
                 failedDays: {
                   $cond: [
                     { $in: ['$state', ['SENDING', 'RETRY']] },
@@ -99,6 +100,7 @@ export class DigestDeliveriesRepository extends AccountScopedRepository<DigestDe
             {
               $set: {
                 day,
+                runUpTo: upTo,
                 state: 'SENDING',
                 outcome: null,
                 claimToken: { $literal: claim.token },
@@ -215,6 +217,25 @@ export class DigestDeliveriesRepository extends AccountScopedRepository<DigestDe
       { limit: 1 },
     );
     return rows.length > 0;
+  }
+
+  /**
+   * AR-12: JOB ONLY, at the end of a first run (PRIME) that started at `upTo`: every row that run
+   * did not claim (the account follows nothing now, or was skipped) is closed as the others are:
+   * nothing pending, no failed day, cut off at the start. Answers how many.
+   */
+  closeRestByJob(upTo: Date): Promise<number> {
+    return this.updateAcrossAccountsForJob(
+      { runUpTo: serverOperators({ $ne: upTo }) },
+      {
+        ...RELEASED,
+        state: 'DONE',
+        outcome: 'PRIMED',
+        cutoffAt: upTo,
+        nextAttemptAt: null,
+        failedDays: 0,
+      },
+    );
   }
 
   /** SPEC-010 BR-010-08: the account's row, for the export. */

@@ -49,7 +49,7 @@ function build({ row = {}, composition = toSend } = {}) {
   };
   const service = new DigestAccountService(
     deliveries as unknown as DigestDeliveriesRepository,
-    { findPrimedUpTo: vi.fn() } as unknown as DigestRunsRepository,
+    { findLatestPrime: vi.fn() } as unknown as DigestRunsRepository,
     composer as unknown as DigestComposer,
     users as unknown as UsersService,
     email as unknown as EmailService,
@@ -240,6 +240,7 @@ describe('DigestAccountService.deliver', () => {
     await expect(deliver('PRIME')).resolves.toBe('FAILED');
 
     expect(composer.compose).not.toHaveBeenCalled();
-    expect(deliveries.failByJob.mock.calls[0]?.[2]).toEqual({ failedDays: 1, day: null });
+    // A first run counts no failed day against an account.
+    expect(deliveries.failByJob.mock.calls[0]?.[2]).toEqual({ failedDays: 0, day: null });
   });
 });

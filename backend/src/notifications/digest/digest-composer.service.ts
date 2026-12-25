@@ -21,7 +21,9 @@ import {
   nextMemory,
   sameCodes,
   type FilterMemory,
+  recordMissed,
 } from '../domain/digest-memory.js';
+import { missedByFirstRun } from '../domain/digest-policy.js';
 import { NotificationEligibilityService } from '../notification-eligibility.service.js';
 import { UnsubscribeLinks } from '../unsubscribe-links.js';
 import type { DigestRunRecord } from './digest-runs.repository.js';
@@ -50,6 +52,28 @@ interface Follows {
 
 const NOTHING_ON = { savedFilterNewProperties: false, followedPropertyChanges: false };
 
+/** The follows, with each filter the latest first run missed recorded now (`recordMissed`). */
+function recordedWhereMissed(
+  follows: Follows,
+  cutoffAt: Date | null,
+  primedAt: Date | null,
+  changes: readonly { propertyCode: string; createdAt: Date }[],
+): Follows {
+  const happenedSince = new Set(
+    changes
+      .filter((entry) => primedAt && entry.createdAt > primedAt)
+      .map((entry) => entry.propertyCode),
+  );
+  return {
+    ...follows,
+    filters: follows.filters.map((filter) =>
+      missedByFirstRun(filter.enabledAt, cutoffAt, primedAt)
+        ? { ...filter, ...recordMissed(filter, happenedSince) }
+        : filter,
+    ),
+  };
+}
+
 @Injectable()
 export class DigestComposer {
   private readonly logger = new Logger(DigestComposer.name);
@@ -74,34 +98,34 @@ export class DigestComposer {
     run: DigestRunRecord,
     window: DigestWindow,
   ): Promise<Composition> {
-    const follows = await this.followsOf(accountId);
+    const read = await this.followsOf(accountId);
     if (run.kind === 'PRIME') {
-      const digest = this.decide(follows, cutoffAt, run, { enabled: NOTHING_ON });
+      const digest = this.decide(read, cutoffAt, run, { enabled: NOTHING_ON });
       return {
         eligible: false,
         message: null,
-        memories: await this.memoriesOf(follows, digest, window),
+        memories: await this.memoriesOf(read, digest, window),
       };
     }
 
     const codes = [
       ...new Set([
-        ...follows.favorites.map((favorite) => favorite.code),
-        ...follows.filters.flatMap((filter) => {
+        ...read.favorites.map((favorite) => favorite.code),
+        ...read.filters.flatMap((filter) => {
           const known = new Set(filter.known);
           return [...filter.following, ...filter.matching.filter((code) => !known.has(code))];
         }),
       ]),
     ];
     const starts = [
-      ...follows.favorites.map((favorite) => favorite.addedAt),
-      ...follows.filters.map((filter) => filter.enabledAt),
+      ...read.favorites.map((favorite) => favorite.addedAt),
+      ...read.filters.map((filter) => filter.enabledAt),
     ];
     const lower = cutoffAt ?? new Date(Math.min(run.upTo.getTime(), ...starts.map(Number)));
     const changes = await window.entries(codes, lower);
-    const properties = await this.factsOfGone(follows, changes);
     const notBefore = await window.primedUpTo();
-
+    const follows = recordedWhereMissed(read, cutoffAt, notBefore, changes);
+    const properties = await this.factsOfGone(follows, changes);
     // BR-008-06, BR-008-11: asked last, as close to the send as the composition allows.
     const [news, followed] = await Promise.all([
       this.eligibility.checkByJob(accountId, 'SAVED_FILTER_NEW_PROPERTIES'),

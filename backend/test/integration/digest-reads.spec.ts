@@ -63,14 +63,6 @@ describe('the digest’s reads of the import data (integration)', () => {
         completedAt: second.updateCompletedAt,
       });
     });
-
-    it.each([
-      ['2099-03-01T00:00:00.000Z', first.updateCompletedAt],
-      ['2099-03-07T09:40:00.000Z', second.updateCompletedAt],
-      ['2099-03-09T09:40:00.000Z', null],
-    ])('answers the oldest completion after %s', async (after, expected) => {
-      await expect(service().oldestCompletedUpdateAfter(iso(after))).resolves.toEqual(expected);
-    });
   });
 
   describe('the change entries of a window', () => {

@@ -94,11 +94,6 @@ export class ImportRunService {
       : null;
   }
 
-  /** SPEC-008 BR-008-24: when the earliest daily update after `instant` completed, or null. */
-  async oldestCompletedUpdateAfter(instant: Date): Promise<Date | null> {
-    return (await this.runs.findOldestCompletedAfter(instant))?.updateCompletedAt ?? null;
-  }
-
   /** BR-004-28: the runs, newest first. */
   async findPage(request: PageRequest): Promise<Paginated<ImportRunRecord>> {
     const { items, total } = await this.runs.findPage(request);

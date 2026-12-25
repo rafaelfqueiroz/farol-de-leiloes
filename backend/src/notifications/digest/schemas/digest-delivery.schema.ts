@@ -40,7 +40,11 @@ export class DigestDeliveryEntity extends Document {
   @Prop({ type: String, enum: [...DIGEST_DELIVERY_OUTCOMES, null], default: null })
   outcome!: DigestDeliveryOutcome | null;
 
-  /** Attempts of `day`. */
+  /** The `upTo` of the run of the last claim: which run `attempts` counts. */
+  @Prop({ type: Date, default: null })
+  runUpTo!: Date | null;
+
+  /** Attempts of that run. */
   @Prop({ type: Number, default: 0 })
   attempts!: number;
 

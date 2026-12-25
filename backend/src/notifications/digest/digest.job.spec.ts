@@ -1,5 +1,5 @@
-// SPEC-008 (#8), AR-03, AR-04: the digest job's tick: off reads nothing, one tick at a time, and what
-// is recorded. Fakes only (TS-03).
+// SPEC-008 (#8), AR-03, AR-04: the digest job's tick: what it does switched off, one tick at a time,
+// and what is recorded. Fakes only (TS-03).
 import { describe, expect, it, vi } from 'vitest';
 import type { JobExecutionService } from '../../common/services/job-execution.service.js';
 import type { SchedulerConfig } from '../../config/scheduler.config.js';
@@ -12,23 +12,46 @@ const finished = (counts: Record<string, number>) =>
 
 function build(enabled = true) {
   const advance = vi.fn<() => Promise<DigestRunRecord | null>>().mockResolvedValue(null);
+  const markSwitchedOff = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   const jobs = { recordExecution: vi.fn(), recordFailure: vi.fn() };
   const job = new DigestJob(
-    { advance } as unknown as DigestRunService,
+    { advance, markSwitchedOff } as unknown as DigestRunService,
     jobs as unknown as JobExecutionService,
     { digest: { enabled } } as SchedulerConfig,
   );
-  return { job, advance, jobs };
+  return { job, advance, markSwitchedOff, jobs };
 }
 
 describe('DigestJob.tick', () => {
-  it('AR-04: switched off, reads and records nothing', async () => {
-    const { job, advance, jobs } = build(false);
+  it('AR-04: switched off, only notes it was seen off, once in the process', async () => {
+    const { job, advance, markSwitchedOff, jobs } = build(false);
+
+    await job.tick();
+    await job.tick();
+
+    expect(markSwitchedOff).toHaveBeenCalledTimes(1);
+    expect(advance).not.toHaveBeenCalled();
+    expect(jobs.recordExecution).not.toHaveBeenCalled();
+    expect(jobs.recordFailure).not.toHaveBeenCalled();
+  });
+
+  it('a note that could not be written is written by the next tick', async () => {
+    const { job, markSwitchedOff } = build(false);
+    markSwitchedOff.mockRejectedValueOnce(new Error('down'));
+
+    await job.tick();
+    await job.tick();
+    await job.tick();
+
+    expect(markSwitchedOff).toHaveBeenCalledTimes(2);
+  });
+
+  it('switched on, notes nothing', async () => {
+    const { job, markSwitchedOff } = build();
 
     await job.tick();
 
-    expect(advance).not.toHaveBeenCalled();
-    expect(jobs.recordExecution).not.toHaveBeenCalled();
+    expect(markSwitchedOff).not.toHaveBeenCalled();
   });
 
   it('a tick that finished no run records nothing', async () => {

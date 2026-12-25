@@ -9,6 +9,7 @@ import {
   isForgettable,
   nextMemory,
   sameCodes,
+  recordMissed,
 } from './digest-memory.js';
 
 const iso = (text: string) => new Date(text);
@@ -68,5 +69,17 @@ describe('what a filter keeps after a composition', () => {
     expect(sameCodes([], [])).toBe(true);
     expect(sameCodes(['A', 'B'], ['A', 'C'])).toBe(false);
     expect(sameCodes(['A'], ['A', 'B'])).toBe(false);
+  });
+});
+
+describe('a filter the first run missed is recorded when next composed', () => {
+  it('what matches counts as known and followed, but for what has happened since', () => {
+    const recorded = recordMissed(
+      { known: ['A', 'GONE'], matching: ['A', 'B', 'NEW'] },
+      new Set(['NEW', 'A']),
+    );
+
+    // A was known already; B has nothing to date it; NEW is left to be told.
+    expect(recorded).toEqual({ known: ['A', 'GONE', 'B'], following: ['A', 'B'] });
   });
 });

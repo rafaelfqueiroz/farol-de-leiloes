@@ -55,9 +55,15 @@ export class DigestRunService {
       if (!(await mayGoOn()) || !(await this.one(accountId, run, window, false))) return null;
     }
     if (!(await this.page(run, window, mayGoOn))) return null;
+    if (run.kind === 'PRIME') await this.deliveries.closeRestByJob(run.upTo);
     if (await this.deliveries.hasPendingByJob(run.day)) return null;
     const failed = (await this.runs.find(run.day, run.kind))?.counts['FAILED'] ?? 0;
     return this.runs.finish(run.id, this.clock.now(), failed > 0 ? 'PARTIAL_FAILURE' : 'SUCCESS');
+  }
+
+  /** AR-04: notes that this process runs with the switch off. No account data is read or written. */
+  markSwitchedOff(): Promise<void> {
+    return this.runs.markOff(this.clock.now());
   }
 
   /** Every account after the run's cursor; false when the tick must stop first. */
@@ -117,22 +123,20 @@ export class DigestRunService {
   private async currentRun(now: Date): Promise<DigestRunRecord | null> {
     const today = brasiliaToday(this.clock);
     const todaysSend = await this.runs.find(today, 'SEND');
-    if (todaysSend && !todaysSend.finishedAt) return todaysSend;
-
-    const coveredUpTo = await this.runs.findCoveredUpTo();
-    const openPrime = await this.runs.findOpenPrime();
+    const prime = await this.runs.findLatestPrime();
+    const offSeenAt = await this.runs.findOffSeenAt();
     const latest = await this.imports.lastCompletedUpdate();
     const decision = decideDigestRun({
       now,
-      coveredUpTo,
-      openPrimeUpTo: openPrime?.upTo ?? null,
-      oldestUncoveredAt: coveredUpTo
-        ? await this.imports.oldestCompletedUpdateAfter(coveredUpTo)
-        : null,
+      primeStartedAt: prime?.upTo ?? null,
+      primeOpen: prime !== null && !prime.finishedAt,
+      offSeenAt,
+      coveredUpTo: await this.runs.findCoveredUpTo(),
       latestUpdateAt: latest?.completedAt ?? null,
       sendOpenedToday: todaysSend !== null,
     });
-    if (decision === 'NONE') return null;
+    // Today's SEND goes on until it ends, unless the digest is to start fresh.
+    if (decision === 'NONE') return todaysSend && !todaysSend.finishedAt ? todaysSend : null;
     if (decision === 'SEND') {
       // decideDigestRun answers SEND only with a completed update.
       if (!latest) return null;
@@ -147,15 +151,9 @@ export class DigestRunService {
       });
     }
     if (await this.importOpen()) return null;
-    if (decision === 'CONTINUE_PRIME') return openPrime;
-    const opened = await this.runs.open({
-      day: today,
-      kind: 'PRIME',
-      upTo: now,
-      importRunId: null,
-      dataDate: null,
-      startedAt: now,
-    });
+    if (decision === 'CONTINUE_PRIME') return prime;
+    const opened = await this.runs.openPrime(today, now, offSeenAt);
+    await this.runs.supersede(opened.upTo);
     return opened.finishedAt ? null : opened;
   }
 }

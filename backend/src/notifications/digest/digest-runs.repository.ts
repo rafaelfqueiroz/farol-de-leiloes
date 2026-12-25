@@ -1,11 +1,13 @@
 // AR-08: the only file that touches the digest run model: the job's own record of its runs
-// (SPEC-008, AR-03). One run a Brasília day and kind, held by the unique index.
+// (SPEC-008, AR-03), and the one note that the switch was seen off. One run a Brasília day and kind,
+// held by the unique index.
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
 import { isDuplicateKey } from '../../common/mongo/duplicate-key.js';
 import { serverOperators } from '../../common/mongo/query-safety.js';
 import {
+  DIGEST_OFF_DAY,
   DigestRunEntity,
   type DigestRunKind,
   type DigestRunOutcome,
@@ -89,14 +91,72 @@ export class DigestRunsRepository {
     return run?.upTo ?? null;
   }
 
-  /** The newest first run that has not finished. */
-  findOpenPrime(): Promise<DigestRunRecord | null> {
-    return this.first({ kind: 'PRIME', finishedAt: null }, { upTo: -1 });
+  /** The latest first run, finished or not. */
+  findLatestPrime(): Promise<DigestRunRecord | null> {
+    return this.first({ kind: 'PRIME' }, { upTo: -1 });
   }
 
-  /** The start of the newest first run, finished or not: nothing from before it is told. */
-  async findPrimedUpTo(): Promise<Date | null> {
-    return (await this.first({ kind: 'PRIME' }, { upTo: -1 }))?.upTo ?? null;
+  /** The latest instant the switch was seen off, or null. */
+  async findOffSeenAt(): Promise<Date | null> {
+    return (await this.first({ day: DIGEST_OFF_DAY, kind: 'OFF' }))?.upTo ?? null;
+  }
+
+  /** Notes the switch was seen off at `at`: one note in all, holding the latest instant. */
+  async markOff(at: Date): Promise<void> {
+    await this.model.updateOne(
+      { day: DIGEST_OFF_DAY, kind: 'OFF' },
+      { $max: { upTo: at }, $setOnInsert: { startedAt: at } },
+      { upsert: true, timestamps: false, setDefaultsOnInsert: false },
+    );
+  }
+
+  /**
+   * A first run started at `at`. There is one a day and kind, so a day's second first run starts
+   * over on the same record, which only one older than `offSeenAt` may be; otherwise the one there
+   * is answered (another caller opened it).
+   */
+  async openPrime(day: string, at: Date, offSeenAt: Date | null): Promise<DigestRunRecord> {
+    try {
+      const row = await this.model
+        .findOneAndUpdate(
+          { day, kind: 'PRIME', upTo: serverOperators({ $lt: offSeenAt ?? new Date(0) }) },
+          {
+            $set: {
+              upTo: at,
+              startedAt: at,
+              finishedAt: null,
+              importRunId: null,
+              dataDate: null,
+              lastAccountId: null,
+              paged: false,
+              resumeAt: null,
+              counts: {},
+              outcome: null,
+            },
+          },
+          { upsert: true, returnDocument: 'after' },
+        )
+        .lean<Row>()
+        .exec();
+      if (!row) throw new Error('MongoDB created no document');
+      return toRecord(row);
+    } catch (error) {
+      const found = isDuplicateKey(error) ? await this.find(day, 'PRIME') : null;
+      if (!found) throw error;
+      return found;
+    }
+  }
+
+  /** Ends the runs left unfinished from before a first run that started at `before`. */
+  async supersede(before: Date): Promise<void> {
+    await this.model.updateMany(
+      {
+        kind: serverOperators({ $in: ['PRIME' as const, 'SEND' as const] }),
+        finishedAt: null,
+        upTo: serverOperators({ $lt: before }),
+      },
+      { $set: { finishedAt: before, outcome: 'SUPERSEDED', lastAccountId: null } },
+    );
   }
 
   /**

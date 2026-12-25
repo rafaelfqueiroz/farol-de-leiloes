@@ -11,6 +11,7 @@ import { FavoritesJobReader } from '../../src/favorites/favorites-job-reader.ser
 import { ImportRunService } from '../../src/auctions/import-runs/import-run.service.js';
 import { PermanentMailError, TemporaryMailError } from '../../src/email/mailer.js';
 import { DigestAccountService } from '../../src/notifications/digest/digest-account.service.js';
+import { DigestComposer } from '../../src/notifications/digest/digest-composer.service.js';
 import { DigestRunsRepository } from '../../src/notifications/digest/digest-runs.repository.js';
 import { UnsubscribeLinks } from '../../src/notifications/unsubscribe-links.js';
 import { UnsubscribeService } from '../../src/notifications/unsubscribe.service.js';
@@ -55,6 +56,23 @@ describe('the daily digest job (integration)', () => {
     await app.property('N1');
     await app.priceDrop('F1', updateOf(16));
     await app.completedImport(16);
+  }
+
+  /** An import run opens as soon as the first account of the run has been handled. */
+  function openImportAfterFirstAccount(importRun: Types.ObjectId): void {
+    const accounts = app.harness.moduleRef.get(DigestAccountService);
+    const deliver = accounts.deliver.bind(accounts);
+    vi.spyOn(accounts, 'deliver').mockImplementationOnce(async (...args) => {
+      const result = await deliver(...args);
+      await app.collection('importruns').insertOne({
+        _id: importRun,
+        brasiliaDate: '2099-01-15',
+        startedAt: morningOf(15),
+        outcome: 'RUNNING',
+        updateCompletedAt: null,
+      });
+      return result;
+    });
   }
 
   const memoryOf = async (filterId: string) =>
@@ -444,26 +462,198 @@ describe('the daily digest job (integration)', () => {
     expect((await memoryOf(badId))?.['knownCodes']).toEqual(['K1']);
   });
 
-  it('(b) after 7 days off with an update never told, it starts fresh: nothing old is sent', async () => {
-    const { ana, filterId } = await followed();
-    await dayTwo();
-
-    await app.tickAt(morningOf(24));
-
-    expect(app.emailsTo(ana)).toEqual([]);
-    expect(await app.deliveryOf(ana)).toMatchObject({ outcome: 'PRIMED', cutoffAt: morningOf(24) });
-    expect((await memoryOf(filterId))?.['knownCodes']).toEqual(['F1', 'K1', 'N1']);
-  });
-
-  it('(b) within 7 days, what happened meanwhile is told at the next update', async () => {
+  it('BR-008-24: with the switch on, a server down for days loses nothing', async () => {
     const { ana } = await followed();
     await dayTwo();
-    app.clock.set(updateOf(18));
-    await app.completedImport(18);
+    await app.completedImport(26);
 
-    await app.tickAt(morningOf(18));
+    await app.tickAt(morningOf(26));
 
     expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['N1', 'F1']);
+  });
+
+  describe('after the switch was off, start fresh, always', () => {
+    const offRows = () => app.rows('digestruns', { kind: 'OFF' });
+    const primes = () => app.rows('digestruns', { kind: 'PRIME' });
+    const nextUpdate = async (day: number, code: string) => {
+      app.clock.set(updateOf(day));
+      await app.property(code);
+      await app.completedImport(day);
+      await app.tickAt(morningOf(day));
+    };
+
+    it('many restarts while off leave one note, with the latest instant', async () => {
+      await app.restart(false).tickAt(morningOf(15));
+      await app.restart(false).tickAt(morningOf(17));
+      await app.restart(false).tickAt(morningOf(16));
+
+      expect(await offRows()).toMatchObject([{ upTo: morningOf(17) }]);
+    });
+
+    it('a restart with the switch on writes no note and never primes again by itself', async () => {
+      const { ana } = await followed();
+      const [first] = await primes();
+
+      await app.restart(true).tickAt(morningOf(16));
+      await dayTwo();
+      await app.restart(true).tickAt(morningOf(16));
+
+      expect(await offRows()).toEqual([]);
+      expect(await primes()).toEqual([first]);
+      expect(app.emailsTo(ana)).toHaveLength(1);
+    });
+
+    it('off and on the same day, twice: primed again each time, and only what comes next is told', async () => {
+      const { ana, filterId } = await followed();
+      await dayTwo();
+      await app.tickAt(morningOf(16)); // today's digest went out
+      for (const [code, hour] of [
+        ['N2', 12],
+        ['N3', 14],
+      ] as const) {
+        const at = (minute: number) => new Date(Date.UTC(2099, 0, 16, hour, minute));
+        app.clock.set(at(0));
+        await app.property(code);
+        await app.restart(false).tickAt(at(1));
+        await app.restart(true).tickAt(at(2));
+
+        expect(await app.deliveryOf(ana)).toMatchObject({
+          state: 'DONE',
+          outcome: 'PRIMED',
+          cutoffAt: at(2),
+          failedDays: 0,
+          day: null,
+        });
+        expect((await memoryOf(filterId))?.['knownCodes']).toContain(code);
+      }
+      expect(app.emailsTo(ana)).toHaveLength(1);
+
+      await nextUpdate(17, 'N4');
+
+      expect(app.codesIn(app.emailsTo(ana)[1]?.text ?? '')).toEqual(['N4']);
+    });
+
+    it('off and on before the day’s update: that update tells only what came after', async () => {
+      const { ana } = await followed();
+      app.clock.set(updateOf(16));
+      await app.property('N1');
+      await app.restart(false).tickAt(new Date('2099-01-16T08:00:00.000Z'));
+      await app.restart(true).tickAt(new Date('2099-01-16T09:45:00.000Z'));
+      await app.completedImport(16, new Date('2099-01-16T09:50:00.000Z'));
+      await app.collection('auctions').insertOne({
+        code: 'N2',
+        available: true,
+        address: { state: 'RN', city: 'NATAL' },
+        rounds: [],
+      });
+
+      await app.tickAt(morningOf(16));
+
+      expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['N2']);
+    });
+
+    it('off and on after days: nothing from the gap is sent', async () => {
+      const { ana } = await followed();
+      await app.restart(false).tickAt(after(morningOf(15), 1));
+      await dayTwo();
+      await app.completedImport(19);
+
+      await app.restart(true).tickAt(morningOf(20));
+
+      expect(app.emailsTo(ana)).toEqual([]);
+      expect(await app.deliveryOf(ana)).toMatchObject({
+        outcome: 'PRIMED',
+        cutoffAt: morningOf(20),
+      });
+      await nextUpdate(21, 'N5');
+      expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['N5']);
+    });
+
+    it('a retry pending when it went off is closed, never sent', async () => {
+      const { ana } = await followed();
+      const bia = await app.account();
+      await app.favorite(bia, 'F1');
+      await dayTwo();
+      app.mailbox.digestFailures.push(
+        new TemporaryMailError('MAIL_UNAVAILABLE'),
+        new TemporaryMailError('MAIL_UNAVAILABLE'),
+      );
+      await app.tickAt(morningOf(16));
+      expect(await app.rows('digestdeliveries', { state: 'RETRY' })).toHaveLength(2);
+      // Bia follows nothing any more, so no first run pages that account.
+      await app.collection('favorites').deleteMany({ userId: new Types.ObjectId(bia.id) });
+
+      await app.restart(false).tickAt(after(morningOf(16), 1));
+      await app.restart(true).tickAt(after(morningOf(16), 2));
+      await app.tickAt(after(morningOf(16), 6));
+
+      expect(app.mailbox.digestEmails).toEqual([]);
+      for (const who of [ana, bia]) {
+        expect(await app.deliveryOf(who)).toMatchObject({
+          state: 'DONE',
+          cutoffAt: after(morningOf(16), 2),
+          failedDays: 0,
+          claimToken: null,
+          nextAttemptAt: null,
+        });
+      }
+      expect(await app.rows('digestruns', { kind: 'SEND' })).toMatchObject([
+        { outcome: 'SUPERSEDED', lastAccountId: null },
+      ]);
+    });
+
+    it('off during a first run, then on: a new one from the start, for every account', async () => {
+      await app.property('F1');
+      const ana = await app.account();
+      const bia = await app.account();
+      await app.favorite(ana, 'F1');
+      await app.favorite(bia, 'F1');
+      const importRun = new Types.ObjectId();
+      openImportAfterFirstAccount(importRun);
+      await app.tickAt(morningOf(15));
+      await app.collection('importruns').deleteOne({ _id: importRun });
+
+      await app.restart(false).tickAt(after(morningOf(15), 1));
+      await app.restart(true).tickAt(after(morningOf(15), 2));
+
+      for (const who of [ana, bia]) {
+        expect(await app.deliveryOf(who)).toMatchObject({ cutoffAt: after(morningOf(15), 2) });
+      }
+      expect(await primes()).toMatchObject([
+        { upTo: after(morningOf(15), 2), finishedAt: after(morningOf(15), 2) },
+      ]);
+    });
+
+    it('an account the first run could not record is told nothing from before it', async () => {
+      const { ana, filterId } = await followed();
+      await app.restart(false).tickAt(after(morningOf(15), 1));
+      app.clock.set(after(morningOf(15), 2));
+      await app.property('N0'); // matches while off
+      const composer = app.harness.moduleRef.get(DigestComposer);
+      const failing = vi.spyOn(composer, 'compose').mockRejectedValue(new Error('down'));
+      for (const minute of [3, 8, 23, 83]) {
+        await app.restart(true).tickAt(after(morningOf(15), minute));
+      }
+      expect(await app.deliveryOf(ana)).toMatchObject({ state: 'FAILED', failedDays: 0 });
+      failing.mockRestore();
+      // Day 16's import lists N1 for the first time, which its change entry says.
+      await app.collection('propertychanges').insertOne({
+        propertyCode: 'N1',
+        importRunId: new Types.ObjectId(),
+        source: 'LIST',
+        type: 'NEW',
+        relevant: true,
+        field: 'available',
+        oldValue: null,
+        newValue: true,
+        createdAt: updateOf(16),
+      });
+
+      await nextUpdate(16, 'N1');
+
+      expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['N1']);
+      expect((await memoryOf(filterId))?.['knownCodes']).toContain('N0');
+    });
   });
 
   it('DL-008-05: what matches at the first run is recorded as known, and never told', async () => {
@@ -482,19 +672,25 @@ describe('the daily digest job (integration)', () => {
     expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['N1']);
   });
 
-  it('nothing from before the first run’s start is told, to an account it did not record', async () => {
+  it('nothing from before the first run’s start is told, to an account it did not page', async () => {
+    app.clock.set(morningOf(14)); // the follows are older than the first run
     await app.property('F1');
     const ana = await app.account();
     await app.favorite(ana, 'F1', new Date('2099-01-01T12:00:00.000Z'));
+    const filterId = await app.alertFilter(ana, []);
     await app.priceDrop('F1', new Date('2099-01-10T12:00:00.000Z'));
+    // Closed while the first run goes by, so it is not recorded.
+    await app.collection('users').updateOne({ email: ana.email }, { $set: { status: 'closed' } });
     await app.tickAt(morningOf(15));
-    await app.collection('digestdeliveries').deleteMany({});
+    expect(await app.deliveryOf(ana)).toBeUndefined();
+    await app.collection('users').updateOne({ email: ana.email }, { $set: { status: 'active' } });
     await app.completedImport(16);
 
     await app.tickAt(morningOf(16));
 
     expect(app.emailsTo(ana)).toEqual([]);
     expect(await app.deliveryOf(ana)).toMatchObject({ outcome: 'EMPTY' });
+    expect((await memoryOf(filterId))?.['knownCodes']).toEqual(['F1']);
   });
 
   it('the first run stops while an import is open, and goes on after it', async () => {
@@ -503,20 +699,8 @@ describe('the daily digest job (integration)', () => {
     const bia = await app.account();
     await app.favorite(ana, 'F1');
     await app.favorite(bia, 'F1');
-    const accounts = app.harness.moduleRef.get(DigestAccountService);
-    const deliver = accounts.deliver.bind(accounts);
     const importRun = new Types.ObjectId();
-    vi.spyOn(accounts, 'deliver').mockImplementationOnce(async (...args) => {
-      const result = await deliver(...args);
-      await app.collection('importruns').insertOne({
-        _id: importRun,
-        brasiliaDate: '2099-01-15',
-        startedAt: morningOf(15),
-        outcome: 'RUNNING',
-        updateCompletedAt: null,
-      });
-      return result;
-    });
+    openImportAfterFirstAccount(importRun);
 
     await app.tickAt(morningOf(15));
     await app.tickAt(after(morningOf(15), 1));

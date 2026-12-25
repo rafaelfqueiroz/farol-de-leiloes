@@ -6,6 +6,9 @@ import { getConnectionToken } from '@nestjs/mongoose';
 import { type Connection, type mongo, Types } from 'mongoose';
 import { DigestModule } from '../../src/notifications/digest/digest.module.js';
 import { DigestJob } from '../../src/notifications/digest/digest.job.js';
+import { DigestRunService } from '../../src/notifications/digest/digest-run.service.js';
+import { JobExecutionService } from '../../src/common/services/job-execution.service.js';
+import type { SchedulerConfig } from '../../src/config/scheduler.config.js';
 import { createAuthTestApp, type AuthTestApp } from './auth-test-app.js';
 import type { TestDatabase } from './test-database.js';
 
@@ -152,7 +155,8 @@ export async function createDigestApp(db: TestDatabase, env: Record<string, stri
   const rows = <T = Record<string, unknown>>(
     name: string,
     filter: mongo.Filter<mongo.Document> = {},
-  ) => collection(name).find(filter).toArray() as Promise<T[]>;
+    projection: mongo.Document = {},
+  ) => collection(name).find(filter, { projection }).toArray() as Promise<T[]>;
   const deliveryOf = async (who: DigestAccount) =>
     (await rows('digestdeliveries', { userId: new Types.ObjectId(who.id) }))[0];
   const emailsTo = (who: DigestAccount) =>
@@ -177,6 +181,23 @@ export async function createDigestApp(db: TestDatabase, env: Record<string, stri
     deliveryOf,
     emailsTo,
     codesIn,
+    /**
+     * A new process of the job, the switch as given: what a deploy that changes it starts. Its
+     * ticks run on the same database and clock.
+     */
+    restart(enabled: boolean): { tickAt(now: Date): Promise<void> } {
+      const next = new DigestJob(
+        harness.moduleRef.get(DigestRunService),
+        harness.moduleRef.get(JobExecutionService, { strict: false }),
+        { digest: { enabled } } as SchedulerConfig,
+      );
+      return {
+        async tickAt(now: Date) {
+          clock.set(now);
+          await next.tick();
+        },
+      };
+    },
     /** One tick of the job at `now`. */
     async tickAt(now: Date): Promise<void> {
       clock.set(now);

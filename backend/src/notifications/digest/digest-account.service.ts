@@ -94,7 +94,7 @@ export class DigestAccountService {
       {
         changes: this.changes,
         auctions: this.auctions,
-        primedUpTo: () => this.runs.findPrimedUpTo(),
+        primedUpTo: async () => (await this.runs.findLatestPrime())?.upTo ?? null,
       },
       after,
       upTo,
@@ -208,15 +208,17 @@ export class DigestAccountService {
     { accountId, token, run, row }: Claimed,
     memories: readonly FilterMemoryWrite[],
   ): Promise<'FAILED'> {
-    const skip = skipsToPresent(row.failedDays);
+    // A first run that could not record an account counts no failed day against it.
+    const priming = run.kind === 'PRIME';
+    const skip = !priming && skipsToPresent(row.failedDays);
     await this.commit(skip ? memories : [], accountId, (session) =>
       this.deliveries.failByJob(
         accountId,
         token,
         {
-          failedDays: skip ? 0 : row.failedDays + 1,
+          failedDays: skip || priming ? 0 : row.failedDays + 1,
           ...(skip ? { skipTo: run.upTo } : {}),
-          day: run.kind === 'PRIME' ? null : run.day,
+          day: priming ? null : run.day,
         },
         session,
       ),

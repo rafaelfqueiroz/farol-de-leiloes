@@ -1,6 +1,8 @@
 // SPEC-008 BR-008-22, AR-03, AR-04, AR-25, AR-46 (#8): the daily digest job. It looks every minute,
 // reading the database (the completion signal is not replayed after a restart), and works when the
-// day's update has completed. Switched off (DIGEST_ENABLED), a tick reads nothing. One tick at a time
+// day's update has completed. Switched off (DIGEST_ENABLED), a process writes one note that it was,
+// with no account data, and reads and writes nothing else: that is what makes the digest start fresh
+// when it is on again (domain/digest-policy.ts). One tick at a time
 // in a process; two replicas are kept apart by each account's claim. A tick that had nothing to do
 // records nothing; a run that ends, or a tick that fails, is recorded. Logs carry counts and codes
 // only (SC-15).
@@ -21,6 +23,7 @@ export const DIGEST_JOB = 'daily-digest';
 export class DigestJob {
   private readonly logger = new Logger(DigestJob.name);
   private running = false;
+  private offNoted = false;
 
   constructor(
     private readonly runs: DigestRunService,
@@ -31,7 +34,8 @@ export class DigestJob {
   @Cron('* * * * *', { timeZone: BRASILIA_TIME_ZONE })
   @InJobContext(DIGEST_JOB)
   async tick(): Promise<void> {
-    if (!this.scheduler.digest.enabled || this.running) return;
+    if (!this.scheduler.digest.enabled) return this.noteOff();
+    if (this.running) return;
     this.running = true;
     try {
       const finished = await this.runs.advance();
@@ -42,6 +46,17 @@ export class DigestJob {
       await this.jobs.recordFailure(DIGEST_JOB, RunMode.AUTO, code);
     } finally {
       this.running = false;
+    }
+  }
+
+  /** Once per process; a write that failed is made by the next tick. */
+  private async noteOff(): Promise<void> {
+    if (this.offNoted) return;
+    try {
+      await this.runs.markSwitchedOff();
+      this.offNoted = true;
+    } catch (error) {
+      this.logger.error(`${DIGEST_JOB} could not note that it is off: ${jobErrorCode(error)}`);
     }
   }
 

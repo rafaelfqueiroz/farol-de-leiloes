@@ -58,3 +58,16 @@ export function sameCodes(first: readonly string[], second: readonly string[]): 
   const codes = new Set(first);
   return second.every((code) => codes.has(code));
 }
+
+/**
+ * A filter the latest first run missed (`missedByFirstRun`), recorded when next composed: what it
+ * matches counts as known and is followed, as after a first run, so none of it is told as new, but
+ * for the codes in `happenedSince`, which have a change entry after that run started.
+ */
+export function recordMissed(
+  { known, matching }: { known: readonly string[]; matching: readonly string[] },
+  happenedSince: ReadonlySet<string>,
+): { known: string[]; following: string[] } {
+  const recorded = new Set([...known, ...matching.filter((code) => !happenedSince.has(code))]);
+  return { known: [...recorded], following: matching.filter((code) => recorded.has(code)) };
+}
