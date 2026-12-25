@@ -85,14 +85,15 @@ function WhatStops({ kind }: { kind: UnsubscribeKind }) {
             sx={{ m: 0, pl: 2.5, display: 'flex', flexDirection: 'column', gap: 1 }}
           >
             {(['SAVED_FILTER_NEW_PROPERTIES', 'FOLLOWED_PROPERTY_CHANGE'] as const).map((event) => (
-              <Typography key={event} component="li" variant="subtitle2">
+              <Typography key={event} component="li" variant="h6">
                 {tEvents(`${event}.label`)}
               </Typography>
             ))}
           </Box>
         </Box>
       ) : (
-        <Box sx={{ textAlign: 'left' }}>
+        // the board's soft blue: the alert's own info background is grey
+        <Box sx={{ textAlign: 'left', '& .MuiAlert-root': { bgcolor: 'info.soft' } }}>
           <InlineAlert severity="info" role="note">
             <Typography variant="body2">{t('reminder.scheduled')}</Typography>
           </InlineAlert>
