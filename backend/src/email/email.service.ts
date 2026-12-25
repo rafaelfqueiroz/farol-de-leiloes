@@ -190,7 +190,7 @@ export class EmailService {
    */
   async sendDigestEmail(
     email: string,
-    message: { subject: string; text: string },
+    message: { subject: string; text: string; unsubscribeUrl: string },
   ): Promise<MailReceipt> {
     if (!this.mailer.configured) {
       this.logSimulatedEmail('Digest email');
@@ -202,6 +202,7 @@ export class EmailService {
       to: email,
       subject: message.subject,
       text: message.text,
+      unsubscribeUrl: message.unsubscribeUrl, // BR-008-12: List-Unsubscribe, one-click
     });
   }
 

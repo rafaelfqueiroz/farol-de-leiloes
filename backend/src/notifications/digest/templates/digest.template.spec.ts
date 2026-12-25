@@ -32,6 +32,10 @@ const render = (sections: DigestSection[], changes: Partial<DigestMessageInput> 
     filterNames: new Map([[FILTER, 'Natal casas']]),
     properties: new Map([['A1', { title: 'Casa em Natal', city: 'NATAL', state: 'RN' }]]),
     siteUrl: SITE,
+    unsubscribe: {
+      headerUrl: `${SITE}/api/unsubscribe/token-ficticio`,
+      pageUrl: `${SITE}/avisos/cancelar#token-ficticio`,
+    },
     ...changes,
   });
 const links = (text: string) => text.match(/https:\/\/\S+\/auction\/\S+/g) ?? [];
@@ -74,6 +78,16 @@ describe('the digest’s subject and frame', () => {
     expect(text).toContain(
       filled(DIGEST_TEXT.preferences, { link: `${SITE}/profile/notifications` }),
     );
+  });
+
+  it('BR-008-12: carries the one-click address for the header and the page link in the body', () => {
+    const { text, unsubscribeUrl } = render([filterSection([item('A1')])]);
+
+    expect(unsubscribeUrl).toBe(`${SITE}/api/unsubscribe/token-ficticio`);
+    expect(text).toContain(
+      filled(DIGEST_TEXT.unsubscribe, { link: `${SITE}/avisos/cancelar#token-ficticio` }),
+    );
+    expect(text).not.toContain('/api/unsubscribe/');
   });
 
   it('with no section (0 items), holds no property and no section heading', () => {

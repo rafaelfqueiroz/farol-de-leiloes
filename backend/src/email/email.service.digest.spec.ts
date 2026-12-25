@@ -7,7 +7,11 @@ import { EmailService } from './email.service.js';
 import { TemporaryMailError } from './mailer.js';
 
 const ADDRESS = 'fulana.ficticia@example.test';
-const message = { subject: 'Assunto ficticio', text: 'Texto ficticio' };
+const message = {
+  subject: 'Assunto ficticio',
+  text: 'Texto ficticio',
+  unsubscribeUrl: 'https://app.example.test/api/unsubscribe/token-ficticio',
+};
 
 describe('EmailService.sendDigestEmail', () => {
   const setup = () => {
@@ -15,7 +19,8 @@ describe('EmailService.sendDigestEmail', () => {
     return { mailer, email: new EmailService(testConfigService(), mailer) };
   };
 
-  it('sends the text and no html, and answers the sender’s receipt', async () => {
+  // BR-008-12: `unsubscribeUrl` becomes the one-click headers in the SMTP adapter.
+  it('sends the text, no html and the unsubscribe address, and answers the sender’s receipt', async () => {
     const { mailer, email } = setup();
     mailer.receipt = { messageId: 'fake-1' };
 

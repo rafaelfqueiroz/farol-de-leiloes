@@ -12,6 +12,8 @@ import { ImportRunService } from '../../src/auctions/import-runs/import-run.serv
 import { PermanentMailError, TemporaryMailError } from '../../src/email/mailer.js';
 import { DigestAccountService } from '../../src/notifications/digest/digest-account.service.js';
 import { DigestRunsRepository } from '../../src/notifications/digest/digest-runs.repository.js';
+import { UnsubscribeLinks } from '../../src/notifications/unsubscribe-links.js';
+import { UnsubscribeService } from '../../src/notifications/unsubscribe.service.js';
 import { NotificationLogsRepository } from '../../src/reminders/notification-logs.repository.js';
 import { createDigestApp, type DigestApp, morningOf, updateOf } from '../support/digest-app.js';
 import { useTestDatabase } from '../support/test-database.js';
@@ -101,6 +103,11 @@ describe('the daily digest job (integration)', () => {
     expect(await app.rows('notificationlogs')).toMatchObject([
       { userId: new Types.ObjectId(ana.id), eventType: 'DAILY_DIGEST', success: true },
     ]);
+    // BR-008-12: the header address and the body link are one link, of this account's digest.
+    const links = app.harness.moduleRef.get(UnsubscribeLinks, { strict: false });
+    const token = message?.unsubscribeUrl?.split('/api/unsubscribe/')[1] ?? '';
+    expect(links.read(token)).toEqual({ accountId: ana.id, kind: 'digest' });
+    expect(message?.text).toContain(`/avisos/cancelar#${token}`);
 
     // Nothing more that day, whatever the number of ticks (BR-008-23).
     await app.tickAt(after(morningOf(16), 1));
@@ -326,6 +333,39 @@ describe('the daily digest job (integration)', () => {
     await app.tickAt(morningOf(16));
 
     expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['F1']);
+  });
+
+  it('BR-008-12: the digest link stops the digest and nothing else, from the next day', async () => {
+    const { ana } = await followed();
+    await dayTwo();
+    await app.tickAt(morningOf(16));
+    const token = app.emailsTo(ana)[0]?.unsubscribeUrl?.split('/api/unsubscribe/')[1] ?? '';
+
+    await app.harness.moduleRef.get(UnsubscribeService, { strict: false }).oneClick(token);
+    app.clock.set(updateOf(17));
+    await app.property('N2');
+    await app.completedImport(17);
+    await app.tickAt(morningOf(17));
+
+    expect(app.emailsTo(ana)).toHaveLength(1);
+    expect(await app.deliveryOf(ana)).toMatchObject({ outcome: 'NOT_ELIGIBLE' });
+    const off = await app.rows('notificationpreferences', { enabled: false });
+    expect(off.map((row) => row['eventType']).sort()).toEqual([
+      'FOLLOWED_PROPERTY_CHANGE',
+      'SAVED_FILTER_NEW_PROPERTIES',
+    ]);
+  });
+
+  it('BR-008-12: without a link to stop it, nothing is sent', async () => {
+    const { ana } = await followed();
+    await dayTwo();
+    const links = app.harness.moduleRef.get(UnsubscribeLinks, { strict: false });
+    vi.spyOn(links, 'linksFor').mockReturnValue(undefined);
+
+    await app.tickAt(morningOf(16));
+
+    expect(app.emailsTo(ana)).toEqual([]);
+    expect(await app.deliveryOf(ana)).toMatchObject({ state: 'RETRY' });
   });
 
   it('a closed account is not claimed at all (SPEC-010)', async () => {

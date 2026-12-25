@@ -42,6 +42,8 @@ export async function createDigestApp(db: TestDatabase, env: Record<string, stri
     SCRAPER_ENABLED: 'false',
     REMINDERS_ENABLED: 'false',
     DIGEST_ENABLED: 'true',
+    // BR-008-12: required beside the switch (env.schema.ts).
+    UNSUBSCRIBE_SECRET: 'fake-unsubscribe-key-of-32-bytes-or-more',
     ...env,
   });
   const connection = harness.moduleRef.get<Connection>(getConnectionToken());

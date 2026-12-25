@@ -25,4 +25,5 @@ export const DIGEST_TEXT = {
   more: 'BR-008-27 showing {shown} of {total} {link}',
   footer: 'BR-008-12 why received',
   preferences: 'BR-008-12 preferences {link}',
+  unsubscribe: 'BR-008-12 unsubscribe {link}',
 } as const;

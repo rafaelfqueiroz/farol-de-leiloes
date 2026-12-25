@@ -410,6 +410,15 @@ export const envSchema = z
           message: 'required when NODE_ENV is production',
         });
       }
+      // SPEC-008 BR-008-12: the digest is an optional e-mail, so it is not switched on without the
+      // key that seals its one-click unsubscribe link.
+      if (env.DIGEST_ENABLED === true && !env.UNSUBSCRIBE_SECRET) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['UNSUBSCRIBE_SECRET'],
+          message: 'required when DIGEST_ENABLED is true',
+        });
+      }
       // BR-004-02: a window that closes before it opens would never attempt anything. (The
       // fields may have failed their own checks, hence the type guard.)
       // (`HH:mm` is zero-padded, so the strings order as the times do.)

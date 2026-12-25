@@ -38,11 +38,15 @@ export interface DigestMessageInput {
   properties: ReadonlyMap<string, DigestMessageProperty>;
   /** FRONTEND_URL. */
   siteUrl: string;
+  /** BR-008-12: one link that turns the digest off (`UnsubscribeLinks.linksFor`, kind `digest`). */
+  unsubscribe: { headerUrl: string; pageUrl: string };
 }
 
 export interface DigestMessage {
   subject: string;
   text: string;
+  /** The one-click address, for the List-Unsubscribe header (RFC 8058). */
+  unsubscribeUrl: string;
 }
 
 /** Puts each value in its `{name}`, in one pass: a value is never read for placeholders. */
@@ -130,10 +134,12 @@ export function renderDigest(input: DigestMessageInput): DigestMessage {
   const footer = [
     DIGEST_TEXT.footer,
     fill(DIGEST_TEXT.preferences, { link: `${siteUrl}${PREFERENCES_PATH}` }),
+    fill(DIGEST_TEXT.unsubscribe, { link: input.unsubscribe.pageUrl }),
   ].join('\n');
 
   return {
     subject: fill(DIGEST_TEXT.subject, { date }),
     text: [fill(DIGEST_TEXT.heading, { date }), ...sections.map(section), footer].join('\n\n'),
+    unsubscribeUrl: input.unsubscribe.headerUrl,
   };
 }

@@ -23,6 +23,7 @@ import {
   type FilterMemory,
 } from '../domain/digest-memory.js';
 import { NotificationEligibilityService } from '../notification-eligibility.service.js';
+import { UnsubscribeLinks } from '../unsubscribe-links.js';
 import type { DigestRunRecord } from './digest-runs.repository.js';
 import type { DigestWindow } from './digest-window.js';
 import { type DigestMessage, renderDigest } from './templates/digest.template.js';
@@ -58,6 +59,7 @@ export class DigestComposer {
     private readonly savedFilters: SavedFiltersJobReader,
     private readonly auctions: AuctionsService,
     private readonly eligibility: NotificationEligibilityService,
+    private readonly unsubscribe: UnsubscribeLinks,
     private readonly config: ConfigService<Env, true>,
     @Inject(businessConfig.KEY) private readonly business: BusinessConfig,
   ) {}
@@ -112,7 +114,8 @@ export class DigestComposer {
     const digest = this.decide(follows, cutoffAt, run, { enabled, changes, properties, notBefore });
     return {
       eligible: news.send || followed.send,
-      message: digest.sections.length > 0 ? await this.write(follows, digest, run) : null,
+      message:
+        digest.sections.length > 0 ? await this.write(accountId, follows, digest, run) : null,
       memories: await this.memoriesOf(follows, digest, window),
     };
   }
@@ -208,10 +211,15 @@ export class DigestComposer {
   }
 
   private async write(
+    accountId: string,
     follows: Follows,
     digest: Digest,
     run: DigestRunRecord,
   ): Promise<DigestMessage> {
+    // BR-008-12: an optional e-mail goes out only with a link that stops it. The boot refuses the
+    // digest without the key (env.schema.ts); should there be none, nothing is sent.
+    const unsubscribe = this.unsubscribe.linksFor(accountId, 'digest');
+    if (!unsubscribe) throw new Error('No unsubscribe link: UNSUBSCRIBE_SECRET is not set');
     const codes = digest.sections.flatMap((section) => section.items.map((item) => item.code));
     const found = await this.auctions.findByCodes([...new Set(codes)]);
     return renderDigest({
@@ -230,6 +238,7 @@ export class DigestComposer {
         ]),
       ),
       siteUrl: this.config.get('FRONTEND_URL', { infer: true }),
+      unsubscribe,
     });
   }
 }

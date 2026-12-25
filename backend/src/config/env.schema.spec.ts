@@ -543,10 +543,27 @@ describe('namespaced configs built from the validated environment', () => {
   });
 
   it('SPEC-008 BR-008-23: the digest is off unless DIGEST_ENABLED says otherwise', () => {
+    const key = 'fake-unsubscribe-key-of-32-bytes-or-more';
+
     expect(schedulerConfigFrom(testEnv()).digest).toEqual({ enabled: false });
-    expect(schedulerConfigFrom(testEnv({ DIGEST_ENABLED: 'true' })).digest).toEqual({
-      enabled: true,
-    });
+    expect(
+      schedulerConfigFrom(testEnv({ DIGEST_ENABLED: 'true', UNSUBSCRIBE_SECRET: key })).digest,
+    ).toEqual({ enabled: true });
+  });
+
+  it('SPEC-008 BR-008-12: the digest is not switched on without the key of its unsubscribe link', () => {
+    const message = errorOf({ ...TEST_ENV, DIGEST_ENABLED: 'true' });
+
+    expect(message).toContain('UNSUBSCRIBE_SECRET: required when DIGEST_ENABLED is true');
+    // The previous key opens old links only; it seals none.
+    expect(
+      errorOf({
+        ...TEST_ENV,
+        DIGEST_ENABLED: 'true',
+        UNSUBSCRIBE_PREVIOUS_SECRET: 'fake-unsubscribe-key-of-32-bytes-or-more',
+      }),
+    ).toContain('UNSUBSCRIBE_SECRET: required when DIGEST_ENABLED is true');
+    expect(testEnv({ DIGEST_ENABLED: 'false' }).UNSUBSCRIBE_SECRET).toBeUndefined();
   });
 
   it('SPEC-008 BR-008-27: a digest section shows 10 items unless set, between 1 and 50', () => {
