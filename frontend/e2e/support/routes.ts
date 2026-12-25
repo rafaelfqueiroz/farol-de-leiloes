@@ -31,6 +31,14 @@ export const ROUTES: readonly AppRoute[] = [
     heading: 'Encontre o imóvel dos seus sonhos com até 70% de desconto',
   },
   { name: 'login', path: '/login', as: 'public', heading: 'Entrar' },
+  // SPEC-008: the page of an unsubscribe link, opened with no token; its other states are in
+  // unsubscribe-journey.spec.ts
+  {
+    name: 'unsubscribe without a link',
+    path: '/avisos/cancelar',
+    as: 'public',
+    heading: 'Link inválido ou expirado',
+  },
   { name: 'register', path: '/register', as: 'public', heading: 'Criar conta' },
   {
     name: 'reset-password request',

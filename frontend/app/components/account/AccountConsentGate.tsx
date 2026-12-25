@@ -3,6 +3,7 @@
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/app/contexts/AuthContext';
 import { LEGAL_PATHS, PRIVACY_PAGE_PATH } from '@/lib/legal';
+import { UNSUBSCRIBE_PAGE } from '@/lib/unsubscribe';
 import TermsReacceptanceDialog from './TermsReacceptanceDialog';
 import WhatsappPromptDialog from './WhatsappPromptDialog';
 
@@ -12,6 +13,8 @@ const PAGES_WITHOUT_DIALOGS: readonly string[] = [
   LEGAL_PATHS.privacy,
   PRIVACY_PAGE_PATH,
   '/conta-encerrada',
+  // SPEC-008 BR-008-12: stopping the e-mails never waits for the new terms
+  UNSUBSCRIBE_PAGE,
 ];
 
 /**

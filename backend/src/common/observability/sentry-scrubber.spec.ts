@@ -310,6 +310,20 @@ describe('scrubBreadcrumb (AR-47)', () => {
   });
 });
 
+describe('SPEC-008: the token of an unsubscribe link (SC-15)', () => {
+  const TOKEN = 'Ab1_-'.repeat(12).slice(0, 56);
+
+  it('leaves no event, request URL or breadcrumb', () => {
+    const event = scrubEvent({
+      request: { method: 'POST', url: `https://api.example.test/api/unsubscribe/${TOKEN}` },
+      breadcrumbs: [{ type: 'http', category: 'http', data: { url: `/api/unsubscribe/${TOKEN}` } }],
+    });
+
+    expect(JSON.stringify(event)).not.toContain(TOKEN);
+    expect(event.request?.url).toBe('https://api.example.test/api/unsubscribe/[redacted]');
+  });
+});
+
 describe('stripQuery', () => {
   it.each([
     ['https://h.test/a?b=1', 'https://h.test/a'],

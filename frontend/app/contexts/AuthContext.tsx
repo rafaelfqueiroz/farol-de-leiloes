@@ -23,6 +23,7 @@ import {
 import { forgetSearch } from '@/app/components/admin/last-search';
 import { goToDeactivatedSignIn } from '@/lib/deactivated-session';
 import type { AcceptedVersions } from '@/lib/legal';
+import { UNSUBSCRIBE_PAGE } from '@/lib/unsubscribe';
 import { forgetEmailLinkReturn } from '@/lib/email-link-return';
 import { reportClientError } from '@/lib/report-client-error';
 
@@ -192,8 +193,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         reportClientError(error, { where: 'AuthContext.accountDeactivated' });
       }
-      // a full-page load drops everything in memory; already there, only the user goes
-      if (goToDeactivatedSignIn()) return true;
+      // a full-page load drops everything in memory; already there, only the user goes. SPEC-008
+      // BR-008-12: the public unsubscribe page is never left, so there only the user goes too.
+      if (window.location.pathname !== UNSUBSCRIBE_PAGE && goToDeactivatedSignIn()) return true;
       setUser(null);
       return false;
     };

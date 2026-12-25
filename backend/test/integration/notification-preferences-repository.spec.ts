@@ -15,6 +15,7 @@ import { useTestDatabase } from '../support/test-database.js';
 const A = '64b7f0000000000000000c0a';
 const B = '64b7f0000000000000000c0b';
 const REMINDER = 'PROPERTY_DATE_REMINDER';
+const AT = new Date('2026-12-24T12:00:00.000Z');
 
 describe('NotificationPreferencesRepository.upsertMany (integration)', () => {
   const db = useTestDatabase();
@@ -41,9 +42,17 @@ describe('NotificationPreferencesRepository.upsertMany (integration)', () => {
   it('creates the row, then updates it in place: one row, the last value, createdAt kept', async () => {
     const ctx = await factory.forAccount({ userId: A, isAdmin: false });
 
-    await repository.upsertMany(ctx, [{ eventType: REMINDER, channel: 'EMAIL', enabled: false }]);
+    await repository.upsertMany(
+      ctx,
+      [{ eventType: REMINDER, channel: 'EMAIL', enabled: false }],
+      AT,
+    );
     const first = await repository.findAllOfAccount(ctx);
-    await repository.upsertMany(ctx, [{ eventType: REMINDER, channel: 'EMAIL', enabled: true }]);
+    await repository.upsertMany(
+      ctx,
+      [{ eventType: REMINDER, channel: 'EMAIL', enabled: true }],
+      AT,
+    );
     const second = await repository.findAllOfAccount(ctx);
 
     expect(first).toHaveLength(1);
@@ -57,9 +66,11 @@ describe('NotificationPreferencesRepository.upsertMany (integration)', () => {
 
     await Promise.all(
       Array.from({ length: 12 }, (_, i) =>
-        repository.upsertMany(ctx, [
-          { eventType: 'FOLLOWED_PROPERTY_CHANGE', channel: 'EMAIL', enabled: i % 2 === 0 },
-        ]),
+        repository.upsertMany(
+          ctx,
+          [{ eventType: 'FOLLOWED_PROPERTY_CHANGE', channel: 'EMAIL', enabled: i % 2 === 0 }],
+          AT,
+        ),
       ),
     );
 
@@ -77,10 +88,14 @@ describe('NotificationPreferencesRepository.upsertMany (integration)', () => {
     }) as never);
 
     await expect(
-      repository.upsertMany(ctx, [
-        { eventType: REMINDER, channel: 'EMAIL', enabled: false },
-        { eventType: 'FOLLOWED_PROPERTY_CHANGE', channel: 'EMAIL', enabled: false },
-      ]),
+      repository.upsertMany(
+        ctx,
+        [
+          { eventType: REMINDER, channel: 'EMAIL', enabled: false },
+          { eventType: 'FOLLOWED_PROPERTY_CHANGE', channel: 'EMAIL', enabled: false },
+        ],
+        AT,
+      ),
     ).rejects.toThrow('write failed');
     spy.mockRestore();
 
@@ -90,8 +105,16 @@ describe('NotificationPreferencesRepository.upsertMany (integration)', () => {
   it('BR-002-02: one account’s write never changes another’s row', async () => {
     const ctxA = await factory.forAccount({ userId: A, isAdmin: false });
     const ctxB = await factory.forAccount({ userId: B, isAdmin: false });
-    await repository.upsertMany(ctxA, [{ eventType: REMINDER, channel: 'EMAIL', enabled: true }]);
-    await repository.upsertMany(ctxB, [{ eventType: REMINDER, channel: 'EMAIL', enabled: false }]);
+    await repository.upsertMany(
+      ctxA,
+      [{ eventType: REMINDER, channel: 'EMAIL', enabled: true }],
+      AT,
+    );
+    await repository.upsertMany(
+      ctxB,
+      [{ eventType: REMINDER, channel: 'EMAIL', enabled: false }],
+      AT,
+    );
 
     const [a] = await repository.findAllOfAccount(ctxA);
     expect(a).toMatchObject({ eventType: REMINDER, enabled: true });

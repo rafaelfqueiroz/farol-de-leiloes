@@ -150,3 +150,55 @@ describe('sentryOptions', () => {
     expect(options.beforeBreadcrumb({ category: 'console' })).toBeNull();
   });
 });
+
+// SPEC-008 (#8, SC-15): an unsubscribe link's token is a capability in a URL.
+describe('the token of an unsubscribe link', () => {
+  const token = 'Ab1_-'.repeat(12).slice(0, 56);
+
+  it('leaves no part of an event: request, contexts, transaction, exception or breadcrumbs', () => {
+    const scrubbed = scrubEvent({
+      type: undefined,
+      request: { method: 'POST', url: `https://farol.example.test/api/unsubscribe/${token}` },
+      transaction: `POST /api/unsubscribe/${token}`,
+      contexts: { nextjs: { request_path: `/api/unsubscribe/${token}`, route_type: 'route' } },
+      exception: {
+        values: [{ type: 'Error', value: `failed on /avisos/cancelar#${token}` }],
+      },
+      breadcrumbs: [{ category: 'fetch', data: { url: `/api/unsubscribe/${token}` } }],
+    });
+
+    expect(JSON.stringify(scrubbed)).not.toContain(token);
+    expect(scrubbed.request?.url).toBe('https://farol.example.test/api/unsubscribe/[redacted]');
+    expect(scrubbed.contexts?.nextjs).toEqual({
+      request_path: '/api/unsubscribe/[redacted]',
+      route_type: 'route',
+    });
+  });
+
+  it('keeps the short names of the page’s own routes', () => {
+    expect(stripQuery('/api/unsubscribe/status')).toBe('/api/unsubscribe/status');
+    expect(scrubBreadcrumb({ data: { url: `/api/unsubscribe/${token}` } })?.data).toEqual({
+      url: '/api/unsubscribe/[redacted]',
+    });
+  });
+});
+
+// SPEC-008 (#8, SC-15): a path may arrive with characters of the token percent-encoded.
+describe('the token of an unsubscribe link with a percent-encoded character', () => {
+  it.each([
+    ['near the start', `ab_${'c'.repeat(53)}`],
+    ['near the end', `${'c'.repeat(53)}_de`],
+  ])('is redacted whole: %s', (_label, token) => {
+    expect(token).toHaveLength(56);
+    const path = `/api/unsubscribe/${token.replaceAll('_', '%5F')}`;
+
+    const scrubbed = scrubEvent({
+      type: undefined,
+      transaction: `POST ${path}`,
+      contexts: { nextjs: { request_path: path } },
+    });
+
+    expect(scrubbed.transaction).toBe('POST /api/unsubscribe/[redacted]');
+    expect(scrubbed.contexts?.nextjs).toEqual({ request_path: '/api/unsubscribe/[redacted]' });
+  });
+});

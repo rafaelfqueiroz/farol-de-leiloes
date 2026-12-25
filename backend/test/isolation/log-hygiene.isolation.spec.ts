@@ -36,6 +36,8 @@ import { AuctionEntity } from '../../src/auctions/schemas/auction.schema.js';
 import { AuctionsModule } from '../../src/auctions/auctions.module.js';
 import { Decimal } from '../../src/common/money/money.js';
 import { loggerParams } from '../../src/common/observability/logger-options.js';
+import { sealUnsubscribeToken } from '../../src/notifications/unsubscribe-token.js';
+import { UnsubscribeModule } from '../../src/notifications/unsubscribe.module.js';
 import { PaymentGateway } from '../../src/payments/payment-gateway.js';
 import { PlansService } from '../../src/plans/plans.service.js';
 import { AccountPurgeJob } from '../../src/privacy/rights/account-purge.job.js';
@@ -79,6 +81,7 @@ const WRITABLE: OfficePlanState = {
   readOnly: false,
   entitlements: [PROBE_ENTITLEMENT],
 };
+const LINK_KEY = 'log-scan-link-signing-value-for-tests';
 const AUCTION_CODE = 'LOGS0001';
 const AUCTION_START = '2099-02-01T13:00:00.000Z'; // after the harness clock's 2099-01-15
 // SPEC-007 BR-007-14: 2099-02-01 13:00Z minus 12 days and 60 minutes is 2099-01-20 12:00Z.
@@ -123,6 +126,8 @@ describe('BR-002-28 / SC-15: no client or personal data in logs or error answers
     },
   });
   const errorBodies: unknown[] = [];
+  /** SPEC-008: every unsubscribe token the flows posted; none may reach a log. */
+  const linkTokens: string[] = [];
   const emails: string[] = [MEMBER_CONTACT.email];
   const gateway = new FakePaymentGateway();
   const storage = new FakeStorage();
@@ -150,9 +155,14 @@ describe('BR-002-28 / SC-15: no client or personal data in logs or error answers
         AdminAccountsModule,
         SubscriptionsBillingModule,
         PrivacyRightsModule,
+        UnsubscribeModule,
       ],
       // The reminders scheduler runs only when this spec calls it; exports go to a fake private bucket.
-      { REMINDERS_ENABLED: 'true', R2_PRIVATE_BUCKET: 'mkr-private-bucket' },
+      {
+        REMINDERS_ENABLED: 'true',
+        R2_PRIVATE_BUCKET: 'mkr-private-bucket',
+        UNSUBSCRIBE_SECRET: LINK_KEY,
+      },
       // As main.ts does: every Nest Logger line goes through pino from here on.
       (nest) => nest.useLogger(nest.get(PinoLogger)),
       (builder) =>
@@ -459,6 +469,22 @@ describe('BR-002-28 / SC-15: no client or personal data in logs or error answers
       await call(adminSession.post(`/api/admin/support-requests/${supportId}/close`));
       await call(adminSession.post(`/api/admin/support-requests/${supportId}/grant`));
 
+      // SPEC-008: an unsubscribe link's routes, a token that is not good, and the address a mail
+      // program posts to arriving at the API by mistake (no route here: the path is logged).
+      const server = () => app.harness.app.getHttpServer() as Parameters<typeof request>[0];
+      const linkToken = sealUnsubscribeToken(LINK_KEY, member.id, 'digest');
+      linkTokens.push(
+        linkToken,
+        sealUnsubscribeToken('another-key-of-thirty-two-bytes-00', member.id, 'digest'),
+      );
+      for (const token of linkTokens) {
+        for (const action of ['status', 'confirm', 'one-click']) {
+          await call(request(server()).post(`/api/unsubscribe/${action}`).send({ token }));
+        }
+      }
+      await call(request(server()).post(`/api/unsubscribe/${linkToken}`));
+      await call(request(server()).get(`/api/unsubscribe/${linkToken}?from=mail`));
+
       // The reminders job once, past the reminder's time (BR-002-29 delivers it to its account).
       clock.advance(6 * DAY);
       await moduleRef.get(RemindersScheduler).processReminders();
@@ -566,6 +592,20 @@ describe('BR-002-28 / SC-15: no client or personal data in logs or error answers
     expect(errorBodies).toContainEqual({ code: 'CANNOT_DEACTIVATE_OWN_ACCOUNT', context: {} });
     expect(logged).toContain('Account deactivated by an admin');
     expect(logged).toContain('Account reactivated by an admin');
+  });
+
+  it('SPEC-008: no line holds an unsubscribe token, not even for a path the API does not have', () => {
+    const routes = pinoLines
+      .map((line) => JSON.parse(line) as { route?: string })
+      .map((line) => line.route);
+    expect(routes).toEqual(
+      expect.arrayContaining(['/api/unsubscribe/one-click', '/api/unsubscribe/[redacted]']),
+    );
+    expect(linkTokens).toHaveLength(2);
+    for (const token of linkTokens) {
+      expect(pinoLines.join('\n')).not.toContain(token);
+      expect(logged).not.toContain(token);
+    }
   });
 
   it('no error answer holds a marker or an email (AR-40)', () => {

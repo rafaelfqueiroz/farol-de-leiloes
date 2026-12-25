@@ -13,6 +13,17 @@
 # here, see docs/runbooks/deploy-and-rollback.md. The frontend (BFF) forwards the chain Caddy sends
 # it to the backend unchanged, so TRUST_PROXY_HOPS counts the same for both paths (same runbook).
 
+# The one logger, for what Caddy logs without an access log (a request it could not serve, for one):
+# the token in an unsubscribe address is taken out of it (SPEC-008, SC-15).
+{
+	log default {
+		format filter {
+			wrap json
+			request>uri regexp "/api/unsubscribe/[^?]+" "/api/unsubscribe/REDACTED"
+		}
+	}
+}
+
 (maintenance) {
 	# The backend is down while a deploy replaces it (ADR-002); the frontend may restart too.
 	handle_errors 502 503 504 {

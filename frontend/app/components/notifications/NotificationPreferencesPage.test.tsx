@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest';
 import { ResendVerificationProvider } from '@/app/contexts/ResendVerificationContext';
@@ -981,7 +981,9 @@ describe('NotificationPreferencesPage: turning reminder e-mails off', () => {
     await user.click(reminders());
 
     expect(await screen.findByText('Preferência salva')).toBeVisible();
-    expect(countMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    // the one count is the load's, for the note of frame F5e
+    expect(countMock).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1064,6 +1066,79 @@ describe('NotificationPreferencesPage: another account takes over with the page 
       expect(reminders()).toBeEnabled();
     },
   );
+});
+
+// SPEC-008 BR-008-38 (frame F5e): off by a one-click unsubscribe, with reminders still
+// scheduled: the note under the switch says what becomes of them.
+describe('NotificationPreferencesPage: reminder e-mails off with reminders scheduled', () => {
+  const OFF = withEvent(PREFERENCES, 'PROPERTY_DATE_REMINDER', false);
+  const NOTE = /serão? cancelados? na hora do envio/;
+  const reminders = () => screen.getByRole('switch', { name: SWITCHES.reminders });
+
+  it.each([
+    [
+      3,
+      '3 lembretes agendados serão cancelados na hora do envio, se você não ligar os lembretes antes.',
+    ],
+    [
+      1,
+      '1 lembrete agendado será cancelado na hora do envio, se você não ligar os lembretes antes.',
+    ],
+  ])('notes it under the switch with %i scheduled', async (count, text) => {
+    serve(OFF);
+    countMock.mockImplementation(async () => json({ count }));
+    await loaded();
+
+    const note = await screen.findByText(text);
+    expect(note.closest('[role="note"]')).not.toBeNull();
+    expect(reminders().closest('li')).toContainElement(note);
+    // DS-21: the note is read with its switch, after what the switch is
+    expect(reminders()).toHaveAccessibleDescription(
+      `Um e-mail na hora que você escolheu em cada lembrete. ${text}`,
+    );
+  });
+
+  it('says nothing with none scheduled, or with the e-mails on, which asks for no count', async () => {
+    serve(OFF);
+    await loaded();
+    await waitFor(() => expect(countMock).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(NOTE)).toBeNull();
+
+    cleanup();
+    countMock.mockClear();
+    serve();
+    await loaded();
+    expect(countMock).not.toHaveBeenCalled();
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  it('says nothing when the count cannot be read, and reports it', async () => {
+    serve(OFF);
+    countMock.mockImplementation(async () => json({ code: 'UNKNOWN', context: {} }, 500));
+    await loaded();
+
+    await waitFor(() =>
+      expect(env.reportClientError).toHaveBeenCalledWith(expect.anything(), {
+        where: 'NotificationPreferencesPage.countReminders',
+      }),
+    );
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  it('drops the note once they are on again, with no dialog', async () => {
+    serve(OFF);
+    countMock.mockImplementation(async () => json({ count: 3 }));
+    const user = userEvent.setup();
+    await loaded();
+    await screen.findByText(NOTE);
+    answerPut(json({ preferences: PREFERENCES, cancelledReminders: 0 }), OFF);
+
+    await user.click(reminders());
+
+    expect(reminders()).toBeChecked();
+    expect(screen.queryByText(NOTE)).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
 });
 
 // DS-19, DS-21: the line under a row can be below the window's edge, and the alert at the top above
