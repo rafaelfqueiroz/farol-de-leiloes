@@ -1,16 +1,18 @@
 // The mail transport requires TLS: implicit TLS with SMTP_SECURE, STARTTLS otherwise, with the
 // certificate verified. The behaviour is shown against local in-process servers on the loopback
 // interface (TS-01, TS-07: nothing reaches a mail provider). Fake values only (TS-27); the
-// certificate is generated at run time with openssl and its files are removed at once.
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+// certificate is generated at run time (test/support/test-certificate.ts).
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { createServer as createTlsServer, TLSSocket } from 'node:tls';
 import * as nodemailer from 'nodemailer';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { smtpTransportOptions } from './smtp-mailer.js';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeClock } from '../../test/fakes/fake-clock.js';
+import { InstantSleeper } from '../../test/fakes/instant-sleeper.js';
+import { spyOnLogger } from '../../test/support/logger-spy.js';
+import { type Certificate, selfSignedCertificate } from '../../test/support/test-certificate.js';
+import { testConfigService } from '../../test/support/test-env.js';
+import type { MailMessage } from './mailer.js';
+import { SmtpMailer, smtpTransportOptions } from './smtp-mailer.js';
 
 const ACCOUNT = { user: 'test-smtp-user', pass: 'test-smtp-pass' };
 
@@ -25,32 +27,6 @@ const REPLIES: Record<string, string> = {
   '.': '250 queued',
   QUIT: '221 bye',
 };
-
-interface Certificate {
-  key: Buffer;
-  cert: Buffer;
-}
-
-/** A self-signed certificate for 127.0.0.1, which no certificate store trusts. */
-function selfSignedCertificate(): Certificate {
-  const dir = mkdtempSync(join(tmpdir(), 'mail-tls-'));
-  const keyFile = join(dir, 'key.pem');
-  const certFile = join(dir, 'cert.pem');
-  try {
-    execFileSync(
-      'openssl',
-      [
-        ...['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1'],
-        ...['-nodes', '-days', '1', '-keyout', keyFile, '-out', certFile],
-        ...['-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'],
-      ],
-      { stdio: 'pipe' },
-    );
-    return { key: readFileSync(keyFile), cert: readFileSync(certFile) };
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
 
 /**
  * `plain` offers no STARTTLS; `starttls` offers it and upgrades with the certificate; `implicit`
@@ -151,7 +127,30 @@ function send(port: number, secure: boolean, trustedCa?: Buffer) {
   });
 }
 
+/** Sends through the adapter itself, configured as the app configures it. */
+function sendWithAdapter(port: number, secure: boolean) {
+  const clock = new FakeClock();
+  const mailer = new SmtpMailer(
+    testConfigService({
+      SMTP_HOST: '127.0.0.1',
+      SMTP_PORT: String(port),
+      SMTP_SECURE: String(secure),
+    }),
+    clock,
+    new InstantSleeper(clock),
+  );
+  const message: MailMessage = {
+    type: 'reminder',
+    to: 'fulana.ficticia@example.test',
+    subject: 'Assunto',
+    html: '<p>Mensagem</p>',
+  };
+  return mailer.send(message);
+}
+
 describe('the mail transport requires TLS', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it.each([false, true])('asks for it in its options (SMTP_SECURE=%s)', (secure) => {
     const options = smtpTransportOptions({
       host: 'smtp.example.test',
@@ -183,6 +182,17 @@ describe('the mail transport requires TLS', () => {
       expect(server.commands).toContain('STARTTLS');
       expect(server.commands).not.toContain('AUTH');
       expect(server.commands).not.toContain('MAIL');
+    });
+
+    it('the adapter refuses it too, and its log line names the code', async () => {
+      const logger = spyOnLogger();
+
+      await expect(sendWithAdapter(server.port, false)).rejects.toMatchObject({ code: 'ETLS' });
+      await server.sessionClosed;
+
+      expect(server.commands).not.toContain('AUTH');
+      expect(server.commands).not.toContain('MAIL');
+      expect(logger.loggedText()).toContain('E-mail not sent (reminder): ETLS');
     });
 
     it('with implicit TLS, speaks no plain SMTP and fails', async () => {
@@ -222,6 +232,20 @@ describe('the mail transport requires TLS', () => {
         await server.sessionClosed;
 
         // Nothing but what precedes the certificate check: no EHLO, AUTH or MAIL over TLS.
+        expect(server.commands).toEqual(before);
+      },
+    );
+
+    it.each(modes)(
+      'with $mode, the adapter refuses it while it is not trusted',
+      async ({ type, secure, before }) => {
+        server = await startSmtpServer({ type, certificate });
+
+        await expect(sendWithAdapter(server.port, secure)).rejects.toMatchObject({
+          code: 'ESOCKET',
+        });
+        await server.sessionClosed;
+
         expect(server.commands).toEqual(before);
       },
     );
