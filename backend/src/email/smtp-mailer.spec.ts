@@ -1,11 +1,13 @@
 // SPEC-008 (#8), AR-10: the SMTP adapter of the Mailer port, talking real SMTP to a server on the
-// loopback interface (TS-07). Time is a fake clock: nothing waits. Fake values only (TS-27).
+// loopback interface (TS-07), over STARTTLS with the server's certificate trusted for this process
+// (SC-17). Time is a fake clock: nothing waits. Fake values only (TS-27).
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Sleeper } from '../common/clock/sleeper.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { InstantSleeper } from '../../test/fakes/instant-sleeper.js';
 import { startFakeSmtpServer, type FakeSmtpServer } from '../../test/support/fake-smtp-server.js';
 import { expectNoneLogged, spyOnLogger } from '../../test/support/logger-spy.js';
+import { trustCertificate } from '../../test/support/test-certificate.js';
 import { testConfigService } from '../../test/support/test-env.js';
 import {
   type MailError,
@@ -39,9 +41,11 @@ describe('SmtpMailer over SMTP', () => {
     );
   };
   const last = () => server.received[server.received.length - 1];
+  let distrust: () => void;
 
   beforeAll(async () => {
     server = await startFakeSmtpServer();
+    distrust = trustCertificate(server.certificate);
   });
   afterEach(() => {
     server.received.length = 0;
@@ -50,6 +54,7 @@ describe('SmtpMailer over SMTP', () => {
     vi.restoreAllMocks();
   });
   afterAll(async () => {
+    distrust();
     await server.close();
   });
 
@@ -222,9 +227,11 @@ describe('SmtpMailer under a send rate, and what it logs', () => {
       () => 'sent',
       (error: unknown) => (error as MailError).code,
     );
+  let distrust: () => void;
 
   beforeAll(async () => {
     server = await startFakeSmtpServer();
+    distrust = trustCertificate(server.certificate);
   });
   afterEach(() => {
     server.received.length = 0;
@@ -233,6 +240,7 @@ describe('SmtpMailer under a send rate, and what it logs', () => {
     vi.restoreAllMocks();
   });
   afterAll(async () => {
+    distrust();
     await server.close();
   });
 
@@ -345,6 +353,8 @@ describe('the SMTP transport is bounded (review of #186, finding 1)', () => {
       port: 587,
       secure: false,
       auth: { user: 'u', pass: 'p' },
+      requireTLS: true,
+      tls: { rejectUnauthorized: true, minVersion: 'TLSv1.2' },
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
       socketTimeout: 15_000,

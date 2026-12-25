@@ -75,6 +75,7 @@ import { GET as importRuns } from './admin/import-runs/route';
 import { GET as accountRecord } from './admin/accounts/[id]/route';
 import { POST as deactivateAccount } from './admin/accounts/[id]/deactivate/route';
 import { POST as reactivateAccount } from './admin/accounts/[id]/reactivate/route';
+import { POST as closeAccount } from './admin/accounts/[id]/close/route';
 import { GET as supportQueue } from './admin/support-requests/route';
 import { GET as supportDetail } from './admin/support-requests/[id]/route';
 import { POST as closeRequest } from './admin/support-requests/[id]/close/route';
@@ -233,6 +234,7 @@ const routes: RouteCase[] = [
   signedInRoute('POST', `/api/admin/accounts/${RECORD}/reactivate`, reactivateAccount, {
     id: RECORD,
   }),
+  signedInRoute('POST', `/api/admin/accounts/${RECORD}/close`, closeAccount, { id: RECORD }),
   signedInRoute('GET', '/api/admin/support-requests', supportQueue),
   signedInRoute('GET', `/api/admin/support-requests/${RECORD}`, supportDetail, { id: RECORD }),
   signedInRoute('POST', `/api/admin/support-requests/${RECORD}/close`, closeRequest, {
@@ -697,6 +699,7 @@ describe('SPEC-009: the routes about one record take only a real id (AR-14)', ()
     ['account record', accountRecord, 'GET'],
     ['deactivate', deactivateAccount, 'POST'],
     ['reactivate', reactivateAccount, 'POST'],
+    ['close account', closeAccount, 'POST'],
     ['support request', supportDetail, 'GET'],
     ['close', closeRequest, 'POST'],
     ['grant', openAccess, 'POST'],
