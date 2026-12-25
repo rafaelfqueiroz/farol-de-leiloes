@@ -110,7 +110,7 @@ describe('support emails never interpret user text as markup (#144, BR-009-11)',
     await service.sendSupportConfirmationEmail({ ...typed, to: 'fulana.ficticia@example.test' });
 
     expect(Object.keys(sent()[0] ?? {}).sort()).toEqual(
-      ['html', 'subject', 'text', 'to', 'type'].sort(),
+      ['html', 'replyTo', 'subject', 'text', 'to', 'type'].sort(),
     );
   });
 });

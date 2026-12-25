@@ -19,7 +19,7 @@ import {
   getAuctionReminderEmailTemplate,
   type ReminderEmailPayload,
 } from '../reminders/templates/reminder.template.js';
-import { type MailReceipt, Mailer } from './mailer.js';
+import { type MailMessage, type MailReceipt, Mailer } from './mailer.js';
 
 /** SPEC-009 BR-009-07: what the confirmation to a requester is made of. */
 export interface SupportConfirmationMail extends SupportConfirmationInput {
@@ -50,6 +50,17 @@ export class EmailService {
     this.logger.log(`${kind} simulated (SMTP not configured)`);
   }
 
+  /**
+   * The one way a message leaves. A reply reaches the support mailbox, on every e-mail (the owner's
+   * decision of 2026-12-22); a message that names its own Reply-To keeps it (the notice to the team).
+   */
+  private send(message: MailMessage): Promise<MailReceipt> {
+    return this.mailer.send({
+      replyTo: this.configService.get('SUPPORT_EMAIL', { infer: true }),
+      ...message,
+    });
+  }
+
   async sendVerificationEmail(email: string, token: string, name: string): Promise<MailReceipt> {
     const frontendUrl = this.configService.get('FRONTEND_URL', { infer: true });
     const verificationUrl = `${frontendUrl}/verify-email/${token}`;
@@ -59,7 +70,7 @@ export class EmailService {
       return {};
     }
 
-    const receipt = await this.mailer.send({
+    const receipt = await this.send({
       type: 'verification',
       to: email,
       subject: 'Verifique seu e-mail - Farol dos Leilões',
@@ -79,7 +90,7 @@ export class EmailService {
       return {};
     }
 
-    const receipt = await this.mailer.send({
+    const receipt = await this.send({
       type: 'password-recovery',
       to: email,
       subject: 'Redefinir Senha - Farol dos Leilões',
@@ -104,7 +115,7 @@ export class EmailService {
     }
     const { html, text } = getSupportConfirmationEmail(input);
 
-    await this.mailer.send({
+    await this.send({
       type: 'support-confirmation',
       to: input.to,
       subject: `Recebemos sua solicitação de suporte ${input.protocol} - Farol dos Leilões`,
@@ -127,7 +138,7 @@ export class EmailService {
     }
     const { html, text } = getSupportNoticeEmail(input);
 
-    await this.mailer.send({
+    await this.send({
       type: 'support-notice',
       to: input.to,
       replyTo: input.requesterEmail,
@@ -147,7 +158,7 @@ export class EmailService {
       return {};
     }
 
-    const receipt = await this.mailer.send({
+    const receipt = await this.send({
       type: 'reminder',
       to: email,
       subject: `Lembrete: leilão ${input.auctionCode} - Farol dos Leilões`,
@@ -174,7 +185,7 @@ export class EmailService {
 
     const frontendUrl = this.configService.get('FRONTEND_URL', { infer: true });
 
-    await this.mailer.send({
+    await this.send({
       type: 'payment-failed',
       to: email,
       subject: 'Falha no pagamento do plano - Farol dos Leilões',
@@ -198,7 +209,7 @@ export class EmailService {
       return {};
     }
 
-    return this.mailer.send({
+    return this.send({
       type: 'digest',
       to: email,
       subject: message.subject,
@@ -220,7 +231,7 @@ export class EmailService {
       return;
     }
 
-    await this.mailer.send({
+    await this.send({
       type: 'import-alert',
       to: email,
       ...renderEmail(

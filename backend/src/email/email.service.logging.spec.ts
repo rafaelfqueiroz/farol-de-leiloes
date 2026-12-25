@@ -157,7 +157,7 @@ describe('EmailService logging', () => {
     expect(anonymous?.html).not.toContain('undefined');
   });
 
-  it('SPEC-004 BR-004-29, SPEC-008 BR-008-34: the import alert reaches the admin in both parts, escaped, with no reply-to header', async () => {
+  it('SPEC-004 BR-004-29, SPEC-008 BR-008-34: the import alert reaches the admin in both parts, escaped', async () => {
     const { service, mailer } = build();
 
     await service.sendImportAlertEmail(EMAIL, alert);
@@ -169,7 +169,6 @@ describe('EmailService logging', () => {
     });
     expect(mail?.text).toContain('Dia (horário de Brasília): 23/11/2026\nResultado: Falhou\n');
     expect(mail?.text).toContain('LIST_BLOCKED, HTTP_403, <script>');
-    expect(mail?.replyTo).toBeUndefined();
     expect(mail?.html).toContain('23/11/2026');
     expect(mail?.html).toContain('LIST_BLOCKED, HTTP_403, &lt;script&gt;');
     expect(mail?.html).not.toContain('<script>');
