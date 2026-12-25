@@ -1,0 +1,294 @@
+// SPEC-008 part L, BR-008-34: one message, two renderers. The HTML and the plain-text part are made
+// from the same list of blocks, every value is escaped or held to one line in one place, and the
+// document is what mail programs take (tables, inline styles, no image, script or web font).
+// Invented words only: the approved wording is pinned by each template's own spec.
+import { parse } from 'parse5';
+import { describe, expect, it } from 'vitest';
+import { attributeOf, elementsOf, type HtmlElement, textOf } from '../../common/html/html-tree.js';
+import type { EmailContent } from './blocks.js';
+import { EMAIL_COLOURS } from './colours.js';
+import { renderEmail } from './render-email.js';
+
+const SITE = 'https://farol.example.test';
+const LINK = `${SITE}/pagina-ficticia`;
+
+/** One of every block, with a word of its own in each place a word goes. */
+const EVERY_BLOCK: EmailContent = {
+  subject: 'Assunto de teste',
+  heading: 'Titulo de teste',
+  blocks: [
+    { type: 'paragraph', text: 'Paragrafo um' },
+    {
+      type: 'fields',
+      fields: [
+        { label: 'Rotulo um:', value: 'Valor um' },
+        { label: 'Rotulo dois:', value: 'Valor dois' },
+      ],
+    },
+    { type: 'box', intro: 'Antes da caixa:', text: 'Dentro da caixa' },
+    { type: 'button', label: 'Botao com rotulo', url: `${LINK}-1`, textForm: 'labelled' },
+    { type: 'paragraph', text: 'Antes do link:' },
+    { type: 'button', label: 'Botao sem rotulo no texto', url: `${LINK}-2`, textForm: 'url' },
+    { type: 'copy-link', intro: 'Copie o endereco:', url: `${LINK}-2` },
+    { type: 'deadline', text: 'Prazo de teste' },
+  ],
+  footer: ['Rodape um', 'Rodape dois'],
+};
+
+const render = (content: Partial<EmailContent> = {}) =>
+  renderEmail({ ...EVERY_BLOCK, ...content }, SITE);
+
+const elements = (html: string) => elementsOf(parse(html));
+const tagged = (html: string, tag: string) =>
+  elements(html).filter((element) => element.tagName === tag);
+const bodyText = (html: string) => textOf(tagged(html, 'body')[0] as HtmlElement);
+
+/** `property: value` pairs of an element's inline style. */
+function styleOf(element: HtmlElement): Map<string, string> {
+  return new Map(
+    (attributeOf(element, 'style') ?? '')
+      .split(';')
+      .filter(Boolean)
+      .map((declaration) => {
+        const at = declaration.indexOf(':');
+        return [declaration.slice(0, at).trim(), declaration.slice(at + 1).trim()];
+      }),
+  );
+}
+
+describe('the plain-text part', () => {
+  it('says the blocks in order, as the boards write them', () => {
+    expect(render().text).toBe(
+      [
+        'Titulo de teste',
+        '',
+        'Paragrafo um',
+        '',
+        'Rotulo um: Valor um',
+        'Rotulo dois: Valor dois',
+        '',
+        'Antes da caixa:',
+        'Dentro da caixa',
+        '',
+        `Botao com rotulo: ${LINK}-1`,
+        '',
+        'Antes do link:',
+        `${LINK}-2`,
+        '',
+        'Prazo de teste',
+        '',
+        'Rodape um',
+        'Rodape dois',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('leaves out a block marked for the html, and the html one marked for the text', () => {
+    const { html, text } = render({
+      blocks: [
+        { type: 'paragraph', text: 'So no html', only: 'html' },
+        { type: 'paragraph', text: 'So no texto', only: 'text' },
+      ],
+    });
+    expect(text).toContain('So no texto');
+    expect(text).not.toContain('So no html');
+    expect(bodyText(html)).toContain('So no html');
+    expect(bodyText(html)).not.toContain('So no texto');
+  });
+
+  it('differs from the html only where the boards draw it: the brand, a button label, the link to copy', () => {
+    const { html, text } = render();
+    const shared = [
+      'Titulo de teste',
+      'Paragrafo um',
+      'Rotulo um:',
+      'Valor um',
+      'Antes da caixa:',
+      'Dentro da caixa',
+      'Botao com rotulo',
+      'Antes do link:',
+      'Prazo de teste',
+      'Rodape um',
+      'Rodape dois',
+    ];
+    for (const words of shared) {
+      expect(bodyText(html)).toContain(words);
+      expect(text).toContain(words);
+    }
+    for (const htmlOnly of ['Farol', 'Botao sem rotulo no texto', 'Copie o endereco:']) {
+      expect(bodyText(html)).toContain(htmlOnly);
+      expect(text).not.toContain(htmlOnly);
+    }
+  });
+});
+
+describe('the html part', () => {
+  const { html } = render();
+
+  it('is a pt-BR UTF-8 document whose title is the subject', () => {
+    expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
+    expect(html).toContain('<html lang="pt-BR">');
+    expect(html).toContain('<meta charset="utf-8">');
+    expect(textOf(tagged(html, 'title')[0] as HtmlElement)).toBe('Assunto de teste');
+  });
+
+  it('has no image, script, linked or downloaded file, web font or hidden text', () => {
+    for (const tag of ['img', 'script', 'link', 'iframe', 'object', 'video', 'form', 'svg']) {
+      expect(tagged(html, tag)).toEqual([]);
+    }
+    expect(html).not.toMatch(/@import|@font-face|url\(|fonts\.googleapis|Inter\b/);
+    expect(html).not.toMatch(/display:\s*none|visibility:\s*hidden|opacity:\s*0|max-height:\s*0/);
+    expect(tagged(html, 'table').length).toBeGreaterThan(0); // and it is not simply empty
+  });
+
+  it('is one column of at most 600 px in presentation tables', () => {
+    for (const table of tagged(html, 'table')) {
+      expect(attributeOf(table, 'role')).toBe('presentation');
+    }
+    expect(html).toContain('max-width:600px');
+    // Outlook on Windows ignores max-width: a fixed column only it reads.
+    expect(html).toContain('<!--[if mso]><table role="presentation" width="600"');
+  });
+
+  it('has no text under 13 px and a button 44 px high', () => {
+    for (const element of elements(html)) {
+      const size = styleOf(element).get('font-size');
+      if (size !== undefined) expect(parseInt(size, 10)).toBeGreaterThanOrEqual(13);
+    }
+    expect(tagged(html, 'a')).toHaveLength(2);
+    for (const anchor of tagged(html, 'a')) {
+      const style = styleOf(anchor);
+      expect(style.get('padding')).toBe('12px 20px');
+      expect(style.get('line-height')).toBe('20px');
+      expect(style.get('display')).toBe('inline-block');
+    }
+  });
+
+  it('asks for both colour schemes and keeps one style block, for the dark one', () => {
+    expect(html).toContain('<meta name="color-scheme" content="light dark">');
+    expect(html).toContain('<meta name="supported-color-schemes" content="light dark">');
+    expect(tagged(html, 'style')).toHaveLength(1);
+    expect(textOf(tagged(html, 'style')[0] as HtmlElement)).toContain(
+      '@media (prefers-color-scheme:dark)',
+    );
+  });
+
+  it('gives every light colour its dark one, by class', () => {
+    const css = textOf(tagged(html, 'style')[0] as HtmlElement);
+    const dark = new Map(
+      [...css.matchAll(/\.([\w-]+)\{([^}]*)\}/g)].map(([, name = '', body = '']) => [
+        name,
+        new Map(
+          body
+            .split(';')
+            .filter(Boolean)
+            .map(
+              (declaration) => declaration.replace('!important', '').split(':') as [string, string],
+            ),
+        ),
+      ]),
+    );
+    const darkPropertyOf: Record<string, string> = {
+      color: 'color',
+      background: 'background-color',
+      border: 'border-color',
+      'border-top': 'border-color',
+    };
+    const colours = Object.values(EMAIL_COLOURS);
+    let checked = 0;
+    for (const element of elements(html)) {
+      const classes = (attributeOf(element, 'class') ?? '').split(' ').filter(Boolean);
+      for (const [property, value] of styleOf(element)) {
+        const hex = /#[0-9A-F]{6}/.exec(value)?.[0];
+        if (hex === undefined) continue;
+        const wanted = colours.filter((colour) => colour.light === hex).map((c) => c.dark);
+        expect(wanted, `${hex} is a colour of the design`).not.toEqual([]);
+        const applied = classes
+          .map((name) => dark.get(name)?.get(darkPropertyOf[property] ?? ''))
+          .filter((found) => found !== undefined);
+        expect(
+          applied.some((found) => wanted.includes(found as (typeof wanted)[number])),
+          `<${element.tagName} class="${classes.join(' ')}"> ${property}:${hex}`,
+        ).toBe(true);
+        checked += 1;
+      }
+      const bgcolor = attributeOf(element, 'bgcolor');
+      if (bgcolor !== undefined) expect(styleOf(element).get('background')).toBe(bgcolor);
+    }
+    expect(checked).toBeGreaterThan(15);
+  });
+
+  it('colours the heading of an alert red, and any other in ink', () => {
+    const colourOf = (content: Partial<EmailContent>) =>
+      styleOf(tagged(render(content).html, 'h1')[0] as HtmlElement).get('color');
+    expect(colourOf({})).toBe(EMAIL_COLOURS.ink.light);
+    expect(colourOf({ tone: 'alert' })).toBe(EMAIL_COLOURS.error.light);
+  });
+
+  it('links the button to the address it was given', () => {
+    expect(tagged(html, 'a').map((anchor) => attributeOf(anchor, 'href'))).toEqual([
+      `${LINK}-1`,
+      `${LINK}-2`,
+    ]);
+  });
+});
+
+describe('what a value can do', () => {
+  const HOSTILE = '<img src=x onerror=alert(1)>"\'&\r\nBcc: forjado\u202E</td>';
+  const ONE_LINE = '<img src=x onerror=alert(1)>"\'& Bcc: forjado </td>';
+  const hostile: EmailContent = {
+    subject: HOSTILE,
+    heading: HOSTILE,
+    blocks: [
+      { type: 'paragraph', text: HOSTILE },
+      { type: 'fields', fields: [{ label: HOSTILE, value: HOSTILE }] },
+      { type: 'box', intro: HOSTILE, text: HOSTILE },
+      { type: 'button', label: HOSTILE, url: LINK, textForm: 'labelled' },
+      { type: 'copy-link', intro: HOSTILE, url: LINK },
+      { type: 'deadline', text: HOSTILE },
+    ],
+    footer: [HOSTILE],
+  };
+
+  it('is never markup', () => {
+    const { html } = renderEmail(hostile, SITE);
+    expect(tagged(html, 'img')).toEqual([]);
+    expect(html).not.toContain('<img');
+    expect(html).not.toContain('onerror=alert(1)>');
+    // title, h1, paragraph, label, value, intro, box, button, copy intro, deadline, footer.
+    expect(html.split('&lt;img').length - 1).toBe(11);
+  });
+
+  it('is one line everywhere, so it forges no line of the message', () => {
+    const { subject, text, html } = renderEmail(hostile, SITE);
+    expect(subject).toBe(ONE_LINE);
+    expect(text).not.toContain('\r');
+    expect(text).not.toContain('\u202E');
+    expect(text.split('\n').filter((line) => line.startsWith('Bcc:'))).toEqual([]);
+    expect(html).not.toContain('\u202E');
+  });
+
+  it('keeps the line breaks of a box that asks for them, and still escapes it', () => {
+    const { html, text } = render({
+      blocks: [{ type: 'box', text: 'Linha um\r\nLinha <b>dois</b>\rtres', keepLineBreaks: true }],
+    });
+    expect(text).toContain('Linha um\nLinha <b>dois</b>\ntres');
+    expect(html).toContain('Linha um<br>Linha &lt;b&gt;dois&lt;/b&gt;<br>tres');
+  });
+
+  it.each([
+    ['button', { type: 'button', label: 'x', url: 'https://evil.example', textForm: 'url' }],
+    ['link to copy', { type: 'copy-link', intro: 'x', url: 'javascript:alert(1)' }],
+  ] as const)('cannot send a %s anywhere but to the site', (_what, block) => {
+    expect(() => render({ blocks: [block] })).toThrow('not a page of the site');
+  });
+
+  it('does not render a foreign link in a part that would leave it out', () => {
+    expect(() =>
+      render({
+        blocks: [{ type: 'copy-link', intro: 'x', url: 'https://evil.example', only: 'html' }],
+      }),
+    ).toThrow();
+  });
+});

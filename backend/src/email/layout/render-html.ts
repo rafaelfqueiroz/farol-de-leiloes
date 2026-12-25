@@ -1,0 +1,150 @@
+// SPEC-008 part L: the HTML part, as mail programs take it (boards E0 to E9): presentation tables,
+// light colours inline, system fonts, one column of at most 600 px, no image, script, web font or
+// hidden text. The dark colours are one style block; a program that drops it shows the light design.
+// Takes a message already prepared by render-email.ts. Every value goes through the shared escaper
+// (SC-15, #196): nothing here writes a value as markup.
+import { escapeHtml, escapeHtmlWithLineBreaks } from '../../common/html/escape-html.js';
+import { BRAND_TEXT } from '../email-text.js';
+import type { Block, EmailContent } from './blocks.js';
+import { EMAIL_COLOURS, type EmailColour } from './colours.js';
+
+const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
+
+const light = (name: EmailColour) => EMAIL_COLOURS[name].light;
+const dark = (name: EmailColour) => `${EMAIL_COLOURS[name].dark}!important`;
+
+/** Each class an element carries, with what it turns into in the dark scheme. */
+const DARK_STYLES = [
+  `.e-bg{background-color:${dark('bg')};color:${dark('ink')}}`,
+  `.e-card{background-color:${dark('surface')};border-color:${dark('line')}}`,
+  `.e-box{background-color:${dark('surface-muted')};color:${dark('ink')}}`,
+  `.e-ink{color:${dark('ink')}}`,
+  `.e-muted{color:${dark('ink-muted')}}`,
+  `.e-brand{color:${dark('primary')};border-color:${dark('accent')}}`,
+  `.e-error{color:${dark('error')}}`,
+  `.e-warning{color:${dark('warning')}}`,
+  `.e-button{background-color:${dark('primary')}}`,
+  `.e-button-text{color:${dark('on-primary')}}`,
+  `.e-rule{border-color:${dark('line')}}`,
+].join('\n');
+
+interface TextStyle {
+  readonly size: number;
+  readonly height: number;
+  readonly weight: number;
+  readonly colour: EmailColour;
+  readonly className: string;
+}
+
+const BODY: TextStyle = { size: 16, height: 24, weight: 400, colour: 'ink', className: 'e-ink' };
+const HINT: TextStyle = {
+  size: 14,
+  height: 20,
+  weight: 400,
+  colour: 'ink-muted',
+  className: 'e-muted',
+};
+const DEADLINE: TextStyle = {
+  size: 15,
+  height: 22,
+  weight: 600,
+  colour: 'warning',
+  className: 'e-warning',
+};
+const FOOTER: TextStyle = { ...HINT, size: 13 };
+
+/** A paragraph `above` px under what precedes it; `inner` is markup this file wrote. */
+function paragraph(inner: string, above: number, style: TextStyle = BODY): string {
+  return `<p class="${style.className}" style="margin:${above}px 0 0;font-size:${style.size}px;line-height:${style.height}px;font-weight:${style.weight};color:${light(style.colour)}">${inner}</p>`;
+}
+
+/** The grey box; `inner` is markup this file wrote. */
+function box(inner: string, above: number): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;margin:${above}px 0 0;width:100%"><tr><td class="e-box" bgcolor="${light('surface-muted')}" style="background:${light('surface-muted')};border-radius:6px;padding:12px 16px;font-size:14px;line-height:22px;color:${light('ink')};word-break:break-word">${inner}</td></tr></table>`;
+}
+
+/** 44 px high: 12 px above and below a 20 px line. */
+function button(label: string, url: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:separate;margin:24px 0 0"><tr><td class="e-button" bgcolor="${light('primary')}" style="background:${light('primary')};border-radius:6px"><a class="e-button-text" href="${escapeHtml(url)}" style="display:inline-block;padding:12px 20px;font-size:16px;line-height:20px;font-weight:600;color:${light('on-primary')};text-decoration:none">${escapeHtml(label)}</a></td></tr></table>`;
+}
+
+function blockHtml(block: Block): string {
+  switch (block.type) {
+    case 'paragraph':
+      return paragraph(escapeHtml(block.text), 12);
+    case 'fields':
+      return block.fields
+        .map(({ label, value }) =>
+          paragraph(`<strong>${escapeHtml(label)}</strong> ${escapeHtml(value)}`, 12),
+        )
+        .join('\n');
+    case 'box': {
+      const inner = escapeHtmlWithLineBreaks(block.text);
+      return block.intro === undefined
+        ? box(inner, 12)
+        : `${paragraph(escapeHtml(block.intro), 12)}\n${box(inner, 8)}`;
+    }
+    case 'button':
+      return button(block.label, block.url);
+    case 'copy-link':
+      return `${paragraph(escapeHtml(block.intro), 24, HINT)}\n${box(
+        `<span class="e-muted" style="word-break:break-all;color:${light('ink-muted')}">${escapeHtml(block.url)}</span>`,
+        8,
+      )}`;
+    case 'deadline':
+      return paragraph(escapeHtml(block.text), 16, DEADLINE);
+  }
+}
+
+/** The brand as text under the amber line: an e-mail carries no image. */
+function brand(): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 20px"><tr><td class="e-brand" style="border-top:3px solid ${light('accent')};padding:8px 0 0;font-size:16px;line-height:24px;font-weight:700;color:${light('primary')}">${escapeHtml(BRAND_TEXT.strong)} <span class="e-muted" style="font-weight:500;color:${light('ink-muted')}">${escapeHtml(BRAND_TEXT.rest)}</span></td></tr></table>`;
+}
+
+function footerHtml(lines: readonly string[]): string {
+  if (lines.length === 0) return '';
+  const paragraphs = lines
+    .map((line, index) => paragraph(escapeHtml(line), index === 0 ? 0 : 8, FOOTER))
+    .join('\n');
+  return `<div class="e-rule" style="margin:32px 0 0;padding:16px 0 0;border-top:1px solid ${light('line')}">\n${paragraphs}\n</div>`;
+}
+
+export function renderHtml(content: EmailContent): string {
+  const headingColour: EmailColour = content.tone === 'alert' ? 'error' : 'ink';
+  const headingClass = content.tone === 'alert' ? 'e-error' : 'e-ink';
+  const inside = [
+    brand(),
+    `<h1 class="${headingClass}" style="margin:0;font-size:24px;line-height:32px;font-weight:700;color:${light(headingColour)}">${escapeHtml(content.heading)}</h1>`,
+    ...content.blocks.filter((block) => block.only !== 'text').map(blockHtml),
+    footerHtml(content.footer),
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>${escapeHtml(content.subject)}</title>
+<style>
+:root{color-scheme:light dark;supported-color-schemes:light dark}
+@media (prefers-color-scheme:dark){
+${DARK_STYLES}
+}
+</style>
+</head>
+<body class="e-bg" style="margin:0;padding:0;background:${light('bg')}">
+<table class="e-bg" role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="${light('bg')}" style="border-collapse:collapse;width:100%;background:${light('bg')};font-family:${FONT};color:${light('ink')}"><tr><td align="center" style="padding:20px 12px">
+<!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0"><tr><td><![endif]-->
+<table class="e-card" role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="${light('surface')}" style="border-collapse:separate;width:100%;max-width:600px;background:${light('surface')};border:1px solid ${light('line')};border-radius:10px"><tr><td align="left" style="padding:24px 20px">
+${inside}
+</td></tr></table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td></tr></table>
+</body>
+</html>
+`;
+}

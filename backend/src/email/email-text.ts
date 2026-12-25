@@ -40,3 +40,6 @@ export const DIGEST_TEXT = {
   preferences: 'Ajustar preferências: {link}',
   unsubscribe: 'Não quero mais receber este resumo: {link}',
 } as const;
+
+/** The brand at the top of every HTML e-mail, as text in two weights (choice 17 of the boards). */
+export const BRAND_TEXT = { strong: 'Farol', rest: 'dos Leilões' } as const;
