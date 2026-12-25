@@ -1,7 +1,8 @@
 // SPEC-008 part L, BR-008-34: one message, two renderers. Everything done to a value is done here,
 // once, so the HTML and the plain-text part cannot differ in it: a one-line value is held to one line
-// (a name, a title or a subject forges no line of a message) and a link must be a page of our own
-// site. Escaping belongs to the HTML renderer. Pure (AR-05 spirit): no framework, no I/O.
+// (a name, a title or a subject forges no line of a message) and the url of a `button` or
+// `copy-link` block must be a page of our own site. Escaping belongs to the HTML renderer. Pure
+// (AR-05 spirit): no framework, no I/O.
 import { singleLine } from '../../common/text/single-line.js';
 import type { Block, EmailContent } from './blocks.js';
 import { renderHtml } from './render-html.js';

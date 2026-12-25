@@ -1,5 +1,6 @@
-// SPEC-008 part L: the one check of an address an e-mail links to: http or https, no user name or
-// password in it, and our own site only. Pure (AR-05 spirit): no framework, no I/O.
+// SPEC-008 part L: the check of the url of a `button` or `copy-link` block: http or https, no user
+// name or password in it, and our own site only. Nothing else in a message is checked. Pure (AR-05
+// spirit): no framework, no I/O.
 
 /** SC-15: an address may carry a token, so the refusal says nothing of it. */
 const REFUSED = 'An e-mail link that is not a page of the site was refused';

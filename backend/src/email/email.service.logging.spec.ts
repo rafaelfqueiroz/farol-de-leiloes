@@ -157,7 +157,7 @@ describe('EmailService logging', () => {
     expect(anonymous?.html).not.toContain('undefined');
   });
 
-  it('SPEC-004 BR-004-29, SPEC-008 BR-008-34: the import alert reaches the admin in both parts, escaped, and the body names no address to answer to', async () => {
+  it('SPEC-004 BR-004-29, SPEC-008 BR-008-34: the import alert reaches the admin in both parts, escaped, with no reply-to header', async () => {
     const { service, mailer } = build();
 
     await service.sendImportAlertEmail(EMAIL, alert);

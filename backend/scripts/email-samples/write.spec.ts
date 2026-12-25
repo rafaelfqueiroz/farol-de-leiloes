@@ -55,7 +55,7 @@ describe('writeEmailSamples', () => {
     expect(eml).toContain(`\r\n${code}\r\n`);
   });
 
-  it('writes whole messages: HTML and text in UTF-8, CRLF lines, fictitious addresses, no reply address', async () => {
+  it('writes whole messages: HTML and text in UTF-8, CRLF lines, fictitious addresses, no reply-to header', async () => {
     await writeEmailSamples({ out: dir });
 
     for (const name of FILES) {
