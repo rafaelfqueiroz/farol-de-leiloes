@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { useId, type Ref } from 'react';
 import BusyButton from '@/app/components/patterns/BusyButton';
 import InlineAlert from '@/app/components/patterns/InlineAlert';
+import { useBringIntoView } from '@/app/components/patterns/use-bring-into-view';
 import type { ReminderEmails, TurnOnFailure } from './use-reminder-emails';
 
 interface ReminderEmailsNoticeProps {
@@ -15,6 +16,8 @@ interface ReminderEmailsNoticeProps {
   onTurnOn: () => void;
   /** The button, for the form to decide whether it takes the focus. */
   buttonRef: Ref<HTMLButtonElement>;
+  /** The whole notice while it asks, for the form to bring into view after a refused create. */
+  noticeRef: Ref<HTMLDivElement>;
 }
 
 /**
@@ -27,11 +30,13 @@ export default function ReminderEmailsNotice({
   failure,
   onTurnOn,
   buttonRef,
+  noticeRef,
 }: ReminderEmailsNoticeProps) {
   const t = useTranslations('reminders.dialog.emailsOff');
   const tPreferences = useTranslations('notifications.preferences');
   const titleId = useId();
   const textId = useId();
+  const failureRef = useBringIntoView<HTMLDivElement>(failure);
 
   if (emails === 'turnedOn') {
     return (
@@ -42,7 +47,15 @@ export default function ReminderEmailsNotice({
   }
   if (emails !== 'off' && emails !== 'turningOn') return null;
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+    <Box
+      ref={noticeRef}
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 2,
+        scrollMargin: (theme) => theme.spacing(2),
+      }}
+    >
       <InlineAlert
         severity="warning"
         role={failure ? 'status' : 'note'}
@@ -75,9 +88,11 @@ export default function ReminderEmailsNotice({
         </Typography>
       </InlineAlert>
       {failure ? (
-        <InlineAlert severity="error" role="alert">
-          {failure === 'tooMany' ? tPreferences('tooManyChanges') : t('failed')}
-        </InlineAlert>
+        <Box ref={failureRef} sx={{ scrollMargin: (theme) => theme.spacing(2) }}>
+          <InlineAlert severity="error" role="alert">
+            {failure === 'tooMany' ? tPreferences('tooManyChanges') : t('failed')}
+          </InlineAlert>
+        </Box>
       ) : null}
     </Box>
   );

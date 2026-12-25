@@ -469,6 +469,11 @@ SPEC-008 part B (reminders and their e-mail preference; owner-approved on issue 
 - The notice's warning icon is centred beside the text (`InlineAlert`), where the phone board draws it at the top.
 - The toast has its close button (`Toast`); the form's fields, the sidebar and the top bar are the application's own.
 - The board draws no state for a count that succeeds and a save the API refuses with a reason of its own, or for a confirmation changed too often: the dialog shows "Você alterou as preferências muitas vezes. Tente de novo em instantes." or the refusal's catalogue text.
+- The form's legends ("Para qual data?", "Quanto tempo antes?") are not bold, and on a phone the helper text "Use 0 para receber na hora da data." wraps under the narrow number field.
+- The empty "Agendados" tab has no bordered card around it (`EmptyState` on the page).
+- A disabled outlined button fades, where the board fills it grey.
+- On desktop the toast covers the reminders row, where the board puts it below the card.
+- An error comes into view (DS-19, DS-21; the boards draw the states, not the scroll): the reminder form's alert above a scrolled dialog (limits, repeated reminder, rate limit, any other failure), its turning-on failure under the notice, the whole notice after a create refused because the e-mails are off, and the line under a preference's switch when its save or the count fails. Each time it appears, by the least movement that shows it, with no smooth scrolling; the focus stays where it was and the message is announced by its own role, once (`useBringIntoView`).
 
 SPEC-008 part H (alerts of the saved filters; owner-approved on issue #8, Quadro 2, choices 4A, 5A and 6A): `SavedFilterAlerts` (feature component of `app/components/search/`, the last block of every `SavedFilterRow`: a `Switch` named by a real `<label>` "Avisar sobre novidades" and, for a screen reader, by the filter too; a `StatusBadge` "Alertas ligados" / "Alertas desligados"; a caption; the row's inline errors and the 6A warning), and a checkbox "Avisar sobre novidades deste filtro" in `SaveFilterDialog`, unchecked, with the dialog's "saved, alerts failed" state ("Filtro “…” salvo.", a warning `InlineAlert` with "Tentar de novo", "Fechar"). No new shared pattern.
 

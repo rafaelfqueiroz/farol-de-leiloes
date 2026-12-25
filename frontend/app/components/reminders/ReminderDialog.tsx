@@ -18,6 +18,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import BusyButton from '@/app/components/patterns/BusyButton';
 import DateText from '@/app/components/patterns/DateText';
 import InlineAlert from '@/app/components/patterns/InlineAlert';
+import { useBringIntoView } from '@/app/components/patterns/use-bring-into-view';
 import PreferencesLink from '@/app/components/notifications/PreferencesLink';
 import RadioOptionCard from '@/app/components/patterns/RadioOptionCard';
 import { useReminders, type Reminder } from '@/app/contexts/RemindersContext';
@@ -132,6 +133,8 @@ function ReminderForm(props: ReminderDialogProps) {
   const [busy, setBusy] = useState(false);
   const { emails, failure: turnOnFailure, markOff, turnOn } = useReminderEmails();
   const turningOn = emails === 'turningOn';
+  // the errors stand above the action that brings them, out of sight in a scrolled dialog
+  const failureRef = useBringIntoView<HTMLDivElement>(failure);
   // the form is held while they are turned on; off, nothing is created, though a scheduled
   // reminder's lead time may still change
   const blocked = turningOn || (props.mode === 'create' && emails === 'off');
@@ -139,6 +142,7 @@ function ReminderForm(props: ReminderDialogProps) {
   const submitRef = useRef<HTMLButtonElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
   const turnOnRef = useRef<HTMLButtonElement>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
   // whether the person has used the form: until then its focus is still the form's to place
   const used = useRef(false);
   const markUsed = () => {
@@ -157,6 +161,8 @@ function ReminderForm(props: ReminderDialogProps) {
       const asOpened =
         !form?.contains(active) || active === form.querySelector('input[type="radio"]');
       if (refused.current || (!used.current && asOpened)) turnOnRef.current?.focus();
+      // the focus brings only the button into view; the words above it say why nothing was created
+      if (refused.current) noticeRef.current?.scrollIntoView?.({ block: 'nearest' });
       refused.current = false;
     } else if (emails === 'turnedOn') {
       const submit = submitRef.current;
@@ -245,9 +251,11 @@ function ReminderForm(props: ReminderDialogProps) {
         <DialogContent>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, pt: 0.5 }}>
             {failure ? (
-              <InlineAlert severity="error" role="alert">
-                {failure}
-              </InlineAlert>
+              <Box ref={failureRef} sx={{ scrollMargin: (theme) => theme.spacing(2) }}>
+                <InlineAlert severity="error" role="alert">
+                  {failure}
+                </InlineAlert>
+              </Box>
             ) : null}
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
               {t('property', {
@@ -263,6 +271,7 @@ function ReminderForm(props: ReminderDialogProps) {
               failure={turnOnFailure}
               onTurnOn={() => void turnOn()}
               buttonRef={turnOnRef}
+              noticeRef={noticeRef}
             />
 
             {creating ? (
