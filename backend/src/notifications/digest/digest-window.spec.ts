@@ -57,6 +57,19 @@ describe('DigestWindow', () => {
     expect(changes.findForCodesByJob).toHaveBeenCalledWith(['A'], at(2), at(9));
   });
 
+  it('BR-008-17: reads what was recorded after the run’s instant by the codes given, with no end', async () => {
+    const { window, changes } = build();
+
+    await expect(window.entriesAfter([])).resolves.toEqual([]);
+    await expect(window.entriesAfter(['A'])).resolves.toEqual(OWN);
+
+    expect(changes.findForCodesByJob).toHaveBeenCalledExactlyOnceWith(
+      ['A'],
+      at(9),
+      new Date(8_640_000_000_000_000),
+    );
+  });
+
   it('BR-008-17: asks which of the codes given are forgotten as of the run’s instant', async () => {
     const { window, auctions } = build();
 

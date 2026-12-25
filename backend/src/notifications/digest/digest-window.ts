@@ -1,15 +1,15 @@
 // SPEC-008 (#8): what one tick of a digest run reads of the import data and of the runs. Shared by
-// its accounts, each read once and only if asked for: the change entries of the run's usual window
-// and when the last first run started. Nothing kept here is about an account; the properties gone
-// from Caixa's list for long are asked for each account's codes alone.
+// that tick's accounts, each read once a tick and only if asked for: the change entries of the run's
+// usual window and when the last first run started. Nothing kept here is about an account; the
+// properties gone from Caixa's list for long are asked for each account's codes alone.
 import type { AuctionsService } from '../../auctions/auctions.service.js';
 import type { PropertyChangeRecord } from '../../auctions/changes/property-change.repository.js';
 import type { PropertyChangeService } from '../../auctions/changes/property-change.service.js';
 import { forgottenBefore } from '../domain/digest-memory.js';
 
 /**
- * AR-35: the most entries held for a whole run. A window with more is read account by account, by
- * that account's codes.
+ * AR-35: the most entries held at once for a tick's accounts. A window with more is read account by
+ * account, by that account's codes.
  */
 export const DIGEST_SHARED_CHANGES_LIMIT = 50_000;
 
