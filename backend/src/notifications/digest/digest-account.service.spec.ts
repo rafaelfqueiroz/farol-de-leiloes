@@ -1,0 +1,245 @@
+// SPEC-008 BR-008-23..28, BR-008-31..33 (#8): the order of one account's digest: claim, compose,
+// renew, send, commit, log, and what each failure leaves. Fakes only (TS-03, TS-06, TS-07); the same
+// against MongoDB is test/integration/digest-job.spec.ts.
+import type { Connection } from 'mongoose';
+import { describe, expect, it, vi } from 'vitest';
+import { FakeClock } from '../../../test/fakes/fake-clock.js';
+import { FakeEmailSender } from '../../../test/fakes/fake-email-sender.js';
+import type { AuctionsService } from '../../auctions/auctions.service.js';
+import type { PropertyChangeService } from '../../auctions/changes/property-change.service.js';
+import type { EmailService } from '../../email/email.service.js';
+import { PermanentMailError, TemporaryMailError } from '../../email/mailer.js';
+import type { NotificationLogService } from '../../reminders/notification-log.service.js';
+import type { SavedFilterAlertsJobWriter } from '../../saved-filters/saved-filter-alerts-job-writer.service.js';
+import type { UsersService } from '../../users/users.service.js';
+import { DIGEST_COMMIT_RETRIES, DigestAccountService } from './digest-account.service.js';
+import type { Composition, DigestComposer } from './digest-composer.service.js';
+import type { DigestDeliveriesRepository } from './digest-deliveries.repository.js';
+import type { DigestRunRecord, DigestRunsRepository } from './digest-runs.repository.js';
+
+const ID = '64b000000000000000000001';
+const NOW = new Date('2099-01-16T10:00:00.000Z');
+const UP_TO = new Date('2099-01-16T09:40:00.000Z');
+const run = (kind: 'SEND' | 'PRIME' = 'SEND') =>
+  ({ kind, day: '2099-01-16', upTo: UP_TO, importRunId: null }) as DigestRunRecord;
+const memory = {
+  filterId: 'f1',
+  baselineAt: NOW,
+  memory: { knownCodes: ['A'], unfollowedCodes: [] },
+};
+const message = { subject: 's', text: 't', unsubscribeUrl: 'u' };
+const toSend: Composition = { eligible: true, message, memories: [memory] };
+const user = { email: 'fulana.ficticia@example.test', status: 'active', emailVerified: true };
+
+function build({ row = {}, composition = toSend } = {}) {
+  const deliveries = {
+    claimByJob: vi.fn().mockResolvedValue({ attempts: 1, failedDays: 0, cutoffAt: null, ...row }),
+    renewLeaseByJob: vi.fn().mockResolvedValue(true),
+    completeByJob: vi.fn().mockResolvedValue(true),
+    retryByJob: vi.fn().mockResolvedValue(true),
+    failByJob: vi.fn().mockResolvedValue(true),
+  };
+  const composer = { compose: vi.fn().mockResolvedValue(composition) };
+  const users = { findById: vi.fn().mockResolvedValue(user) };
+  const email = new FakeEmailSender();
+  const log = { recordAccountEmailByJob: vi.fn() };
+  const memories = { saveByJob: vi.fn() };
+  const connection = {
+    transaction: vi.fn(async (work: (session: object) => Promise<void>) => work({})),
+  };
+  const service = new DigestAccountService(
+    deliveries as unknown as DigestDeliveriesRepository,
+    { findPrimedUpTo: vi.fn() } as unknown as DigestRunsRepository,
+    composer as unknown as DigestComposer,
+    users as unknown as UsersService,
+    email as unknown as EmailService,
+    log as unknown as NotificationLogService,
+    memories as unknown as SavedFilterAlertsJobWriter,
+    {} as PropertyChangeService,
+    {} as AuctionsService,
+    new FakeClock(NOW),
+    connection as unknown as Connection,
+  );
+  const deliver = (kind: 'SEND' | 'PRIME' = 'SEND') =>
+    service.deliver(ID, run(kind), service.changeWindow(null, UP_TO));
+  return { deliver, deliveries, composer, users, email, log, memories, connection };
+}
+
+describe('DigestAccountService.deliver', () => {
+  it.each([[null], [{ ...user, status: 'closed' }]])(
+    'claims nothing for an unknown or closed account',
+    async (account) => {
+      const { deliver, users, deliveries } = build();
+      users.findById.mockResolvedValue(account);
+
+      await expect(deliver()).resolves.toBe('SKIPPED');
+
+      expect(deliveries.claimByJob).not.toHaveBeenCalled();
+    },
+  );
+
+  it('BR-008-28: without the claim, composes and sends nothing', async () => {
+    const { deliver, deliveries, composer } = build();
+    deliveries.claimByJob.mockResolvedValue(null);
+
+    await expect(deliver()).resolves.toBe('NOT_CLAIMED');
+
+    expect(composer.compose).not.toHaveBeenCalled();
+  });
+
+  it('sends, commits the row with each filter’s memory, then logs', async () => {
+    const { deliver, deliveries, email, memories, log } = build();
+
+    await expect(deliver()).resolves.toBe('SENT');
+
+    expect(email.digestEmails).toEqual([{ email: user.email, message }]);
+    expect(deliveries.completeByJob).toHaveBeenCalledWith(
+      ID,
+      expect.any(String),
+      { outcome: 'SENT', cutoffAt: UP_TO, day: '2099-01-16' },
+      {},
+    );
+    expect(memories.saveByJob).toHaveBeenCalledWith({}, ID, 'f1', NOW, memory.memory);
+    expect(log.recordAccountEmailByJob).toHaveBeenCalledWith(ID, {
+      eventType: 'DAILY_DIGEST',
+      recipient: user.email,
+      success: true,
+      senderMessageId: undefined,
+    });
+  });
+
+  it('DL-008-05: a first run records, sends nothing and leaves the day free', async () => {
+    const { deliver, deliveries, email } = build({
+      composition: { eligible: false, message: null, memories: [memory] },
+    });
+
+    await expect(deliver('PRIME')).resolves.toBe('PRIMED');
+
+    expect(email.digestEmails).toEqual([]);
+    expect(deliveries.completeByJob.mock.calls[0]?.[2]).toEqual({
+      outcome: 'PRIMED',
+      cutoffAt: UP_TO,
+      day: null,
+    });
+  });
+
+  it.each([
+    [true, 'EMPTY'],
+    [false, 'NOT_ELIGIBLE'],
+  ])('BR-008-26: with no message (eligible: %s) ends as %s', async (eligible, outcome) => {
+    const { deliver, email, log } = build({
+      composition: { eligible, message: null, memories: [] },
+    });
+
+    await expect(deliver()).resolves.toBe(outcome);
+
+    expect(email.digestEmails).toEqual([]);
+    expect(log.recordAccountEmailByJob).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the lease was lost', async () => {
+    const { deliver, deliveries, email } = build();
+    deliveries.renewLeaseByJob.mockResolvedValue(false);
+
+    await expect(deliver()).resolves.toBe('LOST');
+
+    expect(email.digestEmails).toEqual([]);
+  });
+
+  it.each([[null], [{ ...user, status: 'deactivated' }], [{ ...user, emailVerified: false }]])(
+    'BR-008-10: an account that stopped being writable at the send gets nothing',
+    async (now) => {
+      const { deliver, users, email } = build();
+      users.findById.mockResolvedValueOnce(user).mockResolvedValueOnce(now);
+
+      await expect(deliver()).resolves.toBe('NOT_ELIGIBLE');
+
+      expect(email.digestEmails).toEqual([]);
+    },
+  );
+
+  it('ADR-006: a commit that keeps failing leaves the claim, and the send is logged', async () => {
+    const { deliver, connection, deliveries, log } = build();
+    connection.transaction.mockRejectedValue(new Error('down'));
+
+    await expect(deliver()).resolves.toBe('UNSAVED');
+
+    expect(connection.transaction).toHaveBeenCalledTimes(1 + DIGEST_COMMIT_RETRIES);
+    expect(deliveries.retryByJob).not.toHaveBeenCalled();
+    expect(log.recordAccountEmailByJob).toHaveBeenCalledTimes(1);
+  });
+
+  it('a claim taken over meanwhile: its new owner writes the memories', async () => {
+    const { deliver, deliveries, memories } = build();
+    deliveries.completeByJob.mockResolvedValue(false);
+
+    await deliver();
+
+    expect(memories.saveByJob).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [new TemporaryMailError('MAIL_UNAVAILABLE'), 'RETRY', 1, true],
+    [new TemporaryMailError('MAIL_DAILY_QUOTA'), 'QUOTA', 1, false],
+    [new TemporaryMailError('MAIL_WAIT_EXCEEDED'), 'RETRY', 0, false],
+  ])('BR-008-32: after %s', async (error, result, logged, counted) => {
+    const { deliver, email, deliveries, log } = build();
+    email.digestFailures.push(error);
+
+    await expect(deliver()).resolves.toBe(result);
+
+    expect(log.recordAccountEmailByJob).toHaveBeenCalledTimes(logged);
+    expect(deliveries.retryByJob).toHaveBeenCalledWith(
+      ID,
+      expect.any(String),
+      expect.any(Date),
+      counted,
+    );
+  });
+
+  it('BR-008-32: a permanent refusal gives the day up, keeping the window and the memories', async () => {
+    const { deliver, email, deliveries, memories } = build({ row: { failedDays: 2 } });
+    email.digestFailures.push(new PermanentMailError('MAIL_RECIPIENT_REFUSED'));
+
+    await expect(deliver()).resolves.toBe('FAILED');
+
+    expect(deliveries.failByJob.mock.calls[0]?.[2]).toEqual({
+      failedDays: 3,
+      day: '2099-01-16',
+    });
+    expect(memories.saveByJob).not.toHaveBeenCalled();
+  });
+
+  it('(c) on the last kept day, moves to the present with the memories', async () => {
+    const { deliver, email, deliveries, memories } = build({ row: { failedDays: 6 } });
+    email.digestFailures.push(new PermanentMailError('MAIL_RECIPIENT_REFUSED'));
+
+    await deliver();
+
+    expect(deliveries.failByJob.mock.calls[0]?.[2]).toEqual({
+      failedDays: 0,
+      skipTo: UP_TO,
+      day: '2099-01-16',
+    });
+    expect(memories.saveByJob).toHaveBeenCalledTimes(1);
+  });
+
+  it('a composition that fails is retried, and no attempt to write is logged', async () => {
+    const { deliver, composer, log, deliveries } = build();
+    composer.compose.mockRejectedValue(new Error('down'));
+
+    await expect(deliver()).resolves.toBe('RETRY');
+
+    expect(log.recordAccountEmailByJob).not.toHaveBeenCalled();
+    expect(deliveries.retryByJob).toHaveBeenCalled();
+  });
+
+  it('gives up a claim taken more often than the attempts of a day, composing nothing', async () => {
+    const { deliver, composer, deliveries } = build({ row: { attempts: 5 } });
+
+    await expect(deliver('PRIME')).resolves.toBe('FAILED');
+
+    expect(composer.compose).not.toHaveBeenCalled();
+    expect(deliveries.failByJob.mock.calls[0]?.[2]).toEqual({ failedDays: 1, day: null });
+  });
+});
