@@ -1,0 +1,52 @@
+# Daily digest
+
+**Use when:** somebody is about to switch the daily e-mail digest on, a digest did not arrive or arrived twice, or it has to be stopped.
+
+**Governs:** SPEC-008 BR-008-22..28, BR-008-31..34; SECURITY SC-15, SC-30. How it works: [ARCHITECTURE.md](../guidelines/ARCHITECTURE.md), "Daily digest". E-mail itself: [email-sending.md](email-sending.md).
+
+## Do not switch it on yet
+
+`DIGEST_ENABLED` stays unset (off) until **all** of these are true. Only the owner switches it on.
+
+1. The e-mail layouts and the Portuguese wording are approved and built (SPEC-008 part L). Today `backend/src/email/email-text.ts` holds **placeholders** that name rule ids: switched on now, people would receive them.
+2. The privacy policy that is published says the digest is sent and names the e-mail provider (SC-30, [legal-validation.md](legal-validation.md)).
+3. Amazon SES has production access, and its quota and rate fit one e-mail per account a day ([email-sending.md](email-sending.md)); `MAIL_MAX_PER_SECOND` is set below the account's rate.
+4. The daily Caixa import is running and completing ([caixa-import.md](caixa-import.md)): a digest is sent only after a completed update.
+5. `UNSUBSCRIBE_SECRET` is set ([deploy-and-rollback.md](deploy-and-rollback.md)). The API refuses to start with the digest on and no secret.
+6. The cost of the reads has been measured on the reference workload: one catalogue query per saved filter with alerts, per day.
+
+Also not confirmed by the owner, and kept in the code as proposals: the 7 days of backlog and the 7 failed days (`backend/src/notifications/domain/digest-policy.ts`), and where "see all" leads (`DIGEST_SEE_ALL_PATHS`, `backend/src/notifications/digest/templates/digest.template.ts`).
+
+## Switching it on and off
+
+Set `DIGEST_ENABLED` (`true` or `false`) in the `deploy-production` variables and deploy ([deploy-and-rollback.md](deploy-and-rollback.md)). There is no switch without a deploy.
+
+- **The first time**, the first run sends nothing: it records what already matches and the cut-off. E-mails start with the next completed daily update. It waits while an import is running.
+- **Off**, the job reads, claims, writes and sends nothing.
+- **On again within 7 days** of the first update it did not tell: the next update's digest holds what happened meanwhile. After longer, it starts again as the first time, and nothing from the gap is sent.
+
+## A digest did not arrive
+
+Do not copy an address, a filter name or a message into an issue, a PR or an AI tool (SC-15, SC-32). Work from counts, codes and the account id.
+
+1. **Is it on?** The `DIGEST_ENABLED` variable of the last deploy.
+2. **Did the day's update complete?** `db.importruns.findOne({ brasiliaDate: "YYYY-MM-DD" })` must have `outcome: "SUCCESS"` and an `updateCompletedAt`. Without it there is no digest that day, and the changes go in the next one.
+3. **The run:** `db.digestruns.find({ day: "YYYY-MM-DD" })`: `kind` (`PRIME` sends nothing), `finishedAt`, `counts` by outcome, `resumeAt` (a pause for the sender's daily quota).
+4. **The account:** `db.digestdeliveries.findOne({ userId: ObjectId("...") })`: `outcome` `EMPTY` is nothing new to tell, `NOT_ELIGIBLE` is an account that may not be written to (not active, address not confirmed, or both digest preferences off, the unsubscribe link included); `state` `RETRY` will be tried again the same day; `FAILED` gave up for the day, and the next one holds the same changes.
+5. **The send:** `db.notificationlogs.find({ userId: ObjectId("..."), eventType: "DAILY_DIGEST" })`. "Sent" means the sender accepted the message, not that it arrived.
+6. **Job faults:** `db.jobexecutions.find({ jobName: "daily-digest" })`; `DIGEST_GAVE_UP` means at least one account's digest was given up that day.
+
+## A digest arrived twice
+
+Expected only when the process stopped after the sender accepted the message and before the row was saved: the same content is sent again when the claim expires (10 minutes). More than that, or a repeat with no restart or database fault in the logs, is a defect: switch it off and open an issue.
+
+## Stopping it
+
+Set `DIGEST_ENABLED=false` and deploy. A message already handed to the sender cannot be recalled. Nothing has to be cleaned up: the rows stay, and switching it on again goes on from them.
+
+**Do not** delete `digestdeliveries` or `digestruns` to "resend": without the runs the next one is a first run, which sends nothing and records everything as already told; without a row the job no longer knows what that account was told, and may tell it again.
+
+## Known gaps
+
+- No alert of its own: a day with no digest shows only in the collections above.
+- The words and the layout of the e-mail are not done (part L).
