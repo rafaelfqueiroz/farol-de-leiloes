@@ -182,3 +182,23 @@ describe('the token of an unsubscribe link', () => {
     });
   });
 });
+
+// SPEC-008 (#8, SC-15): a path may arrive with characters of the token percent-encoded.
+describe('the token of an unsubscribe link with a percent-encoded character', () => {
+  it.each([
+    ['near the start', `ab_${'c'.repeat(53)}`],
+    ['near the end', `${'c'.repeat(53)}_de`],
+  ])('is redacted whole: %s', (_label, token) => {
+    expect(token).toHaveLength(56);
+    const path = `/api/unsubscribe/${token.replace('_', '%5F')}`;
+
+    const scrubbed = scrubEvent({
+      type: undefined,
+      transaction: `POST ${path}`,
+      contexts: { nextjs: { request_path: path } },
+    });
+
+    expect(scrubbed.transaction).toBe('POST /api/unsubscribe/[redacted]');
+    expect(scrubbed.contexts?.nextjs).toEqual({ request_path: '/api/unsubscribe/[redacted]' });
+  });
+});
