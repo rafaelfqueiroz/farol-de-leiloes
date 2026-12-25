@@ -38,6 +38,7 @@ function build({ row = {}, composition = toSend } = {}) {
     completeByJob: vi.fn().mockResolvedValue(true),
     retryByJob: vi.fn().mockResolvedValue(true),
     failByJob: vi.fn().mockResolvedValue(true),
+    closePendingByJob: vi.fn().mockResolvedValue(true),
   };
   const composer = { compose: vi.fn().mockResolvedValue(composition) };
   const users = { findById: vi.fn().mockResolvedValue(user) };
@@ -67,7 +68,7 @@ function build({ row = {}, composition = toSend } = {}) {
 
 describe('DigestAccountService.deliver', () => {
   it.each([[null], [{ ...user, status: 'closed' }]])(
-    'claims nothing for an unknown or closed account',
+    'claims nothing for an unknown or closed account, and settles what was left pending',
     async (account) => {
       const { deliver, users, deliveries } = build();
       users.findById.mockResolvedValue(account);
@@ -75,6 +76,7 @@ describe('DigestAccountService.deliver', () => {
       await expect(deliver()).resolves.toBe('SKIPPED');
 
       expect(deliveries.claimByJob).not.toHaveBeenCalled();
+      expect(deliveries.closePendingByJob).toHaveBeenCalledExactlyOnceWith(ID, NOW);
     },
   );
 

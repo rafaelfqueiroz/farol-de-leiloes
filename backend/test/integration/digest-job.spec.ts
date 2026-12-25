@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { getConnectionToken } from '@nestjs/mongoose';
 import { type Connection, Types } from 'mongoose';
 import { FavoritesJobReader } from '../../src/favorites/favorites-job-reader.service.js';
+import { AuctionsService } from '../../src/auctions/auctions.service.js';
 import { ImportRunService } from '../../src/auctions/import-runs/import-run.service.js';
 import { PermanentMailError, TemporaryMailError } from '../../src/email/mailer.js';
 import { DigestAccountService } from '../../src/notifications/digest/digest-account.service.js';
@@ -454,6 +455,79 @@ describe('the daily digest job (integration)', () => {
 
     expect(app.emailsTo(ana)).toEqual([]);
     expect(await app.deliveryOf(ana)).toBeUndefined();
+  });
+
+  it.each([
+    [
+      'closed',
+      (email: string) =>
+        app.collection('users').updateOne({ email }, { $set: { status: 'closed' } }),
+    ],
+    ['gone', (email: string) => app.collection('users').deleteOne({ email })],
+  ])(
+    'BR-008-23: an account %s with its retry pending is settled, and the first run ends',
+    async (_what, leave) => {
+      await app.property('F1');
+      const ana = await app.account();
+      await app.alertFilter(ana, ['F1']);
+      const bia = await app.account();
+      await app.favorite(bia, 'F1');
+      const auctions = app.harness.moduleRef.get(AuctionsService, { strict: false });
+      vi.spyOn(auctions, 'findMatchingCodes').mockRejectedValueOnce(new Error('down'));
+      await app.tickAt(morningOf(15));
+      expect(await app.deliveryOf(ana)).toMatchObject({ state: 'RETRY' });
+
+      await leave(ana.email);
+      await app.tickAt(after(morningOf(15), 6));
+
+      expect(await app.rows('digestruns')).toMatchObject([
+        { kind: 'PRIME', finishedAt: after(morningOf(15), 6) },
+      ]);
+      expect(await app.deliveryOf(ana)).toMatchObject({
+        state: 'DONE',
+        outcome: 'NOT_ELIGIBLE',
+        nextAttemptAt: null,
+        claimToken: null,
+        leaseUntil: null,
+      });
+      app.clock.set(updateOf(16));
+      await app.priceDrop('F1', updateOf(16));
+      await app.completedImport(16);
+      await app.tickAt(morningOf(16));
+      expect(app.emailsTo(bia)).toHaveLength(1);
+    },
+  );
+
+  it('BR-008-23: a closed account’s unfinished claim is settled once its lease is over', async () => {
+    const { ana } = await followed();
+    await dayTwo();
+    const connection = app.harness.moduleRef.get<Connection>(getConnectionToken());
+    const commit = vi
+      .spyOn(connection, 'transaction')
+      .mockRejectedValue(new Error('the process died here'));
+    await app.tickAt(morningOf(16));
+    commit.mockRestore();
+    await app.collection('users').updateOne({ email: ana.email }, { $set: { status: 'closed' } });
+
+    // While the lease holds, the row is its holder's.
+    const accounts = app.harness.moduleRef.get(DigestAccountService);
+    const run = await app.harness.moduleRef.get(DigestRunsRepository).find('2099-01-16', 'SEND');
+    if (!run) throw new Error('no run');
+    await accounts.deliver(ana.id, run, accounts.changeWindow(null, updateOf(16)));
+    expect(await app.deliveryOf(ana)).toMatchObject({ state: 'SENDING' });
+
+    await app.tickAt(after(morningOf(16), 11));
+
+    expect(await app.deliveryOf(ana)).toMatchObject({
+      state: 'DONE',
+      outcome: 'NOT_ELIGIBLE',
+      claimToken: null,
+      leaseUntil: null,
+    });
+    expect(await app.rows('digestruns', { kind: 'SEND' })).toMatchObject([
+      { finishedAt: after(morningOf(16), 11) },
+    ]);
+    expect(app.emailsTo(ana)).toHaveLength(1);
   });
 
   it('BR-008-32: the daily quota pauses the run for an hour and counts no attempt', async () => {

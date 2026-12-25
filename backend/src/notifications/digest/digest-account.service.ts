@@ -108,9 +108,13 @@ export class DigestAccountService {
     window: DigestWindow,
   ): Promise<DigestAccountResult> {
     const account = await this.users.findById(accountId);
-    // A closed account is going away (SPEC-010): no row is made for it.
-    if (!account || account.status === 'closed') return 'SKIPPED';
     const now = this.clock.now();
+    // A closed account is going away (SPEC-010): no row is made for it, and one it has is not left
+    // pending.
+    if (!account || account.status === 'closed') {
+      await this.deliveries.closePendingByJob(accountId, now);
+      return 'SKIPPED';
+    }
     const token = randomUUID();
     const row = await this.deliveries.claimByJob(accountId, {
       kind: run.kind,

@@ -201,6 +201,29 @@ export class DigestDeliveriesRepository extends AccountScopedRepository<DigestDe
   }
 
   /**
+   * AR-12: JOB ONLY, for an account that is closed or gone: what its row still had to send is
+   * settled as not to be sent, so no run waits for it. A claim whose lease holds is left to its
+   * holder. Never creates a row.
+   */
+  async closePendingByJob(accountId: string, now: Date): Promise<void> {
+    await this.model.updateOne(
+      {
+        userId: accountId,
+        $or: [{ state: 'RETRY' }, { state: 'SENDING', leaseUntil: serverOperators({ $lte: now }) }],
+      },
+      {
+        $set: {
+          ...RELEASED,
+          state: 'DONE',
+          outcome: 'NOT_ELIGIBLE',
+          nextAttemptAt: null,
+          failedDays: 0,
+        },
+      },
+    );
+  }
+
+  /**
    * AR-12: JOB ONLY. The accounts of the run day `day` that are to be tried now: a retry that is
    * due, or a claim whose lease ran out (the process stopped). At most `limit` (AR-35).
    */

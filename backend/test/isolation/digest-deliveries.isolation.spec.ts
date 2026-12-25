@@ -7,6 +7,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
 import { AuctionEntity } from '../../src/auctions/schemas/auction.schema.js';
 import { TemporaryMailError } from '../../src/email/mailer.js';
+import { DigestDeliveriesRepository } from '../../src/notifications/digest/digest-deliveries.repository.js';
 import { DigestDeliveriesPersonalData } from '../../src/notifications/digest/digest-deliveries.personal-data.js';
 import { DigestJob } from '../../src/notifications/digest/digest.job.js';
 import { DigestModule } from '../../src/notifications/digest/digest.module.js';
@@ -153,6 +154,19 @@ isolationSpecFor('DigestDeliveryEntity', () => {
     expect(mine).not.toContain('claimToken');
     expect(mine).not.toContain(b.email);
     expect(provider.models).toEqual(['DigestDeliveryEntity']);
+  });
+
+  it('AR-12: settling one account’s pending row leaves the other’s as it was', async () => {
+    const repository = app.harness.moduleRef.get(DigestDeliveriesRepository, { strict: false });
+    const rows = app.collection('digestdeliveries');
+    const retry = { state: 'RETRY', outcome: null, nextAttemptAt: MORNING };
+    await rows.updateMany({}, { $set: retry });
+
+    await repository.closePendingByJob(a.id, MORNING);
+
+    const stateOf = async (account: TestAccount) =>
+      (await rows.findOne({ userId: new Types.ObjectId(account.id) }))?.['state'];
+    expect([await stateOf(a), await stateOf(b)]).toEqual(['DONE', 'RETRY']);
   });
 
   it('SPEC-010 BR-010-15: the purge deletes that account’s row only, once', async () => {
