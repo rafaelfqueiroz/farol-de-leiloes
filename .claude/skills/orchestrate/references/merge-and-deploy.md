@@ -29,7 +29,7 @@ Ask only when the PR is not a draft, the required checks are green, and the revi
 
    If `main` was merged in more than once, check each merge commit this way, from the newest back to the approved one. Anything else, a resolved conflict included, is new content: ask the owner again.
 3. Check that no other merge or deploy is running, right before merging.
-4. `gh pr merge <n> --squash --match-head-commit <head>`, with the head just checked. Never `--admin`, never auto-merge.
+4. `gh pr merge <n> --squash --match-head-commit <head>`, with the head just checked. Never `--admin`, never auto-merge. Claude Code asks the owner to confirm this command: run it on its own, never inside a script that would hide it.
 5. Stacked PRs: merge the base first, then have the session merge `main` into the next one. Never force-push.
 
 ## Follow the deploy
