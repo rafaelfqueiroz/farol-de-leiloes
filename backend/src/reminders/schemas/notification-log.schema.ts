@@ -53,6 +53,13 @@ export class NotificationLog {
 
   @Prop({ required: false })
   errorMessage?: string;
+
+  /**
+   * SPEC-008 BR-008-33: the id the sender gave an accepted message, as received; its reports name
+   * the message by it. Absent when the send failed, the sender gave none, or the row is older.
+   */
+  @Prop({ required: false })
+  senderMessageId?: string;
 }
 
 export type NotificationLogDocument = HydratedDocument<NotificationLog>;

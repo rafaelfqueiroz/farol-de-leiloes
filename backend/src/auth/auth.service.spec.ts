@@ -822,6 +822,7 @@ describe('AuthService with fake collaborators', () => {
       const ctx = start();
       vi.spyOn(ctx.email, 'sendVerificationEmail').mockImplementationOnce(async () => {
         ctx.clock.advance(10 * SECOND);
+        return {};
       });
 
       await expect(resend(ctx)).resolves.toEqual({ retryAfterSeconds: 110 });
@@ -876,6 +877,7 @@ describe('AuthService with fake collaborators', () => {
       let during = 0;
       vi.spyOn(ctx.email, 'sendVerificationEmail').mockImplementation(async () => {
         during = links(ctx).length;
+        return {};
       });
 
       await resend(ctx);
@@ -1205,6 +1207,7 @@ describe('AuthService with fake collaborators', () => {
       let during = 0;
       vi.spyOn(ctx.email, 'sendPasswordResetEmail').mockImplementation(async () => {
         during = links(ctx).length;
+        return {};
       });
 
       await ask(ctx);
@@ -1292,7 +1295,7 @@ describe('AuthService with fake collaborators', () => {
       const ctx = start();
       let succeed: () => void = () => undefined;
       vi.spyOn(ctx.email, 'sendPasswordResetEmail').mockImplementationOnce(
-        () => new Promise((resolve) => (succeed = resolve)),
+        () => new Promise((resolve) => (succeed = () => resolve({}))),
       );
       await ctx.service.requestPasswordReset(address);
       await vi.waitFor(() => expect(links(ctx)).toHaveLength(1));

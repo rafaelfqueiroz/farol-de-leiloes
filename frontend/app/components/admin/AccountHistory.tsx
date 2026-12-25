@@ -9,6 +9,9 @@ import DateText from '@/app/components/patterns/DateText';
 import StatusBadge from '@/app/components/patterns/StatusBadge';
 import type { HistoryEntry } from './accounts-api';
 
+/** Each entry wears the badge of the status it led to (`AccountStatusBadge`'s tones). */
+const TONES = { reactivated: 'onTime', deactivated: 'late', closed: 'cancelled' } as const;
+
 /**
  * SPEC-009 BR-009-17, BR-009-22 (frame "Registro: desativada"): every deactivation, reactivation
  * and closure on the holder's request, newest first: who, when and why. Brasília time, said once in the card. The reason and the note are
@@ -49,14 +52,7 @@ export default function AccountHistory({ entries }: { entries: readonly HistoryE
                 }}
               >
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}>
-                  {entry.action === 'reactivated' ? (
-                    <StatusBadge status="onTime" label={t('reactivated')} />
-                  ) : (
-                    <StatusBadge
-                      status="late"
-                      label={entry.action === 'closed' ? t('closed') : t('deactivated')}
-                    />
-                  )}
+                  <StatusBadge status={TONES[entry.action]} label={t(entry.action)} />
                   <Typography variant="body2">
                     {t.rich('by', {
                       name: entry.adminName ?? t('unknownAdmin'),

@@ -1,4 +1,5 @@
 import type { EmailService } from '../../src/email/email.service.js';
+import type { MailReceipt } from '../../src/email/mailer.js';
 
 type Args<K extends keyof EmailService> = Parameters<EmailService[K]>;
 
@@ -7,9 +8,9 @@ type Args<K extends keyof EmailService> = Parameters<EmailService[K]>;
  * call, with the real parameter types (TS-03).
  */
 interface EmailPort {
-  sendVerificationEmail(...args: Args<'sendVerificationEmail'>): Promise<void>;
-  sendPasswordResetEmail(...args: Args<'sendPasswordResetEmail'>): Promise<void>;
-  sendReminderEmail(...args: Args<'sendReminderEmail'>): Promise<void>;
+  sendVerificationEmail(...args: Args<'sendVerificationEmail'>): Promise<MailReceipt>;
+  sendPasswordResetEmail(...args: Args<'sendPasswordResetEmail'>): Promise<MailReceipt>;
+  sendReminderEmail(...args: Args<'sendReminderEmail'>): Promise<MailReceipt>;
   sendSupportConfirmationEmail(...args: Args<'sendSupportConfirmationEmail'>): Promise<void>;
   sendSupportNoticeEmail(...args: Args<'sendSupportNoticeEmail'>): Promise<void>;
   sendPaymentFailedEmail(...args: Args<'sendPaymentFailedEmail'>): Promise<void>;
@@ -50,6 +51,8 @@ export class FakeEmailSender implements EmailPort {
   readonly failFor = new Set<string>();
   /** Makes every import alert send fail (the mail server is down). */
   failAll = false;
+  /** SPEC-008 BR-008-33: the id the sender gives the account e-mails and reminders; unset, none. */
+  senderMessageId: string | undefined;
   /** Makes every support email (confirmation and notice) fail, as an SMTP server that is down would. */
   supportMailDown = false;
   private heldSupportSends: Array<Deferred> = [];
@@ -80,17 +83,24 @@ export class FakeEmailSender implements EmailPort {
     if (this.supportMailDown || this.failFor.has(to)) throw new Error('mail server unreachable');
   }
 
-  async sendVerificationEmail(email: string, token: string, name: string): Promise<void> {
+  private receipt(): MailReceipt {
+    return this.senderMessageId === undefined ? {} : { messageId: this.senderMessageId };
+  }
+
+  async sendVerificationEmail(email: string, token: string, name: string): Promise<MailReceipt> {
     this.verificationEmails.push({ email, token, name });
+    return this.receipt();
   }
 
-  async sendPasswordResetEmail(email: string, token: string, name: string): Promise<void> {
+  async sendPasswordResetEmail(email: string, token: string, name: string): Promise<MailReceipt> {
     this.recoveryEmails.push({ email, token, name });
+    return this.receipt();
   }
 
-  async sendReminderEmail(...[email, payload]: Args<'sendReminderEmail'>): Promise<void> {
+  async sendReminderEmail(...[email, payload]: Args<'sendReminderEmail'>): Promise<MailReceipt> {
     if (this.failFor.has(email)) throw new Error('mail server unreachable');
     this.reminderEmails.push({ email, payload });
+    return this.receipt();
   }
 
   async sendPaymentFailedEmail(...[email, name]: Args<'sendPaymentFailedEmail'>): Promise<void> {

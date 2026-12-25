@@ -9,6 +9,9 @@ import { describe, expect, it } from 'vitest';
 import { testConfigService } from '../../test/support/test-env.js';
 import { elementsOf, textOf } from '../common/html/html-tree.js';
 import { EmailService } from './email.service.js';
+import { SmtpMailer } from './smtp-mailer.js';
+import { FakeClock } from '../../test/fakes/fake-clock.js';
+import { InstantSleeper } from '../../test/fakes/instant-sleeper.js';
 import { getImportAlertEmailTemplate } from './templates/import-alert.template.js';
 import { getPaymentFailedEmailTemplate } from './templates/payment-failed.template.js';
 import {
@@ -187,20 +190,23 @@ function decodeQuotedPrintable(data: string): Buffer {
 }
 
 /** Sends through the real service and a real nodemailer composer; returns the raw MIME message. */
-async function compose(send: (service: EmailService) => Promise<void>): Promise<string> {
+async function compose(send: (service: EmailService) => Promise<unknown>): Promise<string> {
   const composer = nodemailer.createTransport({
     streamTransport: true,
     buffer: true,
     newline: 'unix',
   });
   let raw = '';
-  const service = new EmailService(testConfigService());
-  (service as unknown as { transporter: unknown }).transporter = {
+  const clock = new FakeClock();
+  const config = testConfigService();
+  const mailer = new SmtpMailer(config, clock, new InstantSleeper(clock));
+  (mailer as unknown as { transporter: unknown }).transporter = {
     sendMail: async (mail: nodemailer.SendMailOptions) => {
       const info = await composer.sendMail(mail);
       raw = (info.message as Buffer).toString('utf8');
     },
   };
+  const service = new EmailService(config, mailer);
   await send(service);
   return raw;
 }
@@ -229,7 +235,7 @@ function textParts(raw: string): { type: string; charset: string; body: string }
   });
 }
 
-const WIRE: [string, (service: EmailService) => Promise<void>, string, string[], string][] = [
+const WIRE: [string, (service: EmailService) => Promise<unknown>, string, string[], string][] = [
   [
     'verification',
     (service) => service.sendVerificationEmail(ADDRESS, 'token-ficticio', NAME),
@@ -250,7 +256,6 @@ const WIRE: [string, (service: EmailService) => Promise<void>, string, string[],
       service.sendSupportConfirmationEmail({
         ...support,
         to: ADDRESS,
-        requestId: '64b7f00000000000000a0001',
       }),
     'Recebemos sua solicitação de suporte FL-2026-000001 - Farol dos Leilões',
     ['text/plain', 'text/html'],

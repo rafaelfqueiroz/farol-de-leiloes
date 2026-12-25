@@ -1884,14 +1884,18 @@
       "reactivate": "Reativar conta",
       "ownReason": "Você não pode desativar a conta com a qual está conectado.",
       "ownSummary": "{email} · esta é a sua conta",
-      "closedReason": "Conta encerrada pelo titular: não há o que desativar nem reativar aqui.",
+      "closedReason": "Conta encerrada: não há o que desativar nem reativar aqui.",
       "deactivated": {
         "title": "Conta desativada",
         "text": "A pessoa não consegue entrar nem receber avisos. Nada foi apagado e as assinaturas continuam como estavam."
       },
       "closed": {
         "title": "Conta encerrada pelo titular",
-        "text": "O encerramento e a exclusão dos dados seguem as regras de privacidade. Esta tela só mostra o registro."
+        "text": "O encerramento e a exclusão dos dados seguem as regras de privacidade. Esta tela só mostra o registro.",
+        "byAdmin": {
+          "title": "Conta encerrada por um administrador, a pedido da pessoa",
+          "text": "Os dados pessoais são apagados até {date} (30 dias). Depois disso o e-mail pode ser usado em um novo cadastro. Esta tela só mostra o registro."
+        }
       },
       "privacy": "<strong>Dados dos clientes nunca aparecem aqui.</strong> Esta tela mostra só o cadastro da conta. Clientes, jornadas, favoritos, filtros, lembretes e simulações ficam fora, e só se abrem com a permissão da pessoa numa solicitação de suporte. Cada busca e cada conta aberta fica registrada.",
       "dataTitle": "Dados da conta",
@@ -1925,10 +1929,11 @@
         "PAST_DUE": "Pagamento pendente",
         "CANCELING": "Cancelamento agendado",
         "LAPSED": "Assinatura vencida"
-      }
+      },
+      "close": "Encerrar e apagar conta"
     },
     "history": {
-      "title": "Histórico de desativações e reativações",
+      "title": "Histórico da conta",
       "description": "Mais recente primeiro. Horário de Brasília.",
       "empty": "Esta conta nunca foi desativada.",
       "deactivated": "Desativada",
@@ -1973,6 +1978,36 @@
       "failedTitle": "Não foi possível reativar a conta",
       "failedText": "Nada foi alterado. Tente de novo.",
       "done": "Conta reativada. O histórico foi atualizado."
+    },
+    "close": {
+      "title": "Encerrar e apagar a conta de {name}?",
+      "lead": "Você vai encerrar esta conta e apagar os dados dela, a pedido da pessoa:",
+      "consequences": {
+        "signIn": "A pessoa não entra mais, por nenhum método. A conta é encerrada agora, para sempre.",
+        "erased": "Os dados pessoais são apagados em até 30 dias. Guardamos só o que a lei manda (por exemplo, registros de cobrança) e o que pertence a um escritório.",
+        "notices": "Ela não recebe mais nenhum aviso. Lembretes e exportações pendentes são cancelados, e os vínculos com escritórios terminam.",
+        "history": "O histórico guarda quem encerrou e quando. O texto do pedido é apagado junto com a conta.",
+        "irreversible": "Não dá para desfazer nem reativar. O e-mail fica livre para um novo cadastro depois da exclusão dos dados."
+      },
+      "subscription": {
+        "title": "Esta conta tem uma assinatura",
+        "text": "Encerrar a conta não cancela a assinatura. Cancele a cobrança antes de continuar, se for o caso."
+      },
+      "field": "Como a pessoa pediu (obrigatório)",
+      "placeholder": "Ex.: e-mail ao suporte em 22/12/2026, do endereço cadastrado.",
+      "help": "De 3 a 500 caracteres. Fica no histórico até a conta ser apagada. Não escreva dados de outras pessoas.",
+      "invalid": "Informe como o pedido chegou, de 3 a 500 caracteres.",
+      "acknowledge": "Confirmei que o pedido veio do e-mail cadastrado da conta.",
+      "acknowledgeInvalid": "Confirme antes de continuar.",
+      "emailField": "Digite o e-mail da conta para confirmar",
+      "emailHelp": "Evita encerrar a conta errada.",
+      "emailInvalid": "O e-mail digitado não é o desta conta.",
+      "confirm": "Encerrar e apagar conta",
+      "busy": "Encerrando…",
+      "failedTitle": "Não foi possível encerrar a conta",
+      "failedText": "Nada foi alterado. Tente de novo.",
+      "conflict": "A conta mudou de estado enquanto você confirmava. Atualizamos a tela. Confira o status e tente de novo, se ainda fizer sentido.",
+      "done": "Conta encerrada. Os dados serão apagados em até 30 dias."
     }
   },
   "adminSupport": {

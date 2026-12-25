@@ -309,6 +309,7 @@ describe('RemindersService delivery bookkeeping', () => {
       '+5500000000000',
       false,
       '21211',
+      'mensagem-ficticia-1',
     );
 
     expect(logs.recordReminderDeliveryByJob).toHaveBeenCalledWith(USER_ID, {
@@ -318,6 +319,7 @@ describe('RemindersService delivery bookkeeping', () => {
       recipient: '+5500000000000',
       success: false,
       errorMessage: '21211',
+      senderMessageId: 'mensagem-ficticia-1',
     });
   });
 });
