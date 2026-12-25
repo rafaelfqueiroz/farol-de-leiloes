@@ -277,7 +277,7 @@ describe('Migrations (integration)', () => {
     });
   });
 
-  describe('0001 to 0021 through the runner (#81)', () => {
+  describe('0001 to 0022 through the runner (#81)', () => {
     const ALL = [
       '0001-money-decimal128',
       '0002-saved-filter-price-bounds',
@@ -300,6 +300,7 @@ describe('Migrations (integration)', () => {
       '0019-spec-007-contract',
       '0020-notification-preferences-indexes',
       '0021-saved-filter-alerts-indexes',
+      '0022-digest-indexes',
     ];
     let afterFirstRun: Awaited<ReturnType<typeof snapshot>>;
 
