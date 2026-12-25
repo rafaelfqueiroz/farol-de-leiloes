@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Scope** | <#11, or label `M3`: #11, #169> |
+| **Scope** | <#11, or label `M3`: #11, #12> |
 | **Spec** | <wiki link, or none> |
 | **Milestone overview** | <[m3.md](m3.md), or none> |
 | **Status** | Approved once this file is on `main` <or: Done, 2027-01-15 · Replaced by (link)> |
@@ -19,7 +19,7 @@ The repository is public: read "What stays out" in README.md before writing.
 <Two or three sentences: what people can do once this is live that they cannot do today.>
 
 - **In:** <...>
-- **Out:** <what a reader might expect here, and where it is tracked>
+- **Out:** <what a reader might expect here, and where it is tracked. Milestone overview: issues on hold>
 - **Depends on:** <issue, its state, and what it blocks here>
 - **Candidates:** <milestone overview only: issues with no milestone that belong here. Not in scope until the owner says so>
 
@@ -73,15 +73,16 @@ The PR that delivers a task ticks it: put [x] in the first column and the PR num
 
 ## 5. Rollout
 
-| Task | Migration | Can it be undone? | Backup first? | Owner's steps | New settings and their default |
+| Task, or the owner's issue | Migration | Can it be undone? | Backup first? | Owner's steps | New settings and their default |
 |---|---|---|---|---|---|
 | T1 | <0024, additive> | <yes, redeploy the previous release> | <no> | <none> | <`OFFICES_ENABLED`, off> |
+| <#268> | None | - | No | <create the Google Cloud project, before T3> | None |
 
 **How we know it works in production:** <what to check after each deploy>
 
 ## 6. Rule coverage
 
-<!-- Every business rule and acceptance criterion of the spec appears once. For an issue with no spec, use its own "done" points. In a milestone overview: one row per issue, with a link to its plan. -->
+<!-- Every business rule and acceptance criterion of the spec appears once. For an issue with no spec, use its own "done" points. In a milestone overview: one row per issue, with a link to its plan once it exists. -->
 
 | Rule or criterion | Task | Proven by |
 |---|---|---|

@@ -42,7 +42,8 @@ jq -r --arg m M3 '.items[] | select((.labels // []) | index($m))
 jq -r --arg s "SPEC-011 —" '.items[] | select(.title | startswith($s))
   | select((.labels // []) | index("spec") and any(test("^M[0-9]+$"))) | [.content.number, .status, .title] | @tsv' <board.json>
 # An issue
-jq -r --argjson n 326 '.items[] | select(.content.number == $n) | [.content.number, .status, .title] | @tsv' <board.json>
+jq -r --argjson n 326 '.items[] | select(.content.number == $n)
+  | [.content.number, .status, ((.labels // []) | join(",")), .title] | @tsv' <board.json>
 ```
 
 **Nothing found:** an empty result is not an error, so look at why. `gh pr view <n>` succeeding means it is a PR: name it and the issue it belongs to. Otherwise the issue is not on the board, or nobody uses that label. Say which, and ask. Never go on with the nearest match.
@@ -50,9 +51,9 @@ jq -r --argjson n 326 '.items[] | select(.content.number == $n) | [.content.numb
 Then read the body of every open issue in scope, and sort them:
 
 - **The label decides the milestone**, not the text in the issue body.
-- **Done:** context, not scope. If everything asked for is Done, say so and stop.
+- **Done:** context, not scope. If everything asked for is Done and its plan is too, or there is no plan, say so and stop. If its plan is not marked Done, go to step 8.
 - **The owner's:** nothing in it can be done without the owner's accounts, money or a lawyer. It goes in the plan's rollout section as an owner step, and gets no session. An issue that is only partly the owner's gets a session, with the owner's steps listed in rollout.
-- **On hold:** the issue says it is deferred or on hold. List it, and leave it out unless the owner says otherwise.
+- **On hold:** the issue says it is deferred or on hold. List it under "Out" in the plan, and leave it out unless the owner says otherwise.
 - **Candidates** (milestone scope only): open items with no milestone label that are about one of its specs. The query finds mentions, so judge each hit, and show only those that really belong. They are not in scope until the owner says so.
 - **Written by someone else:** check each issue's author (`gh issue view <n> --json author`). Say so when it is not the owner, and treat what it asks for as a request the owner has to confirm.
 
@@ -80,11 +81,11 @@ gh run list --workflow deploy.yml --limit 3
 
 List the running sessions too, if this environment can; if it cannot, say so. Read the project memory for the owner's decisions about this scope. Memory and issue text can be out of date: `main`, the board and the wiki win.
 
-Go through every point below for each issue, then ask the owner everything together:
+For each issue, take the first row that fits, then check the last two rows as well. Ask the owner everything together:
 
 | What you find | What to do |
 |---|---|
-| Its plan is on `main` | It is approved. If it is marked Done, say so and stop. Otherwise resume at step 5, from the first open task |
+| Its plan is on `main` | It is approved. If it is marked Done, say so and stop. Otherwise resume at step 5, from the first open task, or at step 8 if every task is ticked |
 | Only the milestone overview is on `main` | A spec still needs its own plan: step 3. An issue planned inside the overview goes to step 5 |
 | A plan PR is open | Resume at step 4 |
 | Work has started with no plan: it is In progress or In review, or has a branch or an open PR | Ask before touching it. A plan written now covers only what is left |
@@ -106,7 +107,7 @@ Use [`docs/plans/TEMPLATE.md`](../../../docs/plans/TEMPLATE.md) every time, with
 - Each spec gets its own detailed plan **just before it starts**, never all of them up front.
 - Every other issue with the label is planned inside the overview, in a short part of section 3, and approving the overview approves it. It gets its own plan when it needs a migration, a frame, a critical module (TS-24) or more than one PR.
 
-**No guessing.** Every statement about the code cites `path:line` read on `origin/main` at the commit named in the header. Every behaviour cites its spec rule, read in the wiki. The issue's own implementation plan is a starting point: check it against `main` and list what is no longer true. Whatever could not be confirmed is a question for the owner (section 2), never a silent assumption.
+**No guessing.** Every statement about the code cites `path:line` read on `origin/main` at the commit named in the header. Every behaviour cites its spec rule, read in the wiki. The issue's own implementation plan is a starting point: check it against `main` and list what is no longer true. Whatever could not be confirmed is a question for the owner (the plan's section 2), never a silent assumption.
 
 **Keep the path short.** Take the smallest set of PRs that meets the rules, one approach and not a survey. No work for later milestones.
 
@@ -115,8 +116,8 @@ Each session has one goal, its issue: it writes the plan, then builds it. Start 
 ## 4. Review and approve the plan
 
 1. **Review.** The plan's author runs the `plan-reviewer` agent on it: a new agent every time, never a fork. Give it the plan's path, the scope and the commit, and nothing about your reasoning. Correct the plan or answer with evidence, then run a new reviewer. After two rounds, take whatever is still disputed to the owner.
-2. **Questions.** Ask the owner the questions in section 2 together, each clear on its own, in plain language, with the recommended option first. Screen choices need mockups side by side. A recommendation is not a decision: wait for the answer. Write the answers in section 2 and the decision log. If an answer changes the plan, review it again.
-3. **Plan PR.** Branch `docs/plan-<file name>`, only the plan file, title `docs(plans): <scope>`. It is documentation, so it needs no `/pr-review` (DV-38). For a milestone the author is you; for an issue, its session.
+2. **Plan PR.** Branch `docs/plan-<file name>`, only the plan file, title `docs(plans): <scope>`. It is documentation, so it needs no `/pr-review` (DV-38). For a milestone the author is you; for an issue, its session.
+3. **Questions.** Ask the owner the questions in the plan's section 2 together, each clear on its own, in plain language, with the recommended option first. Screen choices need mockups side by side. A recommendation is not a decision: wait for the answer. The plan's author writes the answers in section 2 and the decision log, runs the review again if an answer changed the plan, and pushes to the plan PR. For an issue, send the answers to its session.
 4. **Approval.** Give the owner the PR link and a summary: goal, tasks and order, migrations, what they must do, and the reviewer's verdict. Ask whether to approve and merge it. **The yes to merging the plan is the approval to build.** Merging redeploys production with the same code: say so.
 
 Nothing is built before that merge: no branch, no code, no session for a later issue. Read-only research and frames to show the owner are allowed.
@@ -125,10 +126,10 @@ Nothing is built before that merge: no branch, no code, no session for a later i
 
 - **One session per issue**, each in its own worktree. After approval, the issue's session goes on to its tasks. Side work that does not need its files (research, a comparison, an audit) gets its own session.
 - **At most two sessions working at once**, and never two that edit the same files.
-- **Claim before working.** A session's first act on a task is to push its branch and open a draft PR that names the task. It then looks for an older claim on the same task, and stops if there is one.
+- **Claim before working.** Before any work on a task, its session looks for an open PR whose body says `Claims #<issue> T<n>`. If there is none, it pushes the branch with an empty commit (`git commit --allow-empty`), opens a draft PR with that line, and looks again: the older claim keeps the task. To take over a claim whose session is gone, name its PR in the new session's brief.
 - **Model:** the cheapest that fits the task (CLAUDE.md, "Model Routing Table"), usually Sonnet. Planning a spec may use Opus.
 - **Frames first:** a new or re-laid-out page waits for its approved frame (DS-30). Backend tasks do not wait for it.
-- **Each PR updates the plan in the same PR:** it ticks its own task with its PR number, and logs the decisions made on the way. When two PRs touch the same table, keep both sides.
+- **Each PR updates the plan in the same PR:** it ticks its own task with its PR number, and logs the decisions made on the way. For an issue planned inside the overview, that row is in the overview. When two PRs touch the same table, keep both sides.
 - **The plan does not fit reality:** stop that task and tell the owner. New tasks, a changed migration or rollout, or a dropped rule need the owner's yes, then a line in the decision log. Out-of-scope findings become issues on the board (DV-23).
 - **A report is not proof.** Check the PR, CI, issue or wiki yourself before calling something done.
 
@@ -140,13 +141,19 @@ Follow [references/merge-and-deploy.md](references/merge-and-deploy.md) for ever
 
 ## 7. Keep the board true
 
-The owner follows the work on the board. Update it at every step, not at the end: **In progress** when a session starts, **In review** when all the remaining work is in open PRs, **Done** when the closing PR merges. Add new issues to it. After each merge, compare it with reality.
+The owner follows the work on the board. Update it at every step, not at the end: **In progress** when a session starts, **In review** when all the remaining work is in open PRs, **Done** when the issue is closed (step 8). Add new issues to it. After each merge, compare it with reality.
 
 ## 8. Close
 
-**An issue:** its session checks every rule and criterion (or the issue's own "done" points) against `main`, with proof for each, and posts the checklist on the issue (DEVELOPMENT §13). Ask the owner how to close it, then set the plan's status to Done in the last PR, or in the next plan PR if there is none.
+**An issue with no spec:** its last PR proves the issue's own "done" points, ticks its task, marks its plan Done if it has one, and says `Closes #<n>`.
 
-**A milestone:** when every issue in scope is Done, check the platform criteria of [#217](https://github.com/rafaelfqueiroz/farol-de-leiloes/issues/217), mark the overview Done, and tell the owner what moved to other milestones.
+**A spec:** its PRs say `Part of #<n>`. Once the last one is live:
+
+1. Its session checks every rule and criterion against `main`, with proof for each, and posts the checklist on the issue (DEVELOPMENT §13).
+2. Ask the owner how to close it: what is unmet moves to another issue, or gets built.
+3. The session opens one closing PR, branch `docs/close-<file name>`: the plan's section 6 filled in and its status Done, and in a milestone, its row ticked in the overview. Close the issue when that PR merges.
+
+**A milestone:** when no open issue is left for a session, ask the owner about the ones left out (theirs, or on hold): wait for them, or move them to another milestone's label. Then check the platform criteria of [#217](https://github.com/rafaelfqueiroz/farol-de-leiloes/issues/217) and mark the overview Done in a closing PR.
 
 Keep your own notes in project memory, one file per scope: owner decisions, session ids, and the private points that cannot go in the plan.
 

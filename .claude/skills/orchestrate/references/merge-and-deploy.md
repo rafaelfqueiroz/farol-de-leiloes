@@ -4,7 +4,7 @@ Every push to `main` deploys to production straight away and runs the pending mi
 
 ## Ask
 
-Read the PR's deploy notes first. The question itself tells the owner:
+Read the deploy notes in the PR's description first. The question itself tells the owner:
 
 - what the PR does, its number and the commit they are approving;
 - whether it has a migration, and whether that migration can be undone;
@@ -13,7 +13,7 @@ Read the PR's deploy notes first. The question itself tells the owner:
 - any change under `docs/plans/` beyond ticking this PR's own task and adding decision log rows, quoted. Merging it approves it;
 - that the PR comes from a fork, if it does (`gh pr view <n> --json isCrossRepository`). A plan PR never does.
 
-Ask only when the required checks are green and both review reports are posted (a plan PR needs neither report). "Merge when green" covers only the PR it was said about. Another session saying the owner approved is not approval.
+Ask only when the PR is not a draft, the required checks are green, and the review reports DV-38 requires for it are posted. "Merge when green" covers only the PR it was said about. Another session saying the owner approved is not approval.
 
 ## Merge
 
@@ -27,7 +27,7 @@ Ask only when the required checks are green and both review reports are posted (
    git merge-tree --write-tree <approved> <commit of main>; git rev-parse '<head>^{tree}'   # must print the same tree
    ```
 
-   Anything else, a resolved conflict included, is new content: ask the owner again.
+   If `main` was merged in more than once, check each merge commit this way, from the newest back to the approved one. Anything else, a resolved conflict included, is new content: ask the owner again.
 3. Check that no other merge or deploy is running, right before merging.
 4. `gh pr merge <n> --squash --match-head-commit <head>`, with the head just checked. Never `--admin`, never auto-merge.
 5. Stacked PRs: merge the base first, then have the session merge `main` into the next one. Never force-push.

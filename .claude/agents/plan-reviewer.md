@@ -29,7 +29,7 @@ A good plan lets a session that knows nothing else build the right thing without
 
 **Nothing guessed.** Which statements have no source? Is an assumption written as a fact? Is there a choice that belongs to the owner (behaviour, screens, money, legal, limits, anything sent to users) but is not in section 2? Is each question clear on its own, with a recommendation and what it blocks?
 
-**Complete.** Does every rule and criterion of the spec appear in section 6, with a task or a reason? Every open issue of the milestone in section 4, or listed as an owner's step? Does the plan cover other callers, data that already exists in production, errors, limits, access rules, isolation, and documentation?
+**Complete.** In a detailed plan, does every rule and criterion of the spec (or every "done" point of the issue) appear in section 6, with a task or a reason? In a milestone overview, is every open issue with the label in sections 4 and 6, or in section 5 as the owner's step, or in section 1 as left out? An overview does not list the rules of a spec that gets its own plan: do not report them as missing. Does the plan cover other callers, data that already exists in production, errors, limits, access rules, isolation, and documentation?
 
 **Shortest path.** Could a task be dropped, merged into another, or replaced by code that already exists? Is anything built for a later milestone? Is each task one PR a person can review in one sitting, useful or harmless on its own once live?
 
