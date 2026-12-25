@@ -61,21 +61,38 @@ function modelRegistryLookups(file: string, source: string): string[] {
   return lookups;
 }
 
+/** What @nestjs/mongoose offers to inject a model: the decorator, and the token for `@Inject`. */
+const MODEL_INJECTORS = ['InjectModel', 'getModelToken'];
+
+/**
+ * Whether a file calls one of them, directly or through a namespace, or takes one from
+ * @nestjs/mongoose under any local name. A token spelled out as a string is not seen.
+ */
 function injectsModel(file: string, source: string): boolean {
   let found = false;
   function visit(node: ts.Node): void {
-    if (
-      ts.isDecorator(node) &&
-      ts.isCallExpression(node.expression) &&
-      ts.isIdentifier(node.expression.expression) &&
-      node.expression.expression.text === 'InjectModel'
-    ) {
-      found = true;
+    if (ts.isCallExpression(node)) {
+      const callee = unwrap(node.expression);
+      const name = ts.isIdentifier(callee) ? callee.text : memberName(callee);
+      if (name && MODEL_INJECTORS.includes(name)) found = true;
+    } else if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      if (takesModelInjector(node)) found = true;
     }
     ts.forEachChild(node, visit);
   }
   visit(parse(file, source));
   return found;
+}
+
+function takesModelInjector(node: ts.ImportDeclaration | ts.ExportDeclaration): boolean {
+  const from = node.moduleSpecifier;
+  if (!from || !ts.isStringLiteral(from) || from.text !== '@nestjs/mongoose') return false;
+  const names = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause;
+  if (!names || !(ts.isNamedImports(names) || ts.isNamedExports(names))) return false;
+  // `propertyName` is the original name of `X as Y`.
+  return names.elements.some(({ propertyName, name }) =>
+    MODEL_INJECTORS.includes((propertyName ?? name).text),
+  );
 }
 
 const productionFiles = () =>
@@ -96,7 +113,7 @@ const INJECTS_A_MODEL_OUTSIDE_A_REPOSITORY = [
 ];
 
 describe('AR-08: only repositories inject a Mongoose model', () => {
-  it('lets no other production file use @InjectModel, and keeps the debt list exact', () => {
+  it('lets no other production file inject one, and keeps the debt list exact', () => {
     const offenders = productionFiles()
       .filter((file) => !file.endsWith('.repository.ts'))
       .filter((file) => injectsModel(file, readFileSync(join(SRC, file), 'utf8')));
@@ -111,6 +128,37 @@ describe('AR-08: only repositories inject a Mongoose model', () => {
 
     expect(injectsModel('probe/injected.ts', injected)).toBe(true);
     expect(injectsModel('probe/mentioned.ts', mentioned)).toBe(false);
+  });
+
+  it.each([
+    ['token', '@Inject(getModelToken(A.name)) private a: Model<A>'],
+    ['token-namespace', '@Inject(nest.getModelToken(A.name)) private a: Model<A>'],
+    ['namespace', '@nest.InjectModel(A.name) private a: Model<A>'],
+    ['namespace-element', "@(nest['InjectModel'](A.name)) private a: Model<A>"],
+  ])('detects the other ways to inject one: %s', (name, parameter) => {
+    const source = `class S { constructor(${parameter}) {} }`;
+    expect(injectsModel(`probe/${name}.ts`, source)).toBe(true);
+  });
+
+  it.each([
+    ['alias', "import { InjectModel as M } from '@nestjs/mongoose';"],
+    ['token-import', "import { getModelToken } from '@nestjs/mongoose';"],
+    ['token-alias', "import { getModelToken as token } from '@nestjs/mongoose';"],
+    ['passed-on', "export { InjectModel as M } from '@nestjs/mongoose';"],
+  ])('detects the import itself, whatever the local name: %s', (name, source) => {
+    expect(injectsModel(`probe/${name}.ts`, source)).toBe(true);
+  });
+
+  it.each([
+    [
+      'other-mentions',
+      "// @Inject(getModelToken(A.name)), import { InjectModel as M } from '@nestjs/mongoose'\n" +
+        "const text = '@nest.InjectModel(A.name) getModelToken(A.name)';",
+    ],
+    ['other-imports', "import { MongooseModule, Prop } from '@nestjs/mongoose';"],
+    ['other-decorators', 'class S { constructor(@Inject(TOKEN) private a: A) {} }'],
+  ])('does not report %s', (name, source) => {
+    expect(injectsModel(`probe/${name}.ts`, source)).toBe(false);
   });
 });
 
