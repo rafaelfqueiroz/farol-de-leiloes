@@ -7,10 +7,12 @@ import type { AccessContext } from '../access/access-context.js';
 import {
   RemindersRepository,
   STILL_SCHEDULED,
+  type DueCursor,
   type ReminderRecord,
   type ReminderSettlement,
 } from './reminders.repository.js';
 import { NotificationLogService } from './notification-log.service.js';
+import { NotificationPreferencesService } from '../notifications/notification-preferences.service.js';
 import { AuctionsService } from '../auctions/auctions.service.js';
 import { CreateReminderDto } from './dto/create-reminder.dto.js';
 import { UpdateReminderDto } from './dto/update-reminder.dto.js';
@@ -31,6 +33,7 @@ import {
 } from './domain/reminder-delivery.js';
 import {
   MINUTE_MS,
+  creationWindowStart,
   planLeadChange,
   planReminder,
   type ReminderRefusal,
@@ -99,6 +102,7 @@ export class RemindersService {
     private readonly clock: Clock, // AR-24
     @Inject(businessConfig.KEY)
     private readonly config: ConfigType<typeof businessConfig>,
+    private readonly preferences: NotificationPreferencesService,
   ) {}
 
   /**
@@ -114,6 +118,15 @@ export class RemindersService {
    * A failure of the recount or of the back-off itself (a database error) can leave the account one
    * reminder over the limit until the next create sees it: accepted. A back-off that finds the
    * reminder gone, or no longer scheduled, still answers REMINDER_LIMIT_REACHED.
+   *
+   * An account creates at most REMINDERS_MAX_CREATED_PER_DAY new reminders in 24 hours (AR-43):
+   * the next create is REMINDER_DAILY_LIMIT_REACHED. Its records created in that time count,
+   * whatever their state now. It is counted before and again after the insert, like the limit above.
+   *
+   * SPEC-008 BR-008-06: none is created while the account has reminder e-mails off
+   * (REMINDER_EMAILS_OFF), looked at again after the insert like the limit. A change that commits
+   * in the instant after that second look leaves a scheduled reminder, which the send-time check
+   * cancels.
    */
   async create(ctx: AccessContext, dto: CreateReminderDto): Promise<PopulatedReminder> {
     const found = await this.auctionsService.findForReminder(dto.auctionCode);
@@ -129,15 +142,27 @@ export class RemindersService {
       }),
     );
 
+    await this.assertReminderEmailsOn(ctx);
+
     // AR-43: the limit is a setting (REMINDERS_MAX_PER_USER), not a constant here.
     const { maxPerUser } = this.config.reminders;
     const limitReached = () => new DomainError('REMINDER_LIMIT_REACHED', { limit: maxPerUser });
     // The plain case is answered before anything is written.
     if ((await this.reminders.countScheduled(ctx)) >= maxPerUser) throw limitReached();
 
+    // the clock's now stamps the record, so the 24 hours are counted on one clock (AR-24)
+    const createdAt = this.clock.now();
+    const since = creationWindowStart(createdAt);
+    const { maxCreatedPerDay } = this.config.reminders;
+    const dailyLimitReached = () =>
+      new DomainError('REMINDER_DAILY_LIMIT_REACHED', { limit: maxCreatedPerDay });
+    if ((await this.reminders.countCreatedSince(ctx, since)) >= maxCreatedPerDay) {
+      throw dailyLimitReached();
+    }
+
     try {
       // BR-002-11: the account comes from the context, never from the request body.
-      const saved = await this.reminders.create(ctx, {
+      const record = {
         auction: found.id,
         auctionCode: found.auction.code,
         roundLabel: accepted.roundLabel,
@@ -149,22 +174,46 @@ export class RemindersService {
         sentAt: null,
         attempts: 0,
         description: dto.description,
-      });
+        // Mongoose keeps a `createdAt` it is given; the repository's type leaves timestamps out
+        createdAt,
+      };
+      const saved = await this.reminders.create(ctx, record);
       // AR-15: count again after the insert; past the limit, take this reminder back.
       if ((await this.reminders.countScheduled(ctx)) > maxPerUser) {
-        try {
-          await this.reminders.deleteById(ctx, saved._id.toString(), STILL_SCHEDULED);
-        } catch (error) {
-          // Already deleted meanwhile, or taken by the delivery job (no longer scheduled): the
-          // request is refused all the same. Anything else is a real failure.
-          if (!(error instanceof DomainError && error.code === 'REMINDER_NOT_FOUND')) throw error;
-        }
+        await this.takeBack(ctx, saved._id.toString());
         throw limitReached();
+      }
+      if ((await this.reminders.countCreatedSince(ctx, since)) > maxCreatedPerDay) {
+        await this.takeBack(ctx, saved._id.toString());
+        throw dailyLimitReached();
+      }
+      try {
+        await this.assertReminderEmailsOn(ctx);
+      } catch (error) {
+        await this.takeBack(ctx, saved._id.toString());
+        throw error;
       }
       return await this.findPopulatedById(ctx, saved._id.toString());
     } catch (error) {
       if (isDuplicateKey(error)) throw new DomainError('REMINDER_DUPLICATE'); // AR-37
       throw error;
+    }
+  }
+
+  private async assertReminderEmailsOn(ctx: AccessContext): Promise<void> {
+    if (!(await this.preferences.isEmailOn(ctx, 'PROPERTY_DATE_REMINDER'))) {
+      throw new DomainError('REMINDER_EMAILS_OFF');
+    }
+  }
+
+  /** Undoes an insert that must be refused. */
+  private async takeBack(ctx: AccessContext, id: string): Promise<void> {
+    try {
+      await this.reminders.deleteById(ctx, id, STILL_SCHEDULED);
+    } catch (error) {
+      // Already deleted or cancelled meanwhile, or taken by the delivery job (no longer
+      // scheduled): the request is refused all the same. Anything else is a real failure.
+      if (!(error instanceof DomainError && error.code === 'REMINDER_NOT_FOUND')) throw error;
     }
   }
 
@@ -274,6 +323,11 @@ export class RemindersService {
     return reminder;
   }
 
+  /** SPEC-008: how many reminders turning reminder e-mails off would cancel. */
+  countAwaitingSend(ctx: AccessContext): Promise<number> {
+    return this.reminders.countAwaitingSend(ctx);
+  }
+
   /** BR-007-20: only a SCHEDULED reminder is deleted; a conditional write like the update's. */
   async delete(ctx: AccessContext, reminderId: string): Promise<void> {
     await this.scheduledReminder(ctx, reminderId);
@@ -292,9 +346,12 @@ export class RemindersService {
     return reminder;
   }
 
-  /** Scheduler (AR-12, BR-002-29): every account's reminders due now and not held by a live claim. */
-  async getDueReminders(limit: number = 100): Promise<PopulatedReminder[]> {
-    return this.reminders.findDueAcrossAccounts(this.clock.now(), limit);
+  /**
+   * Scheduler (AR-12, BR-002-29): every account's reminders due now and not held by a live claim,
+   * oldest first; `after`, the last one of the batch before, reads on from it.
+   */
+  async getDueReminders(limit: number = 100, after?: DueCursor): Promise<PopulatedReminder[]> {
+    return this.reminders.findDueAcrossAccounts(this.clock.now(), limit, after);
   }
 
   /**

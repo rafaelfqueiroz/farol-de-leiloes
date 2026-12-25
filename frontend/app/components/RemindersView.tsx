@@ -166,13 +166,22 @@ function RemindersContent() {
           value="scheduled"
           id={tabId('scheduled')}
           aria-controls={panelId}
-          label={t.rich('tabs.scheduled', { count: () => <CountPill value={scheduled.length} /> })}
+          // one box, so the count stays beside the name (a Tab stacks its label's parts)
+          label={
+            <span>
+              {t.rich('tabs.scheduled', { count: () => <CountPill value={scheduled.length} /> })}
+            </span>
+          }
         />
         <Tab
           value="history"
           id={tabId('history')}
           aria-controls={panelId}
-          label={t.rich('tabs.history', { count: () => <CountPill value={history.length} /> })}
+          label={
+            <span>
+              {t.rich('tabs.history', { count: () => <CountPill value={history.length} /> })}
+            </span>
+          }
         />
       </Tabs>
       <Box role="tabpanel" id={panelId} aria-labelledby={tabId(tab)}>

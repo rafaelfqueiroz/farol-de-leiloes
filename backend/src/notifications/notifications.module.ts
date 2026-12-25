@@ -8,6 +8,7 @@ import { NotificationPreferencesController } from './notification-preferences.co
 import { NotificationPreferencesPersonalData } from './notification-preferences.personal-data.js';
 import { NotificationPreferencesRepository } from './notification-preferences.repository.js';
 import { NotificationPreferencesService } from './notification-preferences.service.js';
+import { PreferenceOffEffects } from './preference-off-effects.js';
 import {
   NotificationsAccountThrottlerGuard,
   NotificationsThrottlerModule,
@@ -36,7 +37,15 @@ import { WhatsAppService } from './whatsapp.service.js';
     NotificationPreferencesService,
     NotificationEligibilityService,
     NotificationPreferencesPersonalData,
+    PreferenceOffEffects,
   ],
-  exports: [WhatsAppService, NotificationEligibilityService],
+  // SPEC-008: a module that sends checks eligibility; one whose records a turned-off event ends
+  // registers the effect.
+  exports: [
+    WhatsAppService,
+    NotificationEligibilityService,
+    NotificationPreferencesService,
+    PreferenceOffEffects,
+  ],
 })
 export class NotificationsModule {}

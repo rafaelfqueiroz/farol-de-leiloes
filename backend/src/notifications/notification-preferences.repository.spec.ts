@@ -35,6 +35,27 @@ describe('NotificationPreferencesRepository.upsertMany', () => {
     for (const call of updateOne.mock.calls) expect(call[2]).toMatchObject({ session: SESSION });
   });
 
+  it('ADR-006: the caller’s own work joins the transaction, after the upserts, on its session', async () => {
+    const updateOne = vi.fn().mockResolvedValue({});
+    const { repository, transaction } = build(updateOne);
+    const within = vi.fn(async () => {
+      expect(updateOne).toHaveBeenCalledTimes(2);
+    });
+
+    await repository.upsertMany(ctx, writes, within);
+
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(within).toHaveBeenCalledWith(SESSION);
+  });
+
+  it('ADR-006: a failure of the caller’s work is raised from the transaction', async () => {
+    const { repository } = build(vi.fn().mockResolvedValue({}));
+
+    await expect(
+      repository.upsertMany(ctx, writes, () => Promise.reject(new Error('cancel failed'))),
+    ).rejects.toThrow('cancel failed');
+  });
+
   it('BR-008-02: a failure inside the transaction is raised, not swallowed', async () => {
     const updateOne = vi
       .fn()

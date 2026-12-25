@@ -22,6 +22,7 @@ import { FakeClock } from '../fakes/fake-clock.js';
 import { FavoritesService } from '../../src/favorites/favorites.service.js';
 import { FavoriteEntity, FavoriteSchema } from '../../src/favorites/schemas/favorite.schema.js';
 import { RemindersService } from '../../src/reminders/reminders.service.js';
+import { NotificationPreferencesService } from '../../src/notifications/notification-preferences.service.js';
 import {
   ReminderEntity,
   ReminderSchema,
@@ -119,6 +120,8 @@ describe('SC-10: Mongo operator injection (integration)', () => {
         UsersService,
         RemindersService,
         RemindersRepository,
+        // SPEC-008: the create path asks for the reminder e-mail preference; not what this spec probes
+        { provide: NotificationPreferencesService, useValue: { isEmailOn: () => true } },
         NotificationLogsRepository,
         NotificationLogService,
         { provide: Clock, useValue: new FakeClock() },

@@ -5,6 +5,7 @@ import ReminderButton from '@/app/components/ReminderButton';
 import { ApiError } from '@/lib/api-error';
 import { axe, renderWithProviders } from '@/test/render';
 import { reminderRecord } from '@/test/reminder-record';
+import { fetchWithReminderEmails } from './notifications/notifications-test-support';
 
 const env = vi.hoisted(() => ({
   createReminder: vi.fn(),
@@ -31,6 +32,7 @@ const ROUNDS = [
 ];
 
 beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn(fetchWithReminderEmails(true)));
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   env.signedIn = true;
@@ -39,7 +41,10 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue(reminderRecord({ sendAt: '2027-03-01T13:00:00.000Z' }));
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 function renderButton() {
   return renderWithProviders(

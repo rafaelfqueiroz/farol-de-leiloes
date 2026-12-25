@@ -44,6 +44,7 @@ function aService(repository: unknown, parts: { auctions?: object; logs?: unknow
     (parts.auctions ?? {}) as Deps[2],
     new FakeClock(NOW),
     testBusinessConfig(),
+    { isEmailOn: vi.fn().mockResolvedValue(true) } as unknown as Deps[5],
   );
 }
 

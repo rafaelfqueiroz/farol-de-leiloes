@@ -44,17 +44,20 @@ function build(property: unknown = aProperty(), settings: Record<string, string>
     updateById: vi.fn().mockResolvedValue({}),
     findDueAcrossAccounts: vi.fn().mockResolvedValue([]),
     countScheduled: vi.fn().mockResolvedValue(0),
+    countCreatedSince: vi.fn().mockResolvedValue(0),
     deleteById: vi.fn().mockResolvedValue(undefined),
   };
   const auctions = { findForReminder: vi.fn().mockResolvedValue(property) };
+  const preferences = { isEmailOn: vi.fn().mockResolvedValue(true) };
   const service = new RemindersService(
     reminders as unknown as Deps[0],
     {} as Deps[1],
     auctions as unknown as Deps[2],
     new FakeClock(NOW),
     testBusinessConfig(settings),
+    preferences as unknown as Deps[5],
   );
-  return { service, reminders, auctions, populated };
+  return { service, reminders, auctions, populated, preferences };
 }
 
 const newShape = (overrides: Partial<CreateReminderDto> = {}) =>
@@ -158,6 +161,7 @@ describe('RemindersService.create', () => {
       sentAt: null,
       attempts: 0,
       description: 'visitar',
+      createdAt: NOW,
     });
     expect(auctions.findForReminder).toHaveBeenCalledWith('A1');
   });
@@ -205,6 +209,104 @@ describe('RemindersService and the clock (AR-24)', () => {
     await service.getDueReminders(10);
 
     // AR-12: the scheduler's named cross-account read, at the injected clock's now.
-    expect(reminders.findDueAcrossAccounts).toHaveBeenCalledWith(NOW, 10);
+    expect(reminders.findDueAcrossAccounts).toHaveBeenCalledWith(NOW, 10, undefined);
+  });
+});
+
+// SPEC-008 BR-008-06 (frame F4c, choice 12 A): no reminder is created that could not be delivered.
+describe('RemindersService.create (reminder e-mails off)', () => {
+  const off = new DomainError('REMINDER_EMAILS_OFF');
+
+  it('refuses, saving nothing, while the account has reminder e-mails off', async () => {
+    const { service, reminders, preferences } = build();
+    preferences.isEmailOn.mockResolvedValue(false);
+
+    await expect(service.create(ctx, newShape())).rejects.toEqual(off);
+
+    expect(preferences.isEmailOn).toHaveBeenCalledWith(ctx, 'PROPERTY_DATE_REMINDER');
+    expect(reminders.create).not.toHaveBeenCalled();
+  });
+
+  it('AR-15: looks again after the insert and takes the reminder back when they were turned off meanwhile', async () => {
+    const { service, reminders, preferences } = build();
+    preferences.isEmailOn.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+    await expect(service.create(ctx, newShape())).rejects.toEqual(off);
+
+    expect(reminders.deleteById).toHaveBeenCalledWith(ctx, REMINDER_ID.toString(), STILL_SCHEDULED);
+  });
+});
+
+// SPEC-007: at most REMINDERS_MAX_CREATED_PER_DAY new reminders per account in 24 hours (AR-15,
+// AR-43).
+describe('RemindersService.create (new reminders in 24 hours)', () => {
+  const LIMIT = { REMINDERS_MAX_CREATED_PER_DAY: '3' };
+  const reached = (limit = 3) => new DomainError('REMINDER_DAILY_LIMIT_REACHED', { limit });
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  /** The account's records, by how long ago each was created, counted as the repository does. */
+  const createdAgo = (reminders: ReturnType<typeof build>['reminders'], ...ages: number[]) =>
+    reminders.countCreatedSince.mockImplementation((_ctx: unknown, since: Date) =>
+      Promise.resolve(ages.filter((age) => NOW.getTime() - age > since.getTime()).length),
+    );
+
+  it('creates below the limit, stamped with the clock’s now', async () => {
+    const { service, reminders, populated } = build(aProperty(), LIMIT);
+    reminders.countCreatedSince.mockResolvedValue(2);
+
+    await expect(service.create(ctx, newShape())).resolves.toBe(populated);
+
+    expect(reminders.create).toHaveBeenCalledWith(ctx, expect.objectContaining({ createdAt: NOW }));
+    expect(reminders.countCreatedSince).toHaveBeenCalledWith(ctx, new Date(NOW.getTime() - DAY_MS));
+  });
+
+  it('refuses at the limit, saving nothing', async () => {
+    const { service, reminders } = build(aProperty(), LIMIT);
+    reminders.countCreatedSince.mockResolvedValue(3);
+
+    await expect(service.create(ctx, newShape())).rejects.toEqual(reached());
+
+    expect(reminders.create).not.toHaveBeenCalled();
+  });
+
+  it('no longer counts one created exactly 24 hours ago', async () => {
+    const { service, reminders } = build(aProperty(), LIMIT);
+    createdAgo(reminders, 0, 0, DAY_MS);
+
+    await expect(service.create(ctx, newShape())).resolves.toBeDefined();
+  });
+
+  it('still counts one created a millisecond less than 24 hours ago', async () => {
+    const { service, reminders } = build(aProperty(), LIMIT);
+    createdAgo(reminders, 0, 0, DAY_MS - 1);
+
+    await expect(service.create(ctx, newShape())).rejects.toEqual(reached());
+  });
+
+  it('AR-15: counts again after the insert and takes back the reminder over the limit', async () => {
+    const { service, reminders } = build(aProperty(), LIMIT);
+    reminders.countCreatedSince.mockResolvedValueOnce(2).mockResolvedValueOnce(4);
+
+    await expect(service.create(ctx, newShape())).rejects.toEqual(reached());
+
+    expect(reminders.deleteById).toHaveBeenCalledWith(ctx, REMINDER_ID.toString(), STILL_SCHEDULED);
+  });
+
+  it('keeps the reminder when the second count is exactly the limit', async () => {
+    const { service, reminders } = build(aProperty(), LIMIT);
+    reminders.countCreatedSince.mockResolvedValueOnce(2).mockResolvedValueOnce(3);
+
+    await expect(service.create(ctx, newShape())).resolves.toBeDefined();
+
+    expect(reminders.deleteById).not.toHaveBeenCalled();
+  });
+
+  it('is 50 by default', async () => {
+    const { service, reminders } = build();
+    reminders.countCreatedSince.mockResolvedValue(49);
+    await expect(service.create(ctx, newShape())).resolves.toBeDefined();
+
+    reminders.countCreatedSince.mockResolvedValue(50);
+    await expect(service.create(ctx, newShape())).rejects.toEqual(reached(50));
   });
 });

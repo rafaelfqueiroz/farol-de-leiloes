@@ -8,6 +8,7 @@ import Typography from '@mui/material/Typography';
 import Link from 'next/link';
 import { useId, type ReactNode, type Ref } from 'react';
 import InlineAlert from '@/app/components/patterns/InlineAlert';
+import { useBringIntoView } from '@/app/components/patterns/use-bring-into-view';
 
 interface PreferenceSwitchRowProps {
   label: string;
@@ -40,6 +41,7 @@ export default function PreferenceSwitchRow({
   const inputId = useId();
   const descriptionId = useId();
   const failureId = useId();
+  const failureRef = useBringIntoView<HTMLDivElement>(failure ?? null);
   return (
     <Box component="li" sx={{ borderTop: 1, borderColor: 'divider', py: 1 }}>
       <Stack direction="row" spacing={2} sx={{ alignItems: 'center', minHeight: 44 }}>
@@ -88,7 +90,11 @@ export default function PreferenceSwitchRow({
         />
       </Stack>
       {failure ? (
-        <Box id={failureId} sx={{ mt: 1 }}>
+        <Box
+          id={failureId}
+          ref={failureRef}
+          sx={{ mt: 1, scrollMargin: (theme) => theme.spacing(2) }}
+        >
           <InlineAlert severity="error" role="alert">
             {failure}
           </InlineAlert>

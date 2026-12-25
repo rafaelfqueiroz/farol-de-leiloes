@@ -35,6 +35,26 @@ export const SEED_ACCOUNTS = {
     isAdmin: true,
     emailVerified: true,
   },
+  /**
+   * SPEC-008: the reminder e-mails journey turns them off and on, and keeps the cancelled reminders in
+   * its history, so it has its own account, one for each viewport (they run at the same time).
+   */
+  reminderEmailsDesktop: {
+    email: 'lembretes-desktop.e2e@farol.test',
+    password: 'Farol-E2E-lembretes-2026',
+    name: 'Lembretes Teste E2E',
+    role: 'free',
+    isAdmin: false,
+    emailVerified: true,
+  },
+  reminderEmailsPhone: {
+    email: 'lembretes-celular.e2e@farol.test',
+    password: 'Farol-E2E-lembretes-2026',
+    name: 'Lembretes Teste E2E',
+    role: 'free',
+    isAdmin: false,
+    emailVerified: true,
+  },
   /** Signed up but never confirmed: the screen that asks to confirm the email (/verify-email). */
   unverified: {
     email: 'nao-verificado.e2e@farol.test',

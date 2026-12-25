@@ -284,6 +284,8 @@ export const envSchema = z
     SAVED_FILTERS_MAX_PER_USER: positiveInt.default(10),
     // SPEC-007: how many scheduled reminders one account may hold (AR-15, AR-43).
     REMINDERS_MAX_PER_USER: positiveInt.default(50),
+    // SPEC-007: how many new reminders one account may create in 24 hours (AR-15, AR-43).
+    REMINDERS_MAX_CREATED_PER_DAY: positiveInt.default(50),
     // SPEC-012 BR-012-28 (D-47): days an office stays fully working after its subscription lapsed,
     // before it becomes read-only until it pays again.
     SUBSCRIPTION_GRACE_DAYS: positiveInt.default(10),

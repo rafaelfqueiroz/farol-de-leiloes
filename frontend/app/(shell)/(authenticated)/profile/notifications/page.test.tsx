@@ -13,6 +13,10 @@ vi.mock('@/app/contexts/AuthContext', () => ({
   }),
 }));
 
+vi.mock('@/app/contexts/RemindersContext', () => ({
+  useReminders: () => ({ refreshReminders: vi.fn() }),
+}));
+
 beforeEach(() =>
   vi.stubGlobal(
     'fetch',

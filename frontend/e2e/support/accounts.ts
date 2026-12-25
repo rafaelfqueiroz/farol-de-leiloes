@@ -13,6 +13,15 @@ export const ACCOUNTS = {
   // Seeded with `isAdmin: true` (SPEC-002 DL-002-05), the capability the admin screens need. It
   // lives in the database only: these objects are the sign-in body, which takes nothing else.
   admin: { email: 'admin.e2e@farol.test', password: 'Farol-E2E-admin-2026' },
+  /** SPEC-008: the reminder e-mails journey's own accounts, one for each viewport. */
+  reminderEmailsDesktop: {
+    email: 'lembretes-desktop.e2e@farol.test',
+    password: 'Farol-E2E-lembretes-2026',
+  },
+  reminderEmailsPhone: {
+    email: 'lembretes-celular.e2e@farol.test',
+    password: 'Farol-E2E-lembretes-2026',
+  },
   /** Never confirmed its email: what /verify-email is for. */
   unverified: {
     email: 'nao-verificado.e2e@farol.test',
