@@ -170,6 +170,8 @@ describe('the SMTP transport is bounded (review of #186, finding 1)', () => {
       port: 587,
       secure: false,
       auth: { user: 'u', pass: 'p' },
+      requireTLS: true,
+      tls: { rejectUnauthorized: true, minVersion: 'TLSv1.2' },
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
       socketTimeout: 15_000,
