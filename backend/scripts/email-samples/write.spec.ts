@@ -11,6 +11,11 @@ const FILES = [
   'import-alert-failed.eml',
   'import-alert-no-new-list.eml',
   'import-alert-rejected-list.eml',
+  'password-recovery.eml',
+  'payment-failed.eml',
+  'support-confirmation.eml',
+  'support-notice.eml',
+  'verification.eml',
 ];
 
 let dir: string;
@@ -33,7 +38,7 @@ const unquoted = (eml: string) =>
   ).toString('utf8');
 
 describe('writeEmailSamples', () => {
-  it('writes one import alert per outcome into the folder it is given, made if absent', async () => {
+  it('writes one file per e-mail, and one per outcome of the import alert, into the folder it is given, made if absent', async () => {
     const out = join(dir, 'new-folder');
 
     const written = await writeEmailSamples({ out });
@@ -53,6 +58,35 @@ describe('writeEmailSamples', () => {
     const eml = unquoted(await read(name));
     expect(eml).toContain(`\r\nResultado: ${result}\r\n`);
     expect(eml).toContain(`\r\n${code}\r\n`);
+  });
+
+  // Each holds lines of the text part that only its e-mail writes.
+  it.each([
+    [
+      'verification.eml',
+      ['Verifique seu e-mail', 'https://farol.example.test/verify-email/exemplo-ficticio'],
+    ],
+    [
+      'password-recovery.eml',
+      ['Redefinir senha', 'https://farol.example.test/reset-password/exemplo-ficticio'],
+    ],
+    [
+      'support-confirmation.eml',
+      ['Recebemos sua solicitação de suporte', 'Protocolo: FL-2027-000123'],
+    ],
+    [
+      'support-notice.eml',
+      ['Nova solicitação de suporte', 'Solicitante: Ana Exemplo (ana@example.test)'],
+    ],
+    [
+      'payment-failed.eml',
+      ['Não conseguimos cobrar a renovação do plano', 'https://farol.example.test/office/plan'],
+    ],
+  ])('%s holds the e-mail its name says', async (name, lines) => {
+    await writeEmailSamples({ out: dir });
+
+    const eml = unquoted(await read(name));
+    for (const line of lines) expect(eml).toContain(`\r\n${line}\r\n`);
   });
 
   it('writes whole messages: HTML and text in UTF-8, CRLF lines, fictitious addresses, no reply-to header', async () => {
