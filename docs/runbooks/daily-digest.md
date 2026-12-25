@@ -10,12 +10,65 @@
 
 1. The e-mail layouts and the Portuguese wording are approved and built (SPEC-008 part L). Today `backend/src/email/email-text.ts` holds **placeholders** that name rule ids: switched on now, people would receive them.
 2. The privacy policy that is published says the digest is sent and names the e-mail provider (SC-30, [legal-validation.md](legal-validation.md)).
-3. Amazon SES has production access, and its quota and rate fit one e-mail per account a day ([email-sending.md](email-sending.md)); `MAIL_MAX_PER_SECOND` is set below the account's rate.
+3. The e-mail quota check below passes: Amazon SES has production access, its quota fits the digests with room left for confirmation and password-recovery e-mails, and `MAIL_MAX_PER_SECOND` is set below the account's rate.
 4. The daily Caixa import is running and completing ([caixa-import.md](caixa-import.md)): a digest is sent only after a completed update.
 5. `UNSUBSCRIBE_SECRET` is set ([deploy-and-rollback.md](deploy-and-rollback.md)). The API refuses to start with the digest on and no secret.
 6. The cost of the reads has been measured on the reference workload: one catalogue query per saved filter with alerts, per day.
 
 Also not confirmed by the owner, and kept in the code as a proposal: where "see all" leads (`DIGEST_SEE_ALL_PATHS`, `backend/src/notifications/digest/templates/digest.template.ts`).
+
+## Check the e-mail quota
+
+**When:** before switching the digest on; after any `DIGEST_INCOMPLETE`; and every week while it is on. The digest shares the sender's 24-hour quota with confirmation and password-recovery e-mails: when the quota is used up, those are refused too.
+
+**An agent can run it from start to end.** It only reads, and it reports counts only, never an address (SC-15, SC-32). It needs:
+
+- AWS credentials allowed `ses:GetAccount` and nothing else (the owner creates them);
+- read-only `mongosh` access to the production database;
+- `gh`, to read the `deploy-production` variables.
+
+1. **The sender's limits:**
+
+   ```bash
+   aws sesv2 get-account --region sa-east-1 --query '{production: ProductionAccessEnabled, enforcement: EnforcementStatus, quota: SendQuota.Max24HourSend, sent: SendQuota.SentLast24Hours, rate: SendQuota.MaxSendRate}'
+   ```
+
+2. **The most digests a day can send** (every account with a favorite or a filter with alerts):
+
+   ```js
+   db.favorites.aggregate([
+     { $project: { userId: 1 } },
+     { $unionWith: { coll: 'savedfilteralerts', pipeline: [{ $project: { userId: 1 } }] } },
+     { $group: { _id: '$userId' } },
+     { $count: 'accounts' },
+   ]);
+   ```
+
+   No result means none.
+
+3. **The other e-mails of the last 24 hours:**
+
+   ```js
+   db.notificationlogs.countDocuments({
+     createdAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+     eventType: { $ne: 'DAILY_DIGEST' },
+     success: true,
+   });
+   ```
+
+4. **The rate the app is held to:** `gh variable get MAIL_MAX_PER_SECOND --env deploy-production`. Not found means the app sets no limit.
+
+5. **Judge.** `load` = step 2 + step 3, or step 2 + `sent` when `sent` is the larger and the digest is still off.
+
+   | Result | Meaning | What to do |
+   |---|---|---|
+   | `production` is false, or `enforcement` is not `HEALTHY` | The sender cannot take this traffic | Keep the digest off (or switch it off). Tell the owner |
+   | `load` above `quota` | Account e-mails would be refused | Switch it off, or keep it off. The owner asks AWS for a higher quota |
+   | `load` above 80% of `quota` | Little room left | Tell the owner to ask AWS for a higher quota now |
+   | The rate variable is missing, or not below `rate` | Refusals for sending too fast | The owner sets it below `rate` and deploys |
+   | None of the above | Passes | Report the four numbers |
+
+The agent does not switch the digest, change a variable or ask AWS for anything: it reports, and those stay the owner's.
 
 ## Switching it on and off
 
