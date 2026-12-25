@@ -20,7 +20,7 @@ How each piece of board work will be built: one file per milestone, spec or issu
 | In progress | At least one task is on `main`, and some are still open | The first PR that delivers a task. For a milestone overview, the first PR that delivers a task of any of its issues |
 | Done, with the date | Everything is delivered and checked | The PR that closes the issue or the milestone |
 
-A plan delivered by a single PR goes straight from Approved to Done. A plan can also be replaced: its status then links to the new one.
+A plan delivered by a single PR goes straight from Approved to Done. A plan that is not Done can also be replaced: its status then links to the new one.
 
 ## Rules
 
@@ -30,7 +30,8 @@ A plan delivered by a single PR goes straight from Approved to Done. A plan can 
 - **Short.** Aim for one page for an issue, and for what a person can read in ten minutes for a spec. Link to the spec and the guidelines instead of repeating them.
 - **Kept up to date by the work.** The PR that delivers a task ticks it, updates the status and logs its decisions. New tasks, a changed migration or rollout, or a dropped rule need the owner's yes first.
 - **The board has the live status of each issue**, the spec has the behaviour, and the plan has the path. When a plan and a spec disagree, the spec wins (DV-21).
-- Finished plans stay here, marked Done.
+- **A Done plan is never changed.** It stays here as a source of knowledge: what was built, why, and which PRs did it. The PR that marks it Done is the last one to touch it, so check it is complete and true before that merge. A fix, a correction or new work gets a new issue with its own plan, which links to the old one.
+- **Learn from the Done plans** before writing a new one, above all from their decision logs. They describe the code as it was then, so check anything you take from them against `main`.
 
 ## What stays out
 

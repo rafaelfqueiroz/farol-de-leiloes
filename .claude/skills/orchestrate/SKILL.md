@@ -85,7 +85,7 @@ For each issue, take the first row that fits, then check the last two rows as we
 
 | What you find | What to do |
 |---|---|
-| Its plan is on `main` | It is approved. If it is marked Done, say so and stop. If it is Approved or In progress, resume at step 5, from the first open task, or at step 8 if every task is ticked |
+| Its plan is on `main` | It is approved. If it is marked Done, say so and stop: a Done plan is never changed, so more work on it needs a new issue with its own plan. If it is Approved or In progress, resume at step 5, from the first open task, or at step 8 if every task is ticked |
 | A plan PR for it is open | Resume at step 4 |
 | Only the milestone overview is on `main` | A spec still needs its own plan: step 3. An issue planned inside the overview goes to step 5 |
 | Work has started with no plan: it is In progress or In review, or has a branch or an open PR | Ask before touching it. A plan written now covers only what is left |
@@ -108,6 +108,8 @@ Use [`docs/plans/TEMPLATE.md`](../../../docs/plans/TEMPLATE.md) every time, with
 - Every other issue with the label is planned inside the overview, in a short part of section 3, and approving the overview approves it. It gets its own plan when it needs a migration, a frame, a critical module (TS-24) or more than one PR.
 
 **No guessing.** Every statement about the code cites `path:line` read on `origin/main` at the commit named in the header. Every behaviour cites its spec rule, read in the wiki. The issue's own implementation plan is a starting point: check it against `main` and list what is no longer true. Whatever could not be confirmed is a question for the owner (the plan's section 2), never a silent assumption.
+
+**Learn from what was done.** Read the Done plans that touch the same area, above all their decision logs, and link the ones you use in the header. They describe the code as it was then: check what you take from them against `main`. Never edit one. An issue added to a milestone whose overview is Done gets its own plan.
 
 **Keep the path short.** Take the smallest set of PRs that meets the rules, one approach and not a survey. No work for later milestones.
 
@@ -144,6 +146,8 @@ Follow [references/merge-and-deploy.md](references/merge-and-deploy.md) for ever
 The owner follows the work on the board. Update it at every step, not at the end: **In progress** when a session starts, **In review** when all the remaining work is in open PRs, **Done** when the issue is closed (step 8). Add new issues to it. After each merge, compare it with reality.
 
 ## 8. Close
+
+Marking a plan Done is the last change it ever gets (`docs/plans/README.md`). Before that merge, check that its tasks, PR numbers, rule coverage and decision log are complete and true.
 
 **An issue with no spec:** its last PR proves the issue's own "done" points, ticks its task, and says `Closes #<n>`. It also marks the issue's own plan file Done, if there is one, and ticks its row in the milestone overview, if there is one. It never marks the overview itself Done. If any of this was missed, a closing PR like the one below does it.
 

@@ -5,6 +5,7 @@
 | **Scope** | <#11, or label `M3`: #11, #12> |
 | **Spec** | <wiki link, or none> |
 | **Milestone overview** | <[m3.md](m3.md), or none> |
+| **Earlier plans** | <Done plans this one builds on or corrects, or none> |
 | **Status** | Approved once this file is on `main` <then: In progress · Done, 2027-01-15 · Replaced by (link)> |
 | **Checked against** | `main` at `<sha>`, <date> |
 
