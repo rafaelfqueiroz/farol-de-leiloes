@@ -7,6 +7,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
+import { modulePublicSurface } from './eslint-rules/module-public-surface.mjs';
 
 const rootDir = fileURLToPath(new URL('.', import.meta.url));
 
@@ -81,6 +82,10 @@ const crossModulePatterns = (self) => ({
   message:
     "AR-09: never import another module's repository, schema or model. Ask its exported service.",
 });
+
+// AR-53: shared code, open to every module. access/ is here for its base repositories, guards and
+// context providers; AR-09 above still closes the rest of its repositories.
+const sharedModules = ['common', 'config', 'access'];
 
 const domainOnlyProperties = [
   { object: 'process', property: 'env', message: 'AR-05: domain/ reads no environment.' },
@@ -166,6 +171,14 @@ export default defineConfig(
       'no-restricted-imports': ['error', { patterns: [crossModulePatterns(self)] }],
     },
   })),
+  // AR-53. The files directly in src/ are the composition root and may import any module; specs are
+  // out of scope for now.
+  {
+    files: ['src/*/**/*.ts'],
+    ignores: ['src/**/*.spec.ts'],
+    plugins: { farol: { rules: { 'module-public-surface': modulePublicSurface } } },
+    rules: { 'farol/module-public-surface': ['error', { modules, shared: sharedModules }] },
+  },
   // AR-42: process.env is read only by the config module; everything else injects typed config.
   // (The domain blocks below replace this rule's options and keep process.env in their list.)
   {
