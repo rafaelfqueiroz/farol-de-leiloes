@@ -47,9 +47,15 @@ const nextConfig: NextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
         ],
       },
-      // SPEC-008 (#8): the addresses of an unsubscribe link send no referrer and are not indexed;
-      // a later entry wins for the same header.
-      ...['/avisos/cancelar', '/api/unsubscribe/:path*'].map((source) => ({
+      // SC-15: the addresses of an unsubscribe link (SPEC-008) and the pages of the recovery and
+      // confirmation links (SPEC-001) send no referrer and are not indexed; a later entry wins for
+      // the same header.
+      ...[
+        '/avisos/cancelar',
+        '/api/unsubscribe/:path*',
+        '/reset-password/:token',
+        '/verify-email/:token',
+      ].map((source) => ({
         source,
         headers: [
           { key: 'Referrer-Policy', value: 'no-referrer' },
