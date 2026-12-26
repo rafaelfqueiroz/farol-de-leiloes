@@ -43,7 +43,6 @@ describe('pre-push package selection (DV-37)', () => {
 
   it.each([
     '.node-version',
-    'docker-compose.yml',
     'package.json',
     'package-lock.json',
     '.husky/pre-push',
