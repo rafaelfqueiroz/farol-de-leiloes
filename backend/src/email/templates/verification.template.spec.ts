@@ -17,7 +17,7 @@ const ESCAPED =
 const TEMPLATES = [
   [
     'verification',
-    (name: string, url: string) => getVerificationEmail(name, url, SUPPORT),
+    (name: string, url: string) => getVerificationEmail(url, SUPPORT),
     `${SITE}/verify-email/token-ficticio`,
   ],
   [
@@ -40,7 +40,7 @@ describe('the account name in the account e-mails (#144)', () => {
   });
 
   it.each([
-    ['verification', getVerificationEmail('Fulana Ficticia', url, SUPPORT)],
+    ['verification', getVerificationEmail(url, SUPPORT)],
     ['password recovery', getPasswordResetEmail('Fulana Ficticia', url, SUPPORT, false)],
   ])('is in neither part of the %s e-mail to an address not confirmed', (_kind, content) => {
     const { html, text } = renderEmail(content, SITE);

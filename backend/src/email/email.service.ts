@@ -62,6 +62,7 @@ export class EmailService {
     return this.configService.get('SUPPORT_EMAIL', { infer: true });
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the name is used once the address is confirmed
   async sendVerificationEmail(email: string, token: string, name: string): Promise<MailReceipt> {
     const frontendUrl = this.configService.get('FRONTEND_URL', { infer: true });
     const verificationUrl = `${frontendUrl}/verify-email/${token}`;
@@ -74,7 +75,7 @@ export class EmailService {
     const receipt = await this.mailer.send({
       type: 'verification',
       to: email,
-      ...this.render(getVerificationEmail(name, verificationUrl, this.supportAddress())),
+      ...this.render(getVerificationEmail(verificationUrl, this.supportAddress())),
     });
 
     this.logger.log('Verification email sent');

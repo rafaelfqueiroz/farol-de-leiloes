@@ -11,16 +11,12 @@ import { fill } from '../fill-text.js';
 import type { EmailContent } from '../layout/blocks.js';
 import { greeting } from './account-name.js';
 
-export function getVerificationEmail(
-  name: string,
-  url: string,
-  supportAddress: string,
-): EmailContent {
+export function getVerificationEmail(url: string, supportAddress: string): EmailContent {
   return {
     subject: VERIFICATION.subject,
     heading: VERIFICATION.heading,
     blocks: [
-      greeting(name, false), // the e-mail that asks for the address to be confirmed
+      greeting(undefined, false), // the name is used once the address is confirmed
       { type: 'paragraph', text: VERIFICATION.thanks },
       { type: 'paragraph', text: VERIFICATION.ask, only: 'html' },
       { type: 'paragraph', text: VERIFICATION.askInText, only: 'text' },

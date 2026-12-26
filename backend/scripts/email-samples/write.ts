@@ -50,7 +50,7 @@ const recovery = (addressConfirmed: boolean) =>
 const SAMPLES: Record<string, () => RenderedEmail> = {
   verification: () =>
     renderEmail(
-      getVerificationEmail(NAME, `${SITE}/verify-email/exemplo-ficticio`, SUPPORT_ADDRESS),
+      getVerificationEmail(`${SITE}/verify-email/exemplo-ficticio`, SUPPORT_ADDRESS),
       SITE,
     ),
   'password-recovery': () => recovery(true),
