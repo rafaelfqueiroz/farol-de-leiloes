@@ -79,6 +79,9 @@ const isPublic = (module, target) =>
   target.startsWith(`${module}/contracts/`) ||
   exportedBy(module).has(target);
 
+/** DV-10: an index file is a barrel, and stays closed even in contracts/. */
+const isIndex = (target) => target.endsWith('/index');
+
 /** AR-09: a repository or schema file, by name, or anything in a schemas/ folder. */
 const isRepositoryOrSchema = (target) =>
   /\.(repository|schemas?)$/.test(target) || /\/schemas(\/|$)/.test(target);
@@ -105,6 +108,9 @@ export const modulePublicSurface = {
       private:
         "AR-53: '{{target}}' is private to the module '{{module}}'. From another module, " +
         'import its module, an exported service/provider, or a file in its contracts/ folder.',
+      barrel:
+        "DV-10/AR-53: '{{target}}' is an index file of the module '{{module}}'. Barrels hide the " +
+        'import graph: import the file that declares what you need.',
       repository:
         "AR-09: '{{specifier}}' is a repository or schema of the module '{{module}}'. Never " +
         'import one from another module. Ask its exported service.',
@@ -163,7 +169,9 @@ export const modulePublicSurface = {
       }
 
       if (module === self || shared.includes(module)) return;
-      if (!isPublic(module, target)) {
+      if (isIndex(target)) {
+        context.report({ node, messageId: 'barrel', data: { target, module } });
+      } else if (!isPublic(module, target)) {
         context.report({ node, messageId: 'private', data: { target, module } });
       }
     };

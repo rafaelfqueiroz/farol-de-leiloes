@@ -44,6 +44,9 @@ describe("AR-53: a module's public surface", () => {
     ['a contracts/ folder that is not at the root', '../privacy/rights/contracts/x.js'],
     ['a file only named like the contracts folder', '../auctions/contracts.js'],
     ['the module folder itself', '../auctions'],
+    ['an index file', '../auctions/index.js'],
+    ['an index file in contracts/', '../auctions/contracts/index.js'],
+    ['an index file deeper in contracts/', '../auctions/contracts/ports/index.js'],
     ['a path from src/', 'src/auctions/domain/modality.js'],
   ])('reports %s of another module', async (_what, specifier) => {
     expect(await ar53(importOf(specifier))).toHaveLength(1);
@@ -55,6 +58,12 @@ describe("AR-53: a module's public surface", () => {
     expect(message).toContain(
       'import its module, an exported service/provider, or a file in its contracts/ folder',
     );
+  });
+
+  it('says that a barrel is what is wrong with an index file (DV-10)', async () => {
+    const [message] = await ar53(importOf('../auctions/contracts/index.js'));
+    expect(message).toContain('DV-10/AR-53');
+    expect(message).toContain('import the file that declares what you need');
   });
 
   it.each([
@@ -89,6 +98,9 @@ describe("AR-53: a module's public surface", () => {
     ['common/', '../common/clock/brasilia-time.js'],
     ['config/', '../config/env.schema.js'],
     ['access/', '../access/isolation-mark.js'],
+    // Shared modules are open whatever the file; DV-10 is held there in review.
+    ['an index file of a shared module', '../common/index.js'],
+    ['a contracts/ file only named like an index', '../auctions/contracts/price-index.js'],
     ['the module itself', './dto/add-favorite.dto.js'],
     ['a package', '@nestjs/common'],
     // Its path names another module, but the file belongs to this one.
