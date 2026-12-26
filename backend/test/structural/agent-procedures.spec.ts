@@ -21,6 +21,7 @@ import {
   findUnlistedWrappers,
   INSTRUCTION_FILES,
   lineWith,
+  LINKS_WORK_IN,
   NO_MODEL_NAMES_IN,
   PRODUCT_AI_STATEMENTS,
   sectionOf,
@@ -67,9 +68,9 @@ describe('agent procedures live once, in docs/procedures/ (DV-38, DV-39)', () =>
     expect(findUnlistedWrappers(WRAPPER_FOLDERS.flatMap(filesBelow), AGENT_PROCEDURES)).toEqual([]);
   });
 
-  it('every relative link in docs/procedures/ leads to a file', () => {
-    const files = markdownFiles('docs/procedures');
-    expect(files.length).toBeGreaterThan(AGENT_PROCEDURES.length);
+  it.each(LINKS_WORK_IN)('every relative link in %s leads to a file', (path) => {
+    const files = markdownFiles(path);
+    expect(files).not.toEqual([]);
     expect(files.flatMap((file) => findBrokenLinks(file, read(file), exists))).toEqual([]);
   });
 

@@ -71,6 +71,18 @@ export const NO_MODEL_NAMES_IN: string[] = [
   'docs/procedures',
 ];
 
+/**
+ * Where every relative link has to work: the procedures, and the files that lead an agent to them.
+ * `docs/plans/TEMPLATE.md` is not here: its links are placeholders.
+ */
+export const LINKS_WORK_IN: string[] = [
+  'AGENTS.md',
+  'CLAUDE.md',
+  'docs/guidelines',
+  'docs/plans/README.md',
+  'docs/procedures',
+];
+
 /** How long a harness-specific file may be, and where the text every harness needs goes instead. */
 export interface Budget {
   lines: number;
