@@ -6,6 +6,11 @@ import { z } from 'zod';
 export const MIN_PASSWORD_LENGTH = 8; // SPEC-001 BR-001-13
 export const MAX_PASSWORD_LENGTH = 128; // SPEC-001 BR-001-13
 
+// SPEC-001 BR-001-25: a name needs a visible character. The same definition as the API's
+// (backend/src/users/domain/person-name.ts): change the two together.
+const VISIBLE_CHARACTER =
+  /(?![\p{Default_Ignorable_Code_Point}\u2800\u{1D159}\u{13441}\u{13442}])[\p{L}\p{N}\p{P}\p{S}]/u;
+
 export const REGISTER_FIELDS = [
   'name',
   'email',
@@ -16,7 +21,7 @@ export const REGISTER_FIELDS = [
 export type RegisterField = (typeof REGISTER_FIELDS)[number];
 
 export const registerFormSchema = z.object({
-  name: z.string().trim().min(1, 'required'),
+  name: z.string().trim().regex(VISIBLE_CHARACTER, 'required'),
   email: z.string().trim().min(1, 'required'),
   password: z
     .string()
