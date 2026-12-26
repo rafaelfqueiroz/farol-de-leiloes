@@ -126,7 +126,12 @@ const PATTERN_PROGRAMS = {
   awk: { valued: ['-F', '-v', '-f'], script: ['-f'] },
   gawk: { valued: ['-F', '-v', '-f'], script: ['-f'] },
   jq: { valued: ['-f', '--from-file', '-L', '--indent'], script: ['-f', '--from-file'] },
+  yq: {
+    valued: '-o --output-format -p --input-format -I --indent --from-file'.split(' '),
+    script: ['--from-file'],
+  },
 };
+const YQ_SUBCOMMANDS = ['eval', 'e', 'eval-all', 'ea'];
 /** Programs whose operands are all paths, even one with a space that reads like a sentence. */
 const FILE_PROGRAMS =
   'cat less more head tail bat cp mv source . xxd strings base64 diff open code vi vim nano'.split(
@@ -244,6 +249,7 @@ class Guard {
     if (NAMING_PROGRAMS.includes(name)) return null;
     if (FILE_PROGRAMS.includes(name) && args.some(isEnvFile)) return ENV_FILE;
     if (name === 'jq') return this.jq(args);
+    if (name === 'yq') return this.yq(args);
     if (Object.hasOwn(PATTERN_PROGRAMS, name)) return this.files(args, PATTERN_PROGRAMS[name]);
     if (Object.hasOwn(WRAPPERS, name)) return this.wrapped(name, args, inner, run);
     if (SHELLS.includes(name)) return this.shellProgram(args, stdin, inner);
@@ -321,6 +327,16 @@ class Guard {
       (_, index) => !follows(index, '--arg', '--argjson', '--slurpfile', '--rawfile'),
     );
     return envFiles(loaded) ?? this.files(others, PATTERN_PROGRAMS.jq);
+  }
+
+  /** The filter of yq may follow a subcommand: `yq eval '.x' file`. */
+  yq(args) {
+    const [first] = parseArguments(args, PATTERN_PROGRAMS.yq).operands;
+    const at = YQ_SUBCOMMANDS.includes(first) ? args.indexOf(first) : -1;
+    return this.files(
+      args.filter((_, index) => index !== at),
+      PATTERN_PROGRAMS.yq,
+    );
   }
 
   wrapped(name, args, inner, run) {
