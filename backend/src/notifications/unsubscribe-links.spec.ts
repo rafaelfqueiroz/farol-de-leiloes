@@ -18,6 +18,7 @@ describe('UnsubscribeLinks', () => {
       FRONTEND_URL: 'https://farol.example.test/',
     });
 
+    expect(service.isConfigured()).toBe(true);
     const built = service.linksFor(ACCOUNT, 'digest');
 
     const token = built?.headerUrl.split('/api/unsubscribe/')[1] ?? '';
@@ -41,6 +42,7 @@ describe('UnsubscribeLinks', () => {
     for (const env of settings) {
       const service = links(env);
 
+      expect(service.isConfigured()).toBe(false);
       expect(service.linksFor(ACCOUNT, 'digest')).toBeUndefined();
       expect(service.read(sealUnsubscribeToken(OLD_KEY, ACCOUNT, 'digest'))).toBeNull();
     }

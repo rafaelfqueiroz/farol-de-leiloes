@@ -16,6 +16,11 @@ import {
 export class UnsubscribeLinks {
   constructor(private readonly config: ConfigService<Env, true>) {}
 
+  /** Whether a key is set, so links can be built and read. */
+  isConfigured(): boolean {
+    return Boolean(this.config.get('UNSUBSCRIBE_SECRET', { infer: true }));
+  }
+
   /** The addresses of one new link for the account, or undefined when no key is set. */
   linksFor(
     accountId: string,

@@ -62,6 +62,12 @@ export class RemindersScheduler implements OnModuleInit {
     }
 
     this.logger.log('Reminders scheduler initialized. Running every minute.');
+    // BR-008-12: sending goes on without the key; this says once what the e-mails go without.
+    if (!this.unsubscribeLinks.isConfigured()) {
+      this.logger.warn(
+        'UNSUBSCRIBE_SECRET is not set: reminder e-mails go without the one-click unsubscribe',
+      );
+    }
   }
 
   // BR-008-30: every minute. AR-25: the zone is explicit on every cron, even this one.

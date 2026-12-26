@@ -69,6 +69,7 @@ function build(reminders: { enabled: boolean; maxAttempts?: number } = { enabled
   const jobExecutionService = { recordExecution: vi.fn().mockResolvedValue(undefined) };
   const eligibility = { checkByJob: vi.fn().mockResolvedValue({ send: true }) };
   const unsubscribeLinks = {
+    isConfigured: vi.fn().mockReturnValue(true),
     linksFor: vi.fn((): { headerUrl: string; pageUrl: string } | undefined => LINKS),
   };
   const clock = new FakeClock(NOW);

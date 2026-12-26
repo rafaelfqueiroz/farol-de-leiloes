@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { expectNoneLogged, spyOnLogger } from '../../test/support/logger-spy.js';
@@ -103,5 +104,47 @@ describe('RemindersScheduler.processReminder', () => {
     });
     expect(logger.loggedText()).toContain('TypeError');
     expectNoneLogged(logger.loggedText(), ['fulana.ficticia@example.test']);
+  });
+});
+
+describe('RemindersScheduler.onModuleInit without the unsubscribe key', () => {
+  function build(enabled: boolean, keySet: boolean) {
+    const none = {};
+    return new RemindersScheduler(
+      none as SchedulerDeps[0],
+      none as SchedulerDeps[1],
+      none as SchedulerDeps[2],
+      none as SchedulerDeps[3],
+      { reminders: { enabled, maxAttempts: 3 } } as SchedulerDeps[4],
+      none as SchedulerDeps[5],
+      new FakeClock(),
+      { isConfigured: () => keySet } as unknown as SchedulerDeps[7],
+    );
+  }
+
+  const spyOnWarn = () => vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+  afterEach(() => vi.restoreAllMocks());
+
+  // BR-008-12: the job still sends, so the operator is told once what the e-mails go without.
+  it('warns once, naming the variable, when the job is on and the key is not set', async () => {
+    const warn = spyOnWarn();
+
+    await build(true, false).onModuleInit();
+
+    expect(warn.mock.calls).toEqual([
+      ['UNSUBSCRIBE_SECRET is not set: reminder e-mails go without the one-click unsubscribe'],
+    ]);
+  });
+
+  it.each([
+    ['the key is set', true, true],
+    ['the job is off', false, false],
+  ])('does not warn when %s', async (_case, enabled, keySet) => {
+    const warn = spyOnWarn();
+
+    await build(enabled, keySet).onModuleInit();
+
+    expect(warn).not.toHaveBeenCalled();
   });
 });
