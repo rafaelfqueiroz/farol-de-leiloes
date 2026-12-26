@@ -37,6 +37,23 @@ const EVERY_BLOCK: EmailContent = {
       details: [{ label: 'Detalhe:', value: 'Valor do detalhe' }],
     },
     { type: 'box', label: 'Rotulo dentro:', text: 'Texto da nota' },
+    { type: 'section', title: 'Secao de teste' },
+    {
+      type: 'property-item',
+      badge: 'Selo',
+      name: 'Primeiro item',
+      url: `${LINK}-4`,
+      changes: [],
+      reason: 'Motivo um',
+    },
+    {
+      type: 'property-item',
+      name: 'Segundo item',
+      url: `${LINK}-5`,
+      changes: ['Mudanca um', 'Mudanca dois'],
+      reason: 'Motivo dois',
+    },
+    { type: 'showing', text: 'Mostrando dois.', link: { label: 'Ver o resto', url: `${LINK}-6` } },
   ],
   footer: ['Rodape um', { label: 'Ligacao do rodape', url: `${LINK}-3` }, 'Rodape dois'],
 };
@@ -88,6 +105,20 @@ describe('the plain-text part', () => {
         '',
         'Rotulo dentro: Texto da nota',
         '',
+        'Secao de teste',
+        '',
+        '- Selo: Primeiro item',
+        '  Motivo um',
+        `  ${LINK}-4`,
+        '',
+        '- Segundo item',
+        '  Mudanca um',
+        '  Mudanca dois',
+        '  Motivo dois',
+        `  ${LINK}-5`,
+        '',
+        `Mostrando dois. Ver o resto: ${LINK}-6`,
+        '',
         'Rodape um',
         `Ligacao do rodape: ${LINK}-3`,
         'Rodape dois',
@@ -126,6 +157,15 @@ describe('the plain-text part', () => {
       'Valor do detalhe',
       'Rotulo dentro:',
       'Texto da nota',
+      'Secao de teste',
+      'Selo',
+      'Primeiro item',
+      'Motivo um',
+      'Segundo item',
+      'Mudanca um',
+      'Mudanca dois',
+      'Mostrando dois.',
+      'Ver o resto',
       'Rodape um',
       'Ligacao do rodape',
       'Rodape dois',
@@ -216,6 +256,7 @@ describe('the html part', () => {
       background: 'background-color',
       border: 'border-color',
       'border-top': 'border-color',
+      'border-bottom': 'border-color',
     };
     const colours = Object.values(EMAIL_COLOURS);
     let checked = 0;
@@ -260,6 +301,9 @@ describe('the html part', () => {
     expect(tagged(html, 'a').map((anchor) => attributeOf(anchor, 'href'))).toEqual([
       `${LINK}-1`,
       `${LINK}-2`,
+      `${LINK}-4`,
+      `${LINK}-5`,
+      `${LINK}-6`,
       `${LINK}-3`,
     ]);
   });
@@ -281,6 +325,16 @@ describe('what a value can do', () => {
       { type: 'deadline', text: HOSTILE },
       { type: 'property-card', name: HOSTILE, details: [{ label: HOSTILE, value: HOSTILE }] },
       { type: 'box', label: HOSTILE, text: HOSTILE },
+      { type: 'section', title: HOSTILE },
+      {
+        type: 'property-item',
+        badge: HOSTILE,
+        name: HOSTILE,
+        url: LINK,
+        changes: [HOSTILE],
+        reason: HOSTILE,
+      },
+      { type: 'showing', text: HOSTILE, link: { label: HOSTILE, url: LINK } },
     ],
     footer: [HOSTILE, { label: HOSTILE, url: LINK }],
   };
@@ -291,8 +345,9 @@ describe('what a value can do', () => {
     expect(html).not.toContain('<img');
     expect(html).not.toContain('onerror=alert(1)>');
     // title, h1, paragraph, bold value, label, value, intro, box, button, copy intro, deadline,
-    // the card's name, label and value, the label inside a box and its text, footer line and link.
-    expect(html.split('&lt;img').length - 1).toBe(18);
+    // the card's name, label and value, the label inside a box and its text, footer line and link,
+    // the section's title, the item's badge, name, change and reason, the showing line and its link.
+    expect(html.split('&lt;img').length - 1).toBe(25);
   });
 
   it('is one line everywhere, so it forges no line of the message', () => {
@@ -315,6 +370,25 @@ describe('what a value can do', () => {
   it.each([
     ['button', { type: 'button', label: 'x', url: 'https://evil.example', textForm: 'url' }],
     ['link to copy', { type: 'copy-link', intro: 'x', url: 'javascript:alert(1)' }],
+  ] as const)('cannot send a %s anywhere but to the site', (_what, block) => {
+    expect(() => render({ blocks: [block] })).toThrow('not a page of the site');
+  });
+
+  it.each([
+    [
+      'property',
+      {
+        type: 'property-item',
+        name: 'x',
+        url: 'https://evil.example',
+        changes: [],
+        reason: 'x',
+      },
+    ],
+    [
+      'link to the rest of a section',
+      { type: 'showing', text: 'x', link: { label: 'x', url: 'https://evil.example' } },
+    ],
   ] as const)('cannot send a %s anywhere but to the site', (_what, block) => {
     expect(() => render({ blocks: [block] })).toThrow('not a page of the site');
   });
@@ -550,5 +624,52 @@ describe('a link in the footer', () => {
 
   it('is the phrase and the address in the plain-text part', () => {
     expect(text).toBe(`Titulo de teste\n\nAntes\nPrimeira: ${LINK}#a\nSegunda: ${LINK}\n`);
+  });
+});
+
+// Board E1: the properties of a section.
+describe('the items of a section', () => {
+  const item = (name: string) =>
+    ({ type: 'property-item', name, url: LINK, changes: [], reason: 'Motivo' }) as const;
+  const borders = (blocks: EmailContent['blocks']) =>
+    tagged(render({ blocks, footer: [] }).html, 'td')
+      .map((cell) => styleOf(cell).get('border-bottom'))
+      .filter((border) => border !== undefined);
+  const LINE = `1px solid ${EMAIL_COLOURS.line.light}`;
+
+  it('share one table, with a line between them and none after the last', () => {
+    const blocks: EmailContent['blocks'] = [
+      { type: 'section', title: 'Um' },
+      item('a'),
+      item('b'),
+      { type: 'section', title: 'Dois' },
+      item('c'),
+    ];
+
+    expect(borders(blocks)).toEqual([LINE, '0', '0']);
+    // The page, the card, the brand, and one table per section.
+    expect(tagged(render({ blocks, footer: [] }).html, 'table')).toHaveLength(5);
+  });
+
+  it('have the line after the last one too when the rest of the section follows', () => {
+    const showing = {
+      type: 'showing',
+      text: 'Mostrando.',
+      link: { label: 'Ver', url: LINK },
+    } as const;
+
+    expect(borders([item('a'), item('b'), showing])).toEqual([LINE, LINE]);
+  });
+
+  it('draws the badge as a pill before the name, only where there is one', () => {
+    const { html } = render({
+      blocks: [{ ...item('Com selo'), badge: 'Selo' }, item('Sem')],
+      footer: [],
+    });
+    const pills = tagged(html, 'span').filter((span) => attributeOf(span, 'class') === 'e-pill');
+
+    expect(pills.map((each) => textOf(each))).toEqual(['Selo']);
+    expect(styleOf(pills[0] as HtmlElement).get('border-radius')).toBe('999px');
+    expect(tagged(html, 'a').map((each) => textOf(each))).toEqual(['Com selo', 'Sem']);
   });
 });

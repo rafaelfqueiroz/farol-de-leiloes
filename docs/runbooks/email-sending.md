@@ -31,7 +31,7 @@ To check after a deploy: ask for a confirmation or password-recovery e-mail on y
 
 ## Samples, and the check in real mail programs
 
-The samples are the e-mails on the layout: the confirmation of the address, password recovery (also as sent to an address not confirmed, which greets without the name), the two support e-mails, payment failed, the reminder and the four import alerts. They carry no `Reply-To` header, also the two support ones: the application adds theirs when it sends. The reminder carries the two one-click unsubscribe headers, with a link that leads nowhere. The support address they print is fictitious.
+The samples are the e-mails on the layout: the confirmation of the address, password recovery (also as sent to an address not confirmed, which greets without the name), the two support e-mails, payment failed, the reminder, the daily digest (a full one and one with a single property) and the four import alerts. They carry no `Reply-To` header, also the two support ones: the application adds theirs when it sends. The reminder and the digest carry the two one-click unsubscribe headers, with a link that leads nowhere. The support address they print is fictitious.
 
 **When:** after a change to the e-mail layout or to an e-mail on it, and **before the daily digest and the reminder job are switched on** ([daily-digest.md](daily-digest.md)). The owner does it: it uses real mailboxes and the SMTP credentials.
 
@@ -50,7 +50,7 @@ The samples are the e-mails on the layout: the confirmation of the address, pass
    ```
 
 4. In **Gmail and Apple Mail, light and dark, phone and computer**: readable, links right, nothing cut. Apple Mail shows the site's dark colours; Gmail recolours on its own, so check that everything stays readable.
-5. For the reminder, and for the digest once it is on the layout: open the received message's source and check that DKIM passes for the domain and that the signature's `h=` list holds both `List-Unsubscribe` and `List-Unsubscribe-Post`. It counts only when sent through Amazon SES.
+5. For the reminder and the digest: open the received message's source and check that DKIM passes for the domain and that the signature's `h=` list holds both `List-Unsubscribe` and `List-Unsubscribe-Post`. It counts only when sent through Amazon SES.
 6. Delete the files.
 
 ## Refusals in the logs

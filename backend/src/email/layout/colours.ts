@@ -10,6 +10,7 @@ export const EMAIL_COLOURS = {
   'ink-muted': { light: '#4A5A70', dark: '#A9B6C7' },
   line: { light: '#E3E8EF', dark: '#24344A' },
   primary: { light: '#1D3B63', dark: '#8DB4E8' },
+  'primary-soft': { light: '#E8EEF6', dark: '#1B3050' },
   'on-primary': { light: '#FFFFFF', dark: '#0B1422' },
   accent: { light: '#E5A50A', dark: '#F2BE3D' },
   warning: { light: '#A04A05', dark: '#F5B76B' },

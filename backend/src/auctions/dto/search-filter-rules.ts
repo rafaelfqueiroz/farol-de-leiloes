@@ -15,11 +15,10 @@ import {
 } from 'class-validator';
 import { Decimal } from '../../common/money/money.js';
 import { toCaixaText } from '../../common/text/caixa-text.js';
+import { MAX_LIST_VALUES, MAX_TEXT_LENGTH } from '../domain/search.js';
 
-/** Most values one list filter takes (AR-34). */
-export const MAX_LIST_VALUES = 30;
-/** Longest text of a city, neighborhood or property type. */
-export const MAX_TEXT_LENGTH = 100;
+// AR-34: the bounds live in domain/search.ts, which the digest's search address reads too.
+export { MAX_LIST_VALUES, MAX_TEXT_LENGTH };
 
 /** 0..100 with at most two places: the discount as the API shows it. */
 export const DISCOUNT_PATTERN = /^(100(\.0{1,2})?|\d{1,2}(\.\d{1,2})?)$/;
