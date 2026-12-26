@@ -354,6 +354,34 @@ describe('SPEC-001 the Google link of an unconfirmed account: exports and prefer
       },
     );
 
+    it('DL-001-02: when it fails after both parts have run, nothing is removed and it stays owed', async () => {
+      const account = await register();
+      await savePreferences(account.token, TURNED_OFF).expect(200);
+      await requestExport(account.token).expect(202);
+      await app.exportJob.runBuild();
+      const users = app.get(UsersService);
+      const complete = users.completeTakeoverCleanup.bind(users);
+      vi.spyOn(users, 'completeTakeoverCleanup').mockImplementationOnce((userId, remove) =>
+        complete(userId, async (session) => {
+          await remove(session);
+          throw new Error('write failed');
+        }),
+      );
+      const cancel = vi.spyOn(app.get(DataExportsRepository), 'cancelLiveOf');
+      const reset = vi.spyOn(
+        app.get(NotificationPreferencesRepository),
+        'deleteAllOfAccountByTakeover',
+      );
+
+      await expect(link(account)).rejects.toThrow('write failed');
+
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(reset).toHaveBeenCalledTimes(1);
+      expect(await preferencesOf(account)).toHaveLength(2);
+      expect((await exportsOf(account)).map((row) => row['status'])).toEqual(['ready']);
+      expect(await markOf(account)).toBe(true);
+    });
+
     it('BR-008-12: an unsubscribe made while it is owed completes it first, and stays', async () => {
       const account = await register();
       await savePreferences(account.token, ['FOLLOWED_PROPERTY_CHANGE']).expect(200);

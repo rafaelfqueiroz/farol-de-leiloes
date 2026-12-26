@@ -165,20 +165,23 @@ isolationSpecFor('NotificationPreferenceEntity', () => {
     const rows = app.harness.moduleRef.get<Model<unknown>>(
       getModelToken(NotificationPreferenceEntity.name),
     );
-    await set(a, 'PROPERTY_DATE_REMINDER', false).expect(200);
-    await users.updateOne({ email: a.email }, { $set: { emailVerified: false } });
+    // an account of this test's own: the others keep theirs (TS-05)
+    const c = await app.signUp('c');
+    await set(c, 'PROPERTY_DATE_REMINDER', false).expect(200);
+    await users.updateOne({ email: c.email }, { $set: { emailVerified: false } });
     const ofB = await rows.find({ userId: b.id }).lean();
+    expect(await rows.countDocuments({ userId: c.id })).toBe(1);
 
     await app.harness.moduleRef.get(AuthService).beginGoogleSignIn({
-      googleId: 'google-a-isolation',
-      email: a.email,
+      googleId: 'google-c-isolation',
+      email: c.email,
       name: 'Conta Teste',
       emailVerified: true,
     });
 
     expect(ofB.length).toBeGreaterThan(0);
     expect(await rows.find({ userId: b.id }).lean()).toEqual(ofB);
-    expect(await rows.countDocuments({ userId: a.id })).toBe(0);
+    expect(await rows.countDocuments({ userId: c.id })).toBe(0);
   });
 
   it('SC-27: B’s record of changes is in B’s export and never in A’s', async () => {
