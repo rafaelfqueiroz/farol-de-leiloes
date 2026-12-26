@@ -22,6 +22,7 @@ import {
   INSTRUCTION_FILES,
   lineWith,
   NO_MODEL_NAMES_IN,
+  PRODUCT_AI_STATEMENTS,
   sectionOf,
   WRAPPER_BUDGET,
   WRAPPER_FOLDERS,
@@ -72,7 +73,7 @@ describe('agent procedures live once, in docs/procedures/ (DV-38, DV-39)', () =>
     expect(files.flatMap((file) => findBrokenLinks(file, read(file), exists))).toEqual([]);
   });
 
-  it.each(NO_MODEL_NAMES_IN)('%s names no coding model (DV-40)', (path) => {
+  it.each(NO_MODEL_NAMES_IN)('%s names no coding model or model vendor (DV-40)', (path) => {
     const files = markdownFiles(path);
     expect(files).not.toEqual([]);
     expect(files.flatMap((file) => findModelNames(file, read(file)))).toEqual([]);
@@ -452,21 +453,44 @@ describe('findMissingWords', () => {
 });
 
 describe('findModelNames', () => {
-  it.each(['opus', 'Sonnet', 'HAIKU', 'fable', 'gpt-5.1-codex', 'claude-opus-9'])(
-    'finds %s',
-    (name) => {
-      expect(findModelNames('x.md', `First line.\nUse ${name} here.`)).toHaveLength(1);
+  it.each([
+    ...['opus', 'Sonnet', 'HAIKU', 'fable', 'claude-opus-9', 'Claude 4.5', 'claude-3-7'],
+    ...['gpt-5.1-codex', 'GPT 5', 'gpt-oss', 'o3', 'o4-mini', 'codex-mini', 'codex-mini-latest'],
+    ...['DeepSeek', 'qwen3-coder', 'Codestral', 'Llama 4', 'grok-4', 'Kimi'],
+    ...['Anthropic', 'OpenAI', 'xAI', 'Mistral'],
+  ])('finds %s', (name) => {
+    expect(findModelNames('x.md', `First line.\nUse ${name} here.`)).toHaveLength(1);
+  });
+
+  it('finds each name in a line', () => {
+    expect(findModelNames('x.md', 'Use Anthropic, OpenAI o3 or codex-mini.')).toHaveLength(4);
+  });
+
+  it.each(PRODUCT_AI_STATEMENTS)(
+    'allows a vendor in "$marker", never a coding model',
+    (allowed) => {
+      const { file, marker } = allowed;
+      expect(findModelNames(file, `${marker} OpenAI, Anthropic.`)).toEqual([]);
+      expect(findModelNames(file, `${marker} Sonnet.`)).toHaveLength(1);
+      expect(findModelNames(file, 'Elsewhere: OpenAI.')).toHaveLength(1);
+      expect(findModelNames('x.md', `${marker} OpenAI.`)).toHaveLength(1);
     },
   );
 
+  it.each(PRODUCT_AI_STATEMENTS)('$file still has the statement "$marker"', ({ file, marker }) => {
+    expect(lineWith(read(file), marker)).not.toBe('');
+  });
+
   it('says which line and which name', () => {
     expect(findModelNames('x.md', 'First line.\nUse Sonnet.')).toEqual([
-      'x.md:2: names the model "Sonnet"; use a task level (DV-40)',
+      'x.md:2: names the model or vendor "Sonnet"; use a task level (DV-40)',
     ]);
   });
 
   it("ignores levels, harnesses, longer words and the product's own AI provider", () => {
-    const content = 'Deep work in Claude Code or Codex; octopuses, fables; Gemini on Vertex AI.';
+    const content =
+      'Deep work in Claude Code or Codex, in .codex/agents/ and .claude/; a Codex custom agent; ' +
+      'octopuses, fables; Ollama; Gemini on Google Cloud Vertex AI, `gemini-3.5-flash-lite`.';
     expect(findModelNames('x.md', content)).toEqual([]);
   });
 });

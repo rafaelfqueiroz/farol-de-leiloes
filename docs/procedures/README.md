@@ -25,7 +25,7 @@ The procedures start the reviewers. To run one by itself, ask for it by name.
 - **The shared files name no coding model and no harness feature that a step depends on.** Work has a level (DV-40), and a step that needs something a harness may not have says what to do without it.
 - **A change here, to a wrapper or to an instruction file (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`) changes how agents behave.** It is reviewed like code, even though it is Markdown (DV-38).
 
-`backend/test/structural/agent-procedures.spec.ts` checks what a script can: every wrapper exists, starts with its shared file and stays short; the wrapper folders hold nothing else; each reviewer keeps the name it is started by and, in Claude Code, no editing tool; every link in this folder works; no coding model is named here.
+`backend/test/structural/agent-procedures.spec.ts` checks what a script can: every wrapper exists, starts with its shared file and stays short; the wrapper folders hold nothing else; each reviewer keeps the name it is started by and, in Claude Code, no editing tool; every link in this folder works; no coding model or model vendor is named here.
 
 ## Add a harness
 

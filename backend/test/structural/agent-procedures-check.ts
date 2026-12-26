@@ -60,7 +60,7 @@ export function findUnlistedWrappers(files: string[], procedures: AgentProcedure
 }
 
 /**
- * Files and folders whose Markdown names no coding model (DV-40). To cover more of the repository,
+ * Files and folders whose Markdown names no coding model or model vendor (DV-40). To cover more of the repository,
  * add its path here: a folder is scanned with everything below it.
  */
 export const NO_MODEL_NAMES_IN: string[] = [
@@ -243,15 +243,40 @@ export function findMissingWords(place: string, text: string, words: string[]): 
 /** The files the harnesses load as instructions, at any depth: never exempt from review (DV-38). */
 export const INSTRUCTION_FILES = ['`AGENTS.md`', '`AGENTS.override.md`', '`CLAUDE.md`'];
 
-const MODEL_NAME = /\b(?:opus|sonnet|haiku|fable|gpt-[\w.-]*\w)\b/gi;
+const joined = (...forms: string[]): RegExp => new RegExp(`\\b(?:${forms.join('|')})\\b`, 'gi');
 
-/** Coding-model and vendor tier names. The product's own AI provider is not one of them. */
+/** "Codex" and "Claude Code" alone are harnesses, which the docs may name; "codex-mini" is a model. */
+const MODEL_NAME = joined(
+  'opus|sonnet|haiku|fable',
+  'claude[- ]\\d(?:[\\w.-]*\\w)?',
+  'gpt[- ]?\\d(?:[\\w.-]*\\w)?|gpt-[\\w.-]*\\w',
+  'o[1-9](?:-(?:mini|pro|preview))?',
+  'codex-(?:mini|max)(?:-\\w+)*',
+  '(?:deepseek|qwen|codestral|devstral|llama|grok|kimi)(?:[\\w.-]*\\w)?',
+);
+
+/** Google is not here: it is the product's own AI provider, sign-in and font source. */
+const VENDOR_NAME = joined('anthropic|openai|xai|mistral');
+
+/**
+ * Statements about the product's own AI feature, which say what providers it can use and used before.
+ * A vendor may be named there; a coding model may not. The marker is part of the statement's line.
+ */
+export const PRODUCT_AI_STATEMENTS: { file: string; marker: string }[] = [
+  { file: 'docs/guidelines/ARCHITECTURE.md', marker: '`LLM_PROVIDER` is `ollama`' },
+  { file: 'docs/guidelines/SECURITY.md', marker: 'Google Cloud (Vertex AI), the AI provider' },
+  { file: 'docs/guidelines/SECURITY.md', marker: '**Not subprocessors:**' },
+];
+
+/** Coding models and their vendors. The product's own AI provider (Gemini on Vertex AI) is allowed. */
 export function findModelNames(file: string, content: string): string[] {
-  return content
-    .split('\n')
-    .flatMap((line, index) =>
-      [...line.matchAll(MODEL_NAME)].map(
-        ([name]) => `${file}:${index + 1}: names the model "${name}"; use a task level (DV-40)`,
-      ),
+  return content.split('\n').flatMap((line, index) => {
+    const isProductAi = PRODUCT_AI_STATEMENTS.some(
+      (statement) => statement.file === file && line.includes(statement.marker),
     );
+    return [...line.matchAll(MODEL_NAME), ...(isProductAi ? [] : line.matchAll(VENDOR_NAME))].map(
+      ([name]) =>
+        `${file}:${index + 1}: names the model or vendor "${name}"; use a task level (DV-40)`,
+    );
+  });
 }
