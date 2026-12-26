@@ -9,10 +9,10 @@ export interface Field {
 }
 
 /**
- * A page of the site named in the footer: in the html the phrase is the link, in the text the
- * address follows it.
+ * A page of the site named by a phrase (in the footer, or after the "Mostrando" line): in the html
+ * the phrase is the link, in the text the address follows it.
  */
-export interface FooterLink {
+export interface PageLink {
   readonly label: string;
   readonly url: string;
 }
@@ -61,6 +61,23 @@ export type Block = {
     }
   | { readonly type: 'copy-link'; readonly intro: string; readonly url: string }
   | { readonly type: 'deadline'; readonly text: string }
+  /** The heading of a part of the message, over a line (board E1). */
+  | { readonly type: 'section'; readonly title: string }
+  /**
+   * One property of a section: its name, the link to its page, what changed and why it is told.
+   * The items that follow one another are one list, with a line between them.
+   */
+  | {
+      readonly type: 'property-item';
+      /** A pill before the name; in the text, before it with a colon. */
+      readonly badge?: string;
+      readonly name: string;
+      readonly url: string;
+      readonly changes: readonly string[];
+      readonly reason: string;
+    }
+  /** Under a list that was cut: how much of it is shown, and the link to the rest. */
+  | { readonly type: 'showing'; readonly text: string; readonly link: PageLink }
 );
 
 export interface EmailContent {
@@ -68,5 +85,5 @@ export interface EmailContent {
   readonly heading: string;
   readonly tone?: 'alert';
   readonly blocks: readonly Block[];
-  readonly footer: readonly (string | FooterLink)[];
+  readonly footer: readonly (string | PageLink)[];
 }

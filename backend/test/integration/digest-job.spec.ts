@@ -150,6 +150,34 @@ describe('the daily digest job (integration)', () => {
     expect(app.emailsTo(ana)).toHaveLength(1);
   });
 
+  it('BR-008-27, BR-008-34: HTML and text, short names, and "Ver todos" searches the saved criteria', async () => {
+    const ana = await app.account();
+    await app.alertFilter(ana, [], {
+      name: 'Casas em Natal',
+      filters: { state: 'RN', city: ['NATAL'], propertyType: ['Casa'], sort: 'price_desc' },
+    });
+    await app.tickAt(morningOf(15));
+    app.clock.set(updateOf(16));
+    // One more than a section shows.
+    for (let number = 10; number <= 20; number += 1) {
+      await app.property(`N${number}`, {
+        address: { state: 'RN', city: 'NATAL', neighborhood: 'Tirol' },
+      });
+    }
+    await app.completedImport(16);
+
+    await app.tickAt(morningOf(16));
+
+    const [message] = app.emailsTo(ana);
+    const search = '/search?state=RN&city=NATAL&propertyType=Casa&sort=price_desc';
+    expect(message?.text).toContain('- Novo: Casa em Tirol, NATAL/RN\n');
+    expect(message?.text).toMatch(/\nMostrando 10 de 11\. Ver todos: http\S+\/search\?/);
+    expect(message?.text).toContain(`${search}\n`);
+    expect(message?.html).toContain('<html lang="pt-BR">');
+    expect(message?.html).toContain('>Casa em Tirol, NATAL/RN</a>');
+    expect(message?.html).toContain(`${search.replaceAll('&', '&amp;')}"`);
+  });
+
   it('BR-008-25: with no completed update today, nothing is opened and nothing is sent', async () => {
     const { ana } = await followed();
     app.clock.set(updateOf(16));

@@ -1,5 +1,6 @@
-// SPEC-008 BR-008-27, BR-008-32 (#8): the digest goes out through the Mailer port as plain text, as a
-// batch e-mail, and what the sender rejects with reaches the job. Fake values only (TS-27).
+// SPEC-008 BR-008-27, BR-008-32, BR-008-34 (#8): the digest goes out through the Mailer port in HTML
+// and plain text, as a batch e-mail, and what the sender rejects with reaches the job. Fake values
+// only (TS-27).
 import { describe, expect, it } from 'vitest';
 import { FakeMailer } from '../../test/fakes/fake-mailer.js';
 import { testConfigService } from '../../test/support/test-env.js';
@@ -9,6 +10,7 @@ import { TemporaryMailError } from './mailer.js';
 const ADDRESS = 'fulana.ficticia@example.test';
 const message = {
   subject: 'Assunto ficticio',
+  html: '<p>Texto ficticio</p>',
   text: 'Texto ficticio',
   unsubscribeUrl: 'https://app.example.test/api/unsubscribe/token-ficticio',
 };
@@ -19,14 +21,13 @@ describe('EmailService.sendDigestEmail', () => {
     return { mailer, email: new EmailService(testConfigService(), mailer) };
   };
 
-  // BR-008-12: `unsubscribeUrl` becomes the one-click headers in the SMTP adapter.
-  it('sends the text, no html and the unsubscribe address, and answers the sender’s receipt', async () => {
+  // BR-008-12: `unsubscribeUrl` becomes the one-click headers in the SMTP adapter. No Reply-To.
+  it('sends both parts and the unsubscribe address, and answers the sender’s receipt', async () => {
     const { mailer, email } = setup();
     mailer.receipt = { messageId: 'fake-1' };
 
     await expect(email.sendDigestEmail(ADDRESS, message)).resolves.toEqual({ messageId: 'fake-1' });
     expect(mailer.sent).toEqual([{ type: 'digest', to: ADDRESS, ...message }]);
-    expect(mailer.sent[0]).not.toHaveProperty('html');
   });
 
   it('rejects with what the sender rejected with', async () => {

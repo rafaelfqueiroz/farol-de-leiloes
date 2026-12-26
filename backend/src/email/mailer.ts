@@ -7,7 +7,7 @@ export interface MailMessage {
   readonly type: MailType;
   readonly to: string;
   readonly subject: string;
-  /** Absent on a text-only e-mail (the daily digest, until its layout is drawn). */
+  /** The HTML part; every e-mail of the product has one, beside its text. */
   readonly html?: string;
   readonly text?: string;
   readonly replyTo?: string;
