@@ -249,7 +249,7 @@
   },
   "src/notifications/digest/digest-composer.service.ts": {
     "farol/module-public-surface": {
-      "count": 1
+      "count": 2
     }
   },
   "src/notifications/digest/digest-deliveries.personal-data.ts": {
@@ -264,7 +264,7 @@
   },
   "src/notifications/digest/templates/digest.template.ts": {
     "farol/module-public-surface": {
-      "count": 3
+      "count": 7
     }
   },
   "src/notifications/domain/digest.ts": {
@@ -410,6 +410,11 @@
   "src/reminders/templates/reminder.template.ts": {
     "farol/module-public-surface": {
       "count": 5
+    }
+  },
+  "src/saved-filters/domain/saved-filter-search-url.ts": {
+    "farol/module-public-surface": {
+      "count": 3
     }
   },
   "src/saved-filters/dto/filter-data.dto.ts": {
