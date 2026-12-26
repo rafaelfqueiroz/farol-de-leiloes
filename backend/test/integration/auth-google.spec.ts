@@ -373,6 +373,71 @@ describe('SPEC-001 Google sign-in (integration)', () => {
       expect((await users.findOne({ email: who.email }).lean())?.name).toBe('Ana Local');
     });
 
+    const PHONE = '+5584999991234';
+    const saveProfile = (token: string, body: Record<string, unknown>) =>
+      request(server()).patch('/api/auth/profile').set(as(token)).send(body);
+
+    it('DL-001-02: the take-over of an unconfirmed account also clears the phone', async () => {
+      const who = identity();
+      const local = await registerLocal(who.email, false);
+      await saveProfile(local.accessToken, { phone: PHONE }).expect(200);
+
+      const signedIn = await exchange(await codeFor(who)).expect(200);
+
+      expect(signedIn.body.user._id).toBe(local.user._id);
+      expect(signedIn.body.user).not.toHaveProperty('phone');
+      expect(await collection('users').findOne({ email: who.email })).not.toHaveProperty('phone');
+      const profile = await request(server())
+        .get('/api/auth/profile/full')
+        .set(as(signedIn.body.accessToken as string))
+        .expect(200);
+      expect(profile.body).not.toHaveProperty('phone');
+    });
+
+    it('BR-001-10: linking a confirmed account keeps its phone', async () => {
+      const who = identity();
+      const local = await registerLocal(who.email, true);
+      await saveProfile(local.accessToken, { phone: PHONE }).expect(200);
+
+      const signedIn = await exchange(await codeFor(who)).expect(200);
+
+      expect(signedIn.body.user.phone).toBe(PHONE);
+      expect(await collection('users').findOne({ email: who.email })).toMatchObject({
+        phone: PHONE,
+      });
+    });
+
+    it('DL-001-02: a profile save authorised before the take-over writes nothing after it', async () => {
+      const who = identity();
+      const local = await registerLocal(who.email, false);
+      const authService = harness.moduleRef.get(AuthService);
+      const real = authService.updateProfile.bind(authService);
+      let arrive: () => void = () => undefined;
+      let release: () => void = () => undefined;
+      const arrived = new Promise<void>((resolve) => (arrive = resolve));
+      const held = new Promise<void>((resolve) => (release = resolve));
+      // The request is past JwtStrategy (the session was valid) and waits before it writes.
+      vi.spyOn(authService, 'updateProfile').mockImplementation(async (...args) => {
+        arrive();
+        await held;
+        return real(...args);
+      });
+      const late = saveProfile(local.accessToken, { name: 'Ana Local', phone: PHONE }).then(
+        (response) => response,
+      );
+      await arrived;
+
+      await codeFor(who); // the take-over
+      release();
+      const response = await late;
+
+      expect(response.status).toBe(401);
+      expect(response.body).toEqual({ code: 'UNAUTHENTICATED', context: {} });
+      const stored = await collection('users').findOne({ email: who.email });
+      expect(stored).toMatchObject({ name: 'Ana Google' });
+      expect(stored).not.toHaveProperty('phone');
+    });
+
     it('DL-001-02: a sign-in that checked the password before the link cannot keep a session after it', async () => {
       const who = identity();
       const registration = await registerLocal(who.email, false);
