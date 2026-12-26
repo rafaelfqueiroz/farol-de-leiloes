@@ -1,0 +1,135 @@
+[
+  {
+    "case": "type, neighbourhood, city and state",
+    "property": {
+      "code": "0000000000001",
+      "title": "Titulo ficticio da Caixa",
+      "propertyType": "Casa",
+      "address": { "neighborhood": "Lagoa Nova", "city": "Natal", "state": "RN" }
+    },
+    "title": "Casa em Lagoa Nova",
+    "place": "Natal/RN",
+    "name": "Casa em Lagoa Nova, Natal/RN"
+  },
+  {
+    "case": "no neighbourhood: the place is in the title and not repeated",
+    "property": {
+      "code": "0000000000001",
+      "title": "Titulo ficticio da Caixa",
+      "propertyType": "Casa",
+      "address": { "city": "Natal", "state": "RN" }
+    },
+    "title": "Casa em Natal/RN",
+    "place": null,
+    "name": "Casa em Natal/RN"
+  },
+  {
+    "case": "an empty neighbourhood is no neighbourhood",
+    "property": {
+      "code": "0000000000001",
+      "title": null,
+      "propertyType": "Apartamento",
+      "address": { "neighborhood": "", "city": "Natal", "state": "RN" }
+    },
+    "title": "Apartamento em Natal/RN",
+    "place": null,
+    "name": "Apartamento em Natal/RN"
+  },
+  {
+    "case": "a neighbourhood and no city nor state",
+    "property": {
+      "code": "0000000000001",
+      "title": "Titulo ficticio da Caixa",
+      "propertyType": "Casa",
+      "address": { "neighborhood": "Lagoa Nova" }
+    },
+    "title": "Casa em Lagoa Nova",
+    "place": null,
+    "name": "Casa em Lagoa Nova"
+  },
+  {
+    "case": "a city and no state",
+    "property": {
+      "code": "0000000000001",
+      "title": null,
+      "propertyType": "Casa",
+      "address": { "neighborhood": "Lagoa Nova", "city": "Natal" }
+    },
+    "title": "Casa em Lagoa Nova",
+    "place": "Natal",
+    "name": "Casa em Lagoa Nova, Natal"
+  },
+  {
+    "case": "a state and no city",
+    "property": {
+      "code": "0000000000001",
+      "title": null,
+      "propertyType": "Casa",
+      "address": { "state": "RN" }
+    },
+    "title": "Casa em RN",
+    "place": null,
+    "name": "Casa em RN"
+  },
+  {
+    "case": "no type: the Caixa title and the place",
+    "property": {
+      "code": "0000000000001",
+      "title": "Titulo ficticio da Caixa",
+      "propertyType": null,
+      "address": { "neighborhood": "Lagoa Nova", "city": "Natal", "state": "RN" }
+    },
+    "title": "Titulo ficticio da Caixa",
+    "place": "Natal/RN",
+    "name": "Titulo ficticio da Caixa, Natal/RN"
+  },
+  {
+    "case": "no type and no city: the Caixa title alone",
+    "property": {
+      "code": "0000000000001",
+      "title": "Titulo ficticio da Caixa",
+      "propertyType": null,
+      "address": null
+    },
+    "title": "Titulo ficticio da Caixa",
+    "place": null,
+    "name": "Titulo ficticio da Caixa"
+  },
+  {
+    "case": "a type and no city nor neighbourhood: the Caixa title",
+    "property": {
+      "code": "0000000000001",
+      "title": "Titulo ficticio da Caixa",
+      "propertyType": "Casa",
+      "address": {}
+    },
+    "title": "Titulo ficticio da Caixa",
+    "place": null,
+    "name": "Titulo ficticio da Caixa"
+  },
+  {
+    "case": "no type and no title: Imóvel in the place, not repeated after it (board E4, choice 15)",
+    "property": {
+      "code": "0000000000001",
+      "title": null,
+      "propertyType": null,
+      "address": { "neighborhood": "Lagoa Nova", "city": "Natal", "state": "RN" }
+    },
+    "title": "Imóvel em Natal/RN",
+    "place": "Natal/RN",
+    "siteHeading": "Imóvel em Natal/RN, Natal/RN",
+    "name": "Imóvel em Natal/RN"
+  },
+  {
+    "case": "no type, an empty title and no address: Imóvel and the code",
+    "property": {
+      "code": "0000000000001",
+      "title": "",
+      "propertyType": "",
+      "address": null
+    },
+    "title": "Imóvel 0000000000001",
+    "place": null,
+    "name": "Imóvel 0000000000001"
+  }
+]
