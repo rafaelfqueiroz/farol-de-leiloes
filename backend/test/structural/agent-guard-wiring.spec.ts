@@ -1,5 +1,6 @@
-// DV-19: both coding-agent harnesses ask the one agent guard, and the visible rules each of them
-// also has (deny rules, prefix rules) never say more than it does.
+// DV-19: both coding-agent harnesses ask the one agent guard. The visible rules each of them also has
+// (deny rules, prefix rules) cover the plain forms, and the guard refuses those too. A dry run or
+// `--help` of such a form, which the guard allows, may still be refused by them.
 import { spawnSync } from 'child_process';
 import {
   copyFileSync,
@@ -93,7 +94,7 @@ describe('the permissions of Claude Code (DV-19)', () => {
     expect(deny).toEqual(expect.arrayContaining(['mcp__mongodb-mcp-server', 'mcp__mongodb']));
   });
 
-  it('deny no command the guard allows', () => {
+  it('deny forms the guard refuses too, with each wildcard empty or one word', () => {
     expect(denied.filter(isAllowed)).toEqual([]);
   });
 });
@@ -114,7 +115,7 @@ describe('the rules of Codex (DV-19)', () => {
     expect(forbidding.map(({ justification }) => justification.split(':')[0])).toContain(rule);
   });
 
-  it('forbid no command the guard allows, and allow none it refuses', () => {
+  it('have examples the guard agrees with, forbidden and not', () => {
     for (const { match, notMatch } of rules) {
       expect(match).not.toEqual([]);
       expect(match.filter(isAllowed)).toEqual([]);

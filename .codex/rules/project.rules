@@ -1,5 +1,6 @@
 # DV-19: the plain forms of what the rules forbid to agents. The hook in .codex/hooks.json judges the
-# other spellings with tools/agent-guard/decide.mjs, which refuses everything listed here too.
+# other spellings with tools/agent-guard/decide.mjs, which refuses these forms too, but allows a dry run
+# or `--help` of one; a prefix here still forbids it.
 
 # Starting the apps on the host (DV-18)
 prefix_rule(
