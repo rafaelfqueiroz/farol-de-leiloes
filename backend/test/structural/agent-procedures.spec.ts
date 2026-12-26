@@ -324,7 +324,14 @@ describe('the local main is still fast-forwarded after a merge, and never forced
     const never = lineWith(update(), '**Never make it pass another way.**');
     const forbidden = ['No stash', '`checkout`', '`restore`', '`reset` in that folder', '`clean`'];
     // The ways to move `main` over commits of its own, which git does not refuse (DV-41).
-    const moved = ['no `reset` of `main`', '`branch -f`', '`update-ref`', 'no forced fetch'];
+    const moved = [
+      'no `reset` of `main`',
+      '`branch -f`',
+      '`switch -C`',
+      '`checkout -B`',
+      '`update-ref`',
+      'no forced fetch',
+    ];
     const forced = ['`+main:main`', '`--force`', '`--update-head-ok`'];
     const kept = ['untracked or ignored files', 'no merge commit', 'no rebase of `main`'];
     const blocked = ['ignored files would be overwritten', 'moving or removing files'];
