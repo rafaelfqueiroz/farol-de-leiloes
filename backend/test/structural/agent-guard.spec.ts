@@ -5,7 +5,7 @@
 import { spawnSync } from 'child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { join, posix } from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decide } from '../../../tools/agent-guard/decide.mjs';
 import { cleanGitEnv } from '../support/clean-git-env.js';
@@ -305,6 +305,61 @@ const REFUSED: Record<string, { rule: string; hint: string; commands: string[] }
       'docker run -v ./.env:/x image',
     ],
   },
+  'a recursive search that reads the env files of a folder': {
+    rule: 'DV-19',
+    hint: 'git grep',
+    commands: [
+      'grep -rn MONGODB_URI backend/',
+      'grep -rn MONGODB_URI .',
+      'grep -r KEY ./',
+      'grep -r KEY ./backend',
+      'grep -r KEY frontend',
+      'grep -R KEY backend/.',
+      'grep -Rni KEY backend',
+      'grep --recursive KEY backend',
+      'grep --dereference-recursive KEY backend',
+      'grep -d recurse KEY backend',
+      'grep -drecurse KEY backend',
+      'grep --directories=recurse KEY backend',
+      'egrep -rn "A|B" backend',
+      'fgrep -rn KEY backend',
+      '/usr/bin/grep -rn KEY backend',
+      'grep -rn KEY',
+      'grep -rn KEY docs backend',
+      'grep -rn KEY docs/..',
+      'grep -rne KEY backend',
+      'grep -rn -A 3 KEY backend',
+      'cd backend && grep -rn KEY',
+      'cd backend && grep -rn KEY .',
+      'cd backend/src && grep -rn KEY ..',
+      'cd docs && grep -rn KEY ../frontend',
+      "bash -c 'grep -rn KEY backend'",
+      'find docs -name "*.md" | xargs grep -rn KEY backend',
+      "grep -rn --include='*' KEY .",
+      "grep -rn --include='.e*' KEY .",
+      "grep -rn --include='*.local' KEY .",
+      "grep -rn --include='*.ts' --include='*env*' KEY .",
+      "grep -rn --exclude='*.spec.ts' --include='*.ts' KEY .",
+      'grep -rn --exclude .env KEY .',
+      'grep -rn --exclude=.env KEY .',
+      "grep -rn --exclude='.env.*' KEY .",
+      "grep -rn --exclude='*.md' KEY .",
+      'grep -rn --exclude-dir=node_modules KEY .',
+      'rg -uu KEY',
+      'rg -uuu KEY .',
+      'rg -u -u KEY backend',
+      'rg --hidden --no-ignore KEY .',
+      'rg -. --no-ignore KEY frontend',
+      'rg --hidden --no-ignore-vcs KEY backend/',
+      'rg -u --hidden KEY',
+      'rg --unrestricted --unrestricted KEY',
+      'rg -uu --max-depth 2 KEY backend',
+      "rg -uu -g '!.env' KEY",
+      "rg -uu -g '!node_modules' KEY .",
+      "rg -uu -g 'backend/**' KEY",
+      'cd backend && rg -uu KEY',
+    ],
+  },
   'an env file given with --env-file': {
     rule: 'DV-19',
     hint: '.env.example',
@@ -469,7 +524,7 @@ const ALLOWED: Record<string, string[]> = {
     'grep .env docs/README.md',
     'grep -rn ".env" docs/',
     "rg -g '!.env' KEY",
-    'grep -rn --exclude .env KEY .',
+    'grep -rn --exclude .env KEY backend/src',
     "sed 's/x/.env/' README.md",
     "sed -i '' 's#x#a/.env.test#' README.md",
     "awk '/.env/' README.md",
@@ -520,6 +575,48 @@ const ALLOWED: Record<string, string[]> = {
     'tar -czf x.tgz --exclude=.env backend',
     'say "look at backend/.env"',
     'sort .environment',
+  ],
+  'searches that read no env file': [
+    'grep -rn KEY backend/src',
+    'grep -rn KEY docs/',
+    'grep -rn KEY frontend/app',
+    'grep -rn KEY backend/src docs',
+    'grep -rn backend docs/',
+    'grep -rn . docs/',
+    'grep -n KEY backend/package.json',
+    'grep KEY backend/*',
+    'grep -d skip KEY backend',
+    'cd backend/src && grep -rn KEY',
+    'cd backend && grep -rn KEY src',
+    'cd docs && grep -rn KEY .',
+    'git ls-files docs | xargs grep -rn KEY',
+    'find docs -type d -exec grep -rn KEY {} +',
+    'ps aux | grep node',
+    "grep -rn --include='*.ts' KEY .",
+    'grep -rn --include=*.md KEY',
+    'grep -rn --include "*.json" KEY backend',
+    'grep -rn --include=*.{ts,tsx} KEY frontend',
+    "grep -rn --include='*.ts' --exclude='*.spec.ts' KEY .",
+    'grep -rn --include=.env.example KEY .',
+    "grep -rn --exclude='.env*' KEY .",
+    'grep -rn --exclude=.env* KEY .',
+    "grep -rn --exclude='.*' KEY backend",
+    'grep -rn --exclude=.env --exclude=.env.* KEY .',
+    'git grep KEY',
+    'git grep -rn KEY backend',
+    'rg KEY',
+    'rg KEY backend',
+    'rg --hidden KEY .',
+    'rg -. KEY .',
+    'rg --no-ignore KEY .',
+    'rg -u KEY backend',
+    'rg -uu KEY backend/src',
+    'rg -uu backend docs',
+    'rg --files --hidden --no-ignore',
+    "rg -uu -g '!.env*' KEY",
+    "rg -uu --glob '!**/.env*' KEY backend",
+    "rg -uu --glob='*.ts' KEY",
+    "rg -uu -g 'src/**/*.ts' KEY backend",
   ],
   'a command that cannot be parsed': [
     'echo "npm run dev',
@@ -595,6 +692,25 @@ describe('the agent guard (DV-19)', () => {
     expect(push('cd other && cd repo && git push')).toBe(false);
     expect(push('cd /x && cd ~/y && git push')).toBe(true);
     expect(push('(cd other/repo && git status); git push')).toBe(true);
+  });
+
+  it('asks where the folder of a recursive search is in the repository', () => {
+    // The command starts in backend/src of a repository at /repo.
+    const fromRoot = (folder: string): string | undefined => {
+      const path = posix.relative('/repo', posix.resolve('/repo/backend/src', folder));
+      return path.startsWith('..') ? undefined : path;
+    };
+    const search = (command: string) => decide({ toolName: 'Bash', command, fromRoot }).allow;
+    expect(search('grep -rn KEY')).toBe(true);
+    expect(search('grep -rn KEY .')).toBe(true);
+    expect(search('grep -rn KEY ..')).toBe(false);
+    expect(search('grep -rn KEY ../..')).toBe(false);
+    expect(search('grep -rn KEY /repo')).toBe(false);
+    expect(search('grep -rn KEY /repo/frontend/')).toBe(false);
+    expect(search('grep -rn KEY /repo/docs')).toBe(true);
+    expect(search('grep -rn KEY /other/backend')).toBe(true);
+    expect(search('cd /repo && grep -rn KEY')).toBe(false);
+    expect(search('cd /other && rg -uu KEY')).toBe(true);
   });
 
   it('reads an argument list as it is, without splitting it again', () => {
@@ -690,6 +806,21 @@ describe('the hook both harnesses run (DV-19)', () => {
     expect(push('git push').status).toBe(2);
     expect(push('git push origin chore/x')).toEqual(passed);
     expect(push('git switch -c x && git push')).toEqual(passed);
+  });
+
+  it('knows which folders of this repository hold env files', () => {
+    const root = join(import.meta.dirname, '..', '..', '..');
+    const search = (cwd: string, command: string) =>
+      run({ tool_name: 'Bash', cwd, tool_input: { command } });
+    const refused = search(root, 'grep -rn KEY');
+    expect(refused.status).toBe(2);
+    expect(refused.stderr).toContain('DV-19');
+    expect(search(join(root, 'backend'), 'grep -rn KEY .').status).toBe(2);
+    expect(search(join(root, 'backend', 'src'), 'grep -rn KEY ..').status).toBe(2);
+    expect(search(tmpdir(), `grep -rn KEY '${join(root, 'frontend')}'`).status).toBe(2);
+    expect(search(join(root, 'backend', 'src'), 'grep -rn KEY')).toEqual(passed);
+    expect(search(root, 'grep -rn KEY docs README.md')).toEqual(passed);
+    expect(search(repository, 'grep -rn KEY')).toEqual(passed);
   });
 
   it('refuses a MongoDB MCP tool, and lets the others through', () => {

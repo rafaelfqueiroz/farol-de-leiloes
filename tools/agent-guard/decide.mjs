@@ -4,6 +4,7 @@
 // It is a safety net, not a security boundary. When in doubt it allows; the rules still bind.
 // To add a refusal, first add its commands to backend/test/structural/agent-guard.spec.ts.
 import { posix } from 'node:path';
+import { isEnvFolder, readsEnvFiles } from './search.mjs';
 import { parseArguments, parseShell } from './shell.mjs';
 
 const refuse = (rule, reason) => ({ allow: false, rule, reason });
@@ -39,6 +40,12 @@ const LOCAL_DATABASE = refuse(
 const ENV_FILE = refuse(
   'DV-19',
   'agents never read, print or edit env files. Read `.env.example` for the names, or ask the owner.',
+);
+const ENV_SEARCH = refuse(
+  'DV-19',
+  'this search reads every file of a folder that holds env files, and would print their lines. ' +
+    'Use `git grep` or a plain `rg`, which skip ignored files, search a subfolder, or put an ' +
+    "`--include` such as `--include='*.ts'` before any `--exclude`.",
 );
 
 const KEYWORDS = '{ } ! if then elif else fi while until do done coproc'.split(' ');
@@ -102,10 +109,11 @@ const CONTAINER_TOOLS = ['docker', 'podman', 'nerdctl'];
 
 const GREP_VALUES =
   '-e -f -m -A -B -C -d -D --regexp --file --max-count --after-context --before-context --context ' +
-  '--include --exclude --exclude-dir';
+  '--include --exclude --exclude-dir --exclude-from --directories --devices --binary-files --label';
 const RG_VALUES =
   '-e -f -m -A -B -C -g -t -T -j -M -r -E --regexp --file --max-count --after-context ' +
-  '--before-context --context --glob --iglob --type --type-not --replace --encoding --threads';
+  '--before-context --context --glob --iglob --type --type-not --replace --encoding --threads ' +
+  '--max-depth --max-columns --max-filesize --sort --sortr --color --type-add --ignore-file --engine';
 const search = (values) => ({
   valued: values.split(' '),
   script: ['-e', '-f', '--regexp', '--file'],
@@ -193,6 +201,8 @@ function packageScript(name) {
   return DATABASE_SCRIPTS.includes(name) ? LOCAL_DATABASE : null;
 }
 
+const RECURSIVE_SEARCHES = ['grep', 'egrep', 'fgrep', 'rg'];
+
 /** The folder `to`, seen from `from`. The caller knows where `~` is. */
 const enter = (from, to) => (/^[/~]/.test(to) ? to : posix.join(from, to));
 const programName = (word) => word.slice(word.lastIndexOf('/') + 1);
@@ -201,8 +211,9 @@ const valueOf = (options, ...names) => options.find(({ name }) => names.includes
 
 /** Judges commands in order, and follows what they change: the folder, the branch, the variables. */
 class Guard {
-  constructor(branchOf) {
+  constructor(branchOf, fromRoot) {
     this.branchOf = branchOf;
+    this.fromRoot = fromRoot;
   }
 
   shell(text, scope) {
@@ -250,7 +261,10 @@ class Guard {
     if (FILE_PROGRAMS.includes(name) && args.some(isEnvFile)) return ENV_FILE;
     if (name === 'jq') return this.jq(args);
     if (name === 'yq') return this.yq(args);
-    if (Object.hasOwn(PATTERN_PROGRAMS, name)) return this.files(args, PATTERN_PROGRAMS[name]);
+    if (Object.hasOwn(PATTERN_PROGRAMS, name)) {
+      const refusal = this.files(args, PATTERN_PROGRAMS[name]);
+      return refusal ?? (RECURSIVE_SEARCHES.includes(name) ? this.search(name, args, scope) : null);
+    }
     if (Object.hasOwn(WRAPPERS, name)) return this.wrapped(name, args, inner, run);
     if (SHELLS.includes(name)) return this.shellProgram(args, stdin, inner);
     if (PACKAGE_RUNNERS.includes(name)) return this.packageRunner(args, inner, run);
@@ -304,16 +318,31 @@ class Guard {
     }
   }
 
-  files(args, { valued, script }) {
+  /** The options of a pattern program, and its operands without the pattern. */
+  patternArguments(args, { valued, script }) {
     const { options, operands } = parseArguments(args, { valued });
-    let files = operands;
-    if (!has(options, ...script)) {
-      // `sed -i ''` (macOS) puts an empty suffix before the script.
-      files = operands.slice(operands[0] === '' ? 2 : 1);
-    }
-    const given = options.filter(({ name }) => FILE_OPTIONS.includes(name));
-    files = [...files, ...given.map(({ value }) => value ?? '')];
+    if (has(options, ...script)) return { options, files: operands };
+    // `sed -i ''` (macOS) puts an empty suffix before the script.
+    return { options, files: operands.slice(operands[0] === '' ? 2 : 1) };
+  }
+
+  files(args, program) {
+    const { options, files: operands } = this.patternArguments(args, program);
+    // `rg -g '!x'` leaves x out.
+    const given = options.filter(
+      ({ name, value }) => FILE_OPTIONS.includes(name) && !value?.startsWith('!'),
+    );
+    const files = [...operands, ...given.map(({ value }) => value ?? '')];
     return files.some(isEnvFile) ? ENV_FILE : envFiles(files);
+  }
+
+  /** A search of a whole folder. Without a path it searches the current one. */
+  search(name, args, scope) {
+    const { options, files } = this.patternArguments(args, PATTERN_PROGRAMS[name]);
+    if (!readsEnvFiles(name, options)) return null;
+    const folders = files.length || scope.hasMoreArguments ? files : ['.'];
+    const searched = folders.map((folder) => this.fromRoot(enter(scope.folder, folder)));
+    return searched.some(isEnvFolder) ? ENV_SEARCH : null;
   }
 
   /** Some options of jq take two arguments: `--arg name value`, `--rawfile name file`. */
@@ -348,6 +377,8 @@ class Guard {
     // `command -v x` asks where x is.
     if (name === 'command' && has(options, '-v', '-V')) return null;
     const split = name === 'env' ? valueOf(options, '-S', '--split-string') : undefined;
+    // xargs adds what it reads, usually paths, after these arguments.
+    if (name === 'xargs') inner.hasMoreArguments = true;
     if (split !== undefined) return this.shell([split, ...operands].join(' '), inner);
     return envFiles(before(args, operands)) ?? run(operands.slice(skip));
   }
@@ -629,10 +660,15 @@ class Guard {
 const serverOf = (toolName) => /^mcp__(.+?)__/.exec(toolName)?.[1] ?? toolName;
 
 /** See decide.d.mts for the types. */
-export function decide({ toolName = '', command = '', currentBranch = '' }) {
+export function decide({
+  toolName = '',
+  command = '',
+  currentBranch = '',
+  fromRoot = posix.normalize,
+}) {
   if (/mongodb/i.test(serverOf(toolName))) return LOCAL_DATABASE;
   const branchOf = typeof currentBranch === 'function' ? currentBranch : () => currentBranch;
-  const guard = new Guard(branchOf);
+  const guard = new Guard(branchOf, fromRoot);
   const scope = { folder: '.', branch: undefined, variables: {}, depth: 0 };
   const refusal = Array.isArray(command)
     ? guard.command({ words: command, reads: [], writes: [], stdin: '' }, scope)

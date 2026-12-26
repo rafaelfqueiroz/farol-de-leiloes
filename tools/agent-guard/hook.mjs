@@ -4,22 +4,35 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { decide } from './decide.mjs';
 
-/** The checked-out branch of a folder. Empty when there is none, or the folder is not a repository. */
-function branchOf(folder) {
+/** What git prints about a folder. Empty when the folder is not in a repository. */
+function git(folder, ...args) {
   try {
-    const args = ['-C', folder, 'symbolic-ref', '--short', '--quiet', 'HEAD'];
-    const stdio = ['ignore', 'pipe', 'ignore'];
-    return execFileSync('git', args, {
+    return execFileSync('git', ['-C', folder, ...args], {
       encoding: 'utf8',
-      stdio,
+      stdio: ['ignore', 'pipe', 'ignore'],
       timeout: 5000,
-    }).trim();
+    });
   } catch {
     return '';
   }
+}
+
+/** The checked-out branch of a folder. Empty when there is none, or the folder is not a repository. */
+const branchOf = (folder) => git(folder, 'symbolic-ref', '--short', '--quiet', 'HEAD').trim();
+
+/** Every worktree of a repository has the same common folder, and its own env files. */
+const commonFolder = (folder) =>
+  git(folder, 'rev-parse', '--path-format=absolute', '--git-common-dir').trim();
+
+/** A folder's path from the root of its worktree. Undefined outside this repository. */
+function fromRoot(folder) {
+  const common = commonFolder(folder);
+  const isOurs = common !== '' && common === commonFolder(dirname(fileURLToPath(import.meta.url)));
+  return isOurs ? git(folder, 'rev-parse', '--show-prefix').trim() : undefined;
 }
 
 try {
@@ -30,11 +43,13 @@ try {
   const isCommand = typeof input === 'string' || Array.isArray(input);
   const command = isCommand ? input : (input.command ?? input.cmd);
   const start = resolve(call.cwd ?? '.', input.workdir ?? input.cwd ?? '.');
+  const absolute = (folder) => resolve(start, folder.replace(/^~(?=\/|$)/, homedir()));
   const isRunnable = typeof command === 'string' || Array.isArray(command);
   const decision = decide({
     toolName: String(call.tool_name ?? ''),
     command: isRunnable ? command : '',
-    currentBranch: (folder) => branchOf(resolve(start, folder.replace(/^~(?=\/|$)/, homedir()))),
+    currentBranch: (folder) => branchOf(absolute(folder)),
+    fromRoot: (folder) => fromRoot(absolute(folder)),
   });
   if (!decision.allow) {
     console.error(`Refused by the agent guard (${decision.rule}): ${decision.reason}`);

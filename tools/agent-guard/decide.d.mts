@@ -6,6 +6,11 @@ export interface GuardInput {
   command?: string | string[];
   /** The checked-out branch, or how to find it for a folder relative to where the command starts. */
   currentBranch?: string | ((folder: string) => string);
+  /**
+   * Where a folder, relative to where the command starts, is in this repository: `''` for its root,
+   * undefined outside it. Without it, the command starts at the root.
+   */
+  fromRoot?: (folder: string) => string | undefined;
 }
 export type GuardDecision =
   | { allow: true }
