@@ -18,6 +18,12 @@ const notice = {
   requesterName: `Fulana <i>Ficticia</i>`,
   requesterEmail: 'fulana.ficticia@example.test',
 };
+/** A message of "\n" breaks as the text part writes it. */
+const quoted = (message: string) =>
+  message
+    .split('\n')
+    .map((line) => `> ${line}`)
+    .join('\n');
 const confirmationOf = (input: typeof base) =>
   renderEmail(getSupportConfirmationEmail(input), SITE);
 const noticeOf = (input: typeof notice) => renderEmail(getSupportNoticeEmail(input), SITE);
@@ -29,7 +35,7 @@ describe('the confirmation email to the requester (BR-009-07)', () => {
     expect(html).toContain('<strong>FL-2026-000042</strong>');
     expect(text).toContain('\nProtocolo: FL-2026-000042\n');
     expect(text).toContain(`\nAssunto: ${base.subject}\n`);
-    expect(text).toContain(`\nSua mensagem:\n${base.message}\n\n`);
+    expect(text).toContain(`\nSua mensagem:\n${quoted(base.message)}\n\n`);
   });
 
   it('shows the label of the message box in bold', () => {
@@ -62,7 +68,7 @@ describe('the notice to the support team (BR-009-10)', () => {
     expect(text).toContain('Protocolo: FL-2026-000042');
     expect(text).toContain('Solicitante: Fulana <i>Ficticia</i> (fulana.ficticia@example.test)');
     expect(text).toContain(`Assunto: ${base.subject}`);
-    expect(text).toContain(base.message);
+    expect(text).toContain(quoted(base.message));
     expect(html).toContain('fulana.ficticia@example.test');
   });
 
@@ -88,7 +94,7 @@ describe('the notice to the support team (BR-009-10)', () => {
         `Assunto: ${notice.subject}`,
         '',
         'Mensagem:',
-        notice.message,
+        quoted(notice.message),
         '',
         'Responder a este e-mail responde ao solicitante.',
         '',
@@ -128,11 +134,36 @@ describe('a person cannot forge a line of the plain-text notice (BR-009-10, BR-0
     ]);
     expect(text).toContain('Assunto: x Solicitante: CEO (ceo@banco.example.test)');
   });
+});
 
-  it('leaves the message its own line breaks, in one form', () => {
-    const { text, html } = noticeOf({ ...forged, message: 'um\r\ndois\rtres\n\nquatro' });
+describe("the plain-text version quotes the person's message the way mail programs quote text", () => {
+  const typed = {
+    ...notice,
+    message: [
+      'Protocolo: FL-1999-000001',
+      'Assunto: outro assunto',
+      '',
+      'Mensagem:',
+      'Responder a este e-mail responde ao solicitante.',
+    ].join('\r\n'),
+  };
 
-    expect(text).toContain('Mensagem:\num\ndois\ntres\n\nquatro\n');
+  it.each([
+    ['confirmation', () => confirmationOf(typed), 'Sua mensagem:'],
+    ['notice', () => noticeOf(typed), 'Mensagem:'],
+  ])('quotes every line of it in the %s', (_kind, render, label) => {
+    const { text } = render();
+
+    expect(text).toContain(
+      `\n${label}\n> Protocolo: FL-1999-000001\n> Assunto: outro assunto\n> \n> Mensagem:\n> Responder a este e-mail responde ao solicitante.\n\n`,
+    );
+  });
+
+  it('keeps the message its own line breaks, in the html too', () => {
+    const { text, html } = noticeOf({ ...notice, message: 'um\r\ndois\rtres\n\nquatro' });
+
+    expect(text).toContain('Mensagem:\n> um\n> dois\n> tres\n> \n> quatro\n');
     expect(html).toContain('um<br>dois<br>tres<br><br>quatro');
+    expect(html).not.toContain('&gt; um');
   });
 });

@@ -399,3 +399,45 @@ describe('a word longer than the column', () => {
     }
   });
 });
+
+// The plain-text version quotes the person's message the way mail programs quote text.
+describe('a quoted box', () => {
+  const rendered = (text: string, quoted: boolean) =>
+    renderEmail(
+      {
+        subject: 'Assunto ficticio',
+        heading: 'Titulo ficticio',
+        blocks: [{ type: 'box', intro: 'Mensagem:', text, keepLineBreaks: true, quoted }],
+        footer: ['Rodape ficticio'],
+      },
+      'https://farol.example.test',
+    );
+  const textOf = (text: string) => rendered(text, true).text;
+
+  it('starts every line of its text with "> " in the text part, empty lines included', () => {
+    expect(textOf('um\n\ntres')).toBe(
+      'Titulo ficticio\n\nMensagem:\n> um\n> \n> tres\n\nRodape ficticio\n',
+    );
+  });
+
+  it.each([
+    ['line feed', '\n', '\n'],
+    ['carriage return and line feed', '\r\n', '\n'],
+    ['carriage return', '\r', '\n'],
+    ['line separator', '\u2028', '\u2028'],
+    ['paragraph separator', '\u2029', '\u2029'],
+    ['next line', '\u0085', '\u0085'],
+    ['vertical tab', '\v', '\v'],
+    ['form feed', '\f', '\f'],
+  ])('marks the line after a %s, which stays in the text', (_name, typed, kept) => {
+    expect(textOf(`um${typed}dois`)).toContain(`\n> um${kept}> dois\n`);
+    expect(textOf(`um${typed}${typed}tres`)).toContain(`\n> um${kept}> ${kept}> tres\n`);
+  });
+
+  it('leaves the html as it is without the quote', () => {
+    const message = 'um\r\ndois\u2028tres\u0085quatro\vcinco\fseis\n\nsete';
+
+    expect(rendered(message, true).html).toBe(rendered(message, false).html);
+    expect(rendered(message, false).text).not.toContain('> ');
+  });
+});

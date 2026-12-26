@@ -25,6 +25,11 @@ export type Block = {
       readonly strongIntro?: boolean;
       readonly text: string;
       readonly keepLineBreaks?: boolean;
+      /**
+       * In the text part, every line of `text` starts with "> ", as mail programs quote text. The
+       * html is the same with or without.
+       */
+      readonly quoted?: boolean;
     }
   | {
       readonly type: 'button';

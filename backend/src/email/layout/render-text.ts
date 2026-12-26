@@ -9,6 +9,12 @@ interface Chunk {
   readonly attached?: boolean;
 }
 
+/** What ends a line: the mandatory breaks of Unicode, CR LF being one. */
+const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/g;
+
+/** `text` with "> " before every line, empty ones too; the text itself is left as it is. */
+const quote = (text: string): string => `> ${text.replace(LINE_BREAK, '$&> ')}`;
+
 function chunkOf(block: Block): Chunk | null {
   switch (block.type) {
     case 'paragraph':
@@ -17,8 +23,10 @@ function chunkOf(block: Block): Chunk | null {
       return { text: block.text };
     case 'fields':
       return { text: block.fields.map(({ label, value }) => `${label} ${value}`).join('\n') };
-    case 'box':
-      return { text: block.intro === undefined ? block.text : `${block.intro}\n${block.text}` };
+    case 'box': {
+      const text = block.quoted ? quote(block.text) : block.text;
+      return { text: block.intro === undefined ? text : `${block.intro}\n${text}` };
+    }
     case 'button':
       // A bare address follows the sentence that introduces it.
       return block.textForm === 'labelled'

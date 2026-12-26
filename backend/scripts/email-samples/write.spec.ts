@@ -90,6 +90,18 @@ describe('writeEmailSamples', () => {
     for (const line of lines) expect(eml).toContain(`\r\n${line}\r\n`);
   });
 
+  // The plain-text version quotes the person's message the way mail programs quote text.
+  it.each(['support-confirmation.eml', 'support-notice.eml'])(
+    '%s quotes every line of the message',
+    async (name) => {
+      await writeEmailSamples({ out: dir });
+
+      expect(unquoted(await read(name))).toContain(
+        '\r\n> Não consigo abrir a página de um imóvel.\r\n> Aparece uma tela em branco.\r\n',
+      );
+    },
+  );
+
   // The name is used once the address is confirmed.
   it.each([
     ['verification.eml', 'Olá.'],

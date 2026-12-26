@@ -21,13 +21,14 @@ export interface SupportNoticeInput extends SupportConfirmationInput {
   readonly requesterEmail: string;
 }
 
-/** The message under its label, as it was typed. */
+/** The message under its label, as it was typed; the plain-text version quotes it. */
 const messageBox = (label: string, message: string): Block => ({
   type: 'box',
   intro: label,
   strongIntro: true,
   text: message,
   keepLineBreaks: true,
+  quoted: true,
 });
 
 /** BR-009-07: to the requester, at the account's current address: protocol, subject, a copy of the message. */
