@@ -358,10 +358,17 @@ describe('the local main is still fast-forwarded after a merge, and never forced
     const guideline = read(GUIDELINE);
     expect(countRuleDefinitions(guideline, 'DV-41')).toBe(1);
     const rule = lineWith(guideline, '| **DV-41** |');
+    // Phrases, not single words: a row cut down to one "never" would still hold the word.
     const words = [
-      'fast-forward',
-      'nothing else',
-      'never',
+      'fast-forwards the local `main`',
+      'does nothing else to the checkout',
+      'never discards or moves local work',
+      'no merge commit',
+      'no rebase of `main`',
+      'it stops',
+      'leaves the checkout as it is',
+      'when a lockfile changed',
+      'only when asked',
       'still on `main`',
       '`git branch --show-current`',
       '`git merge --ff-only --no-overwrite-ignore --no-autostash`',
@@ -383,7 +390,14 @@ describe('the local main is still fast-forwarded after a merge, and never forced
 
   it('AGENTS.md still cites the rule, with the procedure', () => {
     const line = lineWith(read('AGENTS.md'), 'DV-41');
-    const words = ['local `main`', 'fast-forward', 'never', `docs/procedures/${LINK}`];
+    // This is the line every agent loads, so it keeps the limit itself and not only the word "never".
+    const words = [
+      'fast-forward the local `main`',
+      'nothing else',
+      'never discard local work',
+      'report what blocks it',
+      `docs/procedures/${LINK}`,
+    ];
     expect(findMissingWords('AGENTS.md', line, words)).toEqual([]);
   });
 });
