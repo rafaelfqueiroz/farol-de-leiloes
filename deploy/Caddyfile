@@ -16,7 +16,7 @@
 # The one logger, for what Caddy logs without an access log (a request it could not serve, for one):
 # the token of a link is taken out of every field that can hold the address (SC-15): the URI, the
 # browser's Referer and Next's Next-Url. Next-Router-State-Tree holds the token apart from the route
-# name, so it is dropped whole. Caddy takes one filter per field.
+# name, so it is dropped whole.
 {
 	log default {
 		format filter {

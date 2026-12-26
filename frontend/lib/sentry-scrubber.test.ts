@@ -243,7 +243,7 @@ describe.each(['reset-password', 'verify-email'])('the token of a /%s link', (ro
     expect(stripQuery(`/${route}/${token}${suffix}`)).toBe(`/${route}/[redacted]${kept}`);
   });
 
-  it('leaves the page and API addresses that hold no token', () => {
+  it('leaves the page, the API addresses and the dynamic route’s chunk', () => {
     for (const address of [
       `/${route}`,
       `/api/auth/${route}`,
