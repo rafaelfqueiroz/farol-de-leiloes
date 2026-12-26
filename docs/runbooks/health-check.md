@@ -6,7 +6,7 @@
 
 ## Known gaps
 
-- **The availability probe is stage 1 only, and it exists only after the owner has set it up** ([Availability probe](#availability-probe-uptimerobot-stage-1), #115): until the checklist there is done, nothing outside the VPS watches it. The backend image's Docker `HEALTHCHECK` uses this endpoint, and so does the deploy job in `deploy.yml` (from outside, through Caddy, with `deploy/check-health.sh`) once `DEPLOY_ENABLED` is set ([deploy-and-rollback.md](deploy-and-rollback.md)).
+- **The availability probe is stage 1 only, and it exists only after the owner has set it up** ([Availability probe](#availability-probe-uptimerobot-stage-1), #115): until the checklist there is done, nothing outside the VPS watches it. The backend image's Docker `HEALTHCHECK` uses this endpoint, and so does the deploy job in `deploy.yml` (from outside, through Caddy, with `deploy/check-health.sh`) ([deploy-and-rollback.md](deploy-and-rollback.md)).
 - **No alerting on `degraded`.** The container stays healthy while the import is failed or stale (only `down` answers 503), so a degraded import is noticed only by someone reading the endpoint, or by a probe that checks the body. The stage 1 probe checks the status code only, on purpose, while the import is off (#108).
 - Only the Caixa import is reported. The detail collection is part of the import run (its block or failures are in the Import Run, not here: a blocked collection alerts the admins but does not turn health red) and the reminders job records its runs (`jobexecutions`) but does not appear here.
 

@@ -29,7 +29,7 @@ Alongside: [`docs/adr/`](../adr/README.md) for technical decisions, [`docs/runbo
 | Testing | Vitest + Testcontainers (backend) · Vitest + Testing Library (frontend) · Playwright |
 | Quality gates | ESLint · Prettier · husky (pre-commit lint-staged, pre-push `check` per changed package) · GitHub Actions · CodeQL — hooks and lint in place (#29); CI, CodeQL and the protected `main` in place (#33); E2E (Playwright, axe, 360 px) in place with #3 |
 | Package manager | npm, one lockfile per package |
-| Hosting | Hostinger VPS in Brazil, MongoDB Atlas ([ADR-002](../adr/002-hosting-and-environments.md)) — deploy gated off until live (BL-001) |
+| Hosting | Hostinger VPS in Brazil, MongoDB Atlas ([ADR-002](../adr/002-hosting-and-environments.md)) — live, deployed by `deploy.yml` on every push to `main` (DEVELOPMENT §12) |
 
 ## Five rules that carry the most weight
 
@@ -62,7 +62,7 @@ Decided, not built, each with the trigger that ends the deferral.
 
 | ID | Item | Trigger |
 |---|---|---|
-| [BL-001](https://github.com/rafaelfqueiroz/farol-de-leiloes/issues/40) | Provision the hosting chosen in [ADR-002](../adr/002-hosting-and-environments.md) (app, MongoDB, backups, staging); turn on `deploy.yml` (DEVELOPMENT §12) | Before the first external user |
+| [BL-001](https://github.com/rafaelfqueiroz/farol-de-leiloes/issues/40) | Hosting ([ADR-002](../adr/002-hosting-and-environments.md)), the rest: production is live and `deploy.yml` is on (DEVELOPMENT §12). Still deferred: the restore drill ([#114](https://github.com/rafaelfqueiroz/farol-de-leiloes/issues/114)), the availability probe ([#115](https://github.com/rafaelfqueiroz/farol-de-leiloes/issues/115)) and staging ([#103](https://github.com/rafaelfqueiroz/farol-de-leiloes/issues/103), on hold) | Before the first external user; staging once the client is in the loop |
 | BL-002 | Performance harness, the rest: the harness itself is built (catalog workload, Lighthouse CI budgets, release gate; TESTING §10, [#3](https://github.com/rafaelfqueiroz/farol-de-leiloes/issues/3)). Still deferred: the journeys part of the reference workload and the 3 s dashboards group, which need pages that do not exist yet | SPEC-011 (#11), SPEC-016 (#16), SPEC-021 (#21) |
 
 ## Amendments to spec issue plans
