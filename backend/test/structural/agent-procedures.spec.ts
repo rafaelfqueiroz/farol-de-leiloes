@@ -299,8 +299,10 @@ describe('the local main is still fast-forwarded after a merge, and never forced
     const words = [
       'git fetch origin --prune',
       'git worktree list --porcelain',
-      'git merge --ff-only origin/main',
-      'git -C <folder> merge --ff-only origin/main',
+      // With git's defaults a fast-forward overwrites ignored files without a word, and with
+      // `merge.autoStash` it stashes local changes: neither is "never discards local work" (DV-41).
+      'git merge --ff-only --no-overwrite-ignore --no-autostash origin/main',
+      'git -C <folder> merge --ff-only --no-overwrite-ignore --no-autostash origin/main',
       'git fetch origin main:main',
     ];
     expect(findMissingWords(MERGE, update(), words)).toEqual([]);
@@ -309,9 +311,10 @@ describe('the local main is still fast-forwarded after a merge, and never forced
   it('it still says that the update is never forced, and that the owner is told what blocks it', () => {
     const never = lineWith(update(), '**Never make it pass another way.**');
     const forbidden = ['No stash', '`checkout`', '`restore`', '`reset`', '`clean`'];
-    const kept = ['deleting of untracked files', 'no merge commit', 'no rebase of `main`'];
+    const kept = ['untracked or ignored files', 'no merge commit', 'no rebase of `main`'];
+    const blocked = ['ignored files would be overwritten', 'moving or removing files'];
     const refused = ['stop', 'tell the owner', 'leave the checkout as it is', 'do none of them'];
-    const words = [...forbidden, ...kept, ...refused];
+    const words = [...forbidden, ...kept, ...blocked, ...refused];
     expect(findMissingWords(MERGE, never, words)).toEqual([]);
   });
 
@@ -344,7 +347,9 @@ describe('the local main is still fast-forwarded after a merge, and never forced
       'fast-forward',
       'nothing else',
       'never',
+      '`git merge --ff-only --no-overwrite-ignore --no-autostash`',
       'no stash',
+      'untracked or ignored files',
       'tells the owner which',
       LINK,
     ];
