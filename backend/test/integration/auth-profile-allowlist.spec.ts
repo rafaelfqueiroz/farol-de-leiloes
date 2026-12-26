@@ -111,6 +111,20 @@ describe('PATCH /api/auth/profile allowlist (integration)', () => {
     },
   );
 
+  it('DL-001-02: a save after a password change is written, at the new credential version', async () => {
+    const { email, token } = await account();
+    await request(server())
+      .post('/api/auth/change-password')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ currentPassword: PASSWORD, newPassword: 'another correct horse' })
+      .expect(200);
+    expect(await stored(email)).toMatchObject({ credentialVersion: 1 });
+
+    await patch(token, { name: 'Ana Renomeada' }).expect(200);
+
+    expect(await stored(email)).toMatchObject({ name: 'Ana Renomeada' });
+  });
+
   it('BR-001-26 / D-63: the current email is accepted as a no-op', async () => {
     const { email, token } = await account();
     const before = await stored(email);

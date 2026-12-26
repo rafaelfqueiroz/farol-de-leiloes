@@ -28,7 +28,12 @@ const memory = {
   memory: { knownCodes: ['A'], unfollowedCodes: [] },
 };
 const message = { subject: 's', html: 'h', text: 't', unsubscribeUrl: 'u' };
-const toSend: Composition = { eligible: true, message, memories: [memory] };
+const toSend: Composition = {
+  eligible: true,
+  message,
+  memories: [memory],
+  memoriesIfNotSent: [],
+};
 const user = { email: 'fulana.ficticia@example.test', status: 'active', emailVerified: true };
 
 function build({ row = {}, composition = toSend } = {}) {
@@ -40,7 +45,10 @@ function build({ row = {}, composition = toSend } = {}) {
     failByJob: vi.fn().mockResolvedValue(true),
     closePendingByJob: vi.fn().mockResolvedValue(true),
   };
-  const composer = { compose: vi.fn().mockResolvedValue(composition) };
+  const composer = {
+    compose: vi.fn().mockResolvedValue(composition),
+    canReceive: vi.fn().mockResolvedValue(true),
+  };
   const users = { findById: vi.fn().mockResolvedValue(user) };
   const email = new FakeEmailSender();
   const log = { recordAccountEmailByJob: vi.fn() };
@@ -112,7 +120,7 @@ describe('DigestAccountService.deliver', () => {
 
   it('DL-008-05: a first run records, sends nothing and leaves the day free', async () => {
     const { deliver, deliveries, email } = build({
-      composition: { eligible: false, message: null, memories: [memory] },
+      composition: { ...toSend, eligible: false, message: null },
     });
 
     await expect(deliver('PRIME')).resolves.toBe('PRIMED');
@@ -130,7 +138,7 @@ describe('DigestAccountService.deliver', () => {
     [false, 'NOT_ELIGIBLE'],
   ])('BR-008-26: with no message (eligible: %s) ends as %s', async (eligible, outcome) => {
     const { deliver, email, log } = build({
-      composition: { eligible, message: null, memories: [] },
+      composition: { ...toSend, eligible, message: null, memories: [] },
     });
 
     await expect(deliver()).resolves.toBe(outcome);
@@ -261,6 +269,82 @@ describe('DigestAccountService.deliver', () => {
     expect(log.recordAccountEmailByJob).not.toHaveBeenCalled();
     expect(deliveries.retryByJob).toHaveBeenCalled();
   });
+
+  describe('BR-008-24: a failure while the account is paused keeps nothing for later', () => {
+    it.each([
+      ['a composition that fails', { attempts: 1 }],
+      ['a claim taken more often than the attempts of a day', { attempts: 5 }],
+    ])('%s: settled, the memories behind, no failed day', async (_what, row) => {
+      const { deliver, composer, deliveries } = build({ row: { ...row, failedDays: 2 } });
+      composer.compose.mockRejectedValue(new Error('down'));
+      composer.canReceive.mockResolvedValue(false);
+
+      await expect(deliver()).resolves.toBe('NOT_ELIGIBLE');
+
+      expect(deliveries.completeByJob.mock.calls[0]?.[2]).toEqual({
+        outcome: 'NOT_ELIGIBLE',
+        cutoffAt: UP_TO,
+        day: '2099-01-16',
+        memoryBehind: true,
+      });
+      expect(deliveries.retryByJob).not.toHaveBeenCalled();
+      expect(deliveries.failByJob).not.toHaveBeenCalled();
+    });
+
+    it('paused between the composition and a send that fails: settled with the memories', async () => {
+      const { deliver, composer, email, deliveries, memories } = build();
+      composer.canReceive.mockResolvedValue(false);
+      email.digestFailures.push(new TemporaryMailError('MAIL_UNAVAILABLE'));
+
+      await expect(deliver()).resolves.toBe('NOT_ELIGIBLE');
+
+      expect(deliveries.completeByJob.mock.calls[0]?.[2]).toEqual({
+        outcome: 'NOT_ELIGIBLE',
+        cutoffAt: UP_TO,
+        day: '2099-01-16',
+      });
+      expect(memories.saveByJob).toHaveBeenCalledTimes(1);
+    });
+
+    it('when that cannot be asked, it is a failure like any other', async () => {
+      const { deliver, composer, deliveries } = build();
+      composer.compose.mockRejectedValue(new Error('down'));
+      composer.canReceive.mockRejectedValue(new Error('down'));
+
+      await expect(deliver()).resolves.toBe('RETRY');
+
+      expect(deliveries.completeByJob).not.toHaveBeenCalled();
+    });
+
+    it('a first run is not settled this way: it is retried', async () => {
+      const { deliver, composer, deliveries } = build();
+      composer.compose.mockRejectedValue(new Error('down'));
+      composer.canReceive.mockResolvedValue(false);
+
+      await expect(deliver('PRIME')).resolves.toBe('RETRY');
+
+      expect(deliveries.completeByJob).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    ['given up', new PermanentMailError('MAIL_RECIPIENT_REFUSED'), 'FAILED', 'failByJob'],
+    ['to be retried', new TemporaryMailError('MAIL_UNAVAILABLE'), 'RETRY', 'retryByJob'],
+  ] as const)(
+    'BR-008-24: a send that failed, %s, writes only what is to be remembered unsent',
+    async (_what, error, result, settledBy) => {
+      const held = { ...memory, memory: { knownCodes: ['HELD'], unfollowedCodes: [] } };
+      const { deliver, email, deliveries, memories } = build({
+        composition: { ...toSend, memoriesIfNotSent: [held] },
+      });
+      email.digestFailures.push(error);
+
+      await expect(deliver()).resolves.toBe(result);
+
+      expect(deliveries[settledBy]).toHaveBeenCalledTimes(1);
+      expect(memories.saveByJob.mock.calls).toEqual([[{}, ID, 'f1', NOW, held.memory]]);
+    },
+  );
 
   it('gives up a claim taken more often than the attempts of a day, composing nothing', async () => {
     const { deliver, composer, deliveries } = build({ row: { attempts: 5 } });

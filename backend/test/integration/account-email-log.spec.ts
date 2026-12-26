@@ -6,9 +6,12 @@ import { type Model, Types } from 'mongoose';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AuthService } from '../../src/auth/auth.service.js';
+import { NotificationPreferencesService } from '../../src/notifications/notification-preferences.service.js';
+import { NotificationsModule } from '../../src/notifications/notifications.module.js';
 import { NotificationLog } from '../../src/reminders/schemas/notification-log.schema.js';
 import { AccountTokenService } from '../../src/auth/tokens/account-token.service.js';
 import { UserEntity, type UserDocument } from '../../src/users/schemas/user.schema.js';
+import { anAccessContext } from '../fakes/fake-access-sources.js';
 import { MINUTE } from '../fakes/fake-clock.js';
 import { createAuthTestApp, type AuthTestApp } from '../support/auth-test-app.js';
 import { captureAllLogOutput } from '../support/logger-spy.js';
@@ -53,7 +56,7 @@ describe('BR-008-33: account e-mails in the notification log', () => {
     );
 
   beforeAll(async () => {
-    harness = await createAuthTestApp(db);
+    harness = await createAuthTestApp(db, [NotificationsModule]);
     logs = harness.moduleRef.get(getModelToken(NotificationLog.name));
     users = harness.moduleRef.get(getModelToken(UserEntity.name));
   });
@@ -100,6 +103,34 @@ describe('BR-008-33: account e-mails in the notification log', () => {
     for (const mail of [...harness.mailbox.verificationEmails, ...harness.mailbox.recoveryEmails]) {
       expect(stored).not.toContain(mail.token);
     }
+  });
+
+  it('AC-21, BR-008-07: with every preference off, both still go out, and neither can be turned off', async () => {
+    const account = await signUp();
+    const ctx = await anAccessContext(account.id);
+    const preferences = harness.moduleRef.get(NotificationPreferencesService, { strict: false });
+    const { mailbox } = harness;
+    const sentTo = (emails: { email: string }[]) =>
+      emails.filter((mail) => mail.email === account.email).length;
+    const optional = (await preferences.list(ctx)).filter((preference) => !preference.locked);
+    expect(optional.length).toBeGreaterThan(0);
+
+    const off = await preferences.update(
+      ctx,
+      optional.map(({ eventType }) => ({ eventType, channel: 'EMAIL', enabled: false })),
+    );
+    const stillOn = off.preferences.filter((row) => row.channels.some(({ enabled }) => enabled));
+    expect(stillOn).toEqual(off.preferences.filter((row) => row.locked));
+    expect(stillOn.map((row) => row.eventType)).toEqual(
+      expect.arrayContaining(['EMAIL_CONFIRMATION', 'PASSWORD_RECOVERY']),
+    );
+    const before = sentTo(mailbox.verificationEmails);
+    await resend(account.token).expect(200);
+    await recover(account.email).expect(200);
+    await flush();
+
+    expect(sentTo(mailbox.verificationEmails)).toBe(before + 1);
+    expect(sentTo(mailbox.recoveryEmails)).toBe(1);
   });
 
   it('keeps the message id the sender answered with, on every account e-mail it has one for', async () => {
