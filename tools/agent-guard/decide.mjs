@@ -6,7 +6,7 @@
 import { posix } from 'node:path';
 import { changesMain } from './github-api.mjs';
 import { foldersOf, isEnvFolder, listsFiles, printsEnvLines } from './search.mjs';
-import { parseArguments, parseShell } from './shell.mjs';
+import { parseArguments, parseShell, REPOSITORY_ROOT, UNKNOWN } from './shell.mjs';
 
 const refuse = (rule, reason) => ({ allow: false, rule, reason });
 
@@ -58,6 +58,8 @@ const ENV_SEARCH = refuse(
 const KEYWORDS = '{ } ! if then elif else fi while until do done coproc'.split(' ');
 const ASSIGNMENT = /^([A-Za-z_]\w*)\+?=([\s\S]*)$/;
 const MAX_DEPTH = 20;
+/** How many times the body of a `for` loop is judged, nested loops multiplied. */
+const MAX_TURNS = 100;
 
 const START_SCRIPTS = ['start', 'start:dev', 'start:debug', 'start:prod', 'dev'];
 /** The compiled or source entry point of the API: what its start scripts run. */
@@ -238,21 +240,45 @@ function packageScript(name) {
 
 const RECURSIVE_SEARCHES = ['grep', 'egrep', 'fgrep', 'rg'];
 
+/** Begins a path that is relative to where the command starts, not to the current folder. */
+const START = '${.start}';
+const isAbsolute = (path) => /^[/~]/.test(path);
+/** The path of a known folder, for use from any other one. */
+const anchored = (folder) => (isAbsolute(folder) ? folder : `${START}/${folder}`);
+
 /**
  * The folder `to`, seen from `from`, or undefined when only the shell knows it: one of them comes
- * from a variable or a substitution. The caller knows where `~` is.
+ * from a variable or a substitution the guard cannot resolve. The caller knows where `~` is.
  */
 function enter(from, to) {
+  if (to.startsWith(`${START}/`)) return enter('.', to.slice(START.length + 1));
   if (to.includes('$')) return undefined;
-  if (/^[/~]/.test(to)) return to;
+  if (isAbsolute(to)) return to;
   return from === undefined ? undefined : posix.join(from, to);
 }
-/** `$NAME` or `${NAME}` at the start of a path, given the values assigned earlier in the command. */
-const withAssigned = (path, assigned) =>
-  path.replace(/^\$(?:(\w+)|\{(\w+)\})(?=\/|$)/, (text, plain, braced) => {
-    const name = plain ?? braced;
-    return Object.hasOwn(assigned, name) ? assigned[name] : text;
-  });
+
+/** The first words of a simple command, without the shell's keywords. */
+function withoutKeywords(words) {
+  const at = words.findIndex((word) => !KEYWORDS.includes(word));
+  return at < 0 ? [] : words.slice(at);
+}
+
+/**
+ * The `for NAME in …` loop at `index`: its name, its words, and where the `done` that ends it is.
+ * Undefined for any other command.
+ */
+function forLoop(commands, index) {
+  const [keyword, name, separator, ...values] = withoutKeywords(commands[index].words ?? []);
+  if (keyword !== 'for' || separator !== 'in') return undefined;
+  let end = index + 1;
+  for (let depth = 0; end < commands.length; end += 1) {
+    const [first] = commands[end].words ?? [];
+    if (first === 'do') depth += 1;
+    if (first === 'done') depth -= 1;
+    if (first === 'done' && depth <= 0) break;
+  }
+  return { name, values, end };
+}
 const programName = (word) => word.slice(word.lastIndexOf('/') + 1);
 const has = (options, ...names) => options.some(({ name }) => names.includes(name));
 const valueOf = (options, ...names) => options.find(({ name }) => names.includes(name))?.value;
@@ -260,12 +286,13 @@ const valueOf = (options, ...names) => options.find(({ name }) => names.includes
 /**
  * Judges commands in order, and follows what they change: the folder, the branch, the variables.
  * After a `cd` to a folder only the shell knows, the folder is undefined, and the rules that depend
- * on it allow until a `cd` to an absolute path.
+ * on it allow until a `cd` to a folder the guard can tell.
  */
 class Guard {
-  constructor(branchOf, fromRoot) {
+  constructor(branchOf, fromRoot, rootOf) {
     this.branchOf = branchOf;
     this.fromRoot = fromRoot;
+    this.rootOf = rootOf;
   }
 
   shell(text, scope) {
@@ -273,26 +300,64 @@ class Guard {
   }
 
   list(commands, scope) {
-    for (const command of commands) {
+    for (let index = 0; index < commands.length; index += 1) {
+      const command = commands[index];
       const refusal = command.group
         ? this.list(command.group, { ...scope })
         : this.command(command, scope);
       if (refusal) return refusal;
+      const loop = forLoop(commands, index);
+      if (loop) {
+        const body = commands.slice(index + 1, loop.end);
+        const inLoop = this.loop(loop, body, scope);
+        if (inLoop) return inLoop;
+        index = loop.end - 1;
+      }
     }
     return null;
   }
 
+  /** Judges the body once per word, as the shell runs it; once for a list that is empty or too long. */
+  loop({ name, values }, body, scope) {
+    const { turns } = scope;
+    const isShort = values.length > 0 && turns * values.length <= MAX_TURNS;
+    scope.turns = isShort ? turns * values.length : turns;
+    for (const value of isShort ? values : [UNKNOWN]) {
+      scope.assigned = { ...scope.assigned, [name]: this.resolve(value, scope) };
+      const refusal = this.list(body, scope);
+      if (refusal) return refusal;
+    }
+    scope.turns = turns;
+    return null;
+  }
+
+  /**
+   * A path with what the guard can tell put in: the values given to variables earlier in the
+   * command and, at its start, the current folder and the root of its repository. The rest stays.
+   */
+  resolve(path, { folder, assigned }) {
+    return path.replace(/\$(?:(\w+)|\{([\w.]+)\})/g, (text, plain, braced, at) => {
+      const name = plain ?? braced;
+      if (name === 'PWD') return at > 0 || folder === undefined ? text : anchored(folder);
+      if (text === REPOSITORY_ROOT && at === 0) {
+        const root = folder === undefined ? '' : this.rootOf(folder);
+        return root ? anchored(root) : UNKNOWN;
+      }
+      return Object.hasOwn(assigned, name) ? assigned[name] : text;
+    });
+  }
+
   /** `scope` is changed by `cd`, `export` and `git switch`, for the commands that follow. */
-  command({ words, reads, writes, stdin }, scope) {
+  command({ words: allWords, reads, writes, stdin }, scope) {
     if ([...reads, ...writes].some(isEnvFile)) return ENV_FILE;
+    const words = withoutKeywords(allWords);
     let start = 0;
-    while (KEYWORDS.includes(words[start])) start += 1;
     const assigned = {};
     for (; start < words.length; start += 1) {
       const [, name, value] = ASSIGNMENT.exec(words[start]) ?? [];
       if (!name) break;
       if (LOCAL_MONGO_ARGUMENT.test(value)) return LOCAL_DATABASE;
-      assigned[name] = value;
+      assigned[name] = this.resolve(value, scope);
     }
     if (start === words.length) {
       // No program: the assignments are the shell's own, and stay.
@@ -363,13 +428,14 @@ class Guard {
         return this.shell(args.join(' '), inner);
       case 'cd':
       case 'pushd':
-        scope.folder = this.enteredFolder(name, args, scope);
-        scope.branch = undefined;
+        this.enterFolder(name, args, scope);
         return null;
       case 'export':
         for (const arg of args) {
           const [, key, value] = ASSIGNMENT.exec(arg) ?? [];
-          if (key) scope.assigned = { ...scope.assigned, [key]: value };
+          if (key) {
+            scope.assigned = { ...scope.assigned, [key]: this.resolve(value, scope) };
+          }
           // `export NAME` gives the programs that follow the value NAME has, or gets later.
           const name = key ?? arg;
           scope.variables = { ...scope.variables, [name]: scope.assigned[name] };
@@ -381,10 +447,19 @@ class Guard {
     }
   }
 
-  /** Where `cd` or `pushd` goes. Undefined, a folder the guard does not know, for `cd -` too. */
-  enteredFolder(name, args, scope) {
+  /** What `cd` or `pushd` changes. `-` is the folder before the last one. */
+  enterFolder(name, args, scope) {
     const [target = name === 'cd' ? '~' : '-'] = parseArguments(args).operands;
-    return target === '-' ? undefined : enter(scope.folder, withAssigned(target, scope.assigned));
+    const { folder, previous } = scope;
+    scope.folder = target === '-' ? previous : enter(folder, this.resolve(target, scope));
+    scope.previous = folder;
+    // Another folder the guard does not know may be in another repository.
+    if (scope.folder === undefined) scope.branches = { ...scope.branches, [UNKNOWN]: undefined };
+  }
+
+  /** The worktree of a folder: every folder of it has the same branch checked out. */
+  worktreeOf(folder) {
+    return folder === undefined ? UNKNOWN : this.rootOf(folder) || folder;
   }
 
   /** The options of a pattern program, and its operands without the pattern. */
@@ -626,14 +701,19 @@ class Guard {
       return this.integrate(subcommand, rest);
     }
     if (subcommand === 'config') return this.config(rest);
+    // Two folders the guard does not know may be different ones.
+    const isKnown = folder !== undefined || scope.folder === undefined;
     if (subcommand === 'push') {
-      const known = folder === scope.folder ? scope.branch : undefined;
-      const found = () => (folder === undefined ? '' : this.branchOf(folder));
-      return this.push(rest, () => known ?? found());
+      return this.push(rest, () => {
+        const known = isKnown ? scope.branches[this.worktreeOf(folder)] : undefined;
+        return known ?? (folder === undefined ? '' : this.branchOf(folder));
+      });
     }
     if (subcommand === 'switch' || subcommand === 'checkout') {
       const branch = this.switchedTo(rest);
-      if (branch !== undefined && folder === scope.folder) scope.branch = branch;
+      if (branch !== undefined && isKnown) {
+        scope.branches = { ...scope.branches, [this.worktreeOf(folder)]: branch };
+      }
     }
     return null;
   }
@@ -736,17 +816,21 @@ export function decide({
   command = '',
   currentBranch = '',
   fromRoot = posix.normalize,
+  repositoryRoot = () => '.',
 }) {
   if (/mongodb/i.test(serverOf(toolName))) return LOCAL_DATABASE;
   const branchOf = typeof currentBranch === 'function' ? currentBranch : () => currentBranch;
-  const guard = new Guard(branchOf, fromRoot);
+  const guard = new Guard(branchOf, fromRoot, repositoryRoot);
   // `variables` reach the programs a command runs; `assigned` is every value the shell itself knows.
   const scope = {
     folder: '.',
-    branch: undefined,
+    previous: undefined,
+    /** The branch checked out by an earlier command, by worktree. */
+    branches: {},
     variables: {},
     assigned: { HOME: '~' },
     depth: 0,
+    turns: 1,
   };
   const refusal = Array.isArray(command)
     ? guard.command({ words: command, reads: [], writes: [], stdin: '' }, scope)

@@ -1,12 +1,25 @@
 // The little of the shell's grammar the agent guard needs (DV-19): which simple commands a text runs,
-// with their words unquoted. Best-effort by design: no variable, glob or alias is expanded.
+// with their words unquoted. Best-effort by design: it expands no variable, glob or alias.
 
 /** Stands for text only the shell can know, such as a command substitution. */
-const UNKNOWN = '$()';
+export const UNKNOWN = '$()';
+/** Stands for the root of the repository of the current folder. No variable can have this name. */
+export const REPOSITORY_ROOT = '${.root}';
 /** Substitutions that print the current branch: git resolves HEAD to the same one. */
 const PRINTS_CURRENT_BRANCH =
   /^\s*git (?:branch --show-current|rev-parse --abbrev-ref HEAD|symbolic-ref --short HEAD)\s*$/;
+/** Substitutions that print a folder the guard can find, and the text that stands for each. */
+const PRINTS_FOLDER = [
+  [/^\s*git rev-parse --show-toplevel(?:\s+2>\s*\/dev\/null)?\s*$/, REPOSITORY_ROOT],
+  [/^\s*pwd\s*$/, '${PWD}'],
+];
 const ENDS_WORD = ' \t\r\n;&|<>()';
+
+/** What a substitution prints, as far as the guard can tell from its text. */
+function printed(substitution) {
+  if (PRINTS_CURRENT_BRANCH.test(substitution)) return 'HEAD';
+  return PRINTS_FOLDER.find(([pattern]) => pattern.test(substitution))?.[1] ?? UNKNOWN;
+}
 
 class Unterminated extends Error {}
 
@@ -249,8 +262,7 @@ class Parser {
     }
     if (this.text.startsWith('$(', start)) {
       this.group(out);
-      const inner = this.text.slice(start + 2, this.at - 1);
-      return PRINTS_CURRENT_BRANCH.test(inner) ? 'HEAD' : UNKNOWN;
+      return printed(this.text.slice(start + 2, this.at - 1));
     }
     if (this.text.startsWith('${', start)) {
       this.skipNested('{', '}');
@@ -280,7 +292,7 @@ class Parser {
     const group = [];
     out.push({ group });
     new Parser(inner).list(group);
-    return PRINTS_CURRENT_BRANCH.test(inner) ? 'HEAD' : UNKNOWN;
+    return printed(inner);
   }
 }
 

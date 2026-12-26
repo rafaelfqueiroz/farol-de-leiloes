@@ -11,6 +11,11 @@ export interface GuardInput {
    * undefined outside it. Without it, the command starts at the root.
    */
   fromRoot?: (folder: string) => string | undefined;
+  /**
+   * The root of the repository of a folder relative to where the command starts, itself absolute or
+   * relative to there. Empty when there is none. Without it, the command starts at the root.
+   */
+  repositoryRoot?: (folder: string) => string;
 }
 export type GuardDecision =
   | { allow: true }

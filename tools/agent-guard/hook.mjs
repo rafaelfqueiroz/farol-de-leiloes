@@ -25,6 +25,9 @@ function git(folder, ...args) {
 /** The checked-out branch of a folder. Empty when there is none, or the folder is not a repository. */
 const branchOf = (folder) => git(folder, 'symbolic-ref', '--short', '--quiet', 'HEAD').trim();
 
+/** The root of the worktree a folder is in. Empty when the folder is not in a repository. */
+const repositoryRoot = (folder) => git(folder, 'rev-parse', '--show-toplevel').trim();
+
 /** Every worktree of a repository has the same common folder, and its own env files. */
 const commonFolder = (folder) =>
   git(folder, 'rev-parse', '--path-format=absolute', '--git-common-dir').trim();
@@ -51,6 +54,7 @@ try {
     command: isRunnable ? command : '',
     currentBranch: (folder) => branchOf(absolute(folder)),
     fromRoot: (folder) => fromRoot(absolute(folder)),
+    repositoryRoot: (folder) => repositoryRoot(absolute(folder)),
   });
   if (decision.allow) {
     console.log('allow');

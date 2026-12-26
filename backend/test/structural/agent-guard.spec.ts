@@ -154,6 +154,8 @@ const REFUSED: Record<string, { rule: string; hint: string; commands: string[] }
       'git switch main && git push',
       'cd "$W" && git push origin main',
       'cd "$W" && git switch main && git push',
+      'git switch main && cd "$(git rev-parse --show-toplevel)" && git push',
+      'git switch main && cd backend && git push',
       'git checkout main; git push origin HEAD',
       'git push -o ci.skip origin main',
     ],
@@ -445,6 +447,29 @@ const REFUSED: Record<string, { rule: string; hint: string; commands: string[] }
       'cd -P backend && grep -rn KEY .',
       'D=backend; cd "$D" && grep -rn KEY .',
       'cd docs && D=.. && cd ${D}/backend && grep -rn KEY .',
+      'cd "$(git rev-parse --show-toplevel)" && grep -rn KEY .',
+      'cd $(git rev-parse --show-toplevel) && grep -rn KEY .',
+      'cd "`git rev-parse --show-toplevel`" && grep -rn KEY .',
+      'cd "$(git rev-parse --show-toplevel 2>/dev/null)" && grep -rn KEY .',
+      'cd docs && cd "$(git rev-parse --show-toplevel)/backend" && grep -rn KEY .',
+      'R=$(git rev-parse --show-toplevel); cd "$R" && grep -rn KEY .',
+      'R=`git rev-parse --show-toplevel`; cd docs; cd "$R/frontend" && grep -rn KEY .',
+      'export R="$(git rev-parse --show-toplevel)"; cd "$R" && grep -rn KEY .',
+      'bash -c "cd $(git rev-parse --show-toplevel) && grep -rn KEY ."',
+      'cd "$PWD" && grep -rn KEY .',
+      'cd "$PWD/backend" && grep -rn KEY .',
+      'cd "${PWD}/backend" && grep -rn KEY .',
+      'cd "$(pwd)/backend" && grep -rn KEY .',
+      'cd backend && cd "$PWD" && grep -rn KEY .',
+      'P=$PWD; cd docs && cd "$P/backend" && grep -rn KEY .',
+      'cd docs && cd - && grep -rn KEY .',
+      'cd backend && cd ../docs && cd - && grep -rn KEY .',
+      'for p in backend frontend; do (cd $p && grep -rn KEY .); done',
+      'for p in docs backend; do cd "$p" && grep -rn KEY .; cd ..; done',
+      lines('for p in docs backend', 'do', '  (cd "$p" && grep -rn KEY .)', 'done'),
+      'for a in docs .; do for b in tools backend; do (cd $a/$b && grep -rn KEY .); done; done',
+      'if true; then for p in backend; do (cd $p && grep -rn KEY .); done; fi',
+      'for p in docs tools; do echo $p; done; cd backend && grep -rn KEY .',
     ],
   },
   'an env file given with --env-file': {
@@ -798,7 +823,20 @@ const ALLOWED: Record<string, string[]> = {
     'cd "$(mktemp -d)" && grep -rn KEY .',
     'git clone https://example.com/x.git /tmp/w && cd "$W" && grep -rn BR-004 .',
     'cd "$W" && cd backend && grep -rn KEY .',
-    'cd docs && cd - && grep -rn KEY .',
+    'cd - && grep -rn KEY .',
+    'cd "$W" && cd docs && cd - && grep -rn KEY .',
+    'cd "$(git rev-parse --show-toplevel)/docs" && grep -rn KEY .',
+    'cd "$(git rev-parse --show-toplevel)" && npm run check',
+    'cd "$(git -C "$W" rev-parse --show-toplevel)" && grep -rn KEY .',
+    'cd "$W" && cd "$(git rev-parse --show-toplevel)" && grep -rn KEY .',
+    'R=$(git rev-parse --show-toplevel); cd "$R/docs" && grep -rn KEY .',
+    'cd "$PWD/docs" && grep -rn KEY .',
+    'cd docs && cd "$PWD" && grep -rn KEY .',
+    'cd "$W" && cd "$PWD" && grep -rn KEY .',
+    'for p in backend frontend; do (cd $p && npm run check); done',
+    'for p in docs tools; do (cd $p && grep -rn KEY .); done',
+    'for p in $LIST; do (cd $p && grep -rn KEY .); done',
+    'for p in backend; do echo $p; done; for p in "$@"; do (cd $p && grep -rn KEY .); done',
     'cd -- docs && grep -rn KEY .',
     'D=/tmp/x; cd "$D" && grep -rn KEY .',
     'D=$(mktemp -d); cd "$D" && grep -rn KEY .',
@@ -856,6 +894,10 @@ describe('the agent guard (DV-19)', () => {
     'cd backend && git push',
     'git checkout -- README.md && git push',
     'cd -- docs && git push',
+    'cd "$(git rev-parse --show-toplevel)" && git push',
+    'R=$(git rev-parse --show-toplevel); cd "$R" && git push',
+    'cd "$PWD" && git push',
+    'cd docs && cd - && git push',
   ])('on main, refuses %s', (command) => {
     expect(bash(command, 'main')).toMatchObject({ allow: false, rule: 'DV-27' });
     expect(bash(command, 'chore/x')).toEqual({ allow: true });
@@ -873,6 +915,7 @@ describe('the agent guard (DV-19)', () => {
     'cd "$(mktemp -d)" && git push origin HEAD',
     'cd - && git push',
     'git -C "$W" push',
+    'git switch -c x && cd backend && git push',
   ])('on main, allows %s', (command) => {
     expect(bash(command, 'main')).toEqual({ allow: true });
   });
@@ -888,6 +931,40 @@ describe('the agent guard (DV-19)', () => {
     expect(push('(cd other/repo && git status); git push')).toBe(true);
     expect(push('cd other/repo && cd "$W" && git push')).toBe(true);
     expect(push('D=other/repo; cd "$D" && git push')).toBe(false);
+  });
+
+  it('follows a branch switched to only in the folders of the same worktree', () => {
+    const push = (command: string) =>
+      decide({
+        toolName: 'Bash',
+        command,
+        currentBranch: 'chore/x',
+        repositoryRoot: (folder) => (folder.startsWith('/other') ? '/other' : '/repo'),
+      }).allow;
+    expect(push('git switch main && cd backend && git push')).toBe(false);
+    expect(push('git switch main && cd /other/docs && git push')).toBe(true);
+    expect(push('cd /other/docs && git switch main && cd /other && git push')).toBe(false);
+    expect(push('git switch main && cd "$W" && git push')).toBe(true);
+    expect(push('cd "$W" && git switch main && cd "$V" && git push')).toBe(true);
+  });
+
+  it('asks for the root of the repository of the folder the substitution runs in', () => {
+    const search = (command: string) =>
+      decide({
+        toolName: 'Bash',
+        command,
+        fromRoot: (folder) => (folder.startsWith('/repo') ? folder.slice(6) : undefined),
+        repositoryRoot: (folder) => (folder.startsWith('/other') ? '/other' : '/repo'),
+      }).allow;
+    expect(search('cd "$(git rev-parse --show-toplevel)" && grep -rn KEY .')).toBe(false);
+    expect(search('cd "$(git rev-parse --show-toplevel)/docs" && grep -rn KEY .')).toBe(true);
+    expect(search('cd /other/x && cd "$(git rev-parse --show-toplevel)" && grep -rn KEY .')).toBe(
+      true,
+    );
+    // The value is the one of the folder the variable was given it in.
+    expect(
+      search('R=$(git rev-parse --show-toplevel); cd /other && cd "$R" && grep -rn KEY .'),
+    ).toBe(false);
   });
 
   it('asks where the folder of a recursive search is in the repository', () => {
@@ -1007,6 +1084,7 @@ describe('the hook both harnesses run (DV-19)', () => {
     expect(push('git push').status).toBe(2);
     expect(push('git push origin chore/x')).toEqual(passed);
     expect(push('git switch -c x && git push')).toEqual(passed);
+    expect(push('cd "$(git rev-parse --show-toplevel)" && git push').status).toBe(2);
   });
 
   it('knows which folders of this repository hold env files', () => {
@@ -1020,6 +1098,9 @@ describe('the hook both harnesses run (DV-19)', () => {
     expect(search(join(root, 'backend', 'src'), 'grep -rn KEY ..').status).toBe(2);
     expect(search(tmpdir(), `grep -rn KEY '${join(root, 'frontend')}'`).status).toBe(2);
     expect(search(join(root, 'backend', 'src'), 'grep -rn KEY')).toEqual(passed);
+    const enterRoot = 'cd "$(git rev-parse --show-toplevel)"';
+    expect(search(join(root, 'backend', 'src'), `${enterRoot} && grep -rn KEY .`).status).toBe(2);
+    expect(search(join(root, 'backend'), `${enterRoot}/docs && grep -rn KEY .`)).toEqual(passed);
     expect(search(root, 'grep -rn KEY docs README.md')).toEqual(passed);
     expect(search(repository, 'grep -rn KEY')).toEqual(passed);
   });
