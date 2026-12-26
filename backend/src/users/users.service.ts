@@ -535,14 +535,14 @@ export class UsersService {
    * emailVerified...) goes nowhere. `phone: null` removes the phone. The email is read-only
    * (BR-001-26, D-63).
    *
-   * DL-001-02: with `expectedCredentialVersion` (the one the request's session was opened with) the
-   * write applies only while the account still has that version; otherwise nothing is written and
-   * the answer is UNAUTHENTICATED.
+   * DL-001-02: the write applies only while the account still has `expectedCredentialVersion`, the
+   * one the request's session was opened with; otherwise (or with no active account) nothing is
+   * written and the answer is UNAUTHENTICATED.
    */
   async updateProfile(
     userId: string,
     profile: { name?: string; phone?: string | null },
-    expectedCredentialVersion?: number,
+    expectedCredentialVersion: number,
   ): Promise<UserDocument> {
     const set: Record<string, string> = {};
     const unset: Record<string, ''> = {};
@@ -558,17 +558,16 @@ export class UsersService {
   private async applyChanges(
     id: string,
     changes: { $set: Record<string, unknown>; $unset?: Record<string, ''> },
-    expectedCredentialVersion?: number,
+    expectedCredentialVersion: number,
   ): Promise<UserDocument> {
     const update: Record<string, Record<string, unknown>> = {};
     if (Object.keys(changes.$set).length > 0) update.$set = changes.$set;
     if (changes.$unset && Object.keys(changes.$unset).length > 0) update.$unset = changes.$unset;
 
-    const fence = expectedCredentialVersion !== undefined;
     const filter: QueryFilter<UserDocument> = {
       _id: { $eq: id },
       status: activeStatusFilter(),
-      ...(fence ? credentialVersionIs(expectedCredentialVersion) : {}),
+      ...credentialVersionIs(expectedCredentialVersion),
     };
     const query =
       Object.keys(update).length > 0
@@ -577,8 +576,8 @@ export class UsersService {
     const user = await query.select('-password').exec();
 
     if (!user) {
-      // Fenced, as in writePassword: the session's decision is stale.
-      throw new DomainError(fence ? 'UNAUTHENTICATED' : 'USER_NOT_FOUND');
+      // As in writePassword: the decision the session made is stale.
+      throw new DomainError('UNAUTHENTICATED');
     }
 
     return user;

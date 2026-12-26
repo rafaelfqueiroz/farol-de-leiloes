@@ -178,10 +178,14 @@ describe('UsersService.updateProfile', () => {
   it('writes name (trimmed) and phone under $set, matched by equality on the id', async () => {
     const { service, model } = buildWrites();
 
-    await service.updateProfile('u1', { name: '  Ana Teste ', phone: '+5584999991234' });
+    await service.updateProfile('u1', { name: '  Ana Teste ', phone: '+5584999991234' }, 0);
 
     expect(model.findOneAndUpdate).toHaveBeenCalledWith(
-      { _id: { $eq: 'u1' }, status: expect.objectContaining({ $in: ['active', null] }) as unknown },
+      {
+        _id: { $eq: 'u1' },
+        status: expect.objectContaining({ $in: ['active', null] }) as unknown,
+        credentialVersion: expect.objectContaining({ $in: [0, null] }) as unknown,
+      },
       { $set: { name: 'Ana Teste', phone: '+5584999991234' } },
       { returnDocument: 'after' },
     );
@@ -190,7 +194,7 @@ describe('UsersService.updateProfile', () => {
   it('removes the phone with $unset when it is null, and writes nothing else', async () => {
     const { service, model } = buildWrites();
 
-    await service.updateProfile('u1', { phone: null });
+    await service.updateProfile('u1', { phone: null }, 0);
 
     expect(update(model)).toEqual({ $unset: { phone: '' } });
   });
@@ -207,7 +211,7 @@ describe('UsersService.updateProfile', () => {
       $unset: { password: '' },
     } as unknown as Parameters<UsersService['updateProfile']>[1];
 
-    await service.updateProfile('u1', hostile);
+    await service.updateProfile('u1', hostile, 0);
 
     expect(update(model)).toEqual({ $set: { name: 'Ana' } });
   });
@@ -218,12 +222,13 @@ describe('UsersService.updateProfile', () => {
       UsersService['updateProfile']
     >[1];
 
-    await service.updateProfile('u1', odd);
+    await service.updateProfile('u1', odd, 0);
 
     expect(model.findOneAndUpdate).not.toHaveBeenCalled(); // nothing to write: a read only
     expect(model.findOne).toHaveBeenCalledWith({
       _id: { $eq: 'u1' },
       status: expect.objectContaining({ $in: ['active', null] }) as unknown,
+      credentialVersion: expect.objectContaining({ $in: [0, null] }) as unknown,
     });
   });
 
@@ -254,16 +259,15 @@ describe('UsersService.updateProfile', () => {
     );
   });
 
-  it('reports USER_NOT_FOUND when the account is gone', async () => {
-    const { service } = buildWrites(null);
-
-    await expect(service.updateProfile('u1', { name: 'Ana' })).rejects.toEqual(
-      new DomainError('USER_NOT_FOUND'),
-    );
+  it('DL-001-02: takes no write without a credential version', () => {
+    const { service } = buildWrites();
+    const unfenced = () =>
+      // @ts-expect-error the version is required: a caller cannot write unfenced by leaving it out
+      service.updateProfile('u1', { name: 'Ana' });
+    expect(unfenced).toBeTypeOf('function');
   });
 });
 
-// SPEC-002 DL-002-05: the one write of the admin capability, for the grant-admin script.
 describe('UsersService.setAdminCapability', () => {
   function withUpdates(...matchedCounts: number[]) {
     const updateOne = vi.fn();

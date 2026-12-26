@@ -216,11 +216,12 @@ describe('SPEC-010 races the owner found in review (#178)', () => {
       await expect(users.update(ana.id, { name: 'Outro' })).rejects.toMatchObject({
         code: 'USER_NOT_FOUND',
       });
+      // at the version the closure left, so that the status alone refuses the profile write
       await expect(
-        users.updateProfile(ana.id, { name: 'Outro', phone: '+55 11 91111-1111' }),
-      ).rejects.toMatchObject({ code: 'USER_NOT_FOUND' });
-      await expect(users.updateProfile(ana.id, {})).rejects.toMatchObject({
-        code: 'USER_NOT_FOUND',
+        users.updateProfile(ana.id, { name: 'Outro', phone: '+55 11 91111-1111' }, 1),
+      ).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+      await expect(users.updateProfile(ana.id, {}, 1)).rejects.toMatchObject({
+        code: 'UNAUTHENTICATED',
       });
       await expect(users.setPassword(ana.id, 'Another password 1')).rejects.toMatchObject({
         code: 'USER_NOT_FOUND',
