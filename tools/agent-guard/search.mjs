@@ -100,12 +100,16 @@ const RG_OUTPUTS =
     ' ',
   );
 
+/** Whether the search prints nothing: its exit code is the answer. */
+export const isQuiet = (options) =>
+  options.some(({ name }) => ['-q', '--quiet', '--silent'].includes(name));
+
 /** Whether the search prints names, counts or nothing instead of the lines it finds. */
-function printsNoLine(program, options) {
+export function printsNoLine(program, options) {
   const has = (names) => options.some(({ name }) => names.includes(name));
   if (program !== 'rg') return has(GREP_NAMES_OR_COUNTS);
   const output = options.findLast(({ name }) => RG_OUTPUTS.includes(name))?.name ?? '--json';
-  return has(['-q', '--quiet']) || output !== '--json';
+  return isQuiet(options) || output !== '--json';
 }
 
 /** `rg --files` searches nothing: it lists the names of the files it would read. */
@@ -114,7 +118,6 @@ export const listsFiles = (program, options) =>
   options.some(({ name }) => name === '--files') &&
   printsNoLine(program, options);
 
-/** Whether a search with these options, in a folder that holds env files, would print their lines. */
-export const printsEnvLines = (program, options) =>
-  !printsNoLine(program, options) &&
-  (program === 'rg' ? rgReadsEnvFiles(options) : grepReadsEnvFiles(options));
+/** Whether a search with these options, in a folder that holds env files, would read them. */
+export const readsEnvFiles = (program, options) =>
+  program === 'rg' ? rgReadsEnvFiles(options) : grepReadsEnvFiles(options);

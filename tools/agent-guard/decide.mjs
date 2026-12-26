@@ -5,7 +5,14 @@
 // To add a refusal, first add its commands to backend/test/structural/agent-guard.spec.ts.
 import { posix } from 'node:path';
 import { changesMain } from './github-api.mjs';
-import { foldersOf, isEnvFolder, listsFiles, printsEnvLines } from './search.mjs';
+import {
+  foldersOf,
+  isEnvFolder,
+  isQuiet,
+  listsFiles,
+  printsNoLine,
+  readsEnvFiles,
+} from './search.mjs';
 import { parseArguments, parseShell, REPOSITORY_ROOT, UNKNOWN } from './shell.mjs';
 
 const refuse = (rule, reason) => ({ allow: false, rule, reason });
@@ -53,6 +60,12 @@ const ENV_SEARCH = refuse(
     'its matching lines. Use `git grep` or a plain `rg`, which skip ignored files, search a subfolder ' +
     'such as `backend/src`, or filter the files: with grep, an `--include` such as ' +
     "`--include='*.ts'` before any `--exclude`; with rg, `-t ts`.",
+);
+const ENV_NAMES = refuse(
+  'DV-19',
+  'this search covers a folder that holds env files, and another command is given the names it ' +
+    'finds, so it would open those files. Use `git grep -l … | xargs …`, which skips ignored files, ' +
+    'or search a subfolder such as `backend/src`.',
 );
 
 const KEYWORDS = '{ } ! if then elif else fi while until do done coproc'.split(' ');
@@ -147,13 +160,15 @@ const CONTAINER_TOOLS = ['docker', 'podman', 'nerdctl'];
 const GREP_VALUES =
   '-e -f -m -A -B -C -d -D --regexp --file --max-count --after-context --before-context --context ' +
   '--include --exclude --exclude-dir --exclude-from --directories --devices --binary-files --label';
+/** Of rg only: with it there is no pattern, and every operand is a path. */
+const RG_FILES = '--files';
 const RG_VALUES =
   '-e -f -m -A -B -C -g -t -T -j -M -r -E --regexp --file --max-count --after-context ' +
   '--before-context --context --glob --iglob --type --type-not --replace --encoding --threads ' +
   '--max-depth --max-columns --max-filesize --sort --sortr --color --type-add --ignore-file --engine';
-const search = (values) => ({
+const search = (values, ...noPattern) => ({
   valued: values.split(' '),
-  script: ['-e', '-f', '--regexp', '--file'],
+  script: ['-e', '-f', '--regexp', '--file', ...noPattern],
 });
 /**
  * Programs whose first operand is a pattern or a program instead of a file, unless one of the
@@ -163,7 +178,7 @@ const PATTERN_PROGRAMS = {
   grep: search(GREP_VALUES),
   egrep: search(GREP_VALUES),
   fgrep: search(GREP_VALUES),
-  rg: search(RG_VALUES),
+  rg: search(RG_VALUES, RG_FILES),
   sed: {
     valued: ['-e', '-f', '--expression', '--file'],
     script: ['-e', '-f', '--expression', '--file'],
@@ -283,6 +298,41 @@ const programName = (word) => word.slice(word.lastIndexOf('/') + 1);
 const has = (options, ...names) => options.some(({ name }) => names.includes(name));
 const valueOf = (options, ...names) => options.find(({ name }) => names.includes(name))?.value;
 
+/** The program a simple command runs in the end, after its variables and wrappers such as `time`. */
+function programOf(words) {
+  const rest = withoutKeywords(words);
+  const start = rest.findIndex((word) => !ASSIGNMENT.test(word));
+  if (start < 0) return '';
+  const [word, ...args] = rest.slice(start);
+  const name = programName(word);
+  if (name === 'xargs' || !Object.hasOwn(WRAPPERS, name)) return name;
+  const { valued, skip } = WRAPPERS[name];
+  return programOf(parseArguments(args, { valued, stopAtOperand: true }).operands.slice(skip));
+}
+
+/** Whether a command opens, or gives another one, the files whose names it reads. */
+function opensNames({ group, words }) {
+  if (group) return group.some(opensNames);
+  const keywords = words.slice(0, words.length - withoutKeywords(words).length);
+  const isLoop = keywords.includes('while') || keywords.includes('until');
+  return isLoop || ['xargs', 'parallel'].includes(programOf(words));
+}
+
+/**
+ * Whether the names the command at `index` prints reach a command that opens them. `byDefault` is
+ * the answer for what the last command of its pipeline prints.
+ */
+function givesNames(commands, index, byDefault) {
+  // The substitutions of a command come before it.
+  const stages = commands.slice(index).filter(({ givesArguments }) => givesArguments === undefined);
+  for (let at = 1; stages[at - 1]?.isPiped && at < stages.length; at += 1) {
+    if (opensNames(stages[at])) return true;
+    // It prints a number.
+    if (programOf(stages[at].words ?? []) === 'wc') return false;
+  }
+  return byDefault;
+}
+
 /**
  * Judges commands in order, and follows what they change: the folder, the branch, the variables.
  * After a `cd` to a folder only the shell knows, the folder is undefined, and the rules that depend
@@ -300,15 +350,18 @@ class Guard {
   }
 
   list(commands, scope) {
+    const { namesAreOpened } = scope;
     for (let index = 0; index < commands.length; index += 1) {
       const command = commands[index];
-      const refusal = command.group
-        ? this.list(command.group, { ...scope })
-        : this.command(command, scope);
+      const { group, givesArguments } = command;
+      scope.namesAreOpened = givesArguments ?? givesNames(commands, index, namesAreOpened);
+      const refusal = group ? this.list(group, { ...scope }) : this.command(command, scope);
       if (refusal) return refusal;
       const loop = forLoop(commands, index);
       if (loop) {
         const body = commands.slice(index + 1, loop.end);
+        // `done | xargs …`
+        scope.namesAreOpened = givesNames(commands, loop.end, namesAreOpened);
         const inLoop = this.loop(loop, body, scope);
         if (inLoop) return inLoop;
         index = loop.end - 1;
@@ -389,7 +442,7 @@ class Guard {
     if (name === 'yq') return this.yq(args);
     if (Object.hasOwn(PATTERN_PROGRAMS, name)) {
       const { options } = this.patternArguments(args, PATTERN_PROGRAMS[name]);
-      if (listsFiles(name, options)) return null;
+      if (listsFiles(name, options) && !scope.namesAreOpened) return null;
       const refusal = this.files(args, PATTERN_PROGRAMS[name]);
       return refusal ?? (RECURSIVE_SEARCHES.includes(name) ? this.search(name, args, scope) : null);
     }
@@ -483,13 +536,16 @@ class Guard {
   /** A search of a whole folder. Without a path it searches the current one. */
   search(name, args, scope) {
     const { options, files } = this.patternArguments(args, PATTERN_PROGRAMS[name]);
-    if (!printsEnvLines(name, options)) return null;
+    if (!readsEnvFiles(name, options)) return null;
+    const printsNames = printsNoLine(name, options);
+    if (printsNames && (!scope.namesAreOpened || isQuiet(options))) return null;
     const operands = files.length || scope.hasMoreArguments ? files : ['.'];
     const readsOne = operands
       .flatMap(foldersOf)
       .map((folder) => enter(scope.folder, folder))
       .some((folder) => folder !== undefined && isEnvFolder(this.fromRoot(folder)));
-    return readsOne ? ENV_SEARCH : null;
+    if (!readsOne) return null;
+    return printsNames ? ENV_NAMES : ENV_SEARCH;
   }
 
   /** Some options of jq take two arguments: `--arg name value`, `--rawfile name file`. */
@@ -829,6 +885,8 @@ export function decide({
     branches: {},
     variables: {},
     assigned: { HOME: '~' },
+    /** Whether another command opens the files whose names the current one prints. */
+    namesAreOpened: false,
     depth: 0,
     turns: 1,
   };

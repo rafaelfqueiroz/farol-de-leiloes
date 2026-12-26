@@ -60,7 +60,9 @@ class Parser {
         this.at += 1;
       } else if (';|&)'.includes(char)) {
         flush();
-        this.at += 1;
+        const isDouble = this.text.startsWith('||', this.at);
+        if (char === '|' && !isDouble && out.length) out.at(-1).isPiped = true;
+        this.at += isDouble ? 2 : 1;
       } else if (this.text.startsWith('((', this.at) && this.arithmetic(out)) {
         // Nothing to add: the substitutions in it are already in `out`.
       } else if (char === '(') {
@@ -79,10 +81,13 @@ class Parser {
     flush();
   }
 
-  /** The commands of `( … )`, which cannot change the folder or the variables of the ones after it. */
-  group(out) {
+  /**
+   * The commands of `( … )`, which cannot change the folder or the variables of the ones after it.
+   * For a substitution, `givesArguments` says whether another command gets the text they print.
+   */
+  group(out, givesArguments) {
     const group = [];
-    out.push({ group });
+    out.push({ group, givesArguments });
     this.list(group, ')');
   }
 
@@ -92,11 +97,18 @@ class Parser {
     );
     this.at += operator.length;
     if (operator.endsWith('(')) {
-      this.group(out);
+      // The other command gets a file with the text in it, to compare or to count.
+      this.group(out, false);
       command.words.push(UNKNOWN);
       return;
     }
     while (' \t'.includes(this.text[this.at] || '\n')) this.at += 1;
+    if (operator === '<' && this.text.startsWith('<(', this.at)) {
+      // `done < <(…)`: what a loop reads.
+      this.at += 2;
+      this.group(out, true);
+      return;
+    }
     const start = this.at;
     const target = this.word(out);
     if (operator === '<<' || operator === '<<-') {
@@ -261,7 +273,7 @@ class Parser {
       return UNKNOWN;
     }
     if (this.text.startsWith('$(', start)) {
-      this.group(out);
+      this.group(out, true);
       return printed(this.text.slice(start + 2, this.at - 1));
     }
     if (this.text.startsWith('${', start)) {
@@ -290,7 +302,7 @@ class Parser {
     }
     this.at += 1;
     const group = [];
-    out.push({ group });
+    out.push({ group, givesArguments: true });
     new Parser(inner).list(group);
     return printed(inner);
   }
@@ -298,7 +310,9 @@ class Parser {
 
 /**
  * The commands of a shell text, in order: `{ words, reads, writes, stdin }` for a simple command,
- * `{ group }` for a subshell or a substitution. After a syntax error, the ones read before it.
+ * `{ group }` for a subshell, `{ group, givesArguments }` for a substitution, before the command it
+ * is in. `isPiped` marks one whose output the next one reads. After a syntax error, the ones read
+ * before it.
  */
 export function parseShell(text) {
   const commands = [];
