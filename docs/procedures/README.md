@@ -42,7 +42,7 @@ Never add `sandbox_mode` to a file in `.codex/agents/`: Codex ignores it there, 
 - "Custom agent instructions can ask an agent to avoid edits, but they don't create a separate read-only sandbox."
 - `sandbox_mode`, `approval_policy`, `model_provider` and `mcp_servers` "don't override the parent configuration when placed in a custom agent file."
 
-So a pass is read-only only when the session that spawns the reviewer is, as the [`pr-review` wrapper](../../.agents/skills/pr-review/SKILL.md) says.
+So a pass is read-only only when the session that spawns the reviewer is. The owner opens that session and carries the prompt and the report, as the [`pr-review` wrapper](../../.agents/skills/pr-review/SKILL.md) says.
 
 ## Not verified on a running Codex
 

@@ -136,10 +136,14 @@ describe('the PR review still names its safeguards (DV-38, SC-33)', () => {
     expect(findMissingWords(file, sectionOf(read(file), 'Ask'), words)).toEqual([]);
   });
 
-  it('the Codex wrapper still names the read-only session and the check of the tree', () => {
+  it('the Codex wrapper still says who opens the read-only session, and names the check of the tree', () => {
     const statement = lineWith(read(CODEX_PR_REVIEW), '**Read-only (step 2):**');
     const words = [
       '`sandbox_mode = "read-only"`',
+      'owner',
+      'paste',
+      '`security-reviewer`',
+      'unchanged',
       'not enforced',
       '"blockers"',
       '`git status --short`',
