@@ -5,6 +5,7 @@ import type { AccessContext } from '../access/access-context.js';
 import { Clock } from '../common/clock/clock.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import type { ErrorCode } from '../common/errors/codes.js';
+import { UsersService } from '../users/users.service.js';
 import {
   DEFAULT_PREFERENCE,
   eventOf,
@@ -32,6 +33,7 @@ export class NotificationPreferencesService {
     private readonly preferences: NotificationPreferencesRepository,
     private readonly offEffects: PreferenceOffEffects,
     private readonly clock: Clock,
+    private readonly users: UsersService,
   ) {}
 
   /** BR-008-05: the events that can reach the account's current personas, defaults applied. */
@@ -54,11 +56,14 @@ export class NotificationPreferencesService {
   /**
    * All-or-nothing: one refused change refuses the list and writes nothing. Idempotent. What a
    * turned-off event ends (the scheduled reminders, for PROPERTY_DATE_REMINDER) is ended in the same
-   * transaction as the choice (ADR-006), and counted.
+   * transaction as the choice (ADR-006), and counted. DL-001-02: the transaction commits only while
+   * the account has `credentialVersion`, the one the request's session was opened with; otherwise
+   * nothing is written and the answer is UNAUTHENTICATED.
    */
   async update(
     ctx: AccessContext,
     changes: readonly PreferenceChange[],
+    credentialVersion: number,
   ): Promise<{ preferences: ResolvedPreference[]; cancelledReminders: number }> {
     const plan = planPreferenceChanges(ctx.personas, changes);
     if (!plan.ok) {
@@ -75,6 +80,7 @@ export class NotificationPreferencesService {
     let cancelledReminders = 0;
     await this.preferences.upsertMany(ctx, plan.changes, this.clock.now(), async (session) => {
       cancelledReminders = await this.offEffects.run(turnedOff, ctx, session);
+      await this.users.holdCredentialVersion(ctx.accountId, credentialVersion, session);
     });
     return { preferences: await this.list(ctx), cancelledReminders };
   }

@@ -8,6 +8,7 @@ import {
 } from '@nestjs/swagger';
 import type { AccessContext } from '../access/access-context.js';
 import { Access } from '../access/decorators/access.decorator.js';
+import { SessionCredentialVersion } from '../access/decorators/session-credential-version.decorator.js';
 import { ApiJwtAuth } from '../auth/decorators/api-jwt-auth.decorator.js';
 import { ApiErrorResponses } from '../common/errors/api-error-responses.decorator.js';
 import { ErrorResponseDto } from '../common/errors/error-response.dto.js';
@@ -54,10 +55,11 @@ export class NotificationPreferencesController {
   })
   async update(
     @Access() access: AccessContext,
+    @SessionCredentialVersion() credentialVersion: number,
     @Body() dto: UpdateNotificationPreferencesDto,
   ): Promise<NotificationPreferencesUpdateResponseDto> {
     return new NotificationPreferencesUpdateResponseDto(
-      await this.preferences.update(access, dto.preferences),
+      await this.preferences.update(access, dto.preferences, credentialVersion),
     );
   }
 }

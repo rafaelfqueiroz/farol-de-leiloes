@@ -135,7 +135,9 @@ export class PrivacyRightsController {
   @ApiAcceptedResponse({ type: DataExportResponseDto })
   @ApiTooManyRequestsResponse({ description: 'TOO_MANY_REQUESTS', type: ErrorResponseDto })
   async requestExport(@CurrentUser() user: AuthenticatedUser): Promise<DataExportResponseDto> {
-    return new DataExportResponseDto(await this.exports.request(user.userId));
+    return new DataExportResponseDto(
+      await this.exports.request(user.userId, user.credentialVersion),
+    );
   }
 
   @Get('exports')

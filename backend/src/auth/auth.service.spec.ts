@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AuthService } from './auth.service.js';
+import { AccountTakeoverCleanup } from '../users/account-takeover-cleanup.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import type { EmailService } from '../email/email.service.js';
 import type { UserAccount } from '../users/user-account.js';
@@ -46,6 +47,7 @@ function wire(users: UsersService, email: EmailService, sign: (payload: never) =
     new NotificationLogService(
       new FakeNotificationLogsRepository() as unknown as NotificationLogsRepository,
     ),
+    new AccountTakeoverCleanup(users),
   );
   return { service, clock, tokenRepo, sessionRepo, attemptRepo, privacy };
 }

@@ -77,6 +77,18 @@ export class UserEntity extends Document implements UserAccount {
   @Prop({ type: Date, required: false })
   consentResetAt?: Date;
 
+  // SPEC-001 DL-001-02: set, in the same atomic update as the takeover, until the account's data
+  // exports are cancelled and its notification preferences reset (AccountTakeoverCleanup). While it
+  // is there no session is issued. Server-written only; a flag, inventoried in SECURITY.md §9.
+  @Prop({ type: Boolean, required: false })
+  takeoverCleanupDue?: boolean;
+
+  // SPEC-001 DL-001-02: a CONFLICT MARKER. A transaction that writes the account's data under the
+  // credential version of a session writes it (UsersService.holdCredentialVersion), so that it and a
+  // concurrent credential change cannot both commit unseen. A number, no personal content.
+  @Prop({ type: Number, required: false, min: 0 })
+  sessionWriteCount?: number;
+
   // SPEC-010 BR-010-14: the instant the account was closed (from the injected Clock). Written in the
   // same single conditional update that sets `status: 'closed'` (UsersService.closeAccount), never
   // from a request; absent on every other account. Starts the 30-day purge window (BR-010-15). An

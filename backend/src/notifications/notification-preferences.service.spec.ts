@@ -26,13 +26,16 @@ function build(stored: { eventType: string; channel: string; enabled: boolean }[
     ),
   };
   const effects = { run: vi.fn().mockResolvedValue(0) };
+  const users = { holdCredentialVersion: vi.fn().mockResolvedValue(undefined) };
   return {
     repository,
     effects,
+    users,
     service: new NotificationPreferencesService(
       repository as never,
       effects as never,
       new FakeClock(NOW),
+      users as never,
     ),
   };
 }
@@ -72,7 +75,7 @@ describe('NotificationPreferencesService.update', () => {
     const { service, repository } = build();
     const changes = [{ eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: false }];
 
-    await service.update(ctx, changes);
+    await service.update(ctx, changes, 0);
 
     // BR-008-12: the moment the history records
     expect(repository.upsertMany).toHaveBeenCalledWith(ctx, changes, NOW, expect.any(Function));
@@ -82,22 +85,40 @@ describe('NotificationPreferencesService.update', () => {
     const { service, effects } = build();
     effects.run.mockResolvedValue(3);
 
-    const result = await service.update(ctx, [
-      { eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: false },
-      { eventType: 'FOLLOWED_PROPERTY_CHANGE', channel: 'EMAIL', enabled: true },
-    ]);
+    const result = await service.update(
+      ctx,
+      [
+        { eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: false },
+        { eventType: 'FOLLOWED_PROPERTY_CHANGE', channel: 'EMAIL', enabled: true },
+      ],
+      0,
+    );
 
     expect(effects.run).toHaveBeenCalledWith(['PROPERTY_DATE_REMINDER'], ctx, SESSION);
     expect(result.cancelledReminders).toBe(3);
     expect(result.preferences.map((item) => item.eventType)).toContain('PROPERTY_DATE_REMINDER');
   });
 
+  it("DL-001-02: holds the account at the session's credential version inside the transaction", async () => {
+    const { service, users } = build();
+
+    await service.update(
+      ctx,
+      [{ eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: false }],
+      3,
+    );
+
+    expect(users.holdCredentialVersion).toHaveBeenCalledWith(ctx.accountId, 3, SESSION);
+  });
+
   it('turning an event on ends nothing', async () => {
     const { service, effects } = build();
 
-    const result = await service.update(ctx, [
-      { eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: true },
-    ]);
+    const result = await service.update(
+      ctx,
+      [{ eventType: 'PROPERTY_DATE_REMINDER', channel: 'EMAIL', enabled: true }],
+      0,
+    );
 
     expect(effects.run).toHaveBeenCalledWith([], ctx, SESSION);
     expect(result.cancelledReminders).toBe(0);
@@ -124,10 +145,14 @@ describe('NotificationPreferencesService.update', () => {
       const { service, repository } = build();
 
       const error = await service
-        .update(ctx, [
-          { eventType: 'FOLLOWED_PROPERTY_CHANGE', channel: 'EMAIL', enabled: false },
-          { eventType, channel, enabled: false },
-        ])
+        .update(
+          ctx,
+          [
+            { eventType: 'FOLLOWED_PROPERTY_CHANGE', channel: 'EMAIL', enabled: false },
+            { eventType, channel, enabled: false },
+          ],
+          0,
+        )
         .catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(DomainError);

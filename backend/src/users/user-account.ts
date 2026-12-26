@@ -63,6 +63,11 @@ export interface UserAccount {
    * written under another value (or none) do not count. Server-written only (BR-001-30).
    */
   consentResetAt?: Date;
+  /**
+   * SPEC-001 DL-001-02: set by the take-over of an unconfirmed account until what the take-over
+   * removes in other modules is gone (AccountTakeoverCleanup). Server-written only (BR-001-30).
+   */
+  takeoverCleanupDue?: boolean;
   phone?: string;
   /** SPEC-010 BR-010-14: when the account was closed; absent while it is not. Server-written. */
   closedAt?: Date;
