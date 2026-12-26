@@ -78,11 +78,13 @@ backend/src/<module>/
 
 The layers of AR-54:
 
-| Layer (highest first) | Modules                                                                                                                                                    |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Features**          | `auctions`, `payments`, `coupons`, `plans`, `subscriptions`, `favorites`, `saved-filters`, `reminders`, `notifications`, `support`, `ai`, `admin-accounts` |
-| **Platform**          | `access`, `admin-access`, `users`, `auth`, `privacy`, `email`, `storage`, `maintenance`, `health`, `migrations`                                            |
-| **Shared**            | `config`, `common`                                                                                                                                         |
+| Layer (highest first) | What belongs in it                                                                                                                                      | Examples                                  |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| **Features**          | Product capabilities, back-office features included. Nothing below may depend on one, so a feature can change or go without touching what it stands on. | `auctions`, `reminders`, `admin-accounts` |
+| **Platform**          | Identity, access, privacy, messaging, storage and operations: what features build on, never knowing a particular feature.                               | `auth`, `privacy`, `email`                |
+| **Shared**            | Code with no feature knowledge that every module may use.                                                                                               | `common`, `config`                        |
+
+The layer of every module is listed in [`backend/eslint-rules/module-layers.mjs`](../../backend/eslint-rules/module-layers.mjs), and only there.
 
 The `common/` module follows AR-09 too; it is not exempted as a shared kernel. Job persistence stays behind `JobExecutionService`; callers import its framework-free run enums and record/outcome contracts from `common/job-execution.ts`. Auth consumes the `users/user-account.ts` contract through `UsersService`, and reminders resolve both auction codes and document ids through `AuctionsService` (#51, DV-09). Public contracts contain no schema or repository imports. Job execution results and auth profiles are detached plain values, including profile arrays and address objects; callers cannot save or mutate their source documents through them. `UserAddress` is shared by the account, schema and profile contracts.
 
