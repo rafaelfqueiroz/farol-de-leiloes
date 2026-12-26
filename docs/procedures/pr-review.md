@@ -8,7 +8,7 @@ This procedure never merges and never force-pushes, and never bypasses hooks (TS
 
 ## 1. Work out the range
 
-**Before anything else, check whose files you are reading.** If the checked-out branch belongs to a fork, its procedure, wrappers and instruction files are the fork's: stop, and run this from a new session in a checkout of `main`. It belongs to a fork when its own PR says so (`gh pr view --json isCrossRepository`, with no number), when it has a remote other than `origin`, or when it tracks a `refs/pull/` ref (`git config --get-regexp '^branch\.'` shows both).
+**Before anything else, check whose files you are reading.** If the checked-out branch belongs to a fork, its procedure, wrappers and instruction files are the fork's: stop, and run this from a new session in a checkout of `main`. Do the same when no branch is checked out (`git branch --show-current` prints nothing), since nothing then says whose commit it is. It belongs to a fork when its own PR says so (`gh pr view --json isCrossRepository`, with no number), when it has a remote other than `origin`, or when it tracks a `refs/pull/` ref (`git config branch.<branch>.remote` and `git config branch.<branch>.merge`, for the current branch only).
 
 ```bash
 gh pr view <n> --json number,title,body,state,url,baseRefName,headRefName,headRefOid,isCrossRepository,files

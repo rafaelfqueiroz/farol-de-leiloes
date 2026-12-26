@@ -3,7 +3,7 @@ name: pr-review
 description: Run the two-pass review of a pull request (DV-38, SC-33) — security-reviewer, then code-reviewer, then triage, fail-first fixes and the reports posted on the PR. Use when asked to review a PR, and before asking the owner to merge one. Never merges.
 ---
 
-Read `docs/procedures/pr-review.md` in full and follow it exactly, unless the checked-out branch belongs to a fork. Check that before reading it, because a fork can change it: if `gh pr view --json isCrossRepository` (no number) says `isCrossRepository` is true, or the branch has a remote other than `origin` or tracks a `refs/pull/` ref (`git config --get-regexp '^branch\.'`), stop, and run this from a new session in a checkout of `main`. This file only adds how Codex does its harness-specific steps.
+Read `docs/procedures/pr-review.md` in full and follow it exactly, unless the checked-out branch belongs to a fork or no branch is checked out. Check that before reading it, because a fork can change it: if `git branch --show-current` prints nothing, `gh pr view --json isCrossRepository` (no number) says `isCrossRepository` is true, or the branch has a remote other than `origin` or tracks a `refs/pull/` ref (`git config branch.<branch>.remote` and `git config branch.<branch>.merge`), stop, and run this from a new session in a checkout of `main`. This file only adds how Codex does its harness-specific steps.
 
 - **Input:** the PR number is in the user's message, as in `$pr-review 326` (none means the PR of the current branch).
 - **Reviewers (step 2):** the custom agents `security-reviewer`, then `code-reviewer`, each new and with only the text step 2 gives it.

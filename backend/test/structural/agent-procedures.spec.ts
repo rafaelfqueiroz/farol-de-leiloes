@@ -195,7 +195,10 @@ describe('the PR review still names its safeguards (DV-38, SC-33)', () => {
     "%s still names the check for a fork's checkout, before the pointer is followed",
     (file) => {
       const [pointer = ''] = wrapperInstructions(file, read(file)).split('\n');
-      const words = ['fork', '`isCrossRepository`', '`refs/pull/`', 'stop', '`main`'];
+      const words = [
+        ...['fork', '`isCrossRepository`', '`refs/pull/`', '`git branch --show-current`'],
+        ...['stop', '`main`'],
+      ];
       expect(findMissingWords(file, pointer, words)).toEqual([]);
     },
   );
