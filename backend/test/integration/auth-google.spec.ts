@@ -5,13 +5,14 @@
 // that takes the identity a verified Google profile would have produced from a request header; the
 // callback, the service, the rules and the database are all real. Nothing reaches the network.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Profile } from 'passport-google-oauth20';
 import type { ExecutionContext } from '@nestjs/common';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Types, type Connection, type Model } from 'mongoose';
 import request from 'supertest';
 import { AuthService } from '../../src/auth/auth.service.js';
 import { GoogleAuthGuard } from '../../src/auth/guards/google-auth.guard.js';
-import type { GoogleIdentity } from '../../src/auth/google/google-identity.js';
+import { toGoogleIdentity, type GoogleIdentity } from '../../src/auth/google/google-identity.js';
 import { SessionsService } from '../../src/auth/sessions/sessions.service.js';
 import { credentialVersionOf } from '../../src/users/domain/credential-version.js';
 import {
@@ -319,6 +320,57 @@ describe('SPEC-001 Google sign-in (integration)', () => {
         .send({ token: confirmation })
         .expect(400);
       await request(server()).get('/api/auth/me').set(as(signedIn.body.accessToken)).expect(200);
+    });
+
+    it('DL-001-02: the take-over of an unconfirmed account also takes the name Google gave', async () => {
+      const who = identity();
+      await registerLocal(who.email, false);
+
+      const signedIn = await exchange(await codeFor(who)).expect(200);
+
+      expect(signedIn.body.user.name).toBe('Ana Google');
+      const me = await request(server())
+        .get('/api/auth/me')
+        .set(as(signedIn.body.accessToken))
+        .expect(200);
+      expect(me.body.name).toBe('Ana Google');
+      expect((await users.findOne({ email: who.email }).lean())?.name).toBe('Ana Google');
+    });
+
+    it('DL-001-02: an account registered after the redirect is taken over the same way at completion', async () => {
+      const who = identity();
+      const code = await codeFor(who);
+      await registerLocal(who.email, false);
+
+      const done = await complete(code).expect(200);
+
+      expect(done.body.user).toMatchObject({ name: 'Ana Google', providers: ['google'] });
+      expect((await users.findOne({ email: who.email }).lean())?.name).toBe('Ana Google');
+    });
+
+    it('DL-001-02: with no display name from Google, the take-over takes the usual fallback', async () => {
+      const { googleId, email } = identity();
+      await registerLocal(email, false);
+      const who = toGoogleIdentity({
+        id: googleId,
+        displayName: '',
+        emails: [{ value: email, verified: true }],
+      } as unknown as Profile);
+      if (!who) throw new Error('the profile was refused');
+
+      const signedIn = await exchange(await codeFor(who)).expect(200);
+
+      expect(signedIn.body.user.name).toBe(email.split('@')[0]);
+    });
+
+    it('BR-001-10: linking a confirmed account keeps the name it has', async () => {
+      const who = identity();
+      await registerLocal(who.email, true);
+
+      const signedIn = await exchange(await codeFor(who)).expect(200);
+
+      expect(signedIn.body.user.name).toBe('Ana Local');
+      expect((await users.findOne({ email: who.email }).lean())?.name).toBe('Ana Local');
     });
 
     it('DL-001-02: a sign-in that checked the password before the link cannot keep a session after it', async () => {
@@ -647,7 +699,7 @@ describe('SPEC-001 Google sign-in (integration)', () => {
 
       const outcome = await usersService.linkGoogleIdentity(
         insertedId.toHexString(),
-        mine,
+        { googleId: mine, name: 'Tabela Google' },
         harness.clock.now(),
       );
 
@@ -664,10 +716,15 @@ describe('SPEC-001 Google sign-in (integration)', () => {
           googleId: mine,
           emailVerified: true,
           password: 'stored-hash',
+          name: 'Tabela',
         });
         expect(after?.['providers']).toEqual(['local', 'google']);
       } else if (expected === 'linked_unconfirmed') {
-        expect(after).toMatchObject({ googleId: mine, emailVerified: true });
+        expect(after).toMatchObject({
+          googleId: mine,
+          emailVerified: true,
+          name: 'Tabela Google',
+        });
         expect(after).not.toHaveProperty('password');
         expect(after?.['providers']).toEqual(['google']);
       } else {
@@ -681,14 +738,10 @@ describe('SPEC-001 Google sign-in (integration)', () => {
       const who = identity();
       const registration = await registerLocal(who.email, true);
 
-      await usersService.linkGoogleIdentity(
-        registration.user._id,
-        who.googleId,
-        harness.clock.now(),
-      );
+      await usersService.linkGoogleIdentity(registration.user._id, who, harness.clock.now());
       const again = await usersService.linkGoogleIdentity(
         registration.user._id,
-        who.googleId,
+        who,
         harness.clock.now(),
       );
 
@@ -706,7 +759,7 @@ describe('SPEC-001 Google sign-in (integration)', () => {
 
       const outcome = await usersService.linkGoogleIdentity(
         other.user._id,
-        owner.googleId,
+        owner,
         harness.clock.now(),
       );
 
@@ -715,9 +768,22 @@ describe('SPEC-001 Google sign-in (integration)', () => {
       expect(await users.countDocuments({ googleId: owner.googleId })).toBe(1);
     });
 
+    it('writes the name as a value, never read as an expression', async () => {
+      const who = identity({ name: '$role' });
+      const registration = await registerLocal(who.email, false);
+
+      await usersService.linkGoogleIdentity(registration.user._id, who, harness.clock.now());
+
+      expect((await users.findById(registration.user._id).lean())?.name).toBe('$role');
+    });
+
     it('answers not_found for an account that does not exist', async () => {
       await expect(
-        usersService.linkGoogleIdentity('64b0000000000000000000ff', 'nobody', harness.clock.now()),
+        usersService.linkGoogleIdentity(
+          '64b0000000000000000000ff',
+          { googleId: 'nobody', name: 'Nobody' },
+          harness.clock.now(),
+        ),
       ).resolves.toEqual({ result: 'not_found' });
     });
 
@@ -726,8 +792,8 @@ describe('SPEC-001 Google sign-in (integration)', () => {
       const registration = await registerLocal(who.email, false);
 
       const outcomes = await Promise.all([
-        usersService.linkGoogleIdentity(registration.user._id, who.googleId, harness.clock.now()),
-        usersService.linkGoogleIdentity(registration.user._id, who.googleId, harness.clock.now()),
+        usersService.linkGoogleIdentity(registration.user._id, who, harness.clock.now()),
+        usersService.linkGoogleIdentity(registration.user._id, who, harness.clock.now()),
       ]);
 
       // Whichever ran first took the account over; the second finds it confirmed and linked.

@@ -228,9 +228,15 @@ describe('SPEC-010 races the owner found in review (#178)', () => {
         code: 'UNAUTHENTICATED',
       });
       expect(await users.confirmEmail(ana.id, tombstoneEmail)).toBe(false);
-      expect((await users.linkGoogleIdentity(ana.id, 'google-late', new Date())).result).toBe(
-        'inactive',
-      );
+      expect(
+        (
+          await users.linkGoogleIdentity(
+            ana.id,
+            { googleId: 'google-late', name: 'Ana Late' },
+            new Date(),
+          )
+        ).result,
+      ).toBe('inactive');
       expect(await users.setAdminCapability(ana.id, true)).toBe(false);
 
       expect(await rawUser(ana)).toEqual(before);
