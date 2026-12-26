@@ -2,6 +2,7 @@
 // no framework in sight (AR-05, AR-09). The strategy only translates passport's profile into this
 // shape; the rules about it live in AuthService.
 import type { Profile } from 'passport-google-oauth20';
+import { toPersonName } from '../../users/domain/person-name.js';
 
 export interface GoogleIdentity {
   /** Google's permanent account identifier (`sub`): never reused, unlike the email (BR-001-11). */
@@ -13,8 +14,6 @@ export interface GoogleIdentity {
   name: string;
 }
 
-/** Longest name an account holds (BR-001-25). */
-const MAX_NAME_LENGTH = 120;
 /** Google documents `sub` as at most 255 ASCII characters. */
 const MAX_GOOGLE_ID_LENGTH = 255;
 
@@ -50,11 +49,9 @@ export function toGoogleIdentity(profile: Profile): GoogleIdentity | null {
   const email = profile.emails?.[0]?.value;
   if (googleId === '' || googleId.length > MAX_GOOGLE_ID_LENGTH) return null;
   if (typeof email !== 'string' || email.trim() === '') return null;
-  const displayName = typeof profile.displayName === 'string' ? profile.displayName.trim() : '';
+  const displayName = typeof profile.displayName === 'string' ? profile.displayName : '';
   // Google may omit the name; the account needs one, so fall back to the part before the @.
-  const name = (displayName || (email.split('@')[0] ?? '').trim() || email.trim()).slice(
-    0,
-    MAX_NAME_LENGTH,
-  );
+  const name =
+    toPersonName(displayName) || toPersonName(email.split('@')[0] ?? '') || toPersonName(email);
   return { googleId, email, emailVerified: googleReportsEmailVerified(profile), name };
 }

@@ -118,6 +118,51 @@ describe('RegisterDto', () => {
   });
 });
 
+describe.each([
+  ['RegisterDto', RegisterDto, valid],
+  ['UpdateProfileDto', UpdateProfileDto, {}],
+] as const)('BR-001-25: the name rule of %s', (_label, dto, base) => {
+  const refused = (name: unknown) => failedFields(dto as Type<unknown>, { ...base, name });
+  const parsedName = async (name: string) =>
+    ((await parse(dto as Type<unknown>, { ...base, name })) as { name: string }).name;
+
+  // counted in code points, so a character outside the BMP is one, not two
+  it.each(['a', 'é', '李', '𠮷'])('accepts 120 of %s and refuses 121', async (character) => {
+    expect(await refused(character.repeat(120))).toEqual([]);
+    expect(await refused(character.repeat(121))).toEqual(['name']);
+  });
+
+  it('trims the ends before counting', async () => {
+    expect(await parsedName(`  ${'a'.repeat(120)}  `)).toBe('a'.repeat(120));
+    expect(await parsedName('\tAna Souza\r\n')).toBe('Ana Souza');
+  });
+
+  it.each([
+    ['a line feed', '\n'],
+    ['a carriage return', '\r'],
+    ['a tab', '\t'],
+    ['a null character', '\u0000'],
+    ['a delete character', '\u007F'],
+    ['a next-line control', '\u0085'],
+    ['a line separator', '\u2028'],
+    ['a paragraph separator', '\u2029'],
+    ['a direction override', '\u202E'],
+  ])('refuses %s inside the name', async (_what, character) => {
+    expect(await refused(`Ana${character}Souza`)).toEqual(['name']);
+  });
+
+  it.each([
+    'João Antônio de Sá',
+    "Zoë O'Brien-Ñúñez",
+    'Мария Иванова',
+    'محمد علي',
+    '山田 太郎',
+    'क्\u200Dष',
+  ])('accepts %s as typed', async (name) => {
+    expect(await parsedName(name)).toBe(name);
+  });
+});
+
 describe('new-password fields', () => {
   it.each([
     ['ResetPasswordDto', ResetPasswordDto, { token: 'abc' }],

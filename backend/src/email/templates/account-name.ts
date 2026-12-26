@@ -1,16 +1,11 @@
 // SPEC-008 part L: the account name as an e-mail prints it, so the greeting always renders on one
-// line: held to one line and cut at the longest name the profile takes.
-import { NAME_MAX_LENGTH } from '../../auth/dto/update-profile.dto.js';
-import { singleLine } from '../../common/text/single-line.js';
+// line: held to one line and cut at the longest name an account holds.
+import { toPersonName } from '../../users/domain/person-name.js';
 import { GREETING_TEXT } from '../email-text.js';
 import type { Block } from '../layout/blocks.js';
 
 export function accountName(name: string | undefined): string {
-  // Cut by characters, not by UTF-16 units, so none is split in two.
-  return Array.from(singleLine(name ?? ''))
-    .slice(0, NAME_MAX_LENGTH)
-    .join('')
-    .trimEnd();
+  return toPersonName(name ?? '');
 }
 
 /** The first line of an e-mail to an account, the name in bold. */

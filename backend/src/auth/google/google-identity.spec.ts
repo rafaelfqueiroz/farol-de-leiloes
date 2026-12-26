@@ -76,6 +76,26 @@ describe('toGoogleIdentity', () => {
     expect(name).toHaveLength(120);
   });
 
+  it("BR-001-25: makes Google's name one line, as the name rule asks", () => {
+    const name = toGoogleIdentity(
+      profile({ ...verified, displayName: ' Ana\r\nMaria\tSouza\u0000 ' }),
+    )?.name;
+    expect(name).toBe('Ana Maria Souza');
+  });
+
+  it('BR-001-25: cuts at 120 characters without splitting one, and leaves no space at the end', () => {
+    const long = (displayName: string) =>
+      toGoogleIdentity(profile({ ...verified, displayName }))?.name;
+    expect(long('𠮷'.repeat(121))).toBe('𠮷'.repeat(120));
+    expect(long(`${'a'.repeat(119)} bc`)).toBe('a'.repeat(119));
+  });
+
+  it('falls back to the part before the @ when nothing is left of the name', () => {
+    expect(toGoogleIdentity(profile({ ...verified, displayName: '\u0000\u202E' }))?.name).toBe(
+      'Ana',
+    );
+  });
+
   it.each([
     ['no id', { id: '' }],
     ['a non-string id', { id: 12345 }],

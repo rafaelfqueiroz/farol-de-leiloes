@@ -1,7 +1,7 @@
 // SPEC-008 part L: the account name as an e-mail prints it: one line, at most NAME_MAX_LENGTH
 // characters, so the greeting always renders on one line. Fake values only (TS-27).
 import { describe, expect, it } from 'vitest';
-import { NAME_MAX_LENGTH } from '../../auth/dto/update-profile.dto.js';
+import { NAME_MAX_LENGTH } from '../../users/domain/person-name.js';
 import { renderEmail } from '../layout/render-email.js';
 import { accountName, greeting } from './account-name.js';
 import { getPaymentFailedEmail } from './payment-failed.template.js';
