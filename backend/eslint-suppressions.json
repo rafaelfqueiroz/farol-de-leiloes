@@ -264,7 +264,7 @@
   },
   "src/notifications/digest/templates/digest.template.ts": {
     "farol/module-public-surface": {
-      "count": 2
+      "count": 3
     }
   },
   "src/notifications/domain/digest.ts": {
@@ -405,6 +405,11 @@
   "src/reminders/schemas/notification-log.schema.ts": {
     "farol/module-public-surface": {
       "count": 1
+    }
+  },
+  "src/reminders/templates/reminder.template.ts": {
+    "farol/module-public-surface": {
+      "count": 5
     }
   },
   "src/saved-filters/dto/filter-data.dto.ts": {
