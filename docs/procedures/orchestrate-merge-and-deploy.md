@@ -40,7 +40,13 @@ After each merge, while the deploy runs, bring the owner's local `main` up to th
 1. `git fetch origin --prune`.
 2. Find where `main` is checked out: `git worktree list --porcelain`. The entry with the line `branch refs/heads/main` names the folder, which may not be the one this session runs in. Note the commit it is at (`git rev-parse main`): that is `<old>` in step 4.
 3. Fast-forward it, and only that:
-   - **`main` is checked out in a folder:** run `git merge --ff-only --no-overwrite-ignore --no-autostash origin/main` there. From another folder, `git -C <folder> merge --ff-only --no-overwrite-ignore --no-autostash origin/main`. Keep both flags: without them git overwrites ignored files without saying so, and stashes local changes where `merge.autoStash` is set.
+   - **`main` is checked out in a folder:** check that the folder is still on `main` and merge, in one command, with the folder in quotes. It runs from any folder, that one included:
+
+     ```bash
+     [ "$(git -C "<folder>" branch --show-current)" = main ] && git -C "<folder>" merge --ff-only --no-overwrite-ignore --no-autostash origin/main
+     ```
+
+     The merge moves whatever branch the folder has checked out, hence the check. If the command fails and git printed nothing, the folder is no longer on `main` and nothing is merged: go back to step 2. Keep both flags: without them git overwrites ignored files without saying so, and stashes local changes where `merge.autoStash` is set.
    - **`main` is checked out nowhere:** `git fetch origin main:main`, which moves the branch only when that is a fast-forward. Git refuses to fetch into a branch that is checked out, which is why the first case exists.
 4. If a lockfile changed (`git diff --name-only <old>..<new> -- '*package-lock.json'`, where `<new>` is `main` after step 3), tell the owner which packages need `npm ci`. Never run it in the owner's checkout unasked: the apps may be running from it.
 

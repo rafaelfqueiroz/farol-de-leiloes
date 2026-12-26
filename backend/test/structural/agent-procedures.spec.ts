@@ -301,11 +301,23 @@ describe('the local main is still fast-forwarded after a merge, and never forced
       'git worktree list --porcelain',
       // With git's defaults a fast-forward overwrites ignored files without a word, and with
       // `merge.autoStash` it stashes local changes: neither is "never discards local work" (DV-41).
-      'git merge --ff-only --no-overwrite-ignore --no-autostash origin/main',
-      'git -C <folder> merge --ff-only --no-overwrite-ignore --no-autostash origin/main',
+      'git -C "<folder>" merge --ff-only --no-overwrite-ignore --no-autostash origin/main',
       'git fetch origin main:main',
     ];
     expect(findMissingWords(MERGE, update(), words)).toEqual([]);
+  });
+
+  it('it still checks that the folder is on main, in the command that merges', () => {
+    // A merge moves the branch the folder has checked out, whatever its name: a folder that was
+    // switched after it was found would have another branch moved (DV-41).
+    const command =
+      '[ "$(git -C "<folder>" branch --show-current)" = main ] && git -C "<folder>" merge --ff-only';
+    const failed = lineWith(update(), 'no longer on `main`');
+    const words = ['nothing is merged', 'go back to step 2', 'Keep both flags'];
+    expect([
+      ...findMissingWords(MERGE, update(), [command]),
+      ...findMissingWords(MERGE, failed, words),
+    ]).toEqual([]);
   });
 
   it('it still says that the update is never forced, and that the owner is told what blocks it', () => {
@@ -347,6 +359,8 @@ describe('the local main is still fast-forwarded after a merge, and never forced
       'fast-forward',
       'nothing else',
       'never',
+      'still on `main`',
+      '`git branch --show-current`',
       '`git merge --ff-only --no-overwrite-ignore --no-autostash`',
       'no stash',
       'untracked or ignored files',
