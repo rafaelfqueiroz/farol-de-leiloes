@@ -191,6 +191,11 @@
       "count": 2
     }
   },
+  "src/email/templates/account-name.ts": {
+    "farol/module-public-surface": {
+      "count": 1
+    }
+  },
   "src/email/templates/import-alert.template.ts": {
     "farol/module-layers": {
       "count": 1
