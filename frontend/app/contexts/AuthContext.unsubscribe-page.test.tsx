@@ -15,7 +15,6 @@ const meBody = {
   email: 'a@b.com',
   name: 'A',
   providers: ['local'],
-  role: 'free',
   emailVerified: true,
 };
 

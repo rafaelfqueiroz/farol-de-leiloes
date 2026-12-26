@@ -31,8 +31,6 @@ export const TEST_USER: AuthenticatedUser = {
   emailVerified: true,
   providers: ['local'],
   credentialVersion: 0,
-  role: 'standard',
-  subscriptionStatus: 'active',
   isAdmin: false,
   whatsappPromptPending: false,
   consentResetAt: null,

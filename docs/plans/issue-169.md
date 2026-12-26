@@ -6,7 +6,7 @@
 | **Spec** | None of its own. Rules: AR-28 and AR-29, BR-002-14 and DL-002-03 ([SPEC-002](https://github.com/rafaelfqueiroz/farol-de-leiloes/wiki/SPEC-002-Access-Control-Isolation)), BR-012-06 and BR-012-14 ([SPEC-012](https://github.com/rafaelfqueiroz/farol-de-leiloes/wiki/SPEC-012-Plans-Subscriptions)) |
 | **Milestone overview** | [m3.md](m3.md), task T2 |
 | **Earlier plans** | None |
-| **Status** | Approved once this file is on `main` |
+| **Status** | In progress |
 | **Checked against** | `main` at `66043516` and the wiki at `3720c57`, 2026-12-26 |
 
 ## 1. Goal and scope
@@ -124,7 +124,7 @@ T1 only:
 
 | Done | Task | Issue | What it delivers | Rules | Depends on | Level | PR |
 |---|---|---|---|---|---|---|---|
-| [ ] | T1 | #169 | The product neither uses nor writes the four fields: frontend, API answers, admin revoke, schema defaults and indexes, seed, tests. The account menu has no plan label (Q1). Docs: `ARCHITECTURE.md` (the admin capability in §4, AR-51), `DESIGN.md` §6 (the guard, who sees an item, the avatar menu), `SECURITY.md` §9, `backend/README.md`, and the comment on `RequireRole` in the signed-in pages' `layout.tsx` | AR-28, AR-51, BR-002-14, BR-012-06, BR-012-14, DL-002-03 | Q1 | Standard | |
+| [x] | T1 | #169 | The product neither uses nor writes the four fields: frontend, API answers, admin revoke, schema defaults and indexes, seed, tests. The account menu has no plan label (Q1). Docs: `ARCHITECTURE.md` (the admin capability in §4, AR-51), `DESIGN.md` §6 (the guard, who sees an item, the avatar menu), `SECURITY.md` §9, `backend/README.md`, and the comment on `RequireRole` in the signed-in pages' `layout.tsx` | AR-28, AR-51, BR-002-14, BR-012-06, BR-012-14, DL-002-03 | Q1 | Standard | #373 |
 | [ ] | T2 | #169 | The contract migration, and the fields gone from the schema, the export and the purge. Docs: `ARCHITECTURE.md` (what §4, §13 and the erased-fields note say of these fields), `SECURITY.md` (SC-09, SC-22 and §9), `backend/README.md`, the contract releases in `deploy-and-rollback.md`, with the exception of section 5, step 7 in `backup-and-restore.md`. Closes the issue: this plan Done, its row in `m3.md` ticked | AR-28, AR-29, BR-010-08, BR-010-15, SC-25 | T1 live in production; the owner's check and backup (section 5) | Standard | |
 
 **Models on Claude Code:** the cheapest that meets each level. The owner approves this table with the plan (DV-40).

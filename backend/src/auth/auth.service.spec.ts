@@ -3,7 +3,6 @@ import { AuthService } from './auth.service.js';
 import { AccountTakeoverCleanup } from '../users/account-takeover-cleanup.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import type { EmailService } from '../email/email.service.js';
-import { SUBSCRIPTION_STATUSES } from '../users/subscription-status.js';
 import type { UserAccount } from '../users/user-account.js';
 import type { UsersService } from '../users/users.service.js';
 import { FakeEmailSender } from '../../test/fakes/fake-email-sender.js';
@@ -93,8 +92,6 @@ describe('AuthService account contract (AR-09)', () => {
         name: 'Test Account',
         providers: ['google'],
         emailVerified: false,
-        role: 'free',
-        subscriptionStatus: null,
         isAdmin: false, // SPEC-002: a missing flag is no admin (AR-28)
         phone: undefined,
         createdAt: CREATED,
@@ -116,8 +113,6 @@ describe('AuthService account contract (AR-09)', () => {
     const { service } = build();
     const profile = {
       emailVerified: true,
-      role: 'premium',
-      subscriptionStatus: 'active' as const,
       providers: ['local', 'google'],
       phone: '00000000000',
       isAdmin: true, // SPEC-002 DL-002-05: the stored capability
@@ -158,28 +153,12 @@ describe('AuthService.toUserProfile mapping (AR-09, SC-15)', () => {
     return (await service.startSession(user)).user;
   }
 
-  it.each([...SUBSCRIPTION_STATUSES])(
-    'passes subscriptionStatus %s through unchanged',
-    async (status) => {
-      expect((await profileOf(account({ subscriptionStatus: status }))).subscriptionStatus).toBe(
-        status,
-      );
-    },
-  );
-
-  it.each([
-    ['null', null],
-    ['absent', undefined],
-  ])('maps a %s subscriptionStatus to null', async (_label, value) => {
-    const user = account();
-    if (value === null) user.subscriptionStatus = null;
-
-    expect((await profileOf(user)).subscriptionStatus).toBeNull();
-  });
-
   it('returns exactly the public profile keys, nothing from the document internals (SC-15)', async () => {
     const hydrated = {
-      ...account({ role: 'premium', emailVerified: true }),
+      ...account({ emailVerified: true }),
+      // Old values still stored on some accounts: no answer carries them (BR-002-14).
+      role: 'premium',
+      subscriptionStatus: 'active',
       password: 'fake-hash',
       googleId: 'fake-google-id',
       stripeCustomerId: 'cus_fake',
@@ -196,8 +175,6 @@ describe('AuthService.toUserProfile mapping (AR-09, SC-15)', () => {
         'name',
         'providers',
         'emailVerified',
-        'role',
-        'subscriptionStatus',
         'isAdmin',
         'phone',
         'createdAt',
@@ -230,14 +207,9 @@ describe('AuthService.toUserProfile mapping (AR-09, SC-15)', () => {
     expect(profile.updatedAt).not.toBe(UPDATED);
   });
 
-  it('defaults emailVerified to false and role to free, and keeps explicit values', async () => {
-    const defaults = await profileOf(account());
-    expect(defaults.emailVerified).toBe(false);
-    expect(defaults.role).toBe('free');
-
-    const explicit = await profileOf(account({ emailVerified: true, role: 'admin' }));
-    expect(explicit.emailVerified).toBe(true);
-    expect(explicit.role).toBe('admin');
+  it('defaults emailVerified to false, and keeps an explicit value', async () => {
+    expect((await profileOf(account())).emailVerified).toBe(false);
+    expect((await profileOf(account({ emailVerified: true }))).emailVerified).toBe(true);
   });
 });
 
@@ -308,8 +280,6 @@ describe('AuthService with fake collaborators', () => {
         name: 'New User',
         providers: ['local'],
         emailVerified: false,
-        role: 'free',
-        subscriptionStatus: null,
       });
       expect(result.user).not.toHaveProperty('password');
     });
@@ -484,7 +454,7 @@ describe('AuthService with fake collaborators', () => {
   describe('login', () => {
     it('opens a session, signs sub and jti only and clears the email counter', async () => {
       const { service, users, sign, attemptRepo, sessionRepo } = build();
-      users.seed(localAccount({ subscriptionStatus: 'active' }));
+      users.seed(localAccount());
 
       const result = await service.login(
         { email: 'LOCAL@example.test', password: 'correct-password' },
@@ -493,7 +463,6 @@ describe('AuthService with fake collaborators', () => {
 
       expect(sign).toHaveBeenCalledWith({ sub: ID, jti: sessionRepo.stored[0]?.id });
       expect(result.accessToken).toBe(`token-for-${ID}`);
-      expect(result.user.subscriptionStatus).toBe('active');
       expect(result.user).not.toHaveProperty('password');
       // BR-001-15: the attempt was reserved first; success clears the email key and gives back
       // the origin's reserved count.
@@ -1376,15 +1345,13 @@ describe('AuthService with fake collaborators', () => {
   describe('profile reads and updates', () => {
     it('getFullProfile returns the mapped profile', async () => {
       const { service, users } = build();
-      users.seed(localAccount({ role: 'premium', subscriptionStatus: 'past_due' }));
+      users.seed(localAccount());
 
       const profile = await service.getFullProfile(ID);
 
       expect(profile).toMatchObject({
         _id: ID,
         email: 'local@example.test',
-        role: 'premium',
-        subscriptionStatus: 'past_due',
       });
       expect(profile).not.toHaveProperty('password');
     });

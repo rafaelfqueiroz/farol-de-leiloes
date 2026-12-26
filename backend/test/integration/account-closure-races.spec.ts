@@ -410,7 +410,6 @@ describe('SPEC-010 races the owner found in review (#178)', () => {
         status: 'closed',
         closedAt: closedAt(index),
         credentialVersion: 1,
-        role: 'free',
       }));
       await app.collection('users').insertMany(documents);
       const failingIds = new Set(documents.slice(0, FAILING).map((doc) => doc._id.toHexString()));

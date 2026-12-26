@@ -90,7 +90,6 @@ function stubApi({
           name: 'Ana',
           providers: ['local'],
           emailVerified: true,
-          role: 'free',
           isAdmin: false,
           personas: ['searcher'],
           termsAcceptanceRequired: false,

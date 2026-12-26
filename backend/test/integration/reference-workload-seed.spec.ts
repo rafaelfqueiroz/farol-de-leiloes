@@ -111,7 +111,15 @@ describe('BR-003-08: seedReferenceWorkload', () => {
     for (const account of Object.values(SEED_ACCOUNTS)) {
       const user = await connection.collection('users').findOne({ email: account.email });
       expect(user?.emailVerified).toBe(account.emailVerified);
-      expect(user?.role).toBe(account.role);
+      // BR-012-06, BR-012-14: the seed writes none of the old per-person plan fields.
+      for (const field of [
+        'role',
+        'subscriptionStatus',
+        'stripeCustomerId',
+        'stripeSubscriptionId',
+      ]) {
+        expect(user, field).not.toHaveProperty(field);
+      }
       expect(user?.isAdmin).toBe(account.isAdmin);
       expect(await bcrypt.compare(account.password, String(user?.password))).toBe(true);
     }

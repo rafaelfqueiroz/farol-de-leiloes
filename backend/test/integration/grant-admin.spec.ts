@@ -2,8 +2,8 @@
 // UsersService and a real MongoDB (Testcontainers, TESTING §2), with the production query defaults
 // (SC-10). The access sources are the AccessModule defaults bound the way the script binds them;
 // relationships are fakes (TS-03). Proves the refusals of an unconfirmed or inactive account (SC-09),
-// that the grant write itself is conditional (TOCTOU), and that a revoke resets the legacy
-// `role: 'admin'` so a re-run of migration 0004 cannot re-grant it.
+// that the grant write itself is conditional (TOCTOU), and that a revoke writes the capability
+// only: the legacy `role` is no capability (BR-002-23).
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken, MongooseModule } from '@nestjs/mongoose';
@@ -12,7 +12,6 @@ import type { Model } from 'mongoose';
 import { AccessModule } from '../../src/access/access.module.js';
 import { GrantAdminCommand } from '../../src/access/grant-admin/grant-admin.command.js';
 import { applyMongooseDefaults } from '../../src/common/mongo/query-safety.js';
-import { copyAdminRoleToFlag } from '../../src/migrations/0004-admin-capability.migration.js';
 import { UserEntity, UserSchema, type UserDocument } from '../../src/users/schemas/user.schema.js';
 import { UsersService } from '../../src/users/users.service.js';
 import { useTestDatabase } from '../support/test-database.js';
@@ -33,7 +32,6 @@ describe('grant-admin (integration, SPEC-002 DL-002-05)', () => {
       email,
       name: 'Ana Teste',
       providers: ['local'],
-      role: 'free',
       ...fields,
     });
     return { id: insertedId.toHexString(), email };
@@ -98,31 +96,32 @@ describe('grant-admin (integration, SPEC-002 DL-002-05)', () => {
     }
   });
 
-  it("revokes and resets the legacy role 'admin', so a re-run of migration 0004 cannot re-grant", async () => {
+  it('BR-002-23: a revoke changes isAdmin and nothing else, the stored legacy values included', async () => {
     await seed({ emailVerified: true, isAdmin: true }); // another active admin remains (#194)
-    const { email } = await seed({ emailVerified: true, role: 'admin', isAdmin: true });
+    const { email } = await seed({
+      emailVerified: true,
+      isAdmin: true,
+      role: 'admin',
+      subscriptionStatus: 'active',
+    });
+    const before = await stored(email);
 
     await expect(command.run(email, 'revoke')).resolves.toBe('revoked');
-    expect(await stored(email)).toMatchObject({ isAdmin: false, role: 'free' });
 
-    if (!users.db.db) throw new Error('connection has no db');
-    await copyAdminRoleToFlag(users.db.db);
-    expect(await stored(email)).toMatchObject({ isAdmin: false, role: 'free' });
+    expect(await stored(email)).toEqual({
+      ...before,
+      isAdmin: false,
+      updatedAt: expect.any(Date) as unknown,
+    });
   });
 
-  it("revokes an account holding only the legacy role 'admin' (the migration has not run)", async () => {
+  it("BR-002-23: an account holding only the legacy role 'admin' is no admin: unchanged, nothing written", async () => {
     const { email } = await seed({ emailVerified: true, role: 'admin' });
+    const before = await stored(email);
 
-    await expect(command.run(email, 'revoke')).resolves.toBe('revoked');
-    expect(await stored(email)).toMatchObject({ isAdmin: false, role: 'free' });
-  });
+    await expect(command.run(email, 'revoke')).resolves.toBe('unchanged');
 
-  it('revokes without touching a plan tier', async () => {
-    await seed({ emailVerified: true, isAdmin: true }); // another active admin remains (#194)
-    const { email } = await seed({ emailVerified: true, role: 'premium', isAdmin: true });
-
-    await expect(command.run(email, 'revoke')).resolves.toBe('revoked');
-    expect(await stored(email)).toMatchObject({ isAdmin: false, role: 'premium' });
+    expect(await stored(email)).toEqual(before);
   });
 
   describe('#194: an active admin remains', () => {
@@ -170,12 +169,10 @@ describe('grant-admin (integration, SPEC-002 DL-002-05)', () => {
       expect(await stored(other.email)).toMatchObject({ isAdmin: true });
     });
 
-    it('is not asked when the account being revoked is no active admin (deactivated, or legacy only)', async () => {
+    it('is not asked when the account being revoked is no active admin (deactivated)', async () => {
       const inactive = await seed({ emailVerified: true, isAdmin: true, status: 'deactivated' });
-      const legacy = await seed({ emailVerified: true, role: 'admin' });
 
       await expect(command.run(inactive.email, 'revoke')).resolves.toBe('revoked');
-      await expect(command.run(legacy.email, 'revoke')).resolves.toBe('revoked');
     });
 
     it('two revokes of the only two admins at once: one is revoked, the other refused, an active admin remains', async () => {

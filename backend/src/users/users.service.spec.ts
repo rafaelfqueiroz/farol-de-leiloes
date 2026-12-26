@@ -425,27 +425,22 @@ describe('UsersService.setAdminCapability', () => {
     await expect(service.setAdminCapability('u1', true)).resolves.toBe(false);
   });
 
-  it("revokes a legacy role 'admin' in the same write, resetting it to 'free'", async () => {
+  it('revokes in one write that clears the flag and nothing else (BR-002-23)', async () => {
     const { service, updateOne } = withUpdates(1);
 
     await expect(service.setAdminCapability('u1', false)).resolves.toBe(true);
     expect(updateOne).toHaveBeenCalledTimes(1);
     expect(updateOne).toHaveBeenCalledWith(
-      { _id: { $eq: 'u1' }, role: { $eq: 'admin' } },
-      { $set: { isAdmin: false, role: 'free' } },
-      {},
-    );
-  });
-
-  it('otherwise clears the flag only, and reports a missing account as false', async () => {
-    const { service, updateOne } = withUpdates(0, 0);
-
-    await expect(service.setAdminCapability('u1', false)).resolves.toBe(false);
-    expect(updateOne).toHaveBeenLastCalledWith(
       { _id: { $eq: 'u1' } },
       { $set: { isAdmin: false } },
       {},
     );
+  });
+
+  it('reports a revoke of a missing account as false', async () => {
+    const { service } = withUpdates(0);
+
+    await expect(service.setAdminCapability('u1', false)).resolves.toBe(false);
   });
 
   it('#194: inside a transaction every write carries its session', async () => {

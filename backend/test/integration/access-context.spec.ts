@@ -100,7 +100,9 @@ describe('SPEC-002 access context (integration)', () => {
 
     const me = await request(server()).get('/api/auth/me').set(as(token)).expect(200);
 
-    expect(me.body).toMatchObject({ role: 'free', isAdmin: false, personas: ['searcher'] });
+    expect(me.body).toMatchObject({ isAdmin: false, personas: ['searcher'] });
+    expect(me.body).not.toHaveProperty('role');
+    expect(me.body).not.toHaveProperty('subscriptionStatus');
   });
 
   it('BR-002-23: a non-admin is refused on the coupon administration routes', async () => {
@@ -116,7 +118,7 @@ describe('SPEC-002 access context (integration)', () => {
     }
   });
 
-  it('BR-002-15: the admin capability is read on every request of an already open session', async () => {
+  it('BR-001-17, BR-002-15: the admin capability is read on every request of an already open session', async () => {
     const { email, token } = await signUp('operator');
     await request(server()).get('/api/coupons').set(as(token)).expect(403);
 
@@ -139,7 +141,8 @@ describe('SPEC-002 access context (integration)', () => {
 
     await request(server()).get('/api/coupons').set(as(token)).expect(403);
     const me = await request(server()).get('/api/auth/me').set(as(token)).expect(200);
-    expect(me.body).toMatchObject({ role: 'admin', isAdmin: false });
+    expect(me.body).toMatchObject({ isAdmin: false });
+    expect(me.body).not.toHaveProperty('role');
   });
 
   it('AR-13: a persona guard sees the context the global guards built from the signed-in user', async () => {

@@ -101,35 +101,13 @@ describe('AuthProvider', () => {
   });
 
   it('keys the user on _id when GET /auth/me answers with userId', async () => {
-    answerWith(200, { userId: 'u1', email: 'a@b.com', name: 'A', providers: [], role: 'free' });
+    answerWith(200, { userId: 'u1', email: 'a@b.com', name: 'A', providers: [] });
     const { result } = renderHook(() => useAuth(), { wrapper });
 
     await waitFor(() => expect(result.current.user).not.toBeNull());
 
     expect(result.current.user).toMatchObject({ _id: 'u1', email: 'a@b.com' });
     expect(result.current.user).not.toHaveProperty('userId');
-  });
-
-  // Issue #75: hasSubscription comes from the subscriptionStatus GET /auth/me returns.
-  it.each([
-    ['active', true],
-    ['canceled', false],
-    ['past_due', false],
-    [null, false],
-  ])('hasSubscription for /auth/me subscriptionStatus %s is %s', async (status, expected) => {
-    answerWith(200, {
-      userId: 'u1',
-      email: 'a@b.com',
-      name: 'A',
-      providers: [],
-      role: 'free',
-      subscriptionStatus: status,
-    });
-    const { result } = renderHook(() => useAuth(), { wrapper });
-
-    await waitFor(() => expect(result.current.user).not.toBeNull());
-
-    expect(result.current.hasSubscription).toBe(expected);
   });
 
   // SPEC-002: capability flags for the interface (AR-51: the server still checks every request).
@@ -139,7 +117,6 @@ describe('AuthProvider', () => {
       email: 'a@b.com',
       name: 'A',
       providers: [],
-      role: 'admin',
       isAdmin: true,
       personas: ['searcher'],
     });
@@ -149,11 +126,10 @@ describe('AuthProvider', () => {
 
     expect(result.current.isAdmin).toBe(true);
     expect(result.current.personas).toEqual(['searcher']);
-    expect(result.current.role).toBe('admin');
   });
 
   it('is no admin and holds no persona when the answer says nothing about them', async () => {
-    answerWith(200, { user: { _id: 'u1', role: 'free' } });
+    answerWith(200, { user: { _id: 'u1' } });
     const { result } = renderHook(() => useAuth(), { wrapper });
 
     await act(() => result.current.login('a@b.com', 'x'));
@@ -163,7 +139,7 @@ describe('AuthProvider', () => {
   });
 
   it('takes isAdmin from the sign-in answer, so the admin entry shows without a reload', async () => {
-    answerWith(200, { user: { _id: 'u1', role: 'free', isAdmin: true } });
+    answerWith(200, { user: { _id: 'u1', isAdmin: true } });
     const { result } = renderHook(() => useAuth(), { wrapper });
 
     await act(() => result.current.login('a@b.com', 'x'));

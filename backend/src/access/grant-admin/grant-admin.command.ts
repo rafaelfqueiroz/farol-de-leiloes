@@ -35,7 +35,6 @@ export class GrantAdminCommand implements GrantAdminPorts {
     return {
       id: account._id.toHexString(),
       isAdmin: account.isAdmin === true,
-      legacyAdminRole: account.role === 'admin',
       emailVerified: account.emailVerified === true,
       // BR-001-16 / AR-28: a document without a status predates the field and is active.
       active: isAccountActive(account),
