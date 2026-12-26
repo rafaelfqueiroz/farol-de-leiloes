@@ -10,6 +10,7 @@ import { DomainError } from '../../common/errors/domain-error.js';
 import type { Env } from '../../config/env.js';
 import businessConfig, { type BusinessConfig } from '../../config/business.config.js';
 import { FavoritesJobReader } from '../../favorites/favorites-job-reader.service.js';
+import { FilterDataResponseDto } from '../../saved-filters/dto/filter-data.dto.js';
 import { toMatchingCriteria } from '../../saved-filters/saved-filter-query.js';
 import {
   type AlertFilterForJob,
@@ -274,12 +275,20 @@ export class DigestComposer {
       // A SEND run always has its data date; the run day stands in for a type that allows null.
       dataDate: run.dataDate ?? run.day,
       sections: digest.sections,
-      filterNames: new Map(follows.filters.map(({ stored }) => [stored.filterId, stored.name])),
+      // The criteria as the API answers them, which is what the site's "Ver imóveis" reads.
+      filters: new Map(
+        follows.filters.map(({ stored }) => [
+          stored.filterId,
+          { name: stored.name, criteria: new FilterDataResponseDto(stored.criteria) },
+        ]),
+      ),
       properties: new Map(
         found.map((property) => [
           property.code,
           {
-            title: property.title,
+            title: property.title ?? null,
+            propertyType: property.propertyType ?? null,
+            neighborhood: property.address?.neighborhood ?? null,
             city: property.address?.city ?? null,
             state: property.address?.state ?? null,
           },

@@ -32,6 +32,7 @@ const AUTOMATIC: [string, (service: EmailService) => Promise<unknown>][] = [
     (s) =>
       s.sendDigestEmail(ADDRESS, {
         subject: 'Assunto',
+        html: '<p>Texto</p>',
         text: 'Texto',
         unsubscribeUrl: 'https://farol.example.test/api/unsubscribe/token-ficticio',
       }),

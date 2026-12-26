@@ -538,11 +538,12 @@ The theme, tokens, shared patterns, formatters and logo from issue #38 are in pl
 
 ## 13. Outgoing e-mails
 
-The API composes them, so the theme and the components do not reach them. SPEC-008 part L (owner-approved on 2026-12-25, Quadro 3, boards E0 to E10): every e-mail goes on the shared layout of `backend/src/email/layout/` (ARCHITECTURE §13). The confirmation, password recovery, support, payment-failed, reminder and import-alert e-mails are on it; the digest follows. A new e-mail or a new block needs an approved frame first (DS-30), and its words approved in `email-text.ts` (DS-20).
+The API composes them, so the theme and the components do not reach them. SPEC-008 part L (owner-approved on 2026-12-25, Quadro 3, boards E0 to E10): every e-mail goes on the shared layout of `backend/src/email/layout/` (ARCHITECTURE §13). All eight are on it: the confirmation, password recovery, the two support e-mails, payment failed, the reminder, the import alert and the daily digest. A new e-mail or a new block needs an approved frame first (DS-30), and its words approved in `email-text.ts` (DS-20).
 
 - **Two parts, one wording.** HTML and plain text say the same. The two parts differ only where the boards draw it: the brand, a button's label or link to copy, and the sentences E10 marks as text only.
 - **No image** (the brand is text under the amber line), script, web font or hidden preview text.
 - **A property's name** (board E4, choice 15) is the site's short name, on one line: "Casa em Lagoa Nova, Natal/RN" (ARCHITECTURE §13).
+- **The daily digest** (board E1): the property's name is the link to its page (there is no button per property), a new one carries the "Novo" pill (13 px, the smallest text of an e-mail), and the footer phrases are the links. It greets nobody by name and, as an optional e-mail, has no line about replying. "Ver todos" opens the search with the saved filter's criteria, or the favorites for followed changes (boards E4 and E4c).
 - **Quoted message** (owner, 2026-12-25): in the two support e-mails the plain-text version quotes the person's message the way mail programs quote text, "> " before every line. The HTML is as on the boards.
 - **Greeting** (owner, 2026-12-25): the account name is used once the address is confirmed; before that the e-mail opens with "Olá.".
 - **No reply invited** (owner, 2026-12-25): an automatic e-mail names no `Reply-To` and none asks for an answer. One that sends a person to the support says it is automatic and prints the support address (`SUPPORT_EMAIL`) as text (`SUPPORT_CONTACT_TEXT`). The `Reply-To` of the two support e-mails is in ARCHITECTURE §13.
