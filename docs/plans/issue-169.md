@@ -85,8 +85,8 @@ T1 only:
 
 - `AuthContext` loses `role` and `hasSubscription`.
 - The navigation's `requires: { plan: 'free' }` becomes a plain "any signed-in account". What each person sees does not change.
-- `RequireRole.tsx`, its test and its texts (`requireRole` in `frontend/messages/pt-BR.json:422`) are deleted. The `plan` texts stay: the landing page uses them (`frontend/app/components/LandingPage.tsx:127`).
-- The label becomes what Q1 says. `personas` already tells whether the account is in an office with a plan in effect (`backend/src/access/domain/personas.ts:68-70`), so no option needs new data. No new page and no new layout: the mockup of Q1 is enough (DS-30).
+- `RequireRole.tsx`, its test and its texts (`requireRole` in `frontend/messages/pt-BR.json:422`) are deleted. The landing page's texts, the top-level `plan` block (`pt-BR.json:1395`), stay.
+- The label becomes what Q1 says. Its own text, `patterns.appShell.plan` (`pt-BR.json:90`), is deleted with option A and rewritten with B or C. `personas` already tells whether the account is in an office with a plan in effect (`backend/src/access/domain/personas.ts:68-70`), so no option needs new data. No new page and no new layout: the mockup of Q1 is enough (DS-30).
 
 **Frontend and backend go in the same PR.** A browser tab still open with the previous version falls back to "free" when the fields are absent (`AuthContext.tsx:366`, `:369`): it shows "Plano Gratuito" until it is reloaded, and nothing breaks.
 
@@ -105,7 +105,11 @@ T1 only:
 - Integration: a revoke changes only `isAdmin`. The specs of the old branch are replaced (`backend/test/integration/grant-admin.spec.ts:101-125`, `:175`).
 - Integration: an account that still has the four values exports them, and its purge removes the same three as today.
 - Component: the account menu shows what Q1 decides, and the navigation shows the same items as before for a visitor, an account, an office member and an admin.
-- The other changes only take the fields out of test accounts.
+- Specs that assert the fields themselves change here too:
+  - Rewritten on `isAdmin`, because their rule stays (BR-001-17, the account is read on every request): `backend/test/integration/auth-sessions-tokens.spec.ts:513-524`, and in `backend/src/auth/strategies/jwt.strategy.spec.ts` any such case that `isAdmin` does not cover yet.
+  - Corrected to the new result: the `/api/auth/me` answers in `access-context.spec.ts:103` and `:142`, the declared indexes in `backend/src/users/schemas/user-indexes.spec.ts:25`, the fields a purged account keeps in `account-purge.spec.ts:195`, and the seeded accounts in `reference-workload-seed.spec.ts:114`.
+  - Deleted with what they test: `hasSubscription` in `frontend/app/contexts/AuthContext.test.tsx:113-133`, and the cases that pass `role` and `subscriptionStatus` through to an answer.
+- The other test changes only take the fields out of test accounts.
 
 **T2**
 
@@ -119,8 +123,8 @@ T1 only:
 
 | Done | Task | Issue | What it delivers | Rules | Depends on | Level | PR |
 |---|---|---|---|---|---|---|---|
-| [ ] | T1 | #169 | The product neither uses nor writes the four fields: frontend, API answers, admin revoke, schema defaults and indexes, seed, tests. The account menu's label as Q1 decides. Docs: `ARCHITECTURE.md` (the admin capability in §4, AR-51), `DESIGN.md` §6 (the guard, who sees an item, the avatar menu), `SECURITY.md` §9, `backend/README.md` | AR-28, AR-51, BR-002-14, BR-012-06, BR-012-14, DL-002-03 | Q1 | Standard | |
-| [ ] | T2 | #169 | The contract migration, and the fields gone from the schema, the export and the purge. Docs: `ARCHITECTURE.md` (what §4 and the erased-fields note say of these fields), `SECURITY.md` §9, `backend/README.md`, `ADR-005` (its line on these fields), the contract releases in `deploy-and-rollback.md`, step 7 in `backup-and-restore.md`. Closes the issue: this plan Done, its row in `m3.md` ticked | AR-28, AR-29, BR-010-08, BR-010-15, SC-25 | T1 live in production; the owner's check and backup (section 5) | Standard | |
+| [ ] | T1 | #169 | The product neither uses nor writes the four fields: frontend, API answers, admin revoke, schema defaults and indexes, seed, tests. The account menu's label as Q1 decides. Docs: `ARCHITECTURE.md` (the admin capability in §4, AR-51), `DESIGN.md` §6 (the guard, who sees an item, the avatar menu), `SECURITY.md` §9, `backend/README.md`, and the comment on `RequireRole` in the signed-in pages' `layout.tsx` | AR-28, AR-51, BR-002-14, BR-012-06, BR-012-14, DL-002-03 | Q1 | Standard | |
+| [ ] | T2 | #169 | The contract migration, and the fields gone from the schema, the export and the purge. Docs: `ARCHITECTURE.md` (what §4, §13 and the erased-fields note say of these fields), `SECURITY.md` (SC-09 and §9), `backend/README.md`, `ADR-005` (its line on these fields), the contract releases in `deploy-and-rollback.md`, with the exception of section 5, step 7 in `backup-and-restore.md`. Closes the issue: this plan Done, its row in `m3.md` ticked | AR-28, AR-29, BR-010-08, BR-010-15, SC-25 | T1 live in production; the owner's check and backup (section 5) | Standard | |
 
 **Models on Claude Code:** the cheapest that meets each level. The owner approves this table with the plan (DV-40).
 
@@ -130,14 +134,14 @@ T1 only:
 | Standard | Building T1 and T2; the code pass of both | Sonnet, medium | Both follow patterns already in the code (0011, 0019), and most of T1 is removal. The code reviewer's own file already sets this model |
 | Deep | The security pass of T1 and T2; this session, for planning and orchestrating | Opus, high | The cheapest model that meets Deep. T1 changes the sign-in answers and the admin command (SC-33); T2 erases data. The owner approved it for the issue sessions on 2026-12-26 |
 
-**Order:** T1, then T2 once T1's deploy is healthy. The tasks of #11 and #314 that edit the same files wait for T1 only. T2 edits just `user.schema.ts`, `users.personal-data.ts` and `account-closure.ts` under `backend/src/users/`, plus the migrations' registry, so nothing waits for it.
+**Order:** T1, then T2 once T1's deploy is healthy. The tasks of #11 and #314 that edit the same files wait for T1 only. T2 edits just `user.schema.ts`, `users.personal-data.ts` and `account-closure.ts` under `backend/src/users/`, plus the migrations' registry, so nothing waits for it. It does not run at the same time as a task of #11 that edits one of those files or `backend/test/support/profile-fields.ts`.
 
 ## 5. Rollout
 
 | Task, or the owner's issue | Migration | Can it be undone? | Backup first? | Owner's steps | New settings and their default |
 |---|---|---|---|---|---|
 | T1 | None | Yes, redeploy the previous release: it reads an absent `role` as `free` | No | Answer Q1 | None |
-| T2 | `users-legacy-billing-contract`, a contract migration | No. The values come back only from the backup, and the deploy job does not roll back past it (DV-33). If the release fails for another reason, fix forward, or redeploy T1's release by hand, which runs on the migrated data (3.3) | Yes: a `mongodump`, as in [backup-and-restore.md](../runbooks/backup-and-restore.md) | Before merging T2, in this order: the check below, then the backup | None |
+| T2 | `users-legacy-billing-contract`, a contract migration | No. The values come back only from the backup, and the deploy job does not roll back past it (DV-33). If the release fails for another reason, fix forward, or redeploy T1's release by hand, which runs on the migrated data (3.3). The runbook forbids that in general (`docs/runbooks/deploy-and-rollback.md:197`), so T2's entry there says that T1's release, and nothing older, is the exception | Yes: a `mongodump`, as in [backup-and-restore.md](../runbooks/backup-and-restore.md) | Before merging T2, in this order: the check below, then the backup | None |
 
 **The owner's check before T2.** An agent cannot read production. If an account still has a Stripe id from the old per-person billing, erasing it removes our only link to that customer at Stripe. In Atlas, count the documents of `users` that match this filter:
 
@@ -177,6 +181,6 @@ T1 only:
 
 - **Risks:**
   - T1 touches many test files, because most test accounts carry `role`. The type check finds the ones that build the changed types.
-  - #11 adds migrations at the same time. The later PR takes the next free number, and the registry shows the conflict.
+  - #11 adds migrations at the same time. The later PR takes the next free number, and the registry shows the conflict. #11 may also add a field to `user.schema.ts` and classify it in `profile-fields.ts`, which T2 edits too: the two take turns.
 - **Follow-ups filed:** None.
 - **Notes:** the mockups of Q1 are given to the owner with the question. They are not a frame.
