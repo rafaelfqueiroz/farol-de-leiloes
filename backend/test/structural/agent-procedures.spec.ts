@@ -153,6 +153,16 @@ describe('the PR review still names its safeguards (DV-38, SC-33)', () => {
     expect(findMissingWords(CODEX_PR_REVIEW, statement, words)).toEqual([]);
   });
 
+  it('the Codex orchestrate wrapper still says who opens the read-only plan review (DV-39)', () => {
+    const file = '.agents/skills/orchestrate/SKILL.md';
+    const statement = lineWith(read(file), '**Plan review (step 4):**');
+    const words = [
+      ...['`sandbox_mode = "read-only"`', 'owner', 'paste', '`plan-reviewer`', 'unchanged'],
+      ...['wiki', 'not enforced'],
+    ];
+    expect(findMissingWords(file, statement, words)).toEqual([]);
+  });
+
   it('the procedure still names the commands that check the tree after a pass', () => {
     const statement = lineWith(read(PR_REVIEW), 'After each pass');
     const words = ['`git status --short`', '`git diff --stat`', 'discard'];
