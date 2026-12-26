@@ -105,6 +105,7 @@ describe('a pause of the daily digest (integration)', () => {
     await preferences.update(
       await anAccessContext(who.id),
       eventTypes.map((eventType) => ({ eventType, channel: 'EMAIL', enabled })),
+      0, // the credential version of an account written directly
     );
   }
 

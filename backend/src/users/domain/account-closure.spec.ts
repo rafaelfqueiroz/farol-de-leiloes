@@ -31,6 +31,8 @@ describe('BR-010-15: what the purge removes from the account document', () => {
         'subscriptionStatus',
         'recoveryEmailSentAt',
         'confirmationEmailSentAt',
+        'takeoverCleanupDue',
+        'sessionWriteCount',
       ].sort(),
     );
     for (const kept of ['_id', 'email', 'status', 'closedAt', 'purgedAt', 'credentialVersion']) {

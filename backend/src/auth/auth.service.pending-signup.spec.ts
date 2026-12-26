@@ -7,6 +7,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { JwtService } from '@nestjs/jwt';
 import { AuthService } from './auth.service.js';
+import { AccountTakeoverCleanup } from '../users/account-takeover-cleanup.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import type { EmailService } from '../email/email.service.js';
 import type { UsersService } from '../users/users.service.js';
@@ -56,6 +57,7 @@ function build() {
     new NotificationLogService(
       new FakeNotificationLogsRepository() as unknown as NotificationLogsRepository,
     ),
+    new AccountTakeoverCleanup(users as unknown as UsersService),
   );
   return { service, users, clock, email, tokenRepo, sessionRepo, privacy };
 }

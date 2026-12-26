@@ -21,6 +21,7 @@ import type { UserTokenPurpose } from './tokens/account-token-purposes.js';
 import { SessionsService } from './sessions/sessions.service.js';
 import { LoginAttemptsService } from './login-attempts/login-attempts.service.js';
 import { credentialVersionOf } from '../users/domain/credential-version.js';
+import { AccountTakeoverCleanup } from '../users/account-takeover-cleanup.js';
 import type { GoogleIdentity } from './google/google-identity.js';
 import { ConsentsService, type AcceptedVersions } from '../privacy/consents.service.js';
 import type { AcceptanceMethod } from '../privacy/domain/legal-versions.js';
@@ -100,6 +101,7 @@ export class AuthService implements BeforeApplicationShutdown {
     private whatsappConsent: WhatsappConsentService,
     private clock: Clock, // AR-24: the instant of a takeover's consent reset
     private notificationLog: NotificationLogService,
+    private takeoverCleanup: AccountTakeoverCleanup, // DL-001-02
   ) {}
 
   async register(registerDto: RegisterDto): Promise<AuthResult> {
@@ -370,17 +372,19 @@ export class AuthService implements BeforeApplicationShutdown {
       // own it. The same update that deleted the password also moved the credential version, so
       // every session issued for the old credential is already refused (JwtStrategy), including
       // one a sign-in that had passed the password check opens after this point. Revoking them
-      // and the outstanding links is the tidy-up on top; each step is idempotent and both are
-      // attempted even when one fails, so the failure is reported only after neither was skipped.
-      await this.endTakenOverCredentials(userId);
+      // and the outstanding links is the tidy-up on top, with the data exports cancelled and the
+      // notification preferences reset; each step is idempotent and all are attempted even when
+      // one fails, so the failure is reported only after none was skipped.
+      await this.finishTakeover(userId, outcome.account);
     }
     return outcome.account;
   }
 
-  private async endTakenOverCredentials(userId: string): Promise<void> {
+  private async finishTakeover(userId: string, account: UserAccount): Promise<void> {
     const steps = [
       this.sessions.revokeAllForUser(userId),
       this.accountTokens.revokeAllUnused(userId),
+      this.takeoverCleanup.finish(account),
     ];
     const results = await Promise.allSettled(steps);
     const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
@@ -694,6 +698,9 @@ export class AuthService implements BeforeApplicationShutdown {
    * then leaves this session with the old version, and the next request refuses it.
    */
   async startSession(user: UserAccount): Promise<AuthResult> {
+    // DL-001-02: a take-over whose clean-up did not complete at the link completes it here, so no
+    // session exists before it has.
+    await this.takeoverCleanup.finish(user);
     const userId = idOf(user);
     const jti = await this.sessions.create(userId, credentialVersionOf(user));
     const payload: JwtPayload = { sub: userId, jti };

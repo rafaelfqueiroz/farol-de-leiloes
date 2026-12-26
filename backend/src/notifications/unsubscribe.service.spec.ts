@@ -34,13 +34,15 @@ function build({
   };
   const links = { read: vi.fn(() => opened) };
   const users = { findById: vi.fn().mockResolvedValue(account) };
+  const takeover = { finish: vi.fn().mockResolvedValue(undefined) };
   const service = new UnsubscribeService(
     links as never,
     repository as never,
     users as never,
     new FakeClock(NOW),
+    takeover as never,
   );
-  return { service, repository, users };
+  return { service, repository, users, takeover };
 }
 
 const actions = ['status', 'confirm', 'oneClick'] as const;
@@ -77,6 +79,30 @@ describe('UnsubscribeService', () => {
 
     expect(off.repository.turnOffByUnsubscribeLink).not.toHaveBeenCalled();
     expect(on.repository.turnOffByUnsubscribeLink).not.toHaveBeenCalled();
+  });
+
+  it.each(['oneClick', 'confirm'] as const)(
+    'DL-001-02: %s completes a clean-up the account still owes before it writes',
+    async (action) => {
+      const account = { status: 'active', takeoverCleanupDue: true };
+      const { service, repository, takeover } = build({ account });
+
+      await service[action]('x');
+
+      expect(takeover.finish).toHaveBeenCalledWith(account);
+      expect(takeover.finish.mock.invocationCallOrder[0]).toBeLessThan(
+        repository.turnOffByUnsubscribeLink.mock.invocationCallOrder[0] ?? 0,
+      );
+    },
+  );
+
+  it('DL-001-02: writes nothing while that clean-up cannot complete', async () => {
+    const { service, repository, takeover } = build();
+    takeover.finish.mockRejectedValue(new Error('write failed'));
+
+    await expect(service.oneClick('x')).rejects.toThrow('write failed');
+
+    expect(repository.turnOffByUnsubscribeLink).not.toHaveBeenCalled();
   });
 
   it('turns off the kind of the link, at this moment', async () => {
