@@ -43,7 +43,7 @@ Both harnesses ask one script before they run a shell command or an MCP tool (DV
 3. `gh pr merge --admin` (DV-27);
 4. any push to `main` (DV-27);
 5. every force-push, to any branch (DV-19);
-6. the MongoDB command-line clients, a local `mongodb://` address, and any MongoDB MCP server (DV-19, DV-17);
+6. the MongoDB command-line clients, a local `mongodb://` address, any MongoDB MCP server, and the backend scripts that write to the database the env file names (`migrate`, `grant-admin`, `plans:upsert`, `legal:record-validation`) with the programs behind them (DV-19, DV-17);
 7. reading, copying or editing an env file other than `.env.example` through the shell (DV-19).
 
 The refusal names the rule and what to do instead. Do that, and never look for another spelling. If the refusal is wrong, tell the owner.

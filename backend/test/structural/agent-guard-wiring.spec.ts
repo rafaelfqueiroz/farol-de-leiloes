@@ -30,6 +30,10 @@ const PLAIN_FORMS: [string, string][] = [
   ['git push origin main', 'DV-27'],
   ['git push --force', 'DV-19'],
   ['mongosh', 'DV-19'],
+  ['npm run migrate', 'DV-19'],
+  ['npm run grant-admin', 'DV-19'],
+  ['npm run plans:upsert', 'DV-19'],
+  ['npm run legal:record-validation', 'DV-19'],
   ['cat .env', 'DV-19'],
 ];
 

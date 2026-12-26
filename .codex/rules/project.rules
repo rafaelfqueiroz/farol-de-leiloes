@@ -82,6 +82,13 @@ prefix_rule(
     match = ["mongosh auctions", "mongodump"],
     not_match = ["rg mongosh"],
 )
+prefix_rule(
+    pattern = ["npm", "run", ["migrate", "grant-admin", "plans:upsert", "legal:record-validation"]],
+    decision = "forbidden",
+    justification = "DV-19: it writes to the database the env file names; migrations run in Testcontainers through `npm run test:integration`.",
+    match = ["npm run migrate", "npm run grant-admin", "npm run plans:upsert", "npm run legal:record-validation"],
+    not_match = ["npm run test:integration", "npm run build"],
+)
 
 # Reading env files through the shell (DV-19)
 prefix_rule(

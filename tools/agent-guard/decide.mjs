@@ -32,8 +32,9 @@ const FORCE_PUSH = refuse(
 );
 const LOCAL_DATABASE = refuse(
   'DV-19',
-  "agents never touch the developer's local database. Databases come from Testcontainers (DV-17): " +
-    'use `npm run test:integration` or `npm run test:isolation`.',
+  "agents never touch the developer's local database, nor the one an env file names. " +
+    'Databases come from Testcontainers (DV-17): use `npm run test:integration` or ' +
+    '`npm run test:isolation`; migrations run there through `npm run test:integration`.',
 );
 const ENV_FILE = refuse(
   'DV-19',
@@ -47,6 +48,11 @@ const MAX_DEPTH = 20;
 const START_SCRIPTS = ['start', 'start:dev', 'start:debug', 'start:prod', 'dev'];
 /** The compiled or source entry point of the API: what its start scripts run. */
 const API_ENTRY_POINT = /(?:^|\/)(?:dist|src)\/main(?:\.[jt]s)?$/;
+/** Backend scripts that load the env file and write to the database it names. */
+const DATABASE_SCRIPTS = ['migrate', 'grant-admin', 'plans:upsert', 'legal:record-validation'];
+/** What those scripts run. */
+const DATABASE_ENTRY_POINT =
+  /(?:^|\/)(?:dist|src)\/(?:migrations|access\/grant-admin|plans\/upsert|privacy\/legal-validation\/record)\/run(?:\.[jt]s)?$/;
 const MONGO_CLIENTS = 'mongosh mongo mongodump mongorestore mongoexport mongoimport'.split(' ');
 const LOCAL_MONGO_HOST = String.raw`mongodb(?:\+srv)?:\/\/(?:[^\/\s]*[@,])?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|host\.docker\.internal)(?![\w.-])`;
 /** The whole argument, or the value in `NAME=` and `--name=`; not a sentence that mentions one. */
@@ -129,6 +135,12 @@ const FILE_FILTERS = ['--include', '-g', '--glob', '--iglob'];
 function isEnvFile(path) {
   const name = path.slice(path.lastIndexOf('/') + 1);
   return /^\.env(?:$|[.*?[{])/.test(name) && name !== '.env.example';
+}
+
+/** The refusal of a package script, by its name. */
+function packageScript(name) {
+  if (START_SCRIPTS.includes(name)) return APPS;
+  return DATABASE_SCRIPTS.includes(name) ? LOCAL_DATABASE : null;
 }
 
 /** The folder `to`, seen from `from`. The caller knows where `~` is. */
@@ -296,7 +308,7 @@ class Guard {
     const [subcommand, script] = operands;
     if (['start', 'restart'].includes(subcommand)) return APPS;
     if (['run', 'run-script', 'rum', 'urn'].includes(subcommand)) {
-      return START_SCRIPTS.includes(script) ? APPS : null;
+      return packageScript(script);
     }
     if (['exec', 'x'].includes(subcommand)) {
       const text = valueOf(options, '-c', '--call');
@@ -322,7 +334,7 @@ class Guard {
         stopAtOperand: true,
       }));
     }
-    return START_SCRIPTS.includes(operands[0]) ? APPS : run(operands);
+    return packageScript(operands[0]) ?? run(operands);
   }
 
   next(args) {
@@ -344,13 +356,15 @@ class Guard {
     });
     const { options } = parsed;
     if (has(options, '-c', '--check')) return null;
-    if (START_SCRIPTS.includes(valueOf(options, '--run'))) return APPS;
+    const packageRefusal = packageScript(valueOf(options, '--run'));
+    if (packageRefusal) return packageRefusal;
     const code = valueOf(options, '-e', '--eval', '-p', '--print');
     if (code !== undefined) return this.code(code);
     const [script = '', ...rest] =
       parsed.operands[0] === 'watch' ? parsed.operands.slice(1) : parsed.operands;
     if (!script || script === '-') return this.code(stdin);
     if (API_ENTRY_POINT.test(script)) return APPS;
+    if (DATABASE_ENTRY_POINT.test(script)) return LOCAL_DATABASE;
     // `node node_modules/next/dist/bin/next dev`: the same program, started by its file.
     const name = programName(script).replace(/\.[cm]?js$/, '');
     return ['next', 'nest'].includes(name) ? run([name, ...rest]) : null;

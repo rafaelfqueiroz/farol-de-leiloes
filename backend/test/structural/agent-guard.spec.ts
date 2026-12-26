@@ -3,7 +3,7 @@
 // (TS-04); the hook around it is run as the harnesses run it, with sample input. No command in this
 // file is ever executed: each one is only text given to the guard.
 import { spawnSync } from 'child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -175,6 +175,29 @@ const REFUSED: Record<string, { rule: string; hint: string; commands: string[] }
       "sh -c 'mongosh auctions'",
     ],
   },
+  'a package script that writes to the configured database': {
+    rule: 'DV-19',
+    hint: 'migrations run there through `npm run test:integration`',
+    commands: [
+      'npm run migrate',
+      'npm --prefix backend run grant-admin -- --email a@example.com',
+      'npm run plans:upsert -- --file catalog.json',
+      'npm -w backend run legal:record-validation -- --scope terms',
+      'cd backend && npm run build && npm run migrate',
+      'yarn migrate',
+      'yarn --cwd backend run grant-admin',
+      'pnpm -C backend plans:upsert',
+      'bun run migrate',
+      'node --run migrate',
+      'node dist/migrations/run.js',
+      'node --env-file=.env.production dist/migrations/run.js',
+      'node backend/dist/access/grant-admin/run.js --email a@example.com',
+      'node ./dist/plans/upsert/run.js --file catalog.json',
+      'node dist/privacy/legal-validation/record/run',
+      'npx tsx src/migrations/run.ts',
+      "bash -lc 'cd backend && npm run migrate'",
+    ],
+  },
   'reading an env file': {
     rule: 'DV-19',
     hint: '.env.example',
@@ -231,6 +254,15 @@ const ALLOWED: Record<string, string[]> = {
     'npx vitest run dev',
     'node perf/run.mjs',
     'node --check dist/main.js',
+    'npm run email:samples',
+    'npm test -- migrate',
+    'npm install migrate',
+    'npx vitest run src/migrations/run.spec.ts',
+    'node dist/some-other.js',
+    'node dist/migrations/runner.js',
+    'node --check dist/migrations/run.js',
+    'cat backend/src/migrations/run.ts',
+    'git commit -m "docs: when the owner runs npm run migrate"',
     'grep -rn "start:dev" docs/',
     'cat backend/src/main.ts',
     'git log --grep "npm run dev"',
@@ -360,6 +392,19 @@ describe('the agent guard (DV-19)', () => {
     it.each(commands)('%s', (command) => {
       expect(bash(command)).toEqual({ allow: true });
     });
+  });
+
+  it('refuses every backend script that runs a compiled command', () => {
+    const file = join(import.meta.dirname, '..', '..', 'package.json');
+    const { scripts } = JSON.parse(readFileSync(file, 'utf8')) as {
+      scripts: Record<string, string>;
+    };
+    const names = Object.keys(scripts).filter((name) =>
+      /^node .*\bdist\//.test(scripts[name] ?? ''),
+    );
+    expect(names).toContain('migrate');
+    expect(names.filter((name) => bash(`npm run ${name}`).allow)).toEqual([]);
+    expect(names.filter((name) => bash(scripts[name] ?? '').allow)).toEqual([]);
   });
 
   it('refuses the command found before the part that cannot be parsed', () => {
