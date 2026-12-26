@@ -17,3 +17,7 @@ export const UF_PATTERN = /^[A-Za-z]{2}$/;
 
 /** BR-005-11: the occupancies a search can ask for (`Occupancy` of detail-data.ts). */
 export const OCCUPANCY_FILTERS = ['OCCUPIED', 'UNOCCUPIED'] as const;
+
+/** The most values a list filter takes, and the longest city, neighbourhood or property type. */
+export const MAX_LIST_VALUES = 30;
+export const MAX_TEXT_LENGTH = 100;

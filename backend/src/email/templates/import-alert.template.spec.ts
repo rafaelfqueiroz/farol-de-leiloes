@@ -53,6 +53,8 @@ const HTML = `<!DOCTYPE html>
 .e-button{background-color:#8DB4E8!important}
 .e-button-text{color:#0B1422!important}
 .e-rule{border-color:#24344A!important}
+.e-section{color:#E6EDF5!important;border-color:#8DB4E8!important}
+.e-pill{background-color:#1B3050!important;color:#8DB4E8!important}
 }
 </style>
 </head>
