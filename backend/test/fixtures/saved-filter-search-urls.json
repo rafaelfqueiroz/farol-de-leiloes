@@ -268,5 +268,17 @@
       "maxPrice": "200000.00"
     },
     "path": "/search?maxPrice=200000.00"
+  },
+  {
+    "case": "a text of 100 characters and a minimum price equal to the maximum are kept",
+    "filter": {
+      "state": "RN",
+      "city": [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "minPrice": "200000.00",
+      "maxPrice": "200000.00"
+    },
+    "path": "/search?state=RN&city=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx&minPrice=200000.00&maxPrice=200000.00"
   }
 ]

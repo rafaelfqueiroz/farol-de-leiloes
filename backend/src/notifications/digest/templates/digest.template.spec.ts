@@ -198,6 +198,26 @@ describe('BR-008-27: sections', () => {
     ]);
   });
 
+  it('board E4c: each filter’s "Ver todos" searches with that filter’s own criteria', () => {
+    const second: DigestSection = {
+      kind: 'FILTER',
+      filterId: 'f2',
+      items: [item('B2', { reasons: [{ kind: 'FILTER', filterId: 'f2' }] })],
+      total: 2,
+    };
+    const filters = new Map([
+      [FILTER, { name: 'Natal casas', criteria: { state: 'RN' } }],
+      ['f2', { name: 'São Paulo', criteria: { state: 'SP' } }],
+    ]);
+
+    const { html } = render([filterSection([item('A1')], 2), second], { filters });
+
+    expect(anchors(html).filter(([words]) => words === 'Ver todos')).toEqual([
+      ['Ver todos', `${SITE}/search?state=RN`],
+      ['Ver todos', `${SITE}/search?state=SP`],
+    ]);
+  });
+
   it('names the filter of a section, then the followed changes', () => {
     const followed: DigestSection = {
       kind: 'FOLLOWED_CHANGES',
