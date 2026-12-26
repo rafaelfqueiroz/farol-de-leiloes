@@ -314,7 +314,7 @@ export class RemindersScheduler implements OnModuleInit {
   }
 
   private async sendEmailReminder(
-    user: { name: string; email: string },
+    user: { name: string; email: string; emailVerified?: boolean },
     reminder: PopulatedReminder,
     movedDateAt: Date | undefined,
   ): Promise<SendResult> {
@@ -326,10 +326,20 @@ export class RemindersScheduler implements OnModuleInit {
         reminder.roundLabel != null && dateAt ? { label: reminder.roundLabel, dateAt } : null;
       const payload: ReminderEmailInput = {
         userName: user.name,
-        auctionTitle: auction?.title ?? null,
-        auctionCode: auction?.code ?? '',
-        auctionCity: auction?.address?.city ?? null,
-        auctionState: auction?.address?.state ?? null,
+        addressConfirmed: user.emailVerified === true,
+        // What names the property and nothing else of it (board E4, choice 15).
+        property: {
+          code: auction?.code ?? '',
+          title: auction?.title ?? null,
+          propertyType: auction?.propertyType ?? null,
+          address: auction?.address
+            ? {
+                neighborhood: auction.address.neighborhood,
+                city: auction.address.city,
+                state: auction.address.state,
+              }
+            : null,
+        },
         round,
         description: reminder.description ?? null,
         sendAt: reminder.sendAt,

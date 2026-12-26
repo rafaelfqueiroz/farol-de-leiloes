@@ -34,7 +34,8 @@ function aReminder(overrides: Record<string, unknown> = {}): PopulatedReminder {
     auction: {
       title: 'Apartamento',
       code: 'A1',
-      address: { city: 'Campinas', state: 'SP' },
+      propertyType: 'Casa',
+      address: { street: 'Rua Ficticia', neighborhood: 'Centro', city: 'Campinas', state: 'SP' },
     },
     ...overrides,
   } as unknown as PopulatedReminder;
@@ -333,10 +334,14 @@ describe('RemindersScheduler delivery', () => {
 
     expect(emailService.sendReminderEmail).toHaveBeenCalledWith('fulana.ficticia@example.test', {
       userName: 'Fulana Ficticia',
-      auctionTitle: 'Apartamento',
-      auctionCode: 'A1',
-      auctionCity: 'Campinas',
-      auctionState: 'SP',
+      addressConfirmed: true, // the account's own state: only a confirmed address is mailed
+      // What names the property (board E4, choice 15), and no other part of its address.
+      property: {
+        code: 'A1',
+        title: 'Apartamento',
+        propertyType: 'Casa',
+        address: { neighborhood: 'Centro', city: 'Campinas', state: 'SP' },
+      },
       round: { label: '2º Leilão', dateAt: new Date('2026-01-27T13:00:00.000Z') },
       description: 'Bid before noon',
       sendAt: new Date('2026-01-26T13:00:00.000Z'),
@@ -381,10 +386,8 @@ describe('RemindersScheduler delivery', () => {
 
     expect(emailService.sendReminderEmail).toHaveBeenCalledWith('fulana.ficticia@example.test', {
       userName: 'Fulana Ficticia',
-      auctionTitle: null,
-      auctionCode: '',
-      auctionCity: null,
-      auctionState: null,
+      addressConfirmed: true,
+      property: { code: '', title: null, propertyType: null, address: null },
       round: null,
       description: null,
       sendAt: new Date('2026-01-26T13:00:00.000Z'),

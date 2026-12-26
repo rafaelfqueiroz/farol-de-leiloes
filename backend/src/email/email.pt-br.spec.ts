@@ -2,15 +2,16 @@
 // ("e-mail", accents, <html lang="pt-BR">) and reaches the wire as UTF-8. The wording of the account,
 // support and payment e-mails is pinned here in both parts, as board E10 approved it and as
 // EmailService sends it; each message is then composed by nodemailer itself (stream transport,
-// nothing leaves the process, TS-07). The reminder's html copy is covered by
-// reminder.template.spec.ts and the import alert's by import-alert.template.spec.ts; their subject
-// and wire form are pinned here. Fake values only (TS-27).
+// nothing leaves the process, TS-07). The reminder's variations are covered by
+// reminder.template.spec.ts (board E2) and the import alert's copy by
+// import-alert.template.spec.ts; their subject and wire form are pinned here. Fake values only
+// (TS-27).
 import * as nodemailer from 'nodemailer';
 import { parse } from 'parse5';
 import { describe, expect, it } from 'vitest';
 import { testConfigService } from '../../test/support/test-env.js';
 import { attributeOf, elementsOf, hasClass, textOf } from '../common/html/html-tree.js';
-import { EmailService } from './email.service.js';
+import { EmailService, type ReminderEmailInput } from './email.service.js';
 import { SmtpMailer } from './smtp-mailer.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { FakeMailer } from '../../test/fakes/fake-mailer.js';
@@ -42,6 +43,21 @@ const alert = {
 const SUPPORT_LINE =
   'Este é um e-mail automático, por favor não responda. Para falar com o suporte, escreva para suporte-ficticio@example.test.';
 const COPY_LINK = 'Ou copie e cole o link abaixo no seu navegador:';
+
+const reminder: ReminderEmailInput = {
+  userName: NAME,
+  addressConfirmed: true,
+  property: {
+    code: 'A-1',
+    propertyType: 'Casa',
+    address: { neighborhood: 'Lagoa Nova', city: 'Natal', state: 'RN' },
+  },
+  round: { label: '2º Leilão', dateAt: new Date('2027-02-10T13:00:00Z') },
+  description: 'Anotacao ficticia',
+  sendAt: new Date('2027-02-09T13:00:00Z'),
+};
+const PROPERTY = `${SITE}/auction/A-1`;
+const PREFERENCES = `${SITE}/profile/notifications`;
 
 /** What EmailService hands to the sender. */
 async function sent(send: (service: EmailService) => Promise<unknown>): Promise<MailMessage> {
@@ -138,6 +154,48 @@ const COPY: Copy[] = [
       'Este link expira em 1 hora.',
       '',
       'Se você não solicitou a redefinição de senha, por favor ignore este e-mail. Sua senha permanecerá a mesma.',
+      SUPPORT_LINE,
+      '',
+    ],
+  },
+  {
+    kind: 'reminder',
+    send: (service) => service.sendReminderEmail(ADDRESS, reminder),
+    subject: 'Lembrete: leilão A-1 - Farol dos Leilões',
+    html: [
+      'Lembrete de leilão',
+      `Olá, ${NAME}.`,
+      'Este é um lembrete sobre um leilão que você marcou para acompanhar:',
+      // The property card: the box, then its three lines.
+      'Casa em Lagoa Nova, Natal/RNCódigo: A-12º Leilão: 10/02/2027 10:00 (horário de Brasília)',
+      'Casa em Lagoa Nova, Natal/RN',
+      'Código: A-1',
+      '2º Leilão: 10/02/2027 10:00 (horário de Brasília)',
+      'Sua anotação:Anotacao ficticia',
+      'Ver detalhes do leilão',
+      'Você recebeu este e-mail porque configurou um lembrete no Farol dos Leilões.',
+      'Ajustar preferências', // the paragraph
+      'Ajustar preferências', // and its link
+      SUPPORT_LINE,
+    ],
+    links: [PROPERTY, PREFERENCES],
+    text: [
+      'Lembrete de leilão',
+      '',
+      `Olá, ${NAME}.`,
+      '',
+      'Este é um lembrete sobre um leilão que você marcou para acompanhar:',
+      '',
+      'Casa em Lagoa Nova, Natal/RN',
+      'Código: A-1',
+      '2º Leilão: 10/02/2027 10:00 (horário de Brasília)',
+      '',
+      'Sua anotação: Anotacao ficticia',
+      '',
+      `Ver detalhes do leilão: ${PROPERTY}`,
+      '',
+      'Você recebeu este e-mail porque configurou um lembrete no Farol dos Leilões.',
+      `Ajustar preferências: ${PREFERENCES}`,
       SUPPORT_LINE,
       '',
     ],
@@ -279,6 +337,7 @@ describe.each([
   ['verification', (s: EmailService) => s.sendVerificationEmail(ADDRESS, TOKEN, NAME)],
   ['password recovery', (s: EmailService) => s.sendPasswordResetEmail(ADDRESS, TOKEN, NAME, true)],
   ['payment failed', (s: EmailService) => s.sendPaymentFailedEmail(ADDRESS, NAME, true)],
+  ['reminder', (s: EmailService) => s.sendReminderEmail(ADDRESS, reminder)],
 ])('the support address of the %s email', (_kind, send) => {
   it('is SUPPORT_EMAIL, as text in both parts and never a link', async () => {
     const mailer = new FakeMailer();
@@ -415,19 +474,9 @@ const WIRE: [string, (service: EmailService) => Promise<unknown>, string, string
   ],
   [
     'reminder',
-    (service) =>
-      service.sendReminderEmail(ADDRESS, {
-        userName: NAME,
-        auctionTitle: null,
-        auctionCode: 'A-1',
-        auctionCity: null,
-        auctionState: null,
-        round: null,
-        description: null,
-        sendAt: new Date('2026-12-15T13:00:00Z'),
-      }),
+    (service) => service.sendReminderEmail(ADDRESS, reminder),
     'Lembrete: leilão A-1 - Farol dos Leilões',
-    ['text/html'],
+    ['text/plain', 'text/html'],
     'Você recebeu este e-mail porque configurou um lembrete no Farol dos Leilões.',
   ],
   [
@@ -468,16 +517,7 @@ describe('the reminder email property link (BR-007-21)', () => {
   it('links to the property page under the test FRONTEND_URL, the code URL-encoded', async () => {
     const frontendUrl = testConfigService().get('FRONTEND_URL', { infer: true });
     const raw = await compose((service) =>
-      service.sendReminderEmail(ADDRESS, {
-        userName: NAME,
-        auctionTitle: null,
-        auctionCode: 'A 1/2',
-        auctionCity: null,
-        auctionState: null,
-        round: null,
-        description: null,
-        sendAt: new Date('2026-12-15T13:00:00Z'),
-      }),
+      service.sendReminderEmail(ADDRESS, { ...reminder, property: { code: 'A 1/2' } }),
     );
     const html = textParts(raw)
       .map((part) => part.body)
