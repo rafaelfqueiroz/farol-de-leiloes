@@ -63,7 +63,8 @@ describe('PATCH /api/auth/profile allowlist (integration)', () => {
 
     expect(response.body).toEqual({ code: 'VALIDATION_FAILED', context: { fields: ['role'] } });
     expect(await stored(email)).toEqual(before);
-    expect(before).toMatchObject({ name: 'Ana Original', role: 'free' });
+    expect(before).toMatchObject({ name: 'Ana Original' });
+    expect(before).not.toHaveProperty('role');
   });
 
   it.each([
@@ -375,7 +376,8 @@ describe('PATCH /api/auth/profile allowlist (integration)', () => {
       expect(await subscriptions.collection.findOne({ _id: subscription.insertedId })).toEqual(
         subscriptionBefore,
       );
-      expect(before).toMatchObject({ role: 'free', subscriptionStatus: null });
+      expect(before).not.toHaveProperty('role');
+      expect(before).not.toHaveProperty('subscriptionStatus');
     });
 
     it('no plan route exists on /api/auth or /api/payments for a user: the webhook is the only way', async () => {

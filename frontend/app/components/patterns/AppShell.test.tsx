@@ -64,20 +64,16 @@ vi.mock('@/app/contexts/RemindersContext', async (importOriginal) => ({
   useReminders: () => env.reminders,
 }));
 
-type Role = 'free' | 'standard' | 'premium' | 'admin';
-
 const logout = vi.fn(async () => signOut());
 
-// TS-27: obviously fake people. `isAdmin` is the SPEC-002 capability, separate from the plan.
-function signIn(role: Role, isAdmin = false, personas: string[] = ['searcher']) {
+// TS-27: obviously fake people. `isAdmin` is the SPEC-002 capability.
+function signIn(isAdmin = false, personas: string[] = ['searcher']) {
   env.setAuth({
-    user: { _id: 'user-1', name: 'Ana Teste', email: 'ana@exemplo.test', role, isAdmin, personas },
+    user: { _id: 'user-1', name: 'Ana Teste', email: 'ana@exemplo.test', isAdmin, personas },
     loading: false,
     isAuthenticated: true,
-    role,
     isAdmin,
     personas,
-    hasSubscription: role !== 'free',
     logout,
   });
 }
@@ -87,9 +83,7 @@ function signOut() {
     user: null,
     loading: false,
     isAuthenticated: false,
-    role: '',
     isAdmin: false,
-    hasSubscription: false,
     logout,
   });
 }
@@ -171,8 +165,8 @@ beforeEach(() => {
   env.listeners.clear();
   logout.mockClear();
   setCounts({});
-  // every destination: a paid plan and the admin capability
-  signIn('premium', true);
+  // every destination a member of no office can have: the admin capability
+  signIn(true);
   window.localStorage.clear();
 });
 
@@ -323,7 +317,7 @@ describe('AppShell — banner slot (frame 5)', () => {
     expect(screen.queryByText('Aviso do banner')).not.toBeInTheDocument();
     guest.unmount();
 
-    env.setAuth({ user: null, loading: true, isAuthenticated: false, role: '', logout });
+    env.setAuth({ user: null, loading: true, isAuthenticated: false, logout });
     withBanner();
     expect(screen.queryByText('Aviso do banner')).not.toBeInTheDocument();
   });
@@ -348,84 +342,60 @@ describe('AppShell — banner slot (frame 5)', () => {
   });
 });
 
-describe('AppShell — navigation by role', () => {
+const ACCOUNT_LINKS = [
+  'Buscar imóveis',
+  'Favoritos',
+  'Filtros salvos',
+  'Lembretes',
+  'Perfil',
+  'Assinatura',
+  'Notificações',
+  'Privacidade',
+  'Suporte',
+];
+
+describe('AppShell — navigation by who is signed in', () => {
+  // DESIGN.md §6; a visitor's (no navigation at all) is in "AppShell — guest"
   it.each([
     [
-      'free',
+      'a signed-in account',
+      false,
+      ['searcher'],
       ['Busca', 'Acompanhamento', 'Conta'],
-      [
-        'Buscar imóveis',
-        'Favoritos',
-        'Filtros salvos',
-        'Lembretes',
-        'Perfil',
-        'Assinatura',
-        'Notificações',
-        'Privacidade',
-        'Suporte',
-      ],
+      ACCOUNT_LINKS,
     ],
     [
-      'standard',
-      ['Busca', 'Acompanhamento', 'Conta'],
-      [
-        'Buscar imóveis',
-        'Favoritos',
-        'Filtros salvos',
-        'Lembretes',
-        'Perfil',
-        'Assinatura',
-        'Notificações',
-        'Privacidade',
-        'Suporte',
-      ],
+      'an office member',
+      false,
+      ['searcher', 'advisor'],
+      ['Busca', 'Acompanhamento', 'Escritório', 'Conta'],
+      [...ACCOUNT_LINKS.slice(0, 4), 'Plano do escritório', ...ACCOUNT_LINKS.slice(4)],
     ],
+    // SPEC-002 BR-002-23: the capability adds Administração and nothing else
     [
-      'premium',
-      ['Busca', 'Acompanhamento', 'Conta'],
-      [
-        'Buscar imóveis',
-        'Favoritos',
-        'Filtros salvos',
-        'Lembretes',
-        'Perfil',
-        'Assinatura',
-        'Notificações',
-        'Privacidade',
-        'Suporte',
-      ],
+      'an admin',
+      true,
+      ['searcher'],
+      ['Busca', 'Acompanhamento', 'Conta', 'Administração'],
+      [...ACCOUNT_LINKS, 'Contas', 'Solicitações de suporte', 'Cupons', 'Importações'],
     ],
-    // SPEC-002 BR-002-23: the legacy role 'admin' is no plan and no admin capability
-    [
-      'admin',
-      ['Busca', 'Acompanhamento', 'Conta'],
-      [
-        'Buscar imóveis',
-        'Favoritos',
-        'Filtros salvos',
-        'Lembretes',
-        'Perfil',
-        'Assinatura',
-        'Notificações',
-        'Privacidade',
-        'Suporte',
-      ],
-    ],
-  ] as const)('shows %s its groups and destinations in the fixed order', (role, groups, links) => {
-    setViewport(DESKTOP);
-    signIn(role);
-    renderShell();
+  ])(
+    'shows %s its groups and destinations in the fixed order',
+    (_, isAdmin, personas, groups, links) => {
+      setViewport(DESKTOP);
+      signIn(isAdmin, personas);
+      renderShell();
 
-    const nav = mainNav();
-    // Escritório has no destination yet, so its label never renders
-    expect(groupLabels(nav)).toEqual(groups);
-    expect(linkNames(nav)).toEqual(links);
-  });
+      const nav = mainNav();
+      expect(groupLabels(nav)).toEqual(groups);
+      expect(linkNames(nav)).toEqual(links);
+    },
+  );
 
   it('SPEC-012: an office member sees Escritório with "Plano do escritório" current on /office/plan, and Assinatura opens it', () => {
     setViewport(DESKTOP);
     env.pathname = '/office/plan';
-    signIn('free', false, ['searcher', 'advisor']);
+    signIn(false, ['searcher', 'advisor']);
     renderShell();
 
     const nav = mainNav();
@@ -441,7 +411,7 @@ describe('AppShell — navigation by role', () => {
 
   it('SPEC-012: everyone else keeps Assinatura on the catalogue', () => {
     setViewport(DESKTOP);
-    signIn('free');
+    signIn();
     renderShell();
 
     expect(within(mainNav()).getByRole('link', { name: 'Assinatura' })).toHaveAttribute(
@@ -451,70 +421,15 @@ describe('AppShell — navigation by role', () => {
     expect(within(mainNav()).queryByRole('link', { name: 'Plano do escritório' })).toBeNull();
   });
 
-  it.each([
-    [
-      'free',
-      ['Busca', 'Acompanhamento', 'Conta', 'Administração'],
-      [
-        'Buscar imóveis',
-        'Favoritos',
-        'Filtros salvos',
-        'Lembretes',
-        'Perfil',
-        'Assinatura',
-        'Notificações',
-        'Privacidade',
-        'Suporte',
-        'Contas',
-        'Solicitações de suporte',
-        'Cupons',
-        'Importações',
-      ],
-    ],
-    [
-      'premium',
-      ['Busca', 'Acompanhamento', 'Conta', 'Administração'],
-      [
-        'Buscar imóveis',
-        'Favoritos',
-        'Filtros salvos',
-        'Lembretes',
-        'Perfil',
-        'Assinatura',
-        'Notificações',
-        'Privacidade',
-        'Suporte',
-        'Contas',
-        'Solicitações de suporte',
-        'Cupons',
-        'Importações',
-      ],
-    ],
-  ] as const)(
-    'SPEC-002: adds Administração to a %s account with the admin capability, and no plan feature',
-    (role, groups, links) => {
-      setViewport(DESKTOP);
-      signIn(role, true);
-      renderShell();
+  it('shows any signed-in account the reminders shortcut in the top bar (#251: no plan tier)', () => {
+    setViewport(DESKTOP);
+    signIn();
+    renderShell();
 
-      const nav = mainNav();
-      expect(groupLabels(nav)).toEqual(groups);
-      expect(linkNames(nav)).toEqual(links);
-    },
-  );
-
-  it.each(['free', 'standard'] as const)(
-    'shows the reminders shortcut in the top bar to a %s account (#251: no plan tier)',
-    (role) => {
-      setViewport(DESKTOP);
-      signIn(role);
-      renderShell();
-
-      expect(
-        within(screen.getByRole('banner')).getByRole('link', { name: /^Lembretes/ }),
-      ).toHaveAttribute('href', '/reminders');
-    },
-  );
+    expect(
+      within(screen.getByRole('banner')).getByRole('link', { name: /^Lembretes/ }),
+    ).toHaveAttribute('href', '/reminders');
+  });
 
   it.each([
     ['/search', '', 'Buscar imóveis'],
@@ -681,9 +596,9 @@ describe('AppShell — phone drawer', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('shows the free role Favoritos and Lembretes (no plan tier) and the reminders shortcut', async () => {
+  it('shows a signed-in account Favoritos and Lembretes and the reminders shortcut in the drawer', async () => {
     setViewport(PHONE);
-    signIn('free');
+    signIn();
     const user = userEvent.setup();
     renderShell();
 
@@ -705,16 +620,20 @@ describe('AppShell — phone drawer', () => {
 });
 
 describe('AppShell — account menu', () => {
-  it('shows name, email and plan, then Perfil, Assinatura and Sair', async () => {
+  // SPEC-012 BR-012-06: a plan belongs to an office, so the menu names no plan for a person
+  it('shows name and email and no plan label, then Perfil, Assinatura and Sair', async () => {
     setViewport(DESKTOP);
-    signIn('premium');
+    signIn();
     const user = userEvent.setup();
     renderShell();
 
     await user.click(screen.getByRole('button', { name: 'AT, conta de Ana Teste' }));
     const menu = await screen.findByRole('menu', { name: 'Conta de Ana Teste' });
-    expect(screen.getByText('ana@exemplo.test')).toBeInTheDocument();
-    expect(screen.getByText('Plano Premium')).toBeInTheDocument();
+    // the header holds the two and nothing else
+    expect(screen.getByText('ana@exemplo.test').parentElement?.textContent).toBe(
+      'Ana Testeana@exemplo.test',
+    );
+    expect(screen.queryByText(/^Plano (Gratuito|Standard|Premium)$/)).not.toBeInTheDocument();
     expect(
       within(menu)
         .getAllByRole('menuitem')
@@ -724,17 +643,6 @@ describe('AppShell — account menu', () => {
     await user.click(within(menu).getByRole('menuitem', { name: 'Sair' }));
     await waitFor(() => expect(env.push).toHaveBeenCalledWith('/'));
     expect(logout).toHaveBeenCalledTimes(1);
-  });
-
-  it("SPEC-002 BR-002-23: shows the legacy role 'admin' as the free plan, whatever the capability", async () => {
-    setViewport(DESKTOP);
-    signIn('admin', true);
-    const user = userEvent.setup();
-    renderShell();
-
-    await user.click(screen.getByRole('button', { name: 'AT, conta de Ana Teste' }));
-    await screen.findByRole('menu', { name: 'Conta de Ana Teste' });
-    expect(screen.getByText('Plano Gratuito')).toBeInTheDocument();
   });
 
   it('signs out to / without racing the guard to /login', async () => {
@@ -817,7 +725,7 @@ describe('AppShell — the platform notice slot', () => {
   });
 
   it('is shown while the session is still being checked', () => {
-    env.setAuth({ user: null, loading: true, isAuthenticated: false, role: '', logout });
+    env.setAuth({ user: null, loading: true, isAuthenticated: false, logout });
     renderWithNotice();
 
     expectNoticeFirstInMain();

@@ -18,7 +18,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('../contexts/AuthContext', () => ({
-  useAuth: () => ({ role: 'free', isAuthenticated: env.signedIn }),
+  useAuth: () => ({ isAuthenticated: env.signedIn }),
 }));
 // the button needs only the mutation: it never reads the list (several reminders are allowed)
 vi.mock('../contexts/RemindersContext', () => ({

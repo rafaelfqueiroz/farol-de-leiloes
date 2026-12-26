@@ -126,7 +126,6 @@ const productionGuards = (
             ACCOUNTS[id] && {
               ...ACCOUNTS[id],
               providers: ['local'],
-              role: 'free',
               status: 'active',
             },
           ),

@@ -33,9 +33,6 @@ interface User {
   name: string;
   providers: string[];
   emailVerified: boolean;
-  /** The plan tier until SPEC-012; a legacy `'admin'` is no plan (SPEC-002 BR-002-23). */
-  role: string;
-  subscriptionStatus?: string | null;
   phone?: string;
   /** SPEC-002 DL-002-05: the admin capability, in the sign-in answer and in /api/auth/me. */
   isAdmin?: boolean;
@@ -73,14 +70,12 @@ interface AuthContextType {
   refreshUser: () => Promise<void>;
   isAuthenticated: boolean;
   emailVerified: boolean;
-  role: string;
   /**
    * SPEC-002: capability flags for what the interface shows. UX only; the server checks every
    * request on its own (AR-51, BR-002-10).
    */
   isAdmin: boolean;
   personas: string[];
-  hasSubscription: boolean;
   /**
    * Sends the confirmation link again. Resolves with the seconds the API gives before another one
    * can be asked, or null when it gives none (SC-04).
@@ -363,10 +358,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const emailVerified = user?.emailVerified ?? false;
-  const role = user?.role ?? 'free';
   const isAdmin = user?.isAdmin === true;
   const personas = user?.personas ?? [];
-  const hasSubscription = user?.subscriptionStatus === 'active';
 
   const refreshUser = useCallback(async () => {
     await loadUser();
@@ -384,10 +377,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         refreshUser,
         isAuthenticated: !!user,
         emailVerified,
-        role,
         isAdmin,
         personas,
-        hasSubscription,
         resendVerificationEmail,
         checkVerificationStatus,
         sessionLookupFailed,

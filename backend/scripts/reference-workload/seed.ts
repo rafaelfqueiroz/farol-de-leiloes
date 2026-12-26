@@ -163,10 +163,7 @@ async function upsertAccounts(model: Model<UserEntity>, at: Date): Promise<numbe
           password: await bcrypt.hash(account.password, BCRYPT_ROUNDS),
           providers: ['local'],
           emailVerified: account.emailVerified,
-          role: account.role,
-          isAdmin: account.isAdmin, // SPEC-002: the capability, not the plan tier
-          // The top plan without Stripe: no customer or subscription id (TS-07, TS-22).
-          subscriptionStatus: account.role === 'premium' ? 'active' : null,
+          isAdmin: account.isAdmin, // SPEC-002: the admin capability
           // SPEC-010 BR-010-27: the one-time WhatsApp question is answered, so no dialog opens over
           // the pages the E2E specs check; the journey that meets it signs up its own account.
           whatsappPromptAnsweredAt: at,

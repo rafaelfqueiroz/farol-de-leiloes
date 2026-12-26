@@ -14,7 +14,6 @@ import AppBar from '@mui/material/AppBar';
 import Avatar from '@mui/material/Avatar';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
 import Divider from '@mui/material/Divider';
 import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
@@ -332,22 +331,6 @@ function ThemeMenu() {
   );
 }
 
-type PlanKey = 'premium' | 'standard' | 'free';
-
-// SPEC-002 BR-002-23: the legacy role 'admin' is no plan, so it shows as free.
-function planOf(role: string, hasSubscription: boolean): PlanKey {
-  if (role === 'premium') return 'premium';
-  if (role === 'standard' && hasSubscription) return 'standard';
-  return 'free';
-}
-
-// DS-24: amber (secondary) is never text on light, so paid plans use primary
-const PLAN_COLOR: Record<PlanKey, 'default' | 'primary' | 'success'> = {
-  premium: 'success',
-  standard: 'primary',
-  free: 'default',
-};
-
 function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   const first = parts[0]?.[0] ?? '';
@@ -358,13 +341,12 @@ function initialsOf(name: string): string {
 interface AccountMenuProps {
   name: string;
   email: string;
-  plan: PlanKey;
   /** Where "Assinatura" goes: the office's plan for a member, the catalogue otherwise. */
   subscriptionHref: string;
   onSignOut: () => void;
 }
 
-function AccountMenu({ name, email, plan, subscriptionHref, onSignOut }: AccountMenuProps) {
+function AccountMenu({ name, email, subscriptionHref, onSignOut }: AccountMenuProps) {
   const t = useTranslations('patterns.appShell');
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const id = useId();
@@ -405,7 +387,6 @@ function AccountMenu({ name, email, plan, subscriptionHref, onSignOut }: Account
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
         slotProps={{ paper: { sx: (theme) => ({ mt: 1, minWidth: theme.spacing(29) }) } }}
       >
-        {/* the plan chip lives in this header, not in the bar */}
         <Box
           sx={{
             px: 2,
@@ -421,13 +402,6 @@ function AccountMenu({ name, email, plan, subscriptionHref, onSignOut }: Account
           <Typography variant="caption" color="text.secondary">
             {email}
           </Typography>
-          <Chip
-            label={t('plan', { plan })}
-            color={PLAN_COLOR[plan]}
-            size="small"
-            variant="outlined"
-            sx={{ alignSelf: 'flex-start' }}
-          />
         </Box>
         <MenuList autoFocusItem={open} aria-label={t('account', { name })}>
           <MenuItem component={Link} href="/profile" onClick={close}>
@@ -520,8 +494,7 @@ export default function AppShell({ children, banner, notice }: AppShellProps) {
   // server markup never depends on these.
   const isMdUp = useMediaQuery(theme.breakpoints.up('md'));
   const isLgUp = useMediaQuery(theme.breakpoints.up('lg'));
-  const { user, loading, isAuthenticated, role, isAdmin, personas, hasSubscription, logout } =
-    useAuth();
+  const { user, loading, isAuthenticated, isAdmin, personas, logout } = useAuth();
   const counts = useCounts();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [railPinned, setRailPinned] = useState(false);
@@ -534,7 +507,7 @@ export default function AppShell({ children, banner, notice }: AppShellProps) {
 
   // while auth loads, only the logo and theme show, so a member never sees "Entrar" flash
   const status = loading ? 'pending' : isAuthenticated && user ? 'member' : 'guest';
-  const capabilities = { role, isAdmin, personas };
+  const capabilities = { isAdmin, personas };
   const groups = status === 'member' ? visibleGroups(capabilities) : [];
   const showReminders = groups.some((group) => group.items.some((item) => item.id === 'reminders'));
   const mode = isLgUp ? 'sidebar' : isMdUp ? 'rail' : 'drawer';
@@ -629,7 +602,6 @@ export default function AppShell({ children, banner, notice }: AppShellProps) {
               <AccountMenu
                 name={user.name}
                 email={user.email}
-                plan={planOf(role, hasSubscription)}
                 subscriptionHref={subscriptionHref(capabilities)}
                 onSignOut={signOut}
               />

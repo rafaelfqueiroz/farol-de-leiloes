@@ -211,15 +211,29 @@ describe('SPEC-001 sessions, tokens and sign-in (integration)', () => {
       const email = freshEmail('searcher');
       const { accessToken, user } = await signUp(email);
 
-      const stored = await users.findOne({ email }).lean();
+      const stored = await users.collection.findOne({ email });
       expect(stored).toMatchObject({
         providers: ['local'],
-        role: 'free',
-        subscriptionStatus: null,
         emailVerified: false,
         status: 'active',
       });
-      expect(user).toMatchObject({ providers: ['local'], role: 'free', emailVerified: false });
+      // BR-012-06, BR-012-14: a plan is an office's; a new account stores none of the old fields.
+      for (const field of [
+        'role',
+        'subscriptionStatus',
+        'stripeCustomerId',
+        'stripeSubscriptionId',
+      ]) {
+        expect(stored, field).not.toHaveProperty(field);
+      }
+      expect(user).toMatchObject({ providers: ['local'], emailVerified: false });
+      // BR-002-14: no sign-in answer, nor /auth/me, carries a plan or a role.
+      const login = await signIn(email).expect(200);
+      const profile = await me(accessToken).expect(200);
+      for (const answer of [user, login.body.user, profile.body]) {
+        expect(answer).not.toHaveProperty('role');
+        expect(answer).not.toHaveProperty('subscriptionStatus');
+      }
       expect(Object.keys(jwt.decode(accessToken) as object).sort()).toEqual([
         'exp',
         'iat',
@@ -508,19 +522,6 @@ describe('SPEC-001 sessions, tokens and sign-in (integration)', () => {
       const jti = (jwt.decode(mine.accessToken) as { jti: string }).jti;
 
       await me(jwt.sign({ sub: theirs.user._id, jti })).expect(401);
-    });
-
-    it('BR-001-17: role and plan are read from the database on every request, not from the token', async () => {
-      const email = freshEmail('role');
-      const { accessToken } = await signUp(email);
-      expect((await me(accessToken).expect(200)).body).toMatchObject({ role: 'free' });
-
-      await users.updateOne({ email }, { $set: { role: 'premium', subscriptionStatus: 'active' } });
-
-      expect((await me(accessToken).expect(200)).body).toMatchObject({
-        role: 'premium',
-        subscriptionStatus: 'active',
-      });
     });
 
     it('BR-001-19: changing the password ends every other session and keeps the current one', async () => {
