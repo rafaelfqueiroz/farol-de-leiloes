@@ -283,7 +283,9 @@ export class UsersService {
    *   and the credential version goes up by one, which ends every session issued for the old
    *   credential, even one a sign-in that already checked the password opens afterwards. The same
    *   update moves `consentResetAt` to `now` and clears `whatsappPromptAnsweredAt`: what the
-   *   registrant accepted or consented to is not the owner's (SPEC-010).
+   *   registrant accepted or consented to is not the owner's (SPEC-010). The account also takes the
+   *   name Google gave (`identity.name`, already fitted to the name rule); a confirmed one keeps its
+   *   own.
    *
    * The unique index on `googleId` makes a second account unable to take the same identity even
    * under a race (DUPLICATE_KEY is a conflict). Ending the sessions and links of a taken-over
@@ -291,15 +293,16 @@ export class UsersService {
    */
   async linkGoogleIdentity(
     userId: string,
-    googleId: string,
+    identity: { googleId: string; name: string },
     now: Date,
   ): Promise<GoogleLinkOutcome> {
+    const { googleId } = identity;
     // Two attempts: the first can miss only because a concurrent write changed the account between
     // the filter and the explanation below (e.g. an unlinked-then-linked race); more is not needed.
     for (let attempt = 0; attempt < 2; attempt += 1) {
       let before;
       try {
-        before = await this.applyGoogleLink(userId, googleId, now);
+        before = await this.applyGoogleLink(userId, identity, now);
       } catch (error) {
         if ((error as { code?: number }).code === DUPLICATE_KEY) {
           return { result: 'google_conflict' };
@@ -330,7 +333,11 @@ export class UsersService {
   }
 
   /** The conditional pipeline update of `linkGoogleIdentity`; the document as it was, or null. */
-  private applyGoogleLink(userId: string, googleId: string, now: Date) {
+  private applyGoogleLink(
+    userId: string,
+    { googleId, name }: { googleId: string; name: string },
+    now: Date,
+  ) {
     const confirmed = { $eq: ['$emailVerified', true] };
     const providersWithGoogle = (without: string[]) => ({
       $concatArrays: [
@@ -366,6 +373,9 @@ export class UsersService {
               },
               // Confirmed: keep the password. Unconfirmed: delete it.
               password: { $cond: [confirmed, '$password', '$$REMOVE'] },
+              // DL-001-02: an unconfirmed account takes the name Google gave; `$literal`, so it is
+              // written as a value and never read as an expression.
+              name: { $cond: [confirmed, '$name', { $literal: name }] },
               // DL-001-02: unconfirmed takes over the credentials, so the version moves in this
               // same update; a session opened for the old one never matches again, whatever
               // revocation write fails or races afterwards (see credentialVersionAfterLink).

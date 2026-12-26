@@ -7,6 +7,7 @@ import { formatReais } from '../../../common/money/money.js';
 import { singleLine } from '../../../common/text/single-line.js';
 import { DIGEST_TEXT } from '../../../email/email-text.js';
 import { fill } from '../../../email/fill-text.js';
+import { PREFERENCES_PATH } from '../../../email/site-paths.js';
 import type { DigestItem, DigestReason, DigestSection } from '../../domain/digest.js';
 import type { DigestChange } from '../../domain/net-changes.js';
 
@@ -18,9 +19,6 @@ export const DIGEST_SEE_ALL_PATHS = {
   FILTER: '/saved-filters',
   FOLLOWED_CHANGES: '/favorites',
 } as const satisfies Record<DigestSection['kind'], string>;
-
-/** The preferences page (BR-008-12). */
-const PREFERENCES_PATH = '/profile/notifications';
 
 /** What the message shows of a property. */
 export interface DigestMessageProperty {

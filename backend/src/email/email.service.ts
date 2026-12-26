@@ -13,8 +13,9 @@ import {
   type SupportConfirmationInput,
   type SupportNoticeInput,
 } from './templates/support.template.js';
+import { PREFERENCES_PATH } from './site-paths.js';
 import {
-  getAuctionReminderEmailTemplate,
+  getReminderEmail,
   type ReminderEmailPayload,
 } from '../reminders/templates/reminder.template.js';
 import { type MailReceipt, Mailer } from './mailer.js';
@@ -31,8 +32,14 @@ export interface SupportNoticeMail extends SupportNoticeInput {
 
 // SC-15 / SC-16 / AR-46: no recipient address, name, message content or token link is logged,
 // including when SMTP is unavailable in development.
-/** What a reminder e-mail is made of; the service adds the link to the property's page. */
-export type ReminderEmailInput = Omit<ReminderEmailPayload, 'propertyUrl'>;
+/** What a reminder e-mail is made of; the service adds the site's addresses. */
+export type ReminderEmailInput = Omit<
+  ReminderEmailPayload,
+  'propertyUrl' | 'preferencesUrl' | 'unsubscribeUrl' | 'supportAddress'
+> & {
+  /** The account's link that stops reminder e-mails; absent when the server builds none. */
+  readonly unsubscribe?: { readonly headerUrl: string; readonly pageUrl: string };
+};
 
 @Injectable()
 export class EmailService {
@@ -65,7 +72,7 @@ export class EmailService {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the name is used once the address is confirmed
   async sendVerificationEmail(email: string, token: string, name: string): Promise<MailReceipt> {
     const frontendUrl = this.configService.get('FRONTEND_URL', { infer: true });
-    const verificationUrl = `${frontendUrl}/verify-email/${token}`;
+    const verificationUrl = `${frontendUrl}/verify-email/${encodeURIComponent(token)}`;
 
     if (!this.mailer.configured) {
       this.logSimulatedEmail('Verification email');
@@ -89,7 +96,7 @@ export class EmailService {
     addressConfirmed: boolean,
   ): Promise<MailReceipt> {
     const frontendUrl = this.configService.get('FRONTEND_URL', { infer: true });
-    const resetUrl = `${frontendUrl}/reset-password/${token}`;
+    const resetUrl = `${frontendUrl}/reset-password/${encodeURIComponent(token)}`;
 
     if (!this.mailer.configured) {
       this.logSimulatedEmail('Password reset email');
@@ -153,20 +160,28 @@ export class EmailService {
   async sendReminderEmail(email: string, input: ReminderEmailInput): Promise<MailReceipt> {
     if (!this.mailer.configured) {
       this.logger.log(
-        `Reminder email simulated (development mode, SMTP not configured): auction ${input.auctionCode}`,
+        `Reminder email simulated (development mode, SMTP not configured): auction ${input.property.code}`,
       );
       return {};
     }
 
+    const frontendUrl = this.configService.get('FRONTEND_URL', { infer: true });
+    const { unsubscribe, ...reminder } = input;
     const receipt = await this.mailer.send({
       type: 'reminder',
       to: email,
-      subject: `Lembrete: leilão ${input.auctionCode} - Farol dos Leilões`,
-      // BR-007-21: the link is the property's page on the site.
-      html: getAuctionReminderEmailTemplate({
-        ...input,
-        propertyUrl: `${this.configService.get('FRONTEND_URL', { infer: true })}/auction/${encodeURIComponent(input.auctionCode)}`,
-      }),
+      ...this.render(
+        getReminderEmail({
+          ...reminder,
+          unsubscribeUrl: unsubscribe?.pageUrl,
+          // BR-007-21: the link is the property's page on the site.
+          propertyUrl: `${frontendUrl}/auction/${encodeURIComponent(input.property.code)}`,
+          preferencesUrl: `${frontendUrl}${PREFERENCES_PATH}`,
+          supportAddress: this.supportAddress(),
+        }),
+      ),
+      // BR-008-12: List-Unsubscribe, one-click. Never logged (SC-15).
+      ...(unsubscribe ? { unsubscribeUrl: unsubscribe.headerUrl } : {}),
     });
 
     this.logger.log('Reminder email sent');
