@@ -503,7 +503,10 @@ class Guard {
 
   gitSubcommand(subcommand, rest, scope, folder) {
     if (subcommand === 'commit') return this.commit(rest);
-    if (subcommand === 'merge') return this.merge(rest);
+    if (['merge', 'pull', 'rebase', 'am'].includes(subcommand)) {
+      return this.integrate(subcommand, rest);
+    }
+    if (subcommand === 'config') return this.config(rest);
     if (subcommand === 'push') {
       const known = folder === scope.folder ? scope.branch : undefined;
       return this.push(rest, () => known ?? this.branchOf(folder));
@@ -526,19 +529,39 @@ class Guard {
     return this.skipsHooks(options) || has(options, '-n') ? HOOKS : null;
   }
 
-  merge(args) {
+  /** `merge`, `pull`, `rebase` and `am`: `-n` skips the hooks only in the last one. */
+  integrate(subcommand, args) {
     const valued =
-      '-m -F -s -X --message --file --strategy --strategy-option --cleanup --into-name';
+      '-m -F -s -X -x --message --file --strategy --strategy-option --cleanup --into-name --exec --onto';
     const { options } = parseArguments(args, {
       valued: valued.split(' '),
-      attached: ['-S'],
+      attached: ['-S', '-C', '-p'],
     });
-    return this.skipsHooks(options) ? HOOKS : null;
+    const skips = this.skipsHooks(options) || (subcommand === 'am' && has(options, '-n'));
+    return skips ? HOOKS : null;
+  }
+
+  /** Every worktree of a repository shares its config, so this setting stops the hooks in all. */
+  config(args) {
+    const { options, operands } = parseArguments(args, {
+      valued: ['-f', '--file', '--blob', '--type', '--value', '--default', '--comment'],
+    });
+    const reads = ['--get', '--get-all', '--get-regexp', '--get-urlmatch', '--list', '-l'];
+    if (has(options, ...reads) || ['get', 'list'].includes(operands[0])) return null;
+
+    const actions = ['set', 'unset', 'remove-section', 'rename-section'];
+    const action = actions.find((name) => operands[0] === name || has(options, `--${name}`));
+    const [key = '', ...values] = operands[0] === action ? operands.slice(1) : operands;
+    if (action?.endsWith('-section')) return key.toLowerCase() === 'core' ? HOOKS : null;
+    const writes = action || values.length > 0 || has(options, '--unset-all');
+    return writes && key.toLowerCase() === 'core.hookspath' ? HOOKS : null;
   }
 
   /** Git also accepts the unambiguous beginnings of a long option. */
   skipsHooks(options) {
-    return options.some(({ name }) => name.startsWith('--no-veri'));
+    return options.some(
+      ({ name }) => name.startsWith('--no-veri') && '--no-verify'.startsWith(name),
+    );
   }
 
   push(args, currentBranch) {

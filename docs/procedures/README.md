@@ -39,7 +39,7 @@ The procedures start the reviewers. To run one by itself, ask for it by name.
 Both harnesses ask one script before they run a shell command or an MCP tool (DV-19). It refuses:
 
 1. starting the apps on the host: the `start*` and `dev` package scripts, and the programs behind them (DV-18);
-2. bypassing the git hooks: `--no-verify`, `git commit -n`, `HUSKY=0`, `-c core.hooksPath=…` (TS-30);
+2. bypassing the git hooks: `--no-verify`, `git commit -n`, `HUSKY=0`, and setting or unsetting `core.hooksPath`, for one command (`-c`) or with `git config` (TS-30);
 3. `gh pr merge --admin` (DV-27);
 4. any push to `main` (DV-27);
 5. every force-push, to any branch (DV-19);
