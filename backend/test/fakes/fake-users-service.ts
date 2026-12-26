@@ -241,13 +241,14 @@ export class FakeUsersService implements UsersPort {
   async updateProfile(
     id: string,
     profile: Args<'updateProfile'>[1],
-    expectedCredentialVersion?: number,
+    expectedCredentialVersion: number,
   ): Promise<FakeAccount> {
     const account = this.accounts.get(id);
-    if (!account) throw new DomainError('USER_NOT_FOUND');
+    // like the real filter: the account, active and at the session's version, or nothing
     if (
-      expectedCredentialVersion !== undefined &&
-      (account.credentialVersion ?? 0) !== expectedCredentialVersion
+      !account ||
+      !isAccountActive(account) ||
+      credentialVersionOf(account) !== expectedCredentialVersion
     ) {
       throw new DomainError('UNAUTHENTICATED');
     }

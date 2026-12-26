@@ -1393,6 +1393,23 @@ describe('AuthService with fake collaborators', () => {
       await expectDomainError(service.getFullProfile(ID), 'USER_NOT_FOUND');
     });
 
+    it.each([
+      ['no account', null, 0],
+      ['a closed account', { status: 'closed' as const }, 0],
+      ['a moved credential version', { credentialVersion: 1 }, 0],
+    ])(
+      'DL-001-02: updateProfile is UNAUTHENTICATED with %s',
+      async (_label, seeded: Parameters<typeof localAccount>[0] | null, version) => {
+        const { service, users } = build();
+        if (seeded) users.seed(localAccount(seeded));
+
+        await expectDomainError(
+          service.updateProfile(ID, { name: 'Other' }, version),
+          'UNAUTHENTICATED',
+        );
+      },
+    );
+
     it('BR-001-26 / D-63: the email is accepted only when it repeats the current one', async () => {
       const { service, users } = build();
       users.seed(localAccount());

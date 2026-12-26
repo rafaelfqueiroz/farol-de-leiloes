@@ -268,6 +268,7 @@ describe('UsersService.updateProfile', () => {
   });
 });
 
+// SPEC-002 DL-002-05: the one write of the admin capability, for the grant-admin script.
 describe('UsersService.setAdminCapability', () => {
   function withUpdates(...matchedCounts: number[]) {
     const updateOne = vi.fn();
