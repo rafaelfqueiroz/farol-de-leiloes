@@ -40,7 +40,12 @@ function deferred(): Deferred {
  */
 export class FakeEmailSender implements EmailPort {
   readonly verificationEmails: Array<{ email: string; token: string; name: string }> = [];
-  readonly recoveryEmails: Array<{ email: string; token: string; name: string }> = [];
+  readonly recoveryEmails: Array<{
+    email: string;
+    token: string;
+    name: string;
+    addressConfirmed: boolean;
+  }> = [];
   readonly reminderEmails: Array<{ email: string; payload: Args<'sendReminderEmail'>[1] }> = [];
   /** SPEC-008: the daily digests delivered. */
   readonly digestEmails: Array<{ email: string; message: Args<'sendDigestEmail'>[1] }> = [];
@@ -50,7 +55,11 @@ export class FakeEmailSender implements EmailPort {
   readonly supportConfirmations: Array<Args<'sendSupportConfirmationEmail'>[0]> = [];
   /** SPEC-009 BR-009-10: the notices delivered to the support mailbox. */
   readonly supportNotices: Array<Args<'sendSupportNoticeEmail'>[0]> = [];
-  readonly paymentFailedEmails: Array<{ email: string; name: string | undefined }> = [];
+  readonly paymentFailedEmails: Array<{
+    email: string;
+    name: string | undefined;
+    addressConfirmed: boolean;
+  }> = [];
   readonly importAlertEmails: Array<{ email: string; alert: Args<'sendImportAlertEmail'>[1] }> = [];
   /** Makes the sends to these addresses fail, as an unreachable mail server would. */
   readonly failFor = new Set<string>();
@@ -97,8 +106,10 @@ export class FakeEmailSender implements EmailPort {
     return this.receipt();
   }
 
-  async sendPasswordResetEmail(email: string, token: string, name: string): Promise<MailReceipt> {
-    this.recoveryEmails.push({ email, token, name });
+  async sendPasswordResetEmail(
+    ...[email, token, name, addressConfirmed]: Args<'sendPasswordResetEmail'>
+  ): Promise<MailReceipt> {
+    this.recoveryEmails.push({ email, token, name, addressConfirmed });
     return this.receipt();
   }
 
@@ -116,9 +127,11 @@ export class FakeEmailSender implements EmailPort {
     return this.receipt();
   }
 
-  async sendPaymentFailedEmail(...[email, name]: Args<'sendPaymentFailedEmail'>): Promise<void> {
+  async sendPaymentFailedEmail(
+    ...[email, name, addressConfirmed]: Args<'sendPaymentFailedEmail'>
+  ): Promise<void> {
     if (this.failFor.has(email)) throw new Error('mail server unreachable');
-    this.paymentFailedEmails.push({ email, name });
+    this.paymentFailedEmails.push({ email, name, addressConfirmed });
   }
 
   async sendImportAlertEmail(...[email, alert]: Args<'sendImportAlertEmail'>): Promise<void> {

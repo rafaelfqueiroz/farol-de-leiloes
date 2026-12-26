@@ -18,6 +18,17 @@ export interface RenderedEmail {
 function prepare(block: Block, siteUrl: string): Block {
   switch (block.type) {
     case 'paragraph':
+      return {
+        ...block,
+        text: singleLine(block.text),
+        ...(block.strong === undefined
+          ? {}
+          : {
+              strong: Object.fromEntries(
+                Object.entries(block.strong).map(([name, value]) => [name, singleLine(value)]),
+              ),
+            }),
+      };
     case 'deadline':
       return { ...block, text: singleLine(block.text) };
     case 'fields':

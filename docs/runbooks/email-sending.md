@@ -18,7 +18,20 @@ Everything in SES is in **South America (São Paulo), `sa-east-1`**: check the r
 - The default production quotas, and the exact rates at which AWS reviews or pauses an account, are not confirmed. Read the current quota and account status in the SES console.
 - The daily digest is built and stays off (`DIGEST_ENABLED`; [daily-digest.md](daily-digest.md) says what it waits for). The application's own rate limit, its retries, `MAIL_CONFIGURATION_SET` and `MAIL_MAX_PER_SECOND` are in place (the mail port).
 
+## Where a reply goes
+
+The automatic e-mails (the confirmation of the address, password recovery, payment failed, reminder, daily digest, import alert) name no `Reply-To` and take no answer:
+
+- `EMAIL_FROM` is a no-reply address (`no-reply@…`) on the verified domain: nobody reads it, and what somebody sends there does not reach the support.
+- `SUPPORT_EMAIL` is printed in the confirmation, password-recovery and payment-failed e-mails as the address to write to, so it must be a mailbox that receives.
+
+The two support e-mails do name one: the confirmation of a request replies to `SUPPORT_EMAIL`, and the notice to that mailbox replies to the requester.
+
+To check after a deploy: ask for a confirmation or password-recovery e-mail on your own account. It comes from the no-reply address, prints the support address and has no `Reply-To` in the original message. Send a message to the printed address and check that it arrives.
+
 ## Samples, and the check in real mail programs
+
+The samples are the e-mails on the layout: the confirmation of the address, password recovery (also as sent to an address not confirmed, which greets without the name), the two support e-mails, payment failed and the four import alerts. They carry no `Reply-To` header, also the two support ones: the application adds theirs when it sends. The support address they print is fictitious.
 
 **When:** after a change to the e-mail layout or to an e-mail on it, and **before the daily digest is switched on** ([daily-digest.md](daily-digest.md)). The owner does it: it uses real mailboxes and the SMTP credentials.
 
@@ -103,5 +116,5 @@ A rollback restores the configuration the previous release ran with, so redeploy
 5. Request **production access**: mail type transactional, the website, how people opt in, how bounces and complaints are handled. A first answer takes up to about four days. Until then (the sandbox) the limits are 200 e-mails a day, one per second, and only to verified addresses.
 6. Create the **SMTP credentials through IAM** (not "Mail Manager", as above).
 7. Check the pricing plan: pay per use is about US$ 0.10 per 1,000 e-mails; a new account may start on a bundled plan, which can be cancelled.
-8. **Publish the privacy-policy version that names Amazon SES first** (SC-30, [legal-validation.md](legal-validation.md)). Only then set the production settings in `deploy-production`: `SMTP_HOST` (the SES SMTP endpoint of SC-14), `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`, `SUPPORT_EMAIL` and the other `SMTP_*` settings (names and meanings in `backend/.env.example`), plus `MAIL_CONFIGURATION_SET` and `MAIL_MAX_PER_SECOND` once the release reads them. Leave the digest off.
+8. **Publish the privacy-policy version that names Amazon SES first** (SC-30, [legal-validation.md](legal-validation.md)). Only then set the production settings in `deploy-production`: `SMTP_HOST` (the SES SMTP endpoint of SC-14), `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`, `SUPPORT_EMAIL` and the other `SMTP_*` settings (names and meanings in `backend/.env.example`), plus `MAIL_CONFIGURATION_SET` and `MAIL_MAX_PER_SECOND` once the release reads them; what `EMAIL_FROM` and `SUPPORT_EMAIL` must be is in [Where a reply goes](#where-a-reply-goes). Leave the digest off.
 9. After one real test of each e-mail, revoke the credentials of the previous SMTP service, if there is one.

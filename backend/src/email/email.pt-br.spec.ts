@@ -1,34 +1,34 @@
-// #136 / BR-003-18, BR-003-22: every email the API sends is correct pt-BR ("e-mail", accents,
-// <html lang="pt-BR">) and reaches the wire as UTF-8. The copy is pinned block by block, then each
-// message is composed by nodemailer itself (stream transport, nothing leaves the process, TS-07).
-// The reminder's html copy is covered by reminder.template.spec.ts and the import alert's by
-// import-alert.template.spec.ts; their subject and wire form are pinned here. Fake values only (TS-27).
+// #136 / BR-003-18, BR-003-22, SPEC-008 BR-008-34: every email the API sends is correct pt-BR
+// ("e-mail", accents, <html lang="pt-BR">) and reaches the wire as UTF-8. The wording of the account,
+// support and payment e-mails is pinned here in both parts, as board E10 approved it and as
+// EmailService sends it; each message is then composed by nodemailer itself (stream transport,
+// nothing leaves the process, TS-07). The reminder's html copy is covered by
+// reminder.template.spec.ts and the import alert's by import-alert.template.spec.ts; their subject
+// and wire form are pinned here. Fake values only (TS-27).
 import * as nodemailer from 'nodemailer';
 import { parse } from 'parse5';
 import { describe, expect, it } from 'vitest';
 import { testConfigService } from '../../test/support/test-env.js';
-import { elementsOf, textOf } from '../common/html/html-tree.js';
+import { attributeOf, elementsOf, hasClass, textOf } from '../common/html/html-tree.js';
 import { EmailService } from './email.service.js';
 import { SmtpMailer } from './smtp-mailer.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
+import { FakeMailer } from '../../test/fakes/fake-mailer.js';
 import { InstantSleeper } from '../../test/fakes/instant-sleeper.js';
-import { getPaymentFailedEmailTemplate } from './templates/payment-failed.template.js';
-import {
-  getSupportConfirmationEmail,
-  getSupportNoticeEmail,
-} from './templates/support.template.js';
-import {
-  getPasswordResetEmailTemplate,
-  getVerificationEmailTemplate,
-} from './templates/verification.template.js';
+import type { MailMessage } from './mailer.js';
 
 const NAME = 'Fulana Ficticia';
 const ADDRESS = 'fulana.ficticia@example.test';
-const URL = 'https://example.test/link-ficticio';
+const SITE = 'http://localhost:3001';
+// The shape of the tokens auth.service.ts makes (32 random bytes, hex).
+const TOKEN = '0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0';
+const VERIFY = `${SITE}/verify-email/${TOKEN}`;
+const RESET = `${SITE}/reset-password/${TOKEN}`;
+const PLAN = `${SITE}/office/plan`;
 const support = {
   protocol: 'FL-2026-000001',
   subject: 'Assunto ficticio',
-  message: 'Mensagem ficticia',
+  message: 'Linha um ficticia\nLinha dois ficticia',
 };
 const notice = { ...support, requesterName: NAME, requesterEmail: ADDRESS };
 const alert = {
@@ -38,116 +38,281 @@ const alert = {
   codes: ['LIST_BLOCKED'],
 };
 
-/** The text of each heading, paragraph and link of an html body, in document order. */
+// The address is the SUPPORT_EMAIL of testEnv().
+const SUPPORT_LINE =
+  'Este é um e-mail automático, por favor não responda. Para falar com o suporte, escreva para suporte-ficticio@example.test.';
+const COPY_LINK = 'Ou copie e cole o link abaixo no seu navegador:';
+
+/** What EmailService hands to the sender. */
+async function sent(send: (service: EmailService) => Promise<unknown>): Promise<MailMessage> {
+  const mailer = new FakeMailer();
+  await send(new EmailService(testConfigService(), mailer));
+  const [message] = mailer.sent;
+  if (!message) throw new Error('nothing was sent');
+  return message;
+}
+
+/** The heading, paragraphs, links and grey boxes of an html body, in document order. */
 function blocks(html: string): string[] {
   return elementsOf(parse(html))
-    .filter((element) => ['h2', 'p', 'a'].includes(element.tagName))
+    .filter((element) => ['h1', 'p', 'a'].includes(element.tagName) || hasClass(element, 'e-box'))
     .map((element) => textOf(element).trim());
 }
 
-const COPY: [string, () => string, string[]][] = [
-  [
-    'verification',
-    () => getVerificationEmailTemplate(NAME, URL),
-    [
+const linksOf = (html: string) =>
+  elementsOf(parse(html))
+    .filter((element) => element.tagName === 'a')
+    .map((element) => attributeOf(element, 'href'));
+
+interface Copy {
+  kind: string;
+  send: (service: EmailService) => Promise<unknown>;
+  subject: string;
+  html: string[];
+  links: string[];
+  text: string[];
+}
+
+const COPY: Copy[] = [
+  {
+    kind: 'verification',
+    send: (service) => service.sendVerificationEmail(ADDRESS, TOKEN, NAME),
+    subject: 'Verifique seu e-mail - Farol dos Leilões',
+    html: [
       'Verifique seu e-mail',
-      `Olá, ${NAME}!`,
+      'Olá.',
       'Obrigado por se cadastrar no Farol dos Leilões.',
       'Para completar seu cadastro e ter acesso completo à plataforma, por favor verifique seu e-mail clicando no botão abaixo:',
-      'Verificar E-mail',
-      'Ou copie e cole o link abaixo no seu navegador:',
-      URL,
+      'Verificar e-mail',
+      COPY_LINK,
+      VERIFY,
       'Este link expira em 24 horas.',
       'Se você não criou uma conta no Farol dos Leilões, por favor ignore este e-mail.',
-      'Este e-mail foi enviado automaticamente, por favor não responda.',
+      SUPPORT_LINE,
     ],
-  ],
-  [
-    'password reset',
-    () => getPasswordResetEmailTemplate(NAME, URL),
-    [
-      'Redefinir Senha',
-      `Olá, ${NAME}!`,
+    links: [VERIFY],
+    text: [
+      'Verifique seu e-mail',
+      '',
+      'Olá.',
+      '',
+      'Obrigado por se cadastrar no Farol dos Leilões.',
+      '',
+      'Para completar seu cadastro e ter acesso completo à plataforma, abra o link abaixo:',
+      VERIFY,
+      '',
+      'Este link expira em 24 horas.',
+      '',
+      'Se você não criou uma conta no Farol dos Leilões, por favor ignore este e-mail.',
+      SUPPORT_LINE,
+      '',
+    ],
+  },
+  {
+    kind: 'password recovery',
+    send: (service) => service.sendPasswordResetEmail(ADDRESS, TOKEN, NAME, true),
+    subject: 'Redefinir senha - Farol dos Leilões',
+    html: [
+      'Redefinir senha',
+      `Olá, ${NAME}.`,
       'Recebemos uma solicitação para redefinir a senha da sua conta no Farol dos Leilões.',
       'Clique no botão abaixo para criar uma nova senha:',
-      'Redefinir Senha',
-      'Ou copie e cole o link abaixo no seu navegador:',
-      URL,
+      'Redefinir senha',
+      COPY_LINK,
+      RESET,
       'Este link expira em 1 hora.',
       'Se você não solicitou a redefinição de senha, por favor ignore este e-mail. Sua senha permanecerá a mesma.',
-      'Este e-mail foi enviado automaticamente, por favor não responda.',
+      SUPPORT_LINE,
     ],
-  ],
-  [
-    'support confirmation',
-    () => getSupportConfirmationEmail(support).html,
-    [
+    links: [RESET],
+    text: [
+      'Redefinir senha',
+      '',
+      `Olá, ${NAME}.`,
+      '',
+      'Recebemos uma solicitação para redefinir a senha da sua conta no Farol dos Leilões.',
+      '',
+      'Abra o link abaixo para criar uma nova senha:',
+      RESET,
+      '',
+      'Este link expira em 1 hora.',
+      '',
+      'Se você não solicitou a redefinição de senha, por favor ignore este e-mail. Sua senha permanecerá a mesma.',
+      SUPPORT_LINE,
+      '',
+    ],
+  },
+  {
+    kind: 'support confirmation',
+    send: (service) => service.sendSupportConfirmationEmail({ ...support, to: ADDRESS }),
+    subject: 'Recebemos sua solicitação de suporte FL-2026-000001 - Farol dos Leilões',
+    html: [
       'Recebemos sua solicitação de suporte',
-      `Seu número de protocolo é ${support.protocol}. Guarde-o para qualquer acompanhamento.`,
-      `Assunto: ${support.subject}`,
+      'Seu número de protocolo é FL-2026-000001. Guarde-o para qualquer acompanhamento.',
+      'Assunto: Assunto ficticio',
       'Sua mensagem:',
-      support.message,
+      'Linha um ficticiaLinha dois ficticia',
       'Nossa equipe responde por e-mail, fora do produto.',
       'Este e-mail foi enviado automaticamente para confirmar o registro da sua solicitação.',
     ],
-  ],
-  [
-    'support notice',
-    () => getSupportNoticeEmail(notice).html,
-    [
+    links: [],
+    text: [
+      'Recebemos sua solicitação de suporte',
+      '',
+      'Seu número de protocolo é FL-2026-000001. Guarde-o para qualquer acompanhamento.',
+      'Protocolo: FL-2026-000001',
+      'Assunto: Assunto ficticio',
+      '',
+      'Sua mensagem:',
+      '> Linha um ficticia',
+      '> Linha dois ficticia',
+      '',
+      'Nossa equipe responde por e-mail, fora do produto.',
+      '',
+      'Este e-mail foi enviado automaticamente para confirmar o registro da sua solicitação.',
+      '',
+    ],
+  },
+  {
+    kind: 'support notice',
+    send: (service) => service.sendSupportNoticeEmail({ ...notice, to: 'suporte@example.test' }),
+    subject: '[Suporte] Nova solicitação FL-2026-000001',
+    html: [
       'Nova solicitação de suporte',
-      `Protocolo: ${support.protocol}`,
+      'Protocolo: FL-2026-000001',
       `Solicitante: ${NAME} (${ADDRESS})`,
-      `Assunto: ${support.subject}`,
+      'Assunto: Assunto ficticio',
       'Mensagem:',
-      support.message,
+      'Linha um ficticiaLinha dois ficticia',
       'Responder a este e-mail responde ao solicitante.',
     ],
-  ],
-  [
-    'payment failed',
-    () => getPaymentFailedEmailTemplate(NAME, URL),
-    [
+    links: [],
+    text: [
+      'Nova solicitação de suporte',
+      '',
+      'Protocolo: FL-2026-000001',
+      `Solicitante: ${NAME} (${ADDRESS})`,
+      'Assunto: Assunto ficticio',
+      '',
+      'Mensagem:',
+      '> Linha um ficticia',
+      '> Linha dois ficticia',
+      '',
+      'Responder a este e-mail responde ao solicitante.',
+      '',
+    ],
+  },
+  {
+    kind: 'payment failed',
+    send: (service) => service.sendPaymentFailedEmail(ADDRESS, NAME, true),
+    subject: 'Falha no pagamento do plano - Farol dos Leilões',
+    html: [
       'Não conseguimos cobrar a renovação do plano',
-      `Olá, ${NAME}!`,
+      `Olá, ${NAME}.`,
       'A cobrança da renovação do plano do seu escritório no Farol dos Leilões não foi concluída. Vamos tentar de novo nos próximos dias.',
       'Para evitar que o plano seja encerrado, atualize a forma de pagamento:',
       'Atualizar forma de pagamento',
-      'Ou copie e cole o link abaixo no seu navegador:',
-      URL,
+      COPY_LINK,
+      PLAN,
       'Enquanto a cobrança é tentada, o plano continua valendo e as jornadas em andamento seguem normalmente.',
       'Todos os membros do escritório recebem este aviso.',
-      'Este e-mail foi enviado automaticamente, por favor não responda.',
+      SUPPORT_LINE,
     ],
-  ],
+    links: [PLAN],
+    text: [
+      'Não conseguimos cobrar a renovação do plano',
+      '',
+      `Olá, ${NAME}.`,
+      '',
+      'A cobrança da renovação do plano do seu escritório no Farol dos Leilões não foi concluída. Vamos tentar de novo nos próximos dias.',
+      '',
+      'Para evitar que o plano seja encerrado, atualize a forma de pagamento:',
+      PLAN,
+      '',
+      'Enquanto a cobrança é tentada, o plano continua valendo e as jornadas em andamento seguem normalmente.',
+      '',
+      'Todos os membros do escritório recebem este aviso.',
+      SUPPORT_LINE,
+      '',
+    ],
+  },
 ];
 
-describe.each(COPY)('the %s email copy (#136, BR-003-18, BR-003-22)', (_kind, render, expected) => {
-  it('is declared as a pt-BR UTF-8 document and says exactly this', () => {
-    const html = render();
+describe.each(COPY)('the $kind email (#136, BR-003-22, boards E3 to E8)', (copy) => {
+  it('has the approved subject, which is also the title of a pt-BR UTF-8 document', async () => {
+    const mail = await sent(copy.send);
 
-    expect(html).toContain('<html lang="pt-BR">');
-    expect(html).toContain('<meta charset="utf-8">');
-    expect(blocks(html)).toEqual(expected);
+    expect(mail.subject).toBe(copy.subject);
+    expect(mail.html).toContain('<html lang="pt-BR">');
+    expect(mail.html).toContain('<meta charset="utf-8">');
+    const title = elementsOf(parse(mail.html ?? '')).find((element) => element.tagName === 'title');
+    expect(title && textOf(title)).toBe(copy.subject);
+  });
+
+  it('says exactly this in the html, with these links and no other', async () => {
+    const { html = '' } = await sent(copy.send);
+
+    expect(blocks(html)).toEqual(copy.html);
+    expect(linksOf(html)).toEqual(copy.links);
+  });
+
+  it('says exactly this in the text', async () => {
+    const { text } = await sent(copy.send);
+
+    expect(text).toBe(copy.text.join('\n'));
   });
 });
 
-describe('the text part of the support confirmation (#136, BR-009-07)', () => {
-  it('says exactly this', () => {
-    expect(getSupportConfirmationEmail(support).text).toBe(
-      [
-        'Recebemos sua solicitação de suporte',
-        '',
-        'Protocolo: FL-2026-000001',
-        'Assunto: Assunto ficticio',
-        '',
-        'Sua mensagem:',
-        'Mensagem ficticia',
-        '',
-        'Nossa equipe responde por e-mail, fora do produto.',
-        '',
-      ].join('\n'),
+describe('the greeting of a payment failure with no name (board E8)', () => {
+  it.each([undefined, ''])('is "Olá." for the name %j', async (name) => {
+    const { html = '', text } = await sent((service) =>
+      service.sendPaymentFailedEmail(ADDRESS, name, true),
     );
+
+    expect(blocks(html)[1]).toBe('Olá.');
+    expect(text).toContain('\n\nOlá.\n\n');
+  });
+});
+
+// The address of the line is the deployment's setting, a value like any other: escaped in the html.
+describe.each([
+  ['verification', (s: EmailService) => s.sendVerificationEmail(ADDRESS, TOKEN, NAME)],
+  ['password recovery', (s: EmailService) => s.sendPasswordResetEmail(ADDRESS, TOKEN, NAME, true)],
+  ['payment failed', (s: EmailService) => s.sendPaymentFailedEmail(ADDRESS, NAME, true)],
+])('the support address of the %s email', (_kind, send) => {
+  it('is SUPPORT_EMAIL, as text in both parts and never a link', async () => {
+    const mailer = new FakeMailer();
+    await send(
+      new EmailService(testConfigService({ SUPPORT_EMAIL: "d'equipe@example.test" }), mailer),
+    );
+    const { html = '', text } = mailer.sent[0] ?? {};
+
+    expect(text).toContain("Para falar com o suporte, escreva para d'equipe@example.test.\n");
+    expect(html).toContain('Para falar com o suporte, escreva para d&#39;equipe@example.test.</p>');
+    expect(html).not.toContain('mailto:');
+  });
+});
+
+describe.each([
+  [
+    'password recovery',
+    (s: EmailService, confirmed: boolean) =>
+      s.sendPasswordResetEmail(ADDRESS, TOKEN, NAME, confirmed),
+  ],
+  [
+    'payment failed',
+    (s: EmailService, confirmed: boolean) => s.sendPaymentFailedEmail(ADDRESS, NAME, confirmed),
+  ],
+])('the greeting of the %s email', (_kind, send) => {
+  it.each([
+    [true, `Olá, ${NAME}.`],
+    [false, 'Olá.'],
+  ])('with the address confirmed: %s, is "%s" in both parts', async (confirmed, line) => {
+    const { html = '', text = '' } = await sent((service) => send(service, confirmed));
+
+    expect(blocks(html)[1]).toBe(line);
+    expect(text.split('\n')[2]).toBe(line);
+    expect(`${html}${text}`.includes(NAME)).toBe(confirmed);
   });
 });
 
@@ -224,23 +389,19 @@ const WIRE: [string, (service: EmailService) => Promise<unknown>, string, string
     'verification',
     (service) => service.sendVerificationEmail(ADDRESS, 'token-ficticio', NAME),
     'Verifique seu e-mail - Farol dos Leilões',
-    ['text/html'],
-    'verifique seu e-mail clicando no botão abaixo',
+    ['text/plain', 'text/html'],
+    'Obrigado por se cadastrar no Farol dos Leilões.',
   ],
   [
     'password reset',
-    (service) => service.sendPasswordResetEmail(ADDRESS, 'token-ficticio', NAME),
-    'Redefinir Senha - Farol dos Leilões',
-    ['text/html'],
+    (service) => service.sendPasswordResetEmail(ADDRESS, 'token-ficticio', NAME, true),
+    'Redefinir senha - Farol dos Leilões',
+    ['text/plain', 'text/html'],
     'Se você não solicitou a redefinição de senha',
   ],
   [
     'support confirmation',
-    (service) =>
-      service.sendSupportConfirmationEmail({
-        ...support,
-        to: ADDRESS,
-      }),
+    (service) => service.sendSupportConfirmationEmail({ ...support, to: ADDRESS }),
     'Recebemos sua solicitação de suporte FL-2026-000001 - Farol dos Leilões',
     ['text/plain', 'text/html'],
     'Nossa equipe responde por e-mail',
@@ -271,10 +432,10 @@ const WIRE: [string, (service: EmailService) => Promise<unknown>, string, string
   ],
   [
     'payment failed',
-    (service) => service.sendPaymentFailedEmail(ADDRESS, NAME),
+    (service) => service.sendPaymentFailedEmail(ADDRESS, NAME, true),
     'Falha no pagamento do plano - Farol dos Leilões',
-    ['text/html'],
-    'Este e-mail foi enviado automaticamente, por favor não responda.',
+    ['text/plain', 'text/html'],
+    'Todos os membros do escritório recebem este aviso.',
   ],
   [
     'import alert',

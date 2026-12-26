@@ -7,17 +7,67 @@ import * as nodemailer from 'nodemailer';
 import { alertContent, type AlertOutcome } from '../../src/auctions/domain/import-alert-content.js';
 import { renderEmail, type RenderedEmail } from '../../src/email/layout/render-email.js';
 import { getImportAlertEmail } from '../../src/email/templates/import-alert.template.js';
+import { getPaymentFailedEmail } from '../../src/email/templates/payment-failed.template.js';
+import {
+  getSupportConfirmationEmail,
+  getSupportNoticeEmail,
+} from '../../src/email/templates/support.template.js';
+import {
+  getPasswordResetEmail,
+  getVerificationEmail,
+} from '../../src/email/templates/verification.template.js';
 
 /** A site that does not exist (RFC 2606): the samples' links lead nowhere. */
 const SITE = 'https://farol.example.test';
 const FROM = 'Farol dos Leilões <avisos@farol.example.test>';
 const TO = 'admin@example.test';
+/** The support mailbox the e-mails print: fictitious, as the site is. */
+const SUPPORT_ADDRESS = 'suporte@farol.example.test';
 const DAY = '2027-01-15';
 
 const importAlert = (outcome: AlertOutcome, code: string) =>
   renderEmail(getImportAlertEmail(alertContent(outcome, DAY, [code])), SITE);
 
+// The person and the request the boards draw (TS-27).
+const NAME = 'Ana';
+const SUPPORT = {
+  protocol: 'FL-2027-000123',
+  subject: 'Página do imóvel não abre',
+  message: 'Não consigo abrir a página de um imóvel.\nAparece uma tela em branco.',
+};
+
+const recovery = (addressConfirmed: boolean) =>
+  renderEmail(
+    getPasswordResetEmail(
+      NAME,
+      `${SITE}/reset-password/exemplo-ficticio`,
+      SUPPORT_ADDRESS,
+      addressConfirmed,
+    ),
+    SITE,
+  );
+
 const SAMPLES: Record<string, () => RenderedEmail> = {
+  verification: () =>
+    renderEmail(
+      getVerificationEmail(`${SITE}/verify-email/exemplo-ficticio`, SUPPORT_ADDRESS),
+      SITE,
+    ),
+  'password-recovery': () => recovery(true),
+  // The same e-mail to an address not confirmed: it greets without the name.
+  'password-recovery-unconfirmed': () => recovery(false),
+  'support-confirmation': () => renderEmail(getSupportConfirmationEmail(SUPPORT), SITE),
+  'support-notice': () =>
+    renderEmail(
+      getSupportNoticeEmail({
+        ...SUPPORT,
+        requesterName: 'Ana Exemplo',
+        requesterEmail: 'ana@example.test',
+      }),
+      SITE,
+    ),
+  'payment-failed': () =>
+    renderEmail(getPaymentFailedEmail(NAME, `${SITE}/office/plan`, SUPPORT_ADDRESS, true), SITE),
   'import-alert-failed': () => importAlert('FAILED', 'LIST_BLOCKED'),
   'import-alert-rejected-list': () => importAlert('REJECTED_LIST', 'TRUNCATED_LIST'),
   'import-alert-no-new-list': () => importAlert('NO_NEW_LIST', 'NO_NEW_LIST'),
