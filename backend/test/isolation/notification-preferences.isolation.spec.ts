@@ -5,6 +5,8 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { getModelToken } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import { AuthService } from '../../src/auth/auth.service.js';
+import { UserEntity } from '../../src/users/schemas/user.schema.js';
 import { DomainError } from '../../src/common/errors/domain-error.js';
 import { NotificationPreferencesPersonalData } from '../../src/notifications/notification-preferences.personal-data.js';
 import { NotificationPreferencesRepository } from '../../src/notifications/notification-preferences.repository.js';
@@ -156,6 +158,30 @@ isolationSpecFor('NotificationPreferenceEntity', () => {
       .post('/api/unsubscribe/confirm')
       .send({ token, userId: b.id })
       .expect(400);
+  });
+
+  it('DL-001-02 / TS-16: the Google link of an unconfirmed account resets its own rows and no other’s', async () => {
+    const users = app.harness.moduleRef.get<Model<unknown>>(getModelToken(UserEntity.name));
+    const rows = app.harness.moduleRef.get<Model<unknown>>(
+      getModelToken(NotificationPreferenceEntity.name),
+    );
+    // an account of this test's own: the others keep theirs (TS-05)
+    const c = await app.signUp('c');
+    await set(c, 'PROPERTY_DATE_REMINDER', false).expect(200);
+    await users.updateOne({ email: c.email }, { $set: { emailVerified: false } });
+    const ofB = await rows.find({ userId: b.id }).lean();
+    expect(await rows.countDocuments({ userId: c.id })).toBe(1);
+
+    await app.harness.moduleRef.get(AuthService).beginGoogleSignIn({
+      googleId: 'google-c-isolation',
+      email: c.email,
+      name: 'Conta Teste',
+      emailVerified: true,
+    });
+
+    expect(ofB.length).toBeGreaterThan(0);
+    expect(await rows.find({ userId: b.id }).lean()).toEqual(ofB);
+    expect(await rows.countDocuments({ userId: c.id })).toBe(0);
   });
 
   it('SC-27: B’s record of changes is in B’s export and never in A’s', async () => {

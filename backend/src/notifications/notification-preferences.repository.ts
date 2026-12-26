@@ -140,6 +140,16 @@ export class NotificationPreferencesRepository extends AccountScopedRepository<N
     });
   }
 
+  /**
+   * AR-12: the SYSTEM PATH of the take-over of an unconfirmed account (DL-001-02), and of nothing
+   * else: `accountId` is the one the Google link just took over, never one a request names. Back to
+   * the defaults (BR-008-04: no row), each row's record of changes with it; idempotent. On the
+   * `session` of the take-over's clean-up.
+   */
+  async deleteAllOfAccountByTakeover(accountId: string, session: ClientSession): Promise<void> {
+    await this.model.deleteMany({ userId: { $eq: accountId } }, { session }).exec();
+  }
+
   /** ADR-006, AR-37: one transaction, run again when an upsert lost a race for the unique index. */
   private async inTransaction(work: (session: ClientSession) => Promise<void>): Promise<void> {
     for (let attempt = 1; ; attempt++) {

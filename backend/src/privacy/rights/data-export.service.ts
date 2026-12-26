@@ -8,6 +8,7 @@ import { Clock } from '../../common/clock/clock.js';
 import { DomainError } from '../../common/errors/domain-error.js';
 import { type Paginated, type PageRequest, paginated } from '../../common/pagination/paginated.js';
 import { PRIVATE_FILE_LINK_SECONDS, StorageService } from '../../storage/storage.service.js';
+import { UsersService } from '../../users/users.service.js';
 import { downloadVerdict, isExportExpired } from '../domain/data-export.js';
 import { DataExportsRepository, type DataExportRecord } from './data-exports.repository.js';
 
@@ -34,16 +35,21 @@ export class DataExportService {
     private readonly exports: DataExportsRepository,
     private readonly storage: StorageService,
     private readonly clock: Clock, // AR-24
+    private readonly users: UsersService,
   ) {}
 
   /**
    * Queues an export of the account's data, or answers the one it already has live (queued or
    * ready and not past `expiresAt`): one live export per account, whatever races (the partial unique index decides, so twenty
    * requests at once end with one row and all answer it, BR-010-11). The file is built by the worker.
+   * DL-001-02: written only while the account has `credentialVersion`, the one the request's session
+   * was opened with; otherwise nothing is written and the answer is UNAUTHENTICATED.
    */
-  async request(userId: string): Promise<DataExportView> {
+  async request(userId: string, credentialVersion: number): Promise<DataExportView> {
     for (let attempt = 0; attempt < REQUEST_ATTEMPTS; attempt += 1) {
-      const created = await this.exports.insertQueued(userId, this.clock.now());
+      const created = await this.exports.insertQueued(userId, this.clock.now(), (insert) =>
+        this.users.writeAtCredentialVersion(userId, credentialVersion, insert),
+      );
       if (created) return view(created);
       // The live one may have finished (expired, failed) between the two calls: then insert again.
       const live = await this.exports.findLiveOf(userId);

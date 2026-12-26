@@ -27,6 +27,7 @@ import { DataExportService } from './data-export.service.js';
 import { DataExportWorker } from './data-export.worker.js';
 import { DataExportsPersonalData } from './data-exports.personal-data.js';
 import { DataExportsRepository } from './data-exports.repository.js';
+import { DataExportsTakeover } from './data-exports.takeover.js';
 import { JobLockRepository } from './job-lock.repository.js';
 import { JobLockService } from './job-lock.service.js';
 import { MyDataService } from './my-data.service.js';
@@ -74,6 +75,7 @@ import { PrivacyRightsController } from './privacy-rights.controller.js';
     DataExportWorker,
     DataExportJob,
     DataExportsPersonalData,
+    DataExportsTakeover, // DL-001-02: a take-over cancels the live exports
     ActorPseudonymRepository,
     ActorPseudonymService,
     ActorPseudonymsPersonalData,

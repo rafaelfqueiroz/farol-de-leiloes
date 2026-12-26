@@ -4,6 +4,7 @@
 // and never holds a link, a token or a message body (SC-15).
 import { describe, expect, it, vi } from 'vitest';
 import { AuthService } from './auth.service.js';
+import { AccountTakeoverCleanup } from '../users/account-takeover-cleanup.js';
 import type { EmailService } from '../email/email.service.js';
 import type { MailReceipt } from '../email/mailer.js';
 import type { UsersService } from '../users/users.service.js';
@@ -63,6 +64,7 @@ function build() {
     privacy.whatsapp,
     clock,
     new NotificationLogService(logs as unknown as NotificationLogsRepository),
+    new AccountTakeoverCleanup(users as unknown as UsersService),
   );
   return { service, users, email, logs, clock, tokenRepo, accountTokens };
 }

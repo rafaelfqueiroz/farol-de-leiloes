@@ -4,7 +4,7 @@
 // expects, so a race (a closure against the worker, two workers, two requests) ends in one valid state.
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { type Model, Types } from 'mongoose';
+import { type ClientSession, type Model, Types } from 'mongoose';
 import { isObjectIdString } from '../../access/owner-filter.js';
 import { serverOperators } from '../../common/mongo/query-safety.js';
 import { type PageRequest, skipOf } from '../../common/pagination/paginated.js';
@@ -70,16 +70,27 @@ export class DataExportsRepository {
   /**
    * Inserts a queued, live export for the account. Null when the account already has a live one:
    * the partial unique index decides, so twenty requests at once end with one row (BR-010-11).
+   * The insert runs on the transaction the caller opens with `inTransaction` (ADR-006), and may run
+   * again with it: what the caller checks there first holds for the row.
    */
-  async insertQueued(userId: string, requestedAt: Date): Promise<DataExportRecord | null> {
+  async insertQueued(
+    userId: string,
+    requestedAt: Date,
+    inTransaction: (insert: (session: ClientSession) => Promise<void>) => Promise<void>,
+  ): Promise<DataExportRecord | null> {
+    const row = {
+      userId: new Types.ObjectId(userId),
+      requestedAt,
+      status: 'queued' as const,
+      live: true,
+    };
     try {
-      const created = await this.model.create({
-        userId: new Types.ObjectId(userId),
-        requestedAt,
-        status: 'queued',
-        live: true,
+      let inserted: DataExportRecord | null = null;
+      await inTransaction(async (session) => {
+        const [created] = await this.model.create([row], { session });
+        if (created) inserted = toRecord(created.toObject() as unknown as StoredExport);
       });
-      return toRecord(created.toObject() as unknown as StoredExport);
+      return inserted;
     } catch (error) {
       if ((error as { code?: number }).code === DUPLICATE_KEY) return null;
       throw error;
@@ -209,9 +220,10 @@ export class DataExportsRepository {
    * SPEC-010 BR-010-14: the account was closed: every live export (queued, or ready and not yet
    * downloaded) becomes `cancelled` in one update, which makes the worker's `markReady` match
    * nothing whichever of the two ran first. The file key stays on the row so the file is deleted by
-   * whoever finds it (`findWithStaleFile`). Answers how many it cancelled; idempotent.
+   * whoever finds it (`findWithStaleFile`). Answers how many it cancelled; idempotent. The take-over
+   * of an unconfirmed account does the same on the `session` of its clean-up (DL-001-02).
    */
-  async cancelLiveOf(userId: string): Promise<number> {
+  async cancelLiveOf(userId: string, session?: ClientSession): Promise<number> {
     const result = await this.model
       .updateMany(
         {
@@ -221,6 +233,7 @@ export class DataExportsRepository {
         // The claim stays: a worker that is still building keeps its lease visible, so the purge waits
         // for it instead of deleting the row under it (see DataExportsPersonalData).
         { $set: { status: 'cancelled' }, $unset: { live: '' } },
+        session ? { session } : {},
       )
       .exec();
     return result.modifiedCount;
