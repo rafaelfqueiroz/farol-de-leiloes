@@ -1,0 +1,272 @@
+[
+  {
+    "case": "the example of board E4c",
+    "filter": {
+      "state": "RN",
+      "city": [
+        "Natal"
+      ],
+      "neighborhood": [
+        "Ponta Negra"
+      ],
+      "minPrice": "100000.00",
+      "sort": "price_desc"
+    },
+    "path": "/search?state=RN&city=Natal&neighborhood=Ponta+Negra&minPrice=100000.00&sort=price_desc"
+  },
+  {
+    "case": "the section of board E1",
+    "filter": {
+      "state": "RN",
+      "city": [
+        "Natal"
+      ],
+      "propertyType": [
+        "Casa"
+      ]
+    },
+    "path": "/search?state=RN&city=Natal&propertyType=Casa"
+  },
+  {
+    "case": "every field, one key per value, in one order",
+    "filter": {
+      "sort": "discount_desc",
+      "minDiscount": "40.00",
+      "maxPrice": "300000.00",
+      "minPrice": "100000.00",
+      "occupancy": "UNOCCUPIED",
+      "paymentMethods": [
+        "FINANCING",
+        "FGTS",
+        "OWN_RESOURCES"
+      ],
+      "modality": [
+        "ONLINE_SALES",
+        "DIRECT_ONLINE_SALES",
+        "OPEN_BIDDING",
+        "SFI_AUCTION"
+      ],
+      "propertyType": [
+        "Casa",
+        "Apartamento"
+      ],
+      "neighborhood": [
+        "Tirol",
+        "Alecrim"
+      ],
+      "city": [
+        "Natal",
+        "Parnamirim"
+      ],
+      "state": "RN"
+    },
+    "path": "/search?state=RN&city=Natal&city=Parnamirim&neighborhood=Tirol&neighborhood=Alecrim&propertyType=Casa&propertyType=Apartamento&modality=SFI_AUCTION&modality=OPEN_BIDDING&modality=DIRECT_ONLINE_SALES&modality=ONLINE_SALES&paymentMethods=OWN_RESOURCES&paymentMethods=FGTS&paymentMethods=FINANCING&occupancy=UNOCCUPIED&minPrice=100000.00&maxPrice=300000.00&minDiscount=40&sort=discount_desc"
+  },
+  {
+    "case": "nothing set",
+    "filter": {},
+    "path": "/search"
+  },
+  {
+    "case": "the default order is not written",
+    "filter": {
+      "sort": "date_asc"
+    },
+    "path": "/search"
+  },
+  {
+    "case": "the other orders are",
+    "filter": {
+      "sort": "price_asc"
+    },
+    "path": "/search?sort=price_asc"
+  },
+  {
+    "case": "an order the search has not",
+    "filter": {
+      "state": "RN",
+      "sort": "cheapest"
+    },
+    "path": "/search?state=RN"
+  },
+  {
+    "case": "the state in capitals",
+    "filter": {
+      "state": "rn"
+    },
+    "path": "/search?state=RN"
+  },
+  {
+    "case": "a state that is no state takes its cities with it",
+    "filter": {
+      "state": "RNN",
+      "city": [
+        "Natal"
+      ]
+    },
+    "path": "/search"
+  },
+  {
+    "case": "accents and characters an address escapes",
+    "filter": {
+      "state": "SP",
+      "city": [
+        "São José"
+      ],
+      "propertyType": [
+        "Casa/Sobrado",
+        "A&B=C?#%+"
+      ]
+    },
+    "path": "/search?state=SP&city=S%C3%A3o+Jos%C3%A9&propertyType=Casa%2FSobrado&propertyType=A%26B%3DC%3F%23%25%2B"
+  },
+  {
+    "case": "a discount that is no ten opens a wider search (board E4c)",
+    "filter": {
+      "state": "RN",
+      "minDiscount": "45.00"
+    },
+    "path": "/search?state=RN"
+  },
+  {
+    "case": "a discount with a fraction is left out",
+    "filter": {
+      "state": "RN",
+      "minDiscount": "7.50"
+    },
+    "path": "/search?state=RN"
+  },
+  {
+    "case": "a discount over 90 is left out",
+    "filter": {
+      "minDiscount": "100.00"
+    },
+    "path": "/search"
+  },
+  {
+    "case": "a discount of 90",
+    "filter": {
+      "minDiscount": "90.00"
+    },
+    "path": "/search?minDiscount=90"
+  },
+  {
+    "case": "a city with no state is left out, and its neighbourhood (board E4c)",
+    "filter": {
+      "city": [
+        "Natal"
+      ],
+      "neighborhood": [
+        "Tirol"
+      ],
+      "propertyType": [
+        "Casa"
+      ]
+    },
+    "path": "/search?propertyType=Casa"
+  },
+  {
+    "case": "a neighbourhood with no city is left out (board E4c)",
+    "filter": {
+      "state": "RN",
+      "neighborhood": [
+        "Tirol"
+      ]
+    },
+    "path": "/search?state=RN"
+  },
+  {
+    "case": "a text with a comma, an empty one and one over 100 characters are left out",
+    "filter": {
+      "state": "RN",
+      "city": [
+        "Natal, Parnamirim",
+        "  ",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "Natal"
+      ]
+    },
+    "path": "/search?state=RN&city=Natal"
+  },
+  {
+    "case": "texts are trimmed and said once",
+    "filter": {
+      "state": "RN",
+      "city": [
+        " Natal ",
+        "Natal"
+      ]
+    },
+    "path": "/search?state=RN&city=Natal"
+  },
+  {
+    "case": "a list over 30 values is cut to the first 30",
+    "filter": {
+      "propertyType": [
+        "Bairro 00",
+        "Bairro 01",
+        "Bairro 02",
+        "Bairro 03",
+        "Bairro 04",
+        "Bairro 05",
+        "Bairro 06",
+        "Bairro 07",
+        "Bairro 08",
+        "Bairro 09",
+        "Bairro 10",
+        "Bairro 11",
+        "Bairro 12",
+        "Bairro 13",
+        "Bairro 14",
+        "Bairro 15",
+        "Bairro 16",
+        "Bairro 17",
+        "Bairro 18",
+        "Bairro 19",
+        "Bairro 20",
+        "Bairro 21",
+        "Bairro 22",
+        "Bairro 23",
+        "Bairro 24",
+        "Bairro 25",
+        "Bairro 26",
+        "Bairro 27",
+        "Bairro 28",
+        "Bairro 29",
+        "Bairro 30"
+      ]
+    },
+    "path": "/search?propertyType=Bairro+00&propertyType=Bairro+01&propertyType=Bairro+02&propertyType=Bairro+03&propertyType=Bairro+04&propertyType=Bairro+05&propertyType=Bairro+06&propertyType=Bairro+07&propertyType=Bairro+08&propertyType=Bairro+09&propertyType=Bairro+10&propertyType=Bairro+11&propertyType=Bairro+12&propertyType=Bairro+13&propertyType=Bairro+14&propertyType=Bairro+15&propertyType=Bairro+16&propertyType=Bairro+17&propertyType=Bairro+18&propertyType=Bairro+19&propertyType=Bairro+20&propertyType=Bairro+21&propertyType=Bairro+22&propertyType=Bairro+23&propertyType=Bairro+24&propertyType=Bairro+25&propertyType=Bairro+26&propertyType=Bairro+27&propertyType=Bairro+28&propertyType=Bairro+29"
+  },
+  {
+    "case": "a modality, a payment method and an occupancy the search has not",
+    "filter": {
+      "modality": [
+        "LEGACY",
+        "SFI_AUCTION"
+      ],
+      "paymentMethods": [
+        "PIX"
+      ],
+      "occupancy": "SOMETIMES"
+    },
+    "path": "/search?modality=SFI_AUCTION"
+  },
+  {
+    "case": "a minimum price above the maximum drops both",
+    "filter": {
+      "state": "RN",
+      "minPrice": "300000.00",
+      "maxPrice": "100000.00"
+    },
+    "path": "/search?state=RN"
+  },
+  {
+    "case": "a price of more than 15 digits is left out",
+    "filter": {
+      "minPrice": "1000000000000000.00",
+      "maxPrice": "200000.00"
+    },
+    "path": "/search?maxPrice=200000.00"
+  }
+]
