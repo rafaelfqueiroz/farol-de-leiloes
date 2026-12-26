@@ -169,6 +169,13 @@ describe('the safeguards of the PR review stay in its text (DV-38, SC-33)', () =
     },
   );
 
+  it('the brief on main is tried before the version of the PR itself', () => {
+    const order = lineWith(read(PR_REVIEW), '**The brief comes from the base');
+    const [main, own] = [order.indexOf('`origin/main`'), order.indexOf('`git show <head>')];
+    expect(main).toBeGreaterThan(-1);
+    expect(own).toBeGreaterThan(main);
+  });
+
   it.each(
     AGENT_PROCEDURES.filter(({ name }) => name.endsWith('-reviewer')).flatMap(({ wrappers }) =>
       Object.values(wrappers),
