@@ -1,6 +1,6 @@
 # Engineering Guidelines
 
-How the [specs](https://github.com/rafaelfqueiroz/farol-de-leiloes/wiki/Specs) get built. Six documents, each answering a different question.
+How the [specs](https://github.com/rafaelfqueiroz/farol-de-leiloes/wiki/Specs) get built. Five documents, each answering a different question.
 
 The guidelines live in the repository, next to the code they govern. The **[PRD](https://github.com/rafaelfqueiroz/farol-de-leiloes/wiki)** (Portuguese) and the **[specs](https://github.com/rafaelfqueiroz/farol-de-leiloes/wiki/Specs)** (English) live in the wiki; work is tracked on the **[project board](https://github.com/users/rafaelfqueiroz/projects/4)**.
 
@@ -14,7 +14,7 @@ The guidelines live in the repository, next to the code they govern. The **[PRD]
 
 Rules are numbered `AR-nn` (architecture), `DV-nn` (development), `TS-nn` (testing), `SC-nn` (security) and `DS-nn` (design). Cite them from code comments, commits and PRs the same way spec rules (`BR-NNN-nn`) are cited (DV-14). Numbers are never reused; a rule that is withdrawn is struck through, not renumbered.
 
-Alongside: [`docs/adr/`](../adr/README.md) for technical decisions, [`docs/runbooks/`](../runbooks/README.md) for when things go wrong.
+Alongside: [`docs/adr/`](../adr/README.md) for technical decisions, [`docs/runbooks/`](../runbooks/README.md) for when things go wrong, [`docs/procedures/`](../procedures/README.md) for the steps agents follow to review a PR and to plan and deliver board work.
 
 ## The stack, in one table
 
@@ -29,7 +29,7 @@ Alongside: [`docs/adr/`](../adr/README.md) for technical decisions, [`docs/runbo
 | Testing | Vitest + Testcontainers (backend) · Vitest + Testing Library (frontend) · Playwright |
 | Quality gates | ESLint · Prettier · husky (pre-commit lint-staged, pre-push `check` per changed package) · GitHub Actions · CodeQL — hooks and lint in place (#29); CI, CodeQL and the protected `main` in place (#33); E2E (Playwright, axe, 360 px) in place with #3 |
 | Package manager | npm, one lockfile per package |
-| Hosting | Hostinger VPS in Brazil, MongoDB Atlas ([ADR-002](../adr/002-hosting-and-environments.md)) — deploy gated off until live (BL-001) |
+| Hosting | Hostinger VPS in Brazil, MongoDB Atlas ([ADR-002](../adr/002-hosting-and-environments.md)) — live, deployed by `deploy.yml` on every push to `main` (DEVELOPMENT §12) |
 
 ## Five rules that carry the most weight
 
@@ -50,7 +50,7 @@ Everything else is convention. These are the ones where a violation causes damag
 | Integration tests on real MongoDB | ✅ |
 | **Isolation tests — every owned collection** | ✅ |
 | Coverage — 100% branch on critical modules, 80% overall | ✅ |
-| E2E journeys, desktop + 360 px, with axe | ✅ |
+| E2E journeys, desktop + 360 px, with axe | Not yet: the `e2e` job runs on every PR and does not block until the owner adds it to the ruleset (DEVELOPMENT §12) |
 | Structural checks — Node pin, tokens in both schemes, env example | ✅ |
 | `npm audit` high+ · CodeQL high+ | ✅ |
 | Build, both packages | ✅ |
@@ -62,9 +62,8 @@ Decided, not built, each with the trigger that ends the deferral.
 
 | ID | Item | Trigger |
 |---|---|---|
-| [BL-001](https://github.com/rafaelfqueiroz/farol-de-leiloes/issues/40) | Provision the hosting chosen in [ADR-002](../adr/002-hosting-and-environments.md) (app, MongoDB, backups, staging); turn on `deploy.yml` (DEVELOPMENT §12) | Before the first external user |
+| [BL-001](https://github.com/rafaelfqueiroz/farol-de-leiloes/issues/40) | Hosting ([ADR-002](../adr/002-hosting-and-environments.md)), the rest: production is live and `deploy.yml` is on (DEVELOPMENT §12). Still deferred: the restore drill ([#114](https://github.com/rafaelfqueiroz/farol-de-leiloes/issues/114)), the availability probe ([#115](https://github.com/rafaelfqueiroz/farol-de-leiloes/issues/115)) and staging ([#103](https://github.com/rafaelfqueiroz/farol-de-leiloes/issues/103), on hold) | Before the first external user; staging once the client is in the loop |
 | BL-002 | Performance harness, the rest: the harness itself is built (catalog workload, Lighthouse CI budgets, release gate; TESTING §10, [#3](https://github.com/rafaelfqueiroz/farol-de-leiloes/issues/3)). Still deferred: the journeys part of the reference workload and the 3 s dashboards group, which need pages that do not exist yet | SPEC-011 (#11), SPEC-016 (#16), SPEC-021 (#21) |
-| [BL-003](https://github.com/rafaelfqueiroz/farol-de-leiloes/issues/38) | Design-system code — theme folder, patterns, logo files, migration of screens. The brand itself is decided (DESIGN v1.1, DS-01–DS-30) | Second PR of #38 |
 
 ## Amendments to spec issue plans
 

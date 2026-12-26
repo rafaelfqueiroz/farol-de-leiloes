@@ -175,6 +175,7 @@ export class FakeUsersService implements UsersPort {
     account.emailVerified = true;
     if (decision === 'linked_unconfirmed') {
       account.name = name;
+      delete account.phone;
       delete account.password;
       account.providers = account.providers.filter((p) => p !== 'local');
     }
@@ -237,9 +238,20 @@ export class FakeUsersService implements UsersPort {
     return account;
   }
 
-  async updateProfile(id: string, profile: Args<'updateProfile'>[1]): Promise<FakeAccount> {
+  async updateProfile(
+    id: string,
+    profile: Args<'updateProfile'>[1],
+    expectedCredentialVersion: number,
+  ): Promise<FakeAccount> {
     const account = this.accounts.get(id);
-    if (!account) throw new DomainError('USER_NOT_FOUND');
+    // like the real filter: the account, active and at the session's version, or nothing
+    if (
+      !account ||
+      !isAccountActive(account) ||
+      credentialVersionOf(account) !== expectedCredentialVersion
+    ) {
+      throw new DomainError('UNAUTHENTICATED');
+    }
     if (profile.name !== undefined) account.name = profile.name;
     if (profile.phone === null) delete account.phone;
     else if (profile.phone !== undefined) account.phone = profile.phone;

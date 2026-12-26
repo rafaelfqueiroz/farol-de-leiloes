@@ -28,8 +28,8 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix --pass-on-unpruned-suppressions",
     "lint:prune": "eslint . --prune-suppressions",
-    "format": "prettier --write .",
-    "format:check": "prettier --check .",
+    "format": "prettier --config .prettierrc.json --write . ../tools/agent-guard",
+    "format:check": "prettier --config .prettierrc.json --check . ../tools/agent-guard",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test"
   },
   "//parse5": "Pinned exactly. The challenge check's second reading (parseWithoutReopening in src/common/html/html-tree.ts) depends on two parse5 internals: Parser.activeFormattingElements.pushElement and Parser.tokenizer.write. Before an upgrade, run src/auctions/enrichment/details-scraper.hostile.spec.ts: 'is looked through for a challenge at a bounded cost' fails if the first changes, 'still finds a challenge resource after the limit' if the second does.",

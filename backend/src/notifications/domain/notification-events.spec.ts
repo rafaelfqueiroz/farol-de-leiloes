@@ -1,4 +1,4 @@
-// SPEC-008 BR-008-02..05, BR-008-07, BR-008-13: the event table as data and what is resolved from it.
+// SPEC-008 BR-008-02..05, BR-008-07, BR-008-13, BR-008-24: the event table as data and what is resolved from it.
 // Pure (TS-01): no database, no clock.
 import { describe, expect, it } from 'vitest';
 import {
@@ -8,6 +8,7 @@ import {
   offeredEvents,
   planPreferenceChanges,
   resolvePreferences,
+  turnedOnAt,
   type EventType,
 } from './notification-events.js';
 
@@ -240,5 +241,39 @@ describe('planPreferenceChanges (BR-008-03, BR-008-05, BR-008-07)', () => {
     ]);
 
     expect(plan).toMatchObject({ ok: false, reason: 'UNKNOWN_EVENT_TYPE' });
+  });
+});
+
+describe('turnedOnAt (BR-008-24)', () => {
+  const at = (hour: number) => new Date(Date.UTC(2099, 0, 16, hour));
+  const kind = eventOf('SAVED_FILTER_NEW_PROPERTIES');
+  if (!kind) throw new Error('no such event');
+  const row = (history?: { enabled: boolean; at: Date }[], extra = {}) => ({
+    eventType: 'SAVED_FILTER_NEW_PROPERTIES',
+    channel: 'EMAIL',
+    enabled: true,
+    ...(history ? { history } : {}),
+    ...extra,
+  });
+  const HISTORY = [
+    { enabled: false, at: at(1) },
+    { enabled: true, at: at(2) },
+    { enabled: false, at: at(3) },
+    { enabled: true, at: at(4) },
+  ];
+
+  it('is the last time it was turned on, whatever the order of the entries', () => {
+    expect(turnedOnAt(kind, 'EMAIL', [row(HISTORY)])).toEqual(at(4));
+    expect(turnedOnAt(kind, 'EMAIL', [row([...HISTORY].reverse())])).toEqual(at(4));
+  });
+
+  it.each([
+    ['nothing stored', []],
+    ['a row older than the record of changes', [row()]],
+    ['turned off and never on again', [row(HISTORY.slice(0, 1))]],
+    ['another kind', [row(HISTORY, { eventType: 'FOLLOWED_PROPERTY_CHANGE' })]],
+    ['another channel', [row(HISTORY, { channel: 'WHATSAPP' })]],
+  ])('is null with %s', (_what, stored) => {
+    expect(turnedOnAt(kind, 'EMAIL', stored)).toBeNull();
   });
 });

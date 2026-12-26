@@ -93,6 +93,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       name: user.name,
       emailVerified: user.emailVerified ?? false,
       providers: user.providers,
+      credentialVersion: sessionVersion,
       role: user.role ?? 'free',
       subscriptionStatus: user.subscriptionStatus ?? null,
       // SPEC-002 BR-002-15 / BR-002-23: the admin capability is the stored flag, read now; a

@@ -1,10 +1,3 @@
-[mcp_servers.mongodb-local]
-command = "npx"
-args = [
-    "-y",
-    "mongodb-mcp-server@latest",
-    "--readOnly",
-]
-
-[mcp_servers.mongodb-local.env]
-MDB_MCP_CONNECTION_STRING = "mongodb://localhost:27017/auctions"
+# Codex settings everyone who works on this repository shares. No server or tool here connects to a
+# database: agents never touch the developer's local one (DV-19). Personal servers and settings go in
+# ~/.codex/config.toml.

@@ -305,7 +305,11 @@ export class AuthController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() updateData: UpdateProfileDto,
   ): Promise<UserProfileResponseDto> {
-    const profile = await this.authService.updateProfile(user.userId, updateData);
+    const profile = await this.authService.updateProfile(
+      user.userId,
+      updateData,
+      user.credentialVersion, // DL-001-02
+    );
     return new UserProfileResponseDto(profile);
   }
 

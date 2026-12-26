@@ -324,7 +324,7 @@ describe('confirmation e-mail resends per account (SC-04)', () => {
         await users.findByIdFull(id),
         await users.findByEmail(email),
         await users.validatePassword(email, PASSWORD),
-        await users.updateProfile(id, { name: 'Ana Nova' }),
+        await users.updateProfile(id, { name: 'Ana Nova' }, 0),
         await users.update(id, { name: 'Ana Outra' }),
         ...(await users.findAll()),
         await users.findAccountRecord(id),

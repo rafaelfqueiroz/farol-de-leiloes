@@ -34,6 +34,8 @@ export interface AuthenticatedUser {
   name: string;
   emailVerified: boolean;
   providers: string[];
+  /** DL-001-02: the credential version the session was opened with, for fenced writes. */
+  credentialVersion: number;
   /** The plan tier until SPEC-012; `'admin'` here is no plan at all (BR-002-23). */
   role: string;
   subscriptionStatus: SubscriptionStatus | null;
