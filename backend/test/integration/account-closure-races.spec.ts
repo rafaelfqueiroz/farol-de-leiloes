@@ -194,8 +194,9 @@ describe('SPEC-010 races the owner found in review (#178)', () => {
       profile.open();
       const response = await late;
 
-      expect(response.status).toBe(404);
-      expect(response.body).toEqual({ code: 'USER_NOT_FOUND', context: {} });
+      // DL-001-02: the closure moved the credential version the session was opened with
+      expect(response.status).toBe(401);
+      expect(response.body).toEqual({ code: 'UNAUTHENTICATED', context: {} });
       // Nothing came back: no name, no phone, `purgedAt` still set (so the scan never loses it).
       const after = await rawUser(ana);
       expect(after).toEqual(tombstone);

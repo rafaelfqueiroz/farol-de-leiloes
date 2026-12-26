@@ -1397,14 +1397,18 @@ describe('AuthService with fake collaborators', () => {
       const { service, users } = build();
       users.seed(localAccount());
 
-      const same = await service.updateProfile(ID, {
-        name: 'Renamed',
-        email: ' LOCAL@example.test ',
-      });
+      const same = await service.updateProfile(
+        ID,
+        {
+          name: 'Renamed',
+          email: ' LOCAL@example.test ',
+        },
+        0,
+      );
       expect(same).toMatchObject({ name: 'Renamed', email: 'local@example.test' });
 
       await expectDomainError(
-        service.updateProfile(ID, { name: 'Other', email: 'another@example.test' }),
+        service.updateProfile(ID, { name: 'Other', email: 'another@example.test' }, 0),
         'EMAIL_CHANGE_UNAVAILABLE',
       );
       // Refused as a whole: the name in the same body was not applied either.
@@ -1418,17 +1422,17 @@ describe('AuthService with fake collaborators', () => {
       const { service, users } = build();
       users.seed(localAccount());
 
-      expect((await service.updateProfile(ID, { phone: '+5584999991234' })).phone).toBe(
+      expect((await service.updateProfile(ID, { phone: '+5584999991234' }, 0)).phone).toBe(
         '+5584999991234',
       );
-      expect((await service.updateProfile(ID, { phone: null })).phone).toBeUndefined();
+      expect((await service.updateProfile(ID, { phone: null }, 0)).phone).toBeUndefined();
     });
 
     it('updateProfile for an unknown user with an email is USER_NOT_FOUND', async () => {
       const { service } = build();
 
       await expectDomainError(
-        service.updateProfile(ID, { email: 'a@example.test' }),
+        service.updateProfile(ID, { email: 'a@example.test' }, 0),
         'USER_NOT_FOUND',
       );
     });
@@ -1437,7 +1441,7 @@ describe('AuthService with fake collaborators', () => {
       const { service, users } = build();
       users.seed(localAccount());
 
-      const updated = await service.updateProfile(ID, { name: 'Renamed', phone: '11999990000' });
+      const updated = await service.updateProfile(ID, { name: 'Renamed', phone: '11999990000' }, 0);
 
       expect(updated.name).toBe('Renamed');
       expect(updated.phone).toBe('11999990000');

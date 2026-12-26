@@ -97,7 +97,10 @@ describe('JwtStrategy.validate', () => {
         true,
         sessionVersion,
       );
-      await expect(strategy.validate(payload)).resolves.toMatchObject({ userId: 'u1' });
+      await expect(strategy.validate(payload)).resolves.toMatchObject({
+        userId: 'u1',
+        credentialVersion: sessionVersion, // what a fenced write of this request requires
+      });
     });
 
     it('SC-15: the refusal is logged without the user id or the versions', async () => {

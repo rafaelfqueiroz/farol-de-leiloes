@@ -227,6 +227,33 @@ describe('UsersService.updateProfile', () => {
     });
   });
 
+  it.each<[number, (number | null)[]]>([
+    [0, [0, null]], // an account without the field is at 0
+    [2, [2]],
+  ])(
+    'DL-001-02: writes only while the account has credential version %d',
+    async (version, accepted) => {
+      const { service, model } = buildWrites();
+
+      await service.updateProfile('u1', { name: 'Ana' }, version);
+      await service.updateProfile('u1', {}, version);
+
+      const fenced = expect.objectContaining({
+        credentialVersion: expect.objectContaining({ $in: accepted }) as unknown,
+      }) as unknown;
+      expect(model.findOneAndUpdate.mock.calls[0]?.[0]).toEqual(fenced);
+      expect(model.findOne.mock.calls[0]?.[0]).toEqual(fenced);
+    },
+  );
+
+  it('DL-001-02: answers UNAUTHENTICATED when the credential version has moved', async () => {
+    const { service } = buildWrites(null);
+
+    await expect(service.updateProfile('u1', { name: 'Ana' }, 1)).rejects.toEqual(
+      new DomainError('UNAUTHENTICATED'),
+    );
+  });
+
   it('reports USER_NOT_FOUND when the account is gone', async () => {
     const { service } = buildWrites(null);
 
