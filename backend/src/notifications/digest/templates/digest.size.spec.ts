@@ -66,7 +66,6 @@ const entry = (
   field,
   oldValue,
   newValue,
-  relevant: true,
   createdAt: AT,
 });
 const changesOf = (code: string, every: boolean): DigestChangeEntry[] => [
