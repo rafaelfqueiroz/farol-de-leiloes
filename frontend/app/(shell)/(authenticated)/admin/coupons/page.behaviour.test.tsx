@@ -14,11 +14,7 @@ const env = vi.hoisted(() => {
     push,
     // Next's router is a stable object; the page's effect depends on it
     router: { push },
-    auth: { role: 'free', isAdmin: true, loading: false } as {
-      role: string;
-      isAdmin: boolean;
-      loading: boolean;
-    },
+    auth: { isAdmin: true, loading: false },
     report: vi.fn(),
   };
 });
@@ -53,7 +49,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
   env.push.mockReset();
   env.report.mockReset();
-  env.auth = { role: 'free', isAdmin: true, loading: false };
+  env.auth = { isAdmin: true, loading: false };
   listAnswer = () => ({
     status: 200,
     body: { items: [coupon('1')], total: 1, page: 1, pageSize: 20 },
@@ -75,19 +71,16 @@ afterEach(() => {
 });
 
 describe('AdminCouponsPage access', () => {
-  // SPEC-002 BR-002-23: the admin capability (isAdmin), never a plan nor the legacy role 'admin'.
-  it.each(['premium', 'admin'])(
-    'shows a %s account without the admin capability the access-denied screen, loading nothing',
-    (role) => {
-      env.auth = { role, isAdmin: false, loading: false };
-      render(<AdminCouponsPage />);
+  // SPEC-002 BR-002-23: the admin capability (isAdmin), which is no plan
+  it('shows an account without the admin capability the access-denied screen, loading nothing', () => {
+    env.auth = { isAdmin: false, loading: false };
+    render(<AdminCouponsPage />);
 
-      expect(screen.getByRole('heading', { level: 1, name: 'Acesso restrito' })).toBeVisible();
-      expect(screen.queryByRole('heading', { name: 'Gerenciar Cupons' })).not.toBeInTheDocument();
-      expect(env.push).not.toHaveBeenCalled();
-      expect(fetchMock).not.toHaveBeenCalled();
-    },
-  );
+    expect(screen.getByRole('heading', { level: 1, name: 'Acesso restrito' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Gerenciar Cupons' })).not.toBeInTheDocument();
+    expect(env.push).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 
   it('shows an admin the coupon list, not the access-denied screen', async () => {
     render(<AdminCouponsPage />);
@@ -97,7 +90,7 @@ describe('AdminCouponsPage access', () => {
   });
 
   it('waits for the session before deciding, with a spinner', () => {
-    env.auth = { role: 'free', isAdmin: false, loading: true };
+    env.auth = { isAdmin: false, loading: true };
     render(<AdminCouponsPage />);
 
     expect(screen.getByRole('progressbar')).toBeInTheDocument();

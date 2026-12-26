@@ -87,7 +87,6 @@
       "signOut": "Sair",
       "account": "Conta de {name}",
       "accountButton": "{initials}, conta de {name}",
-      "plan": "Plano {plan, select, premium {Premium} standard {Standard} other {Gratuito}}",
       "withCount": "{label}, {count}",
       "upcomingReminders": "{label}, {count, plural, one {# próximo} other {# próximos}}",
       "groups": {
@@ -418,12 +417,6 @@
       "subtitle": "Crie sua conta gratuitamente e descubra oportunidades incríveis em todo o Brasil",
       "button": "Criar conta grátis"
     }
-  },
-  "requireRole": {
-    "title": "Acesso restrito",
-    "withFeature": "O recurso \"{feature}\" requer o plano {plan} ou superior.",
-    "withoutFeature": "Esta página requer o plano {plan} ou superior.",
-    "viewPlans": "Ver planos"
   },
   "login": {
     "title": "Entrar",

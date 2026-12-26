@@ -17,7 +17,6 @@ const me = {
   email: 'a@b.com',
   name: 'A',
   providers: ['local'],
-  role: 'free',
   emailVerified: false,
 };
 

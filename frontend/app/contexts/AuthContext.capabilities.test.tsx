@@ -26,8 +26,6 @@ const LOGIN_ANSWER = {
     name: 'Ana Teste',
     providers: ['local'],
     emailVerified: true,
-    role: 'free',
-    subscriptionStatus: null,
     isAdmin: false,
   },
 };
@@ -38,7 +36,6 @@ const ME_ANSWER = {
   name: 'Ana Teste',
   providers: ['local'],
   emailVerified: true,
-  role: 'free',
   isAdmin: false,
   personas: ['searcher', 'advisor'],
 };
