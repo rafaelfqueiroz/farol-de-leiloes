@@ -22,6 +22,11 @@ const USER = {
   emailVerified: true,
 };
 
+const LINKS = {
+  headerUrl: 'https://farol.example.test/api/unsubscribe/token-ficticio',
+  pageUrl: 'https://farol.example.test/avisos/cancelar#token-ficticio',
+};
+
 function aReminder(overrides: Record<string, unknown> = {}): PopulatedReminder {
   return {
     _id: 'reminder-1',
@@ -34,7 +39,8 @@ function aReminder(overrides: Record<string, unknown> = {}): PopulatedReminder {
     auction: {
       title: 'Apartamento',
       code: 'A1',
-      address: { city: 'Campinas', state: 'SP' },
+      propertyType: 'Casa',
+      address: { street: 'Rua Ficticia', neighborhood: 'Centro', city: 'Campinas', state: 'SP' },
     },
     ...overrides,
   } as unknown as PopulatedReminder;
@@ -62,6 +68,10 @@ function build(reminders: { enabled: boolean; maxAttempts?: number } = { enabled
   };
   const jobExecutionService = { recordExecution: vi.fn().mockResolvedValue(undefined) };
   const eligibility = { checkByJob: vi.fn().mockResolvedValue({ send: true }) };
+  const unsubscribeLinks = {
+    isConfigured: vi.fn().mockReturnValue(true),
+    linksFor: vi.fn((): { headerUrl: string; pageUrl: string } | undefined => LINKS),
+  };
   const clock = new FakeClock(NOW);
   const scheduler = new RemindersScheduler(
     remindersService as unknown as Deps[0],
@@ -71,6 +81,7 @@ function build(reminders: { enabled: boolean; maxAttempts?: number } = { enabled
     { reminders: config } as unknown as Deps[4],
     eligibility as unknown as Deps[5],
     clock,
+    unsubscribeLinks as unknown as Deps[7],
   );
   /** One reminder handed to the scheduler directly: claimed as it is. */
   const deliver = (reminder: PopulatedReminder) => {
@@ -85,6 +96,7 @@ function build(reminders: { enabled: boolean; maxAttempts?: number } = { enabled
     emailService,
     jobExecutionService,
     eligibility,
+    unsubscribeLinks,
     clock,
   };
 }
@@ -333,13 +345,18 @@ describe('RemindersScheduler delivery', () => {
 
     expect(emailService.sendReminderEmail).toHaveBeenCalledWith('fulana.ficticia@example.test', {
       userName: 'Fulana Ficticia',
-      auctionTitle: 'Apartamento',
-      auctionCode: 'A1',
-      auctionCity: 'Campinas',
-      auctionState: 'SP',
+      addressConfirmed: true, // the account's own state: only a confirmed address is mailed
+      // What names the property (board E4, choice 15), and no other part of its address.
+      property: {
+        code: 'A1',
+        title: 'Apartamento',
+        propertyType: 'Casa',
+        address: { neighborhood: 'Centro', city: 'Campinas', state: 'SP' },
+      },
       round: { label: '2º Leilão', dateAt: new Date('2026-01-27T13:00:00.000Z') },
       description: 'Bid before noon',
       sendAt: new Date('2026-01-26T13:00:00.000Z'),
+      unsubscribe: LINKS,
     });
     expect(remindersService.logNotification).toHaveBeenCalledWith(
       'reminder-1',
@@ -381,14 +398,44 @@ describe('RemindersScheduler delivery', () => {
 
     expect(emailService.sendReminderEmail).toHaveBeenCalledWith('fulana.ficticia@example.test', {
       userName: 'Fulana Ficticia',
-      auctionTitle: null,
-      auctionCode: '',
-      auctionCity: null,
-      auctionState: null,
+      addressConfirmed: true,
+      property: { code: '', title: null, propertyType: null, address: null },
       round: null,
       description: null,
       sendAt: new Date('2026-01-26T13:00:00.000Z'),
+      unsubscribe: LINKS,
     });
+  });
+
+  it('BR-008-12: the unsubscribe link is one for the reminder’s own account and for reminders', async () => {
+    const { unsubscribeLinks, deliver } = build();
+
+    await deliver(aReminder({ userId: 'user-2' }));
+
+    expect(unsubscribeLinks.linksFor.mock.calls).toEqual([['user-2', 'reminder']]);
+  });
+
+  it('BR-008-12: a server that builds no unsubscribe link sends the reminder without one', async () => {
+    const { unsubscribeLinks, emailService, remindersService, deliver } = build();
+    unsubscribeLinks.linksFor.mockReturnValue(undefined);
+
+    await deliver(aReminder());
+
+    expect(emailService.sendReminderEmail.mock.calls[0]?.[1]).not.toHaveProperty('unsubscribe');
+    expect(settled(remindersService)).toEqual([{ kind: 'SENT', move: undefined }]);
+  });
+
+  it('SC-15: a failed send with a link leaves no token in the log or in the delivery record', async () => {
+    const logger = spyOnLogger();
+    const { emailService, remindersService, deliver } = build();
+    emailService.sendReminderEmail.mockRejectedValue(new TypeError(LINKS.pageUrl));
+
+    await deliver(aReminder());
+
+    expect(logger.loggedText()).not.toContain('token-ficticio');
+    expect(JSON.stringify(remindersService.logNotification.mock.calls)).not.toContain(
+      'token-ficticio',
+    );
   });
 
   it('BR-008-32: a failed e-mail is recorded by its code and released for the next cycle below the cap', async () => {

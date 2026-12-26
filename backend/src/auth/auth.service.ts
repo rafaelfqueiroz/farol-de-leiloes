@@ -356,11 +356,7 @@ export class AuthService implements BeforeApplicationShutdown {
     if (!existing) return null;
 
     const userId = idOf(existing);
-    const outcome = await this.usersService.linkGoogleIdentity(
-      userId,
-      identity.googleId,
-      this.clock.now(),
-    );
+    const outcome = await this.usersService.linkGoogleIdentity(userId, identity, this.clock.now());
     if (outcome.result !== 'linked_confirmed' && outcome.result !== 'linked_unconfirmed') {
       // Not active (BR-001-16; a deactivated one is told so, SPEC-009 BR-009-20), another Google
       // identity already linked (BR-001-11), or gone. Google vouched for the address, so naming the

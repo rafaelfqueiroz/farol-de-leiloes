@@ -97,17 +97,12 @@ export function brasiliaMonthBounds(instant: Date): BrasiliaMonthBounds {
   return { start: new Date(start.getTime()), end: new Date(end.getTime()) };
 }
 
-/** AR-23 marker: where a time of day is shown it says which clock it is (BR-003-23). */
-export const BRASILIA_TIME_MARKER = '(horário de Brasília)';
-
-/** `dd/mm/aaaa HH:mm` in Brasília time, whatever the server's zone (BR-003-20, BR-003-23). */
+/**
+ * `dd/mm/aaaa HH:mm` in Brasília time, whatever the server's zone (BR-003-20, BR-003-23). Where it
+ * is shown it says which clock it is: the sentence it goes into does (email/email-text.ts).
+ */
 export function formatBrasiliaDateTime(instant: Date): string {
   return format(instant, 'dd/MM/yyyy HH:mm', { in: inBrasilia });
-}
-
-/** `dd/mm/aaaa HH:mm (horário de Brasília)`: the form emails and other texts show (BR-003-22/23). */
-export function formatBrasiliaDateTimeMarked(instant: Date): string {
-  return `${formatBrasiliaDateTime(instant)} ${BRASILIA_TIME_MARKER}`;
 }
 
 /**
