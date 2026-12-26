@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import {
@@ -51,6 +51,9 @@ export default function RegisterPage() {
   const [documentsChanged, setDocumentsChanged] = useState(false);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  // BR-001-25: the name field has no message of its own; the page's alert describes it (DS-21)
+  const [nameRefused, setNameRefused] = useState(false);
+  const errorId = useId();
   const [termsMissing, setTermsMissing] = useState(false);
   const [loading, setLoading] = useState(false);
   // SPEC-005 BR-005-03: where to end once the account is made (`?next=` from the account prompt);
@@ -88,6 +91,9 @@ export default function RegisterPage() {
     // BR-001-02: the acceptance blocks the submit on the client; the API refuses it as well
     setTermsMissing(problems.acceptTerms !== undefined);
     setFieldErrors(invalid);
+    // BR-001-25: a refused name reads as the API's refusal would
+    setNameRefused(problems.name !== undefined);
+    if (problems.name) setError(apiErrorMessage(new ApiError('VALIDATION_FAILED')));
     if (
       problems.name ||
       problems.email ||
@@ -128,7 +134,11 @@ export default function RegisterPage() {
 
   return (
     <AuthFormPage title={t('title')} summary={t('subtitle')}>
-      {error && <Alert severity="error">{error}</Alert>}
+      {error && (
+        <Alert id={errorId} severity="error">
+          {error}
+        </Alert>
+      )}
 
       <Stack component="form" spacing={2} onSubmit={handleSubmit}>
         {documentsChanged && (
@@ -158,6 +168,8 @@ export default function RegisterPage() {
           onChange={(e) => setName(e.target.value)}
           required
           autoComplete="name"
+          error={nameRefused}
+          slotProps={{ htmlInput: { 'aria-describedby': nameRefused ? errorId : undefined } }}
         />
 
         <TextField

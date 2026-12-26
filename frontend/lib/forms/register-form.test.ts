@@ -44,6 +44,23 @@ describe('registerFormErrors', () => {
     }
   });
 
+  it.each([
+    ['zero-width spaces', '\u200B\u200B'],
+    ['a Hangul filler', '\u3164'],
+    ['a blank Braille pattern', ' \u2800 '],
+    ['a blank Egyptian hieroglyph', '\u{13441}'],
+    ['variation selectors and a joiner', '\uFE0F\u200D'],
+  ])('BR-001-25: asks for a visible character in a name of only %s', (_what, name) => {
+    expect(registerFormErrors({ ...valid, name })).toEqual({ name: 'required' });
+  });
+
+  it.each(['\u0915\u094D\u200D\u0937', '\u674E', '\u{1F469}\u200D\u{1F4BB}', '\u3164Ana'])(
+    'BR-001-25: accepts the name %j',
+    (name) => {
+      expect(registerFormErrors({ ...valid, name })).toEqual({});
+    },
+  );
+
   it('asks for the confirmation to match', () => {
     expect(registerFormErrors({ ...valid, confirmPassword: 'outra-senha-longa' })).toEqual({
       confirmPassword: 'passwordMismatch',
