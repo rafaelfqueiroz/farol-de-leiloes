@@ -50,7 +50,7 @@ Everything else is convention. These are the ones where a violation causes damag
 | Integration tests on real MongoDB | ✅ |
 | **Isolation tests — every owned collection** | ✅ |
 | Coverage — 100% branch on critical modules, 80% overall | ✅ |
-| E2E journeys, desktop + 360 px, with axe | ✅ |
+| E2E journeys, desktop + 360 px, with axe | Not yet: the `e2e` job runs on every PR and does not block until the owner adds it to the ruleset (DEVELOPMENT §12) |
 | Structural checks — Node pin, tokens in both schemes, env example | ✅ |
 | `npm audit` high+ · CodeQL high+ | ✅ |
 | Build, both packages | ✅ |
