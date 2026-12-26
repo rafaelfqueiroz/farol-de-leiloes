@@ -3,8 +3,10 @@
 
 export const GUARD_HOOK = 'tools/agent-guard/hook.mjs';
 
-/** What the hook has to see: shell commands, and the tools of MCP servers. */
-const GUARDED_TOOLS = ['Bash', 'mcp__mongodb__find'];
+/** What the hook has to see in every harness: shell commands, and the tools of MCP servers. */
+export const GUARDED_TOOLS = ['Bash', 'mcp__mongodb__find'];
+/** Claude Code also runs shell commands in the background, with another tool. */
+export const CLAUDE_GUARDED_TOOLS = [...GUARDED_TOOLS, 'Monitor'];
 
 interface HookConfig {
   hooks?: {
@@ -17,15 +19,20 @@ const matches = (matcher: string, tool: string): boolean =>
   /^[\w|]+$/.test(matcher) ? matcher.split('|').includes(tool) : new RegExp(matcher).test(tool);
 
 /** `root` is how the harness writes the repository root in a hook command. */
-export function findHookProblems(file: string, content: string, root: string): string[] {
+export function findHookProblems(
+  file: string,
+  content: string,
+  root: string,
+  tools = GUARDED_TOOLS,
+): string[] {
   const command = `node "${root}/${GUARD_HOOK}"`;
   const entries = (JSON.parse(content) as HookConfig).hooks?.PreToolUse ?? [];
   const guarded = entries.filter(({ hooks = [] }) =>
     hooks.some((hook) => hook.type === 'command' && hook.command === command),
   );
-  return GUARDED_TOOLS.filter(
-    (tool) => !guarded.some(({ matcher = '' }) => matches(matcher, tool)),
-  ).map((tool) => `${file}: no PreToolUse hook runs ${command} for ${tool} (DV-19)`);
+  return tools
+    .filter((tool) => !guarded.some(({ matcher = '' }) => matches(matcher, tool)))
+    .map((tool) => `${file}: no PreToolUse hook runs ${command} for ${tool} (DV-19)`);
 }
 
 /** The commands a `Bash(...)` rule stands for: `*` with nothing in its place, and with a word. */

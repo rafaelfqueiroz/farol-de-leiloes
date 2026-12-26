@@ -48,7 +48,7 @@ Both harnesses ask one script before they run a shell command or an MCP tool (DV
 
 The refusal names the rule and what to do instead. Do that, and never look for another spelling. If the refusal is wrong, tell the owner.
 
-**Where it lives.** `tools/agent-guard/decide.mjs` holds the whole decision, `shell.mjs` splits a command the way a shell does, and `hook.mjs` connects them to a harness. Claude Code runs the hook from `.claude/settings.json`, Codex from `.codex/hooks.json`. The deny rules in the first and `.codex/rules/project.rules` repeat only the plain forms, and never refuse more than the script.
+**Where it lives.** `tools/agent-guard/decide.mjs` holds the whole decision, `shell.mjs` splits a command the way a shell does, and `hook.mjs` connects them to a harness. Claude Code runs the hook from `.claude/settings.json`, for the tools `Bash`, `Monitor` (background commands) and `mcp__*`; Codex from `.codex/hooks.json`. The deny rules in the first and `.codex/rules/project.rules` repeat only the plain forms, and never refuse more than the script.
 
 **To add a rule,** first add its commands, refused and allowed, to `backend/test/structural/agent-guard.spec.ts` and see them fail. Then change `decide.mjs`. Add the plain form to both harness files only if it can be said there without catching anything else. `agent-guard-wiring.spec.ts` compares them with the script.
 

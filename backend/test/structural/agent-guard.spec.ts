@@ -627,6 +627,14 @@ describe('the hook both harnesses run (DV-19)', () => {
       }),
     ],
     [
+      'Claude Code, a background command',
+      (command) => ({
+        hook_event_name: 'PreToolUse',
+        tool_name: 'Monitor',
+        tool_input: { command, description: 'x', timeout_ms: 1000, persistent: false },
+      }),
+    ],
+    [
       'Codex, a string',
       (command) => ({ turn_id: '1', tool_name: 'Bash', tool_input: { command } }),
     ],

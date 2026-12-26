@@ -5,10 +5,12 @@ import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import { decide } from '../../../tools/agent-guard/decide.mjs';
 import {
+  CLAUDE_GUARDED_TOOLS,
   commandsOfBashRule,
   findDatabaseServers,
   findHookProblems,
   GUARD_HOOK,
+  GUARDED_TOOLS,
   readCodexRules,
 } from './agent-guard-wiring-check.js';
 
@@ -45,10 +47,10 @@ describe('both harnesses ask the agent guard (DV-19)', () => {
   });
 
   it.each([
-    [CLAUDE_SETTINGS, CLAUDE_ROOT],
-    [CODEX_HOOKS, CODEX_ROOT],
-  ])('%s runs it for shell commands and MCP tools', (file, harnessRoot) => {
-    expect(findHookProblems(file, read(file), harnessRoot)).toEqual([]);
+    [CLAUDE_SETTINGS, CLAUDE_ROOT, CLAUDE_GUARDED_TOOLS],
+    [CODEX_HOOKS, CODEX_ROOT, GUARDED_TOOLS],
+  ])('%s runs it for shell commands and MCP tools', (file, harnessRoot, tools) => {
+    expect(findHookProblems(file, read(file), harnessRoot, tools)).toEqual([]);
   });
 });
 
@@ -119,6 +121,13 @@ describe('findHookProblems', () => {
 
   it('accepts one entry that matches both kinds of tool', () => {
     expect(findHookProblems('x', config('Bash|mcp__.*'), 'ROOT')).toEqual([]);
+  });
+
+  it('rejects a Claude Code entry without Monitor, and accepts one with it', () => {
+    const problems = (matcher: string) =>
+      findHookProblems('x', config(matcher), 'ROOT', CLAUDE_GUARDED_TOOLS);
+    expect(problems('Bash|mcp__.*')).toEqual([expect.stringContaining('Monitor')]);
+    expect(problems('Bash|Monitor|mcp__.*')).toEqual([]);
   });
 
   it.each([
