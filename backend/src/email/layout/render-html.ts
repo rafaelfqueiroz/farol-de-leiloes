@@ -5,7 +5,7 @@
 // (#196): nothing here writes a value as markup.
 import { escapeHtml, escapeHtmlWithLineBreaks } from '../../common/html/escape-html.js';
 import { BRAND_TEXT } from '../email-text.js';
-import type { Block, EmailContent, Field, FooterLink } from './blocks.js';
+import type { Block, EmailContent, Field, PageLink } from './blocks.js';
 import { EMAIL_COLOURS, type EmailColour } from './colours.js';
 
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
@@ -27,6 +27,8 @@ const DARK_STYLES = [
   `.e-button{background-color:${dark('primary')}}`,
   `.e-button-text{color:${dark('on-primary')}}`,
   `.e-rule{border-color:${dark('line')}}`,
+  `.e-section{color:${dark('ink')};border-color:${dark('primary')}}`,
+  `.e-pill{background-color:${dark('primary-soft')};color:${dark('primary')}}`,
 ].join('\n');
 
 interface TextStyle {
@@ -55,6 +57,9 @@ const DEADLINE: TextStyle = {
 const FOOTER: TextStyle = { ...HINT, size: 13 };
 const CARD_NAME: TextStyle = { ...BODY, size: 18, height: 26, weight: 600 };
 const CARD_DETAIL: TextStyle = { ...BODY, size: 15, height: 22 };
+const SHOWING: TextStyle = { ...BODY, size: 15, height: 22 };
+
+type Item = Extract<Block, { type: 'property-item' }>;
 
 /** A paragraph `above` px under what precedes it; `inner` is markup this file wrote. */
 function paragraph(inner: string, above: number, style: TextStyle = BODY): string {
@@ -86,12 +91,48 @@ function field({ label, value }: Field, above: number, style?: TextStyle): strin
   return paragraph(`<strong>${escapeHtml(label)}</strong> ${escapeHtml(value)}`, above, style);
 }
 
+/** A link that is a phrase in a line of text. */
+function phraseLink(label: string, url: string): string {
+  return `<a class="e-link" href="${escapeHtml(url)}" style="color:${light('primary')};text-decoration:underline;font-weight:600">${escapeHtml(label)}</a>`;
+}
+
+/** The heading of a part of the message, over its line (board E1). */
+function sectionHeading(title: string): string {
+  return `<h2 class="e-section" style="margin:32px 0 0;padding:0 0 8px;font-size:18px;line-height:26px;font-weight:600;color:${light('ink')};border-bottom:2px solid ${light('primary')};word-break:break-word">${escapeHtml(title)}</h2>`;
+}
+
+// The items of a list are many, and a mail program may cut a long message: each line of an item
+// carries only the style it needs, and the row passes the rest on.
+
+/** One line of an item under its name. */
+function itemLine(line: string, size: number, height: number, style: TextStyle): string {
+  const weight = style.weight === 400 ? '' : `font-weight:${style.weight};`;
+  return `<p class="${style.className}" style="margin:4px 0 0;font-size:${size}px;line-height:${height}px;${weight}color:${light(style.colour)}">${escapeHtml(line)}</p>`;
+}
+
+const CHANGE: TextStyle = { ...BODY, weight: 600 };
+
+/** The pill before a name (board E1; 13 px, the smallest text of an e-mail, board E0). */
+function pill(label: string): string {
+  return `<span class="e-pill" style="display:inline-block;padding:1px 8px;margin:0 6px 0 0;border-radius:999px;background:${light('primary-soft')};color:${light('primary')};font-size:13px;line-height:18px;font-weight:600">${escapeHtml(label)}</span>`;
+}
+
+function itemRow({ badge, name, url, changes, reason }: Item, ruled: boolean): string {
+  const rule = ruled ? `1px solid ${light('line')}` : '0';
+  return `<tr><td class="e-rule" style="padding:14px 0;border-bottom:${rule};word-break:break-word"><p style="margin:0;font-size:16px;line-height:24px">${badge === undefined ? '' : pill(badge)}${phraseLink(name, url)}</p>${changes.map((change) => itemLine(change, 15, 22, CHANGE)).join('')}${itemLine(reason, 13, 20, HINT)}</td></tr>`;
+}
+
+/** The items that follow one another, as one list. */
+function itemList(rows: readonly string[]): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%">\n${rows.join('\n')}\n</table>`;
+}
+
 /** 44 px high: 12 px above and below a 20 px line. */
 function button(label: string, url: string): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:separate;margin:24px 0 0"><tr><td class="e-button" bgcolor="${light('primary')}" style="background:${light('primary')};border-radius:6px"><a class="e-button-text" href="${escapeHtml(url)}" style="display:inline-block;padding:12px 20px;font-size:16px;line-height:20px;font-weight:600;color:${light('on-primary')};text-decoration:none">${escapeHtml(label)}</a></td></tr></table>`;
 }
 
-function blockHtml(block: Block, previous: Block | undefined): string {
+function blockHtml(block: Exclude<Block, Item>, previous: Block | undefined): string {
   switch (block.type) {
     case 'paragraph':
       // Board E8: what follows the box of the link to copy stands further from it.
@@ -127,7 +168,35 @@ function blockHtml(block: Block, previous: Block | undefined): string {
       )}`;
     case 'deadline':
       return paragraph(escapeHtml(block.text), 16, DEADLINE);
+    case 'section':
+      return sectionHeading(block.title);
+    case 'showing':
+      return paragraph(
+        `${escapeHtml(block.text)} ${phraseLink(block.link.label, block.link.url)}`,
+        4,
+        SHOWING,
+      );
   }
+}
+
+/** Each block as markup, the items of a list together in one table. */
+function blocksHtml(blocks: readonly Block[]): string[] {
+  const parts: string[] = [];
+  let rows: string[] = [];
+  blocks.forEach((block, index) => {
+    if (block.type !== 'property-item') {
+      parts.push(blockHtml(block, blocks[index - 1]));
+      return;
+    }
+    const next = blocks[index + 1]?.type;
+    // A line under an item parts it from the next one, and from what says the list goes on.
+    rows.push(itemRow(block, next === 'property-item' || next === 'showing'));
+    if (next !== 'property-item') {
+      parts.push(itemList(rows));
+      rows = [];
+    }
+  });
+  return parts;
 }
 
 /** The brand as text under the amber line: an e-mail carries no image. */
@@ -136,9 +205,9 @@ function brand(): string {
 }
 
 /** A sentence of the footer, or the phrase that is the link to a page of the site. */
-function footerLine(line: string | FooterLink): string {
+function footerLine(line: string | PageLink): string {
   if (typeof line === 'string') return escapeHtml(line);
-  return `<a class="e-link" href="${escapeHtml(line.url)}" style="color:${light('primary')};text-decoration:underline;font-weight:600">${escapeHtml(line.label)}</a>`;
+  return phraseLink(line.label, line.url);
 }
 
 function footerHtml(lines: EmailContent['footer']): string {
@@ -156,7 +225,7 @@ export function renderHtml(content: EmailContent): string {
   const inside = [
     brand(),
     `<h1 class="${headingClass}" style="margin:0;font-size:24px;line-height:32px;font-weight:700;color:${light(headingColour)}">${escapeHtml(content.heading)}</h1>`,
-    ...shown.map((block, index) => blockHtml(block, shown[index - 1])),
+    ...blocksHtml(shown),
     footerHtml(content.footer),
   ]
     .filter(Boolean)
