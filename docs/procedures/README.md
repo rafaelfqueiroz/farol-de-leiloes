@@ -34,6 +34,28 @@ The procedures start the reviewers. To run one by itself, ask for it by name.
 3. Add the harness to the table in `backend/test/structural/agent-procedures-check.ts`, and a column to the tables above.
 4. List below what you could not try.
 
+## The agent guard
+
+Both harnesses ask one script before they run a shell command or an MCP tool (DV-19). It refuses:
+
+1. starting the apps on the host: the `start*` and `dev` package scripts, and the programs behind them (DV-18);
+2. bypassing the git hooks: `--no-verify`, `git commit -n`, `HUSKY=0`, `-c core.hooksPath=…` (TS-30);
+3. `gh pr merge --admin` (DV-27);
+4. any push to `main` (DV-27);
+5. every force-push, to any branch (DV-27);
+6. the MongoDB command-line clients, a local `mongodb://` address, and any MongoDB MCP server (DV-19, DV-17);
+7. reading, copying or editing an env file other than `.env.example` through the shell (DV-19).
+
+The refusal names the rule and what to do instead. Do that, and never look for another spelling. If the refusal is wrong, tell the owner.
+
+**Where it lives.** `tools/agent-guard/decide.mjs` holds the whole decision, `shell.mjs` splits a command the way a shell does, and `hook.mjs` connects them to a harness. Claude Code runs the hook from `.claude/settings.json`, Codex from `.codex/hooks.json`. The deny rules in the first and `.codex/rules/project.rules` repeat only the plain forms, and never refuse more than the script.
+
+**To add a rule,** first add its commands, refused and allowed, to `backend/test/structural/agent-guard.spec.ts` and see them fail. Then change `decide.mjs`. Add the plain form to both harness files only if it can be said there without catching anything else. `agent-guard-wiring.spec.ts` compares them with the script.
+
+**Known limits.** It is a safety net, not a security boundary. Claude Code's documentation says the same of its Bash rules, and Codex's calls hooks "a useful guardrail, not a complete enforcement boundary". It judges the text of one command: it does not expand variables, globs or aliases, open a script file, or follow text piped into a shell. A command it cannot parse is allowed, unless a forbidden one came before the part it cannot read. If the hook itself fails (no `node`, unreadable input), Claude Code runs the command; Codex's documentation does not say what it does.
+
+**Codex, once per machine:** trust the project, then review and approve the hook with `/hooks`, and again after each change to its definition. The hook and the rules file load only in a trusted project, and the hook runs only once approved.
+
 ## Codex: read-only comes from the session
 
 Never add `sandbox_mode` to a file in `.codex/agents/`: Codex ignores it there, so it would only look like protection. Its [page on sub-agents](https://learn.chatgpt.com/docs/agent-configuration/subagents.md) says:
@@ -52,4 +74,8 @@ The Codex wrappers were written from its documentation, and no procedure has bee
 - that a custom agent is spawned by the name in its file, with a fresh context;
 - that a sub-agent runs on the model and `model_reasoning_effort` its spawn request names. The same page says a spawn request can name both, that a value in the agent's file would win over it, and that naming only a model resets the effort to that model's default;
 - that a review works in a read-only session: `gh` needs the network, and unit tests may need to write temporary files;
-- that a plan review works in a read-only session: the reviewer must be able to read the wiki clone made for it outside the repository, and `gh` needs the network for the issue and the board.
+- that a plan review works in a read-only session: the reviewer must be able to read the wiki clone made for it outside the repository, and `gh` needs the network for the issue and the board;
+- that the agent guard is asked and its refusal shown: the hook was run only with sample input, and the rules file was not checked with `codex execpolicy check`;
+- that Codex applies rules and hooks inside a sub-agent: its documentation does not say so.
+
+The Claude Code hook too was tried only by feeding it sample input, not in a live session.
