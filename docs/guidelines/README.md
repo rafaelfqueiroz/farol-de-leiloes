@@ -64,7 +64,6 @@ Decided, not built, each with the trigger that ends the deferral.
 |---|---|---|
 | [BL-001](https://github.com/rafaelfqueiroz/farol-de-leiloes/issues/40) | Provision the hosting chosen in [ADR-002](../adr/002-hosting-and-environments.md) (app, MongoDB, backups, staging); turn on `deploy.yml` (DEVELOPMENT §12) | Before the first external user |
 | BL-002 | Performance harness, the rest: the harness itself is built (catalog workload, Lighthouse CI budgets, release gate; TESTING §10, [#3](https://github.com/rafaelfqueiroz/farol-de-leiloes/issues/3)). Still deferred: the journeys part of the reference workload and the 3 s dashboards group, which need pages that do not exist yet | SPEC-011 (#11), SPEC-016 (#16), SPEC-021 (#21) |
-| [BL-003](https://github.com/rafaelfqueiroz/farol-de-leiloes/issues/38) | Design-system code — theme folder, patterns, logo files, migration of screens. The brand itself is decided (DESIGN v1.1, DS-01–DS-30) | Second PR of #38 |
 
 ## Amendments to spec issue plans
 
