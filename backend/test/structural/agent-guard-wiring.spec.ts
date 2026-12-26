@@ -307,10 +307,14 @@ describe('findHookProblems', () => {
 });
 
 describe('commandsOfBashRule', () => {
-  it('fills the wildcard, and ignores the rules of other tools', () => {
+  it('fills every wildcard, and ignores the rules of other tools', () => {
     expect(commandsOfBashRule('Bash(git push * --force)')).toEqual([
       'git push --force',
       'git push x --force',
+    ]);
+    expect(commandsOfBashRule('Bash(git push * --force*)')).toEqual([
+      'git push --force',
+      'git push x --forcex',
     ]);
     expect(commandsOfBashRule('Bash(mongosh)')).toEqual(['mongosh']);
     expect(commandsOfBashRule('Read(*.env)')).toEqual([]);

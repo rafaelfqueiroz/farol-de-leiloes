@@ -51,7 +51,7 @@ export function findHookProblems(
 export function commandsOfBashRule(rule: string): string[] {
   const pattern = /^Bash\((.*)\)$/.exec(rule)?.[1];
   if (pattern === undefined) return [];
-  const fill = (text: string): string => pattern.replace('*', text).replace(/ +/g, ' ').trim();
+  const fill = (text: string): string => pattern.replaceAll('*', text).replace(/ +/g, ' ').trim();
   return [...new Set([fill(''), fill('x')])];
 }
 
