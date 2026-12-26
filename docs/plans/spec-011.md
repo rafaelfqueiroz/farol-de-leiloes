@@ -9,7 +9,7 @@
 | **Status** | Approved once this file is on `main` |
 | **Checked against** | `main` at `acd4c860` and the wiki at `3720c57`, 2026-12-26 |
 
-Task numbers here (T1 to T15) are this plan's own. The overview's tasks are named by their issue: #169, #314, #320.
+Task numbers here (T1 to T16) are this plan's own. The overview's tasks are named by their issue: #169, #314, #320.
 
 ## 1. Goal and scope
 
@@ -20,7 +20,7 @@ Once this is live, a person who pays for a first advisor plan gets an office and
   - BR-011-23 to 26, 28 to 34 and 37: M5, with SPEC-016. BR-011-27 and BR-011-36 come now (Q6).
   - The parts that need investor profiles (M4), analyses (M4) or journeys (M5). Section 6 names the part of each rule that waits.
   - What a closure does to the paid plan: #320. The admin grant's side of BR-002-21: #314.
-- **Depends on:** #1, #2, #8, #12 (Done). The PRs of #169 that remove the legacy fields from the code, for T2 (backend) and T11 (frontend). For T15 only: #269 and #268 done, #314 merged, #320 live.
+- **Depends on:** #1, #2, #8, #12 (Done). The PRs of #169 that remove the legacy fields from the code, for T2 (backend) and T12 (frontend). For T16 only: #269 and #268 done, #314 merged, #320 live.
 - **Candidates:** None.
 
 ## 2. Questions for the owner
@@ -29,22 +29,23 @@ Once this is live, a person who pays for a first advisor plan gets an office and
 
 | # | Question | Options | Blocks | Answer |
 |---|---|---|---|---|
-| Q1 | Where does the office's name come from? The payment's confirmation creates the office and carries no name | Ask before the payment; or name it after the buyer | T10, T11 | **A**, ask before the payment. Owner, 2026-12-26 |
+| Q1 | Where does the office's name come from? The payment's confirmation creates the office and carries no name | Ask before the payment; or name it after the buyer | T10, T12 | **A**, ask before the payment. Owner, 2026-12-26 |
 | Q2 | Is the code that replaces the name of someone who left one per office or one per journey? | One per office; or one per journey | T2 | **A**, one per person in each office. Owner, 2026-12-26 |
 | Q3 | The only member closes their account. What happens to the office's records? | They stay; or client links also end | T2, T7, T9 | **A**. Records and links with accepted clients stay, pending invitations are cancelled. Owner, 2026-12-26 |
 | Q4 | A read-only office and the client invitations already sent | Office blocked, person free; or both blocked; or office may cancel | T8, T9 | **B**. The office cannot re-send or cancel, and the person cannot accept until the office pays. Owner, 2026-12-26. Declining: Q18 |
-| Q5 | What does a cancelled client invitation leave in the list? | "Ended", in one action; or still pending | T8, T14 | **A**, the client becomes "ended". Owner, 2026-12-26 |
-| Q6 | Do declining (BR-011-27) and the investor leaving (BR-011-36) come now? | Both now; or only declining; or M5 | T9, T13, T14 | **A**, both now. Owner, 2026-12-26 |
-| Q7 | What does an accepted investor see until M7? | A card on the profile; or nothing | T14 | **A**, "Escritórios que me atendem". Owner, 2026-12-26 |
+| Q5 | What does a cancelled client invitation leave in the list? | "Ended", in one action; or still pending | T8, T15 | **A**, the client becomes "ended". Owner, 2026-12-26 |
+| Q6 | Do declining (BR-011-27) and the investor leaving (BR-011-36) come now? | Both now; or only declining; or M5 | T9, T14, T15 | **A**, both now. Owner, 2026-12-26 |
+| Q7 | What does an accepted investor see until M7? | A card on the profile; or nothing | T15 | **A**, "Escritórios que me atendem". Owner, 2026-12-26 |
 | Q8 | What happens when an admin is invited? | The page explains it; or the office is told | T7 | **A**, the office is told nothing. Owner, 2026-12-26 |
 | Q9 | An account with a first checkout open: can it become an admin or join an office? | No; or yes, with an automatic refund | T10, #314 | **A**, neither, until the payment is confirmed or the checkout is gone. Owner, 2026-12-26 |
 | Q10 | How long do we keep an invitation, and a client who never accepted, after it ends? | 30 days; or longer | T7, T8 | **7 days**, as a setting: "7 days after it ends. 30 is too much." Owner, 2026-12-26. See Q24 (a) |
 | Q11 | Limits on sending invitations | 50 a day per office; or other numbers | T7 | **20 a day per office.** Owner, 2026-12-26. See Q24 (b) and (c) |
-| Q12 | Do the privacy texts for offices go out with #269? | One publication; or two | T7, T8, T15 | **A**, one publication. Owner, 2026-12-26 |
-| Q13 | How is the acceptance of the terms recorded for an invited person? | By the real sign-up method; or as "invitation" | T13 | **A**, the real method. Owner, 2026-12-26 |
+| Q12 | Do the privacy texts for offices go out with #269? | One publication; or two | T7, T8, T16 | **A**, one publication. Owner, 2026-12-26 |
+| Q13 | How is the acceptance of the terms recorded for an invited person? | By the real sign-up method; or as "invitation" | T14 | **A**, the real method. Owner, 2026-12-26 |
 | Q14 | Can a read-only office be renamed? | No; or yes | T3 | **A**, no. Owner, 2026-12-26 |
 | Q15 | Can the owner leave when only a deactivated colleague remains? | Reworded by the owner with the two roles | T4 | **No.** The owner hands the office over before leaving, and only to a member whose account is active. Owner, 2026-12-26 |
 | Q16 | What does the office see after a client leaves? | What it typed; or the account's name and e-mail | T8 | **The account's name only.** "E-mail and phone are no longer shown, either masked or invisible." Owner, 2026-12-26 |
+| Q17 | The buyer's account is deactivated before the first payment is confirmed, so the office cannot be created | Wait and keep charging; or an automatic refund | T11 | **B.** "Option B, automatic refund. The admin should be informed about the refund." Owner, 2026-12-26. How the admin is told: Q25 |
 
 **The two roles**, decided by the owner on 2026-12-26. They replace D-09 and "every member is equal":
 
@@ -58,14 +59,14 @@ Once this is live, a person who pays for a first advisor plan gets an office and
 
 | # | Question | Options | Blocks | Answer |
 |---|---|---|---|---|
-| Q17 | An admin deactivates an account after it started paying for a first plan and before the payment is confirmed. The office cannot be created for it. Deactivation cancels no subscription (BR-009-16), but that rule does not speak of a plan with no office. | **A.** The plan waits: it keeps being charged, and the office is created within a day of the reactivation. The daily job counts it as a failure in its log, so you can cancel and refund it by hand in Stripe. It needs both things within about an hour, so it should almost never happen. **B.** The platform cancels and refunds it by itself, which is an automatic refund to build and test. | T10 | Open: the owner is considering it |
-| Q18 | Q4 stops an invited client from accepting while the office is read-only. Can they still decline? | **A.** Yes. Saying no concerns only them, and it lets them stop the invitation. The 7 days of the invitation keep running meanwhile. **B.** No, nothing can be done until the office pays. | T9, T13 | |
+| Q18 | Q4 stops an invited client from accepting while the office is read-only. Can they still decline? | **A.** Yes. Saying no concerns only them, and it lets them stop the invitation. The 7 days of the invitation keep running meanwhile. **B.** No, nothing can be done until the office pays. | T9, T14 | |
 | Q19 | The owner passes the office to a colleague. The plan is charged to the old owner's card, and they can no longer see or cancel it. Who pays next? | **A.** The old owner's card is removed and the renewal stops. The plan stays until the end of the period already paid, and the new owner keeps it going by adding their own card. It is what you decided for a payer who closes their account. The risk: if the new owner does nothing, the plan lapses. **B.** The old owner's card keeps being charged until the new owner changes it, and the screen says so before the change. No risk for the plan, but a person who left may pay for months. | T5 | |
 | Q20 | How does the new owner take over? | **A.** At once, and they get an e-mail saying that they are now the owner and what to do about the payment (a new notice, which cannot be turned off). **B.** They get an invitation and must accept it first. The old owner then waits for them before leaving. | T4 | |
 | Q21 | The owner's account is deactivated, or the owner disappears. Members keep working with clients, but nobody can invite, remove or manage the plan, and only the owner can pass the ownership. | **A.** You can pass it to another active member with a command and a short runbook, after support confirms the request. Nothing happens by itself. **B.** After a deactivation, the member who joined first becomes the owner automatically. It is quick, but may pick the wrong person, and a reactivated owner would have lost the office. **C.** Nothing: the office waits. | T6 | |
 | Q22 | A deactivated owner asks support to delete their account (BR-009-22), and the office has other members. | **A.** The admin's closure is refused until the ownership is passed with the command of Q21. It is your rule 4, also for this case. If no other member is active, the closure goes on, as for an only member. **B.** The closure goes on, and the member who joined first becomes the owner. | T4, T6 | |
-| Q23 | Members no longer see the plan. What do they learn when its payment fails? Today every member gets the e-mail (BR-012-20) and sees the banner (BR-012-28). | **A.** A failed charge is told only to the owner, by e-mail and banner. Once the plan has lapsed, members also see a banner, because their work is about to stop or has stopped: it says until when the office works, names the owner, and shows no plan or price. **B.** Members get the e-mail and every banner as today, with "fale com" the owner in place of the payment link. | T5, T12 | |
+| Q23 | Members no longer see the plan. What do they learn when its payment fails? Today every member gets the e-mail (BR-012-20) and sees the banner (BR-012-28). | **A.** A failed charge is told only to the owner, by e-mail and banner. Once the plan has lapsed, members also see a banner, because their work is about to stop or has stopped: it says until when the office works, names the owner, and shows no plan or price. **B.** Members get the e-mail and every banner as today, with "fale com" the owner in place of the payment link. | T5, T13 | |
 | Q24 | My readings of your answers. Is each one right? | **A.** All right: **(a)** a client who never answered stays in the list until a member cancels (BR-011-35), and the 7 days of Q10 count from the end; **(b)** the 20 a day count members and clients together, re-sends included, in any 24 hours; **(c)** one address keeps 1 invitation every 2 minutes and 5 an hour; **(d)** re-sending and cancelling a member invitation is also only the owner's; **(e)** a member who is not the owner can still leave when they want (BR-011-11); **(f)** a client who never accepted is listed, once ended, only by the name the office typed. **B.** Some are not: say which. | T3, T7, T8 | |
+| Q25 | How is the admin told of the refund of Q17? | **A.** An e-mail to every admin once the refund is made, like the alert for a failed import, and a line that stays in the account's record. Proposed texts. E-mail, subject "Plano reembolsado: conta desativada": "Olá. Uma conta foi desativada antes da confirmação do primeiro pagamento de um plano. O plano foi cancelado e R$ (valor) foram devolvidos a quem comprou. Ver a conta: (link)." It names nobody; the link needs the admin's sign-in. Record: "Plano cancelado e valor devolvido em (data): a conta estava desativada quando o pagamento foi confirmado." **B.** Only the line in the record, which an admin sees only when opening that account. **C.** Also a warning on the deactivation screen when a checkout is open. It helps the admin decide, but the payment may never happen. | T11, T13 | |
 
 The texts of the screens and of the e-mails come with the frames (3.4), not here.
 
@@ -140,19 +141,26 @@ A unique index allows one active owner per office. After the commit, the new own
 2. The account is the **owner** of an office now: return that office and log a warning with ids. Q9 makes this unreachable except for a second first checkout of the same buyer. A plain member is refused, because the plan is not theirs.
 3. Otherwise create the office and the owner's membership in one transaction. On a duplicate key, read again.
 
-The port's comment says "already created or has an office" (`backend/src/subscriptions/ports/office-provisioner.ts:25-27`). T10 narrows it to "is the owner of now": a buyer who left the office they created must not attach a new plan to their former colleagues' office. An account that cannot receive the office makes the call fail, and the existing retries run (Q17). A closed buyer is #320's.
+The port's comment says "already created or has an office" (`backend/src/subscriptions/ports/office-provisioner.ts:25-27`). T10 narrows it to "is the owner of now": a buyer who left the office they created must not attach a new plan to their former colleagues' office. A failure is retried by the existing jobs, except when the buyer's account is deactivated, which has its own answer below. A closed buyer is #320's.
+
+**Refund when the buyer is deactivated (Q17).** The provisioner answers "the account is not active" instead of failing. The plan side then stores the refund request with its reason, on the condition that the subscription still has no office, and runs the refund that already exists (`completeRefund`, `backend/src/subscriptions/subscriptions-billing.service.ts:843`): every paid invoice back, then the plan ends at the provider.
+
+- The daily job already finishes a refund that was requested and not completed, so a failure in the middle repairs itself.
+- Once the request is stored, the decision stands: a reactivation in the meantime does not create the office, and the person can buy again. A reactivation before the payment is confirmed creates the office as usual.
+- The admins are told once, after the refund is recorded (Q25). The buyer gets no e-mail from us (BR-009-15).
+- #320 can use the same path for a buyer whose account is closed.
 
 **The office's name (Q1).** 1 to 80 characters, trimmed, with no line breaks and nothing a mail program would turn into a link (`://`, `www.`, or a word such as `site.com`; "S.A." is fine), because it is printed in e-mails to other people.
 
 - The name is a new optional field of the subscription record, set at the first checkout, and a new input of the provisioner port. The write that records the office on the subscription clears it, so it is kept in one place only. A checkout for an existing office never asks for it.
-- The API checks the name **after** `OFFICE_CREATION_UNAVAILABLE`, and answers `OFFICE_NAME_REQUIRED` when it is missing. The plans page asks for the name only on that answer. So until T15 a person sees exactly what they see today.
+- The API checks the name **after** `OFFICE_CREATION_UNAVAILABLE`, and answers `OFFICE_NAME_REQUIRED` when it is missing. The plans page asks for the name only on that answer. So until T16 a person sees exactly what they see today.
 
 **One payment customer per office.** A person can now leave an office and buy a plan for a new one. A first checkout therefore never uses a customer that already belongs to an office: the stored lookup skips subscriptions with an office, a customer found at the provider is refused if any office has it, and the key that avoids duplicates uses the subscription's reference, not the account. Otherwise two offices would share one billing history and payment method. The present unit test that expects the reuse is replaced. #320, which defines the payer, builds on this.
 
 **First checkout (Q9).** `OfficePlanSource` gains `hasFirstCheckout(accountId)`: any stored first checkout of the buyer that is still pending, or a plan in effect with no office. A record whose creation never finished stops counting after 2 minutes, as `backend/src/subscriptions/domain/checkout-guard.ts:7-11` already decides. An expired checkout counts until its record is removed, by the provider's notice or by the daily job.
 
 - Accepting a member invitation changes the account first and then asks.
-- Starting a first checkout stores its record, then changes the account with the same condition, and then reads the memberships again, from the relationships store (the bound source answers "none" until T15). If either refuses, it removes the record before anything reaches the payment provider, and answers `FORBIDDEN` for an admin, as today, or `ALREADY_IN_OFFICE`.
+- Starting a first checkout stores its record, then changes the account with the same condition, and then reads the memberships again, from the relationships store (the bound source answers "none" until T16). If either refuses, it removes the record before anything reaches the payment provider, and answers `FORBIDDEN` for an admin, as today, or `ALREADY_IN_OFFICE`.
 - #314 asks it inside the grant's transaction, after writing the account, and refuses.
 
 Whichever side is first, the other one sees it. The read runs outside the session, for the reason written in the overview (3.2, #314). T10 comes before #314, so T10 adds that exception to ADR-006.
@@ -215,40 +223,40 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 
 | Screen | Where | Task |
 |---|---|---|
-| Office name before the first checkout (Q1) | dialog on `/plans` | T11 |
-| Office: name, the caller's role, the owner's name, leave; rename for the owner | `/office` | T11 |
-| Team: members with their role, pending invitations; for the owner also invite, remove and pass the ownership | `/office/members`, menu "Equipe" | T11 |
-| Plan, for a member: menu item and "Assinatura" hidden; the address shows a short page naming the owner; `/plans` offers no purchase | `/office/plan`, `/plans`, menu | T12 |
-| Banner: the owner's as today; the members' as Q23 decides | application banner | T12 |
-| Deleting the account while owner: what to do first, with a link to the team | account area, and the admin's close dialog (Q22) | T12 |
-| Invitation: signed out, right account, wrong account, unconfirmed e-mail, admin, already in an office, expired, on hold (Q4), not usable, accepted, declined | `/convites`, outside the shell | T13 |
-| Clients: list, register, re-send, cancel | `/office/clients`, menu "Investidores" | T14 |
-| Escritórios que me atendem | card on `/profile` | T14 |
+| Office name before the first checkout (Q1) | dialog on `/plans` | T12 |
+| Office: name, the caller's role, the owner's name, leave; rename for the owner | `/office` | T12 |
+| Team: members with their role, pending invitations; for the owner also invite, remove and pass the ownership | `/office/members`, menu "Equipe" | T12 |
+| Plan, for a member: menu item and "Assinatura" hidden; the address shows a short page naming the owner; `/plans` offers no purchase | `/office/plan`, `/plans`, menu | T13 |
+| Banner: the owner's as today; the members' as Q23 decides | application banner | T13 |
+| Deleting the account while owner: what to do first, with a link to the team | account area, and the admin's close dialog (Q22) | T13 |
+| Invitation: signed out, right account, wrong account, unconfirmed e-mail, admin, already in an office, expired, on hold (Q4), not usable, accepted, declined | `/convites`, outside the shell | T14 |
+| Clients: list, register, re-send, cancel | `/office/clients`, menu "Investidores" | T15 |
+| Escritórios que me atendem | card on `/profile` | T15 |
 
-- **Frames (DS-30):** none is approved. This session draws them once Q18 to Q20 and Q22 to Q24 are answered, because those answers change the screens. They show the owner's and the member's view of each screen, on phone and desktop, with loading, empty, error and read-only states, choices side by side, and the e-mails with their texts. The owner approves them on #11. The menu labels are the ones DESIGN.md already records (`docs/guidelines/DESIGN.md:249`).
+- **Frames (DS-30):** none is approved. This session draws them once Q18 to Q20 and Q22 to Q25 are answered, because those answers change the screens. They show the owner's and the member's view of each screen, on phone and desktop, with loading, empty, error and read-only states, choices side by side, and the e-mails with their texts. The owner approves them on #11. The menu labels are the ones DESIGN.md already records (`docs/guidelines/DESIGN.md:249`).
 - **Where the role comes from.** `GET /api/auth/me` answers `officeRole` (`owner`, `member` or none), for the menu and the pages. The pages use it only to show or hide; the server decides.
 - The pages use the existing patterns (`DataTable`, `StatusBadge`, `ConfirmDialog`, `EmptyState`, `Pager`) and the data access of `/office/plan`. No new library.
-- The card on `/profile` appears only when the account has a link, so nobody sees it before T15.
+- The card on `/profile` appears only when the account has a link, so nobody sees it before T16.
 - The page of the invitation gets the protections of the unsubscribe page: no referrer, no index, and the Sentry scrubber (`frontend/next.config.ts:50-65`, `frontend/lib/sentry-scrubber.ts:11-12`).
 - Sign-in and sign-up receive `next=/convites`, with no token. No change to `safeNextPath`.
 
 ### 3.5 Security and privacy
 
-- **While closed.** Until T15 no account has a membership or a link, so every office route refuses, no invitation can exist, and the menu items and the profile card show for nobody. Each PR is harmless once live.
+- **While closed.** Until T16 no account has a membership or a link, so every office route refuses, no invitation can exist, and the menu items and the profile card show for nobody. Each PR is harmless once live.
 - **Roles.** Each owner-only route is refused to a member on the server, and tested with a crafted request. A plain member never receives plan, price, charge or invoice data in any answer.
 - **BR-002-21** holds in both directions through the account's document. **BR-002-04** through answers and e-mails that never depend on what the platform knows about the person.
 - **Purge and export.** The providers claim the three collections with personal data. The purge deletes the person's client links, and also the pending ones and the invitations addressed to their e-mail, which it reads before the account's address is erased (as `backend/src/auth/auth.personal-data.ts:39-46` does). The export has the person's own memberships, links and pending invitations, and nothing of the office's clients (BR-010-10).
 - **Inventory** rows in SECURITY.md §9 and draft policy topics go in the PR that adds each field (SC-25, Q12).
 - **Limits** (Q11) are counted from the invitation rows inside the transaction that takes the office's turn, so parallel requests cannot pass them.
-- Every backend task touches authorization, a public endpoint or payments, so every one gets the security pass (SC-33). So do T13 and T15.
+- Every backend task touches authorization, a public endpoint or payments, so every one gets the security pass (SC-33). So do T14 and T16.
 
 ### 3.6 Tests
 
 - **Isolation** (blocking gate): one spec per collection, two offices sharing one investor, and the owner of one office refused in the other. `backend/test/isolation/office-subscription.isolation.spec.ts` and the unit and component specs that today let any member manage the plan are changed to the owner, each with a refused member beside it.
-- **Integration, on real MongoDB:** the same payment event twice at once gives one office; passing the ownership against the receiving person leaving, being removed, being deactivated and closing; the owner closing against an invitation being accepted; two changes of owner at once; never zero or two owners; the former owner refused on the next request; acceptance against `isAdmin` being set, both orders; acceptance against a first checkout, both orders; acceptance against closure; a declined and a cancelled client absent from the real source; the same invitation accepted twice at once; the daily limit in parallel; a removed member refused on the next request with the **real** source and a live session; the hook repeated; purge and export, with **two** purged members of one office; two offices bought by the same person, one after the other, with separate customers and billing histories.
+- **Integration, on real MongoDB:** the same payment event twice at once gives one office; passing the ownership against the receiving person leaving, being removed, being deactivated and closing; the owner closing against an invitation being accepted; two changes of owner at once; never zero or two owners; the former owner refused on the next request; acceptance against `isAdmin` being set, both orders; acceptance against a first checkout, both orders; acceptance against closure; a declined and a cancelled client absent from the real source; the same invitation accepted twice at once; the daily limit in parallel; a removed member refused on the next request with the **real** source and a live session; the hook repeated; purge and export, with **two** purged members of one office; a deactivated buyer refunded once, with the payment event delivered twice, the provider failing half way, and a reactivation at the same moment; two offices bought by the same person, one after the other, with separate customers and billing histories.
 - **Unit:** the state of an invitation and of a client, and the member rules, are pure functions in `offices/domain/`, under the 100% branch gate (TS-24). Expiry uses the injected clock.
 - **Structural:** the pinned lists of personal-data providers, the names of the registered closure hooks and guards, a list of the owner-only routes, and that `OfficesCoreModule` does not reach `AuthModule`.
-- **E2E while closed:** the E2E stack, which already replaces providers (`backend/test/e2e-stack/main.ts:39-48`), also binds the real sources and provisioner, and the seed adds offices. T11 corrects the notes that say no office may exist there (`frontend/e2e/support/routes.ts:115-118`, TESTING §6). T15 removes the replacement.
+- **E2E while closed:** the E2E stack, which already replaces providers (`backend/test/e2e-stack/main.ts:39-48`), also binds the real sources and provisioner, and the seed adds offices. T12 corrects the notes that say no office may exist there (`frontend/e2e/support/routes.ts:115-118`, TESTING §6). T16 removes the replacement.
 
 ## 4. Tasks
 
@@ -263,28 +271,29 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | [ ] | T7 | #11 | Invitation rules; member invitations, for the owner, and their e-mail: send, re-send, cancel, preview, list, accept; limits; the daily deletion | BR-011-08 to 10, 14, 38; BR-008-08, 33 | T4, Q3, Q8, Q10, Q11, Q12, Q24; the e-mail's frame | Deep | |
 | [ ] | T8 | #11 | Clients, the office's side: model, register, list, re-send, cancel, the e-mail; export, purge and the daily deletion for them | BR-011-15, 16, 20 to 22, 35, 38; BR-002-04; BR-010-17; BR-008-36 | T7, Q4, Q5, Q10, Q12, Q16, Q24; the e-mail's frame | Deep | |
 | [ ] | T9 | #11 | Clients, the person's side: accept, decline, the investor's offices and leaving; real client-link source (not bound); its part of the closure hook | BR-011-16 to 19, 27, 35, 36; BR-002-07, 21 | T8, Q3, Q4, Q6, Q18 | Deep | |
-| [ ] | T10 | #11 | First payment: provisioner (not bound), the office's name, one customer per office, `hasFirstCheckout`, and the turn-taking with admin and memberships. Updates ARCHITECTURE §13 and ADR-005 (the provisioner's contract, one customer per office) and ADR-006 | BR-011-02, 03; BR-002-04, 21; BR-012-06, 07 | T7, Q1, Q9, Q17 | Deep | |
-| [ ] | T11 | #11 | Screens: name before checkout, `/office`, `/office/members` with passing the ownership, menu. E2E stack with the real sources, and the office, member and client part of the reference workload | BR-011-03, 08 to 14; BR-003-08 | T4, T9, T10, frames; #169's frontend PR | Standard | |
-| [ ] | T12 | #11 | Screens: the plan for the owner and for a member, `/plans`, banner, menu, account area and the refused closure. Updates DESIGN.md §10 | BR-012-11, 20, 28; BR-010-13 | T5, T11, frames, Q22, Q23 | Standard | |
-| [ ] | T13 | #11 | Screen: `/convites`, for both kinds | BR-011-10, 17, 18, 27; BR-010-01 | T12, frames, Q13, Q18 | Standard | |
-| [ ] | T14 | #11 | Screens: `/office/clients` and "Escritórios que me atendem" | BR-011-20, 21, 22, 35, 36 | T13, frames, Q7 | Standard | |
-| [ ] | T15 | #11 | **Opening PR:** binds the two access sources, the provisioner and the members and account-offices sources; removes the E2E replacement; corrects the texts that say offices are closed: `docs/runbooks/stripe-billing.md`, SECURITY.md SC-22, ARCHITECTURE.md §4 and §13, `frontend/README.md`, and the comments in the ports | BR-011-02, 12; BR-002-14, 15; SC-30 | T1 to T14; #314 merged; #320 live; #269 and #268 done (with Q12's text) | Deep | |
+| [ ] | T10 | #11 | First payment: provisioner (not bound), the office's name, one customer per office, `hasFirstCheckout`, and the turn-taking with admin and memberships. Updates ARCHITECTURE §13 and ADR-005 (the provisioner's contract, one customer per office) and ADR-006 | BR-011-02, 03; BR-002-04, 21; BR-012-06, 07 | T7, Q1, Q9 | Deep | |
+| [ ] | T11 | #11 | The automatic refund when the buyer is deactivated, and the notice to the admins. Updates `docs/runbooks/stripe-billing.md` | The new rule of Q17; BR-009-13, 15, 16; BR-012-29 | T10, Q25 | Deep | |
+| [ ] | T12 | #11 | Screens: name before checkout, `/office`, `/office/members` with passing the ownership, menu. E2E stack with the real sources, and the office, member and client part of the reference workload | BR-011-03, 08 to 14; BR-003-08 | T4, T9, T11, frames; #169's frontend PR | Standard | |
+| [ ] | T13 | #11 | Screens: the plan for the owner and for a member, `/plans`, banner, menu, account area and the refused closure, and the refund's line in the admin's record. Updates DESIGN.md §10 | BR-012-11, 20, 28; BR-010-13 | T5, T12, frames, Q22, Q23, Q25 | Standard | |
+| [ ] | T14 | #11 | Screen: `/convites`, for both kinds | BR-011-10, 17, 18, 27; BR-010-01 | T13, frames, Q13, Q18 | Standard | |
+| [ ] | T15 | #11 | Screens: `/office/clients` and "Escritórios que me atendem" | BR-011-20, 21, 22, 35, 36 | T14, frames, Q7 | Standard | |
+| [ ] | T16 | #11 | **Opening PR:** binds the two access sources, the provisioner and the members and account-offices sources; removes the E2E replacement; corrects the texts that say offices are closed: `docs/runbooks/stripe-billing.md`, SECURITY.md SC-22, ARCHITECTURE.md §4 and §13, `frontend/README.md`, and the comments in the ports | BR-011-02, 12; BR-002-14, 15; SC-30 | T1 to T15; #314 merged; #320 live; #269 and #268 done (with Q12's text) | Deep | |
 
 **Models on Claude Code:** the cheapest that meets each level. The owner approves this table with the plan (DV-40).
 
 | Level | Used for | Model and effort | Cost reason |
 |---|---|---|---|
 | Light | Searches, formatting, running the checks, commit messages | Haiku, low | The cheapest model. These steps follow fixed commands |
-| Standard | T1, T11 to T14, and the code pass of every PR | Sonnet, medium | Known patterns, with the behaviour fixed by the API, the frames and written rules |
-| Deep | T2 to T10, T15, the security passes, and this session's orchestration and frames | Opus, high | The cheapest model that meets Deep. Races between transactions, isolation and payments are hard to reproduce and costly to get wrong |
+| Standard | T1, T12 to T15, and the code pass of every PR | Sonnet, medium | Known patterns, with the behaviour fixed by the API, the frames and written rules |
+| Deep | T2 to T11, T16, the security passes, and this session's orchestration and frames | Opus, high | The cheapest model that meets Deep. Races between transactions, isolation and payments are hard to reproduce and costly to get wrong |
 
 **Order:**
 
 1. T1 starts at once, but not while the #169 PR that edits `backend/src/users/users.personal-data.ts` is open: T1 changes an import there. The owner's answers come before T2, and the frames are drawn meanwhile.
-2. T2 waits for #169's backend PR, because both edit `users.service.ts` and `user.schema.ts`. Then T3 to T10, one after another. T5 and T6 need only T4, and T10 does not need T8 or T9, so these can move if an answer takes longer.
+2. T2 waits for #169's backend PR, because both edit `users.service.ts` and `user.schema.ts`. Then T3 to T11, one after another. T5 and T6 need only T4, and T10 does not need T8 or T9, so these can move if an answer takes longer.
 3. #320 can start after T5, because the payer and the closure guard change what it has to do (section 8). #314 can start after T9 and T10, when all the relationship writes and `hasFirstCheckout` are on `main`.
-4. T11 after #169's frontend PR. Then T12, T13 and T14 in sequence: all edit `frontend/messages/pt-BR.json` and `frontend/e2e/support/routes.ts`.
-5. T15 last.
+4. T12 after #169's frontend PR. Then T13, T14 and T15 in sequence: all edit `frontend/messages/pt-BR.json` and `frontend/e2e/support/routes.ts`.
+5. T16 last.
 
 ## 5. Rollout
 
@@ -295,15 +304,15 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | T3, T4 | None | Yes, redeploy | No | None | None |
 | T5 | None | Yes, redeploy | No | Q19 A: look at the plan settings in Stripe again, as the runbook of T5 lists | None |
 | T6 | None | Yes, redeploy | No | Run the command only when support confirms a request, following the runbook | None |
-| T7 | Indexes, expand | Yes, redeploy | No | Approve the frames and texts on #11, for T4, T7, T8 and T11 to T14 | Invitations per office in 24 h (20); days kept after an invitation ends (7) |
+| T7 | Indexes, expand | Yes, redeploy | No | Approve the frames and texts on #11, for T4, T7, T8 and T12 to T15 | Invitations per office in 24 h (20); days kept after an invitation ends (7) |
 | T8 | Indexes, expand | Yes, redeploy | No | None | None |
 | T9 | None | Yes, redeploy | No | None | None |
-| T10 to T14 | None | Yes, redeploy | No | None | None |
-| T15 | None | Only until the first office is paid for. After that, going back would take paying members' access away, so problems are fixed forward | No | The steps below | None |
+| T10 to T15 | None | Yes, redeploy | No | None | None |
+| T16 | None | Only until the first office is paid for. After that, going back would take paying members' access away, so problems are fixed forward | No | The steps below | None |
 
-**Before T15, the owner:** publishes the policy (#269, with Q12's text) and sets up Google Cloud (#268); goes through the setup list of `docs/runbooks/stripe-billing.md`, since T15 is what allows the first real payment.
+**Before T16, the owner:** publishes the policy (#269, with Q12's text) and sets up Google Cloud (#268); goes through the setup list of `docs/runbooks/stripe-billing.md`, since T16 is what allows the first real payment.
 
-**How we know it works in production:** after T1 to T14, the usual health check, and a first checkout is still refused. After T15: a first checkout creates an office with its name; a second account accepts a member invitation and sees no plan page; the ownership passes to it and back; a third accepts a client invitation; the removed second account is refused on its next request. The first plan can be cancelled within 7 days for a full refund (BR-012-29).
+**How we know it works in production:** after T1 to T15, the usual health check, and a first checkout is still refused. After T16: a first checkout creates an office with its name; a second account accepts a member invitation and sees no plan page; the ownership passes to it and back; a third accepts a client invitation; the removed second account is refused on its next request. The first plan can be cancelled within 7 days for a full refund (BR-012-29).
 
 ## 6. Rule coverage
 
@@ -312,49 +321,50 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | Rule or criterion | Task | Proven by |
 |---|---|---|
 | BR-011-01 | T2, T8 | Isolation specs. Waits: profiles and analyses (M4), journeys (M5) |
-| BR-011-02, BR-012-07 | T10, T15 | Integration: activation, the same event twice, two checkouts of one buyer |
-| BR-011-03 | T3, T10, T11 | API and component specs |
+| BR-011-02, BR-012-07 | T10, T16 | Integration: activation, the same event twice, two checkouts of one buyer |
+| BR-011-03 | T3, T10, T12 | API and component specs |
 | BR-011-04 | T2, T7 | Unique index; integration with two acceptances at once |
 | BR-011-05, BR-002-03, in the new wording | T2 to T9 | API specs with an owner and a member on every route. Waits: profiles, analyses, journeys |
-| Passing the ownership; the owner closing or leaving only after it (new rules) | T4, T6, T11, T12 | Integration with races; command spec; E2E |
-| BR-012-11, in the new wording | T5, T12 | API and isolation specs: owner allowed, member refused; component specs |
+| Passing the ownership; the owner closing or leaving only after it (new rules) | T4, T6, T12, T13 | Integration with races; command spec; E2E |
+| BR-012-11, in the new wording | T5, T13 | API and isolation specs: owner allowed, member refused; component specs |
 | BR-012-19, 28, for a new payer | T5 | Integration: renewal stopped, card removed, repeated by the daily job, resumed by the new owner |
-| BR-011-06 | Done | SPEC-012. T15's check reads the plan through the real membership |
+| The refund of Q17 | T11, T13 | Integration with real MongoDB and the provider's fake; e-mail spec |
+| BR-011-06 | Done | SPEC-012. T16's check reads the plan through the real membership |
 | BR-011-07 | T2, T3, T7 | API spec: name while active, code afterwards. Waits: journey history (M5) |
 | BR-011-08, 09 | T7 | API specs with the clock; e-mail spec |
-| BR-011-10 | T7, T13 | API and E2E. The self-advised refusal is there and unit-tested; it takes effect with M5 |
+| BR-011-10 | T7, T14 | API and E2E. The self-advised refusal is there and unit-tested; it takes effect with M5 |
 | BR-011-11 | T3, T4 | Integration: the owner alone, and the owner with others |
-| BR-011-12 | T3, T15 | Integration with the real source and a live session |
+| BR-011-12 | T3, T16 | Integration with the real source and a live session |
 | BR-011-13 | T3 | API spec: searcher features stay; the clients stay with the office. Waits: profiles, analyses, journeys |
-| BR-011-14 | T7, T11 | API and component specs |
+| BR-011-14 | T7, T12 | API and component specs |
 | BR-011-15, 16, 19 | T8, T9 | API and isolation specs |
-| BR-011-17 | T9, T13 | API and E2E. Waits: profiles for pending clients (M4) |
-| BR-011-18 | T9, T13 | E2E: the same account keeps its favorites and gains the investor persona |
-| BR-011-20 | T8, T9, T14 | Isolation spec on the exact fields. Waits: profiles, analyses, journeys |
-| BR-011-21 | T8, T14 | API and component specs: status and expired invitation. Waits: profiles (M4), journeys (M5) |
+| BR-011-17 | T9, T14 | API and E2E. Waits: profiles for pending clients (M4) |
+| BR-011-18 | T9, T14 | E2E: the same account keeps its favorites and gains the investor persona |
+| BR-011-20 | T8, T9, T15 | Isolation spec on the exact fields. Waits: profiles, analyses, journeys |
+| BR-011-21 | T8, T15 | API and component specs: status and expired invitation. Waits: profiles (M4), journeys (M5) |
 | BR-011-22 | T8 | API spec |
-| BR-011-35 | T8, T9, T14 | API specs with the clock, as Q5 says |
-| BR-011-27 | T9, T13 | API and E2E |
-| BR-011-36 | T9, T14 | API and E2E |
+| BR-011-35 | T8, T9, T15 | API specs with the clock, as Q5 says |
+| BR-011-27 | T9, T14 | API and E2E |
+| BR-011-36 | T9, T15 | API and E2E |
 | BR-011-38 | T3 to T9 | API specs on a read-only office. Waits: profiles, analyses, journeys, documents |
 | BR-011-23 to 26, 28 to 34, 37 | Not here | M5, with SPEC-016. An e-mail whose link ended can be registered again (the start of BR-011-28), but the rule is ticked in M5 |
 | BR-002-04 | T8, T10 | Isolation: the same answer and e-mail in every case; two offices of one buyer never share a customer |
 | BR-002-07 | T9 | The source answers links that ended after an acceptance, with their date, and no others. Waits: journeys (M5) |
 | BR-002-21 | T7, T9, T10 | Integration, both orders; the grant's side in #314 |
-| BR-010-01 | T13 | E2E: sign-up from an invitation asks for the terms |
+| BR-010-01 | T14 | E2E: sign-up from an invitation asks for the terms |
 | BR-010-16, 17 | T2, T7, T8, T9 | Purge specs. Waits: journeys (M5) |
-| BR-012-20 (who is told) | T5, T15 | Integration, as Q23 decides; a deactivated person is never told |
-| Criterion 1, office after payment, rename | T3, T10, T15 | Integration; production check |
-| Criterion 2, member with no account | T7, T13 | E2E. Waits: journeys |
+| BR-012-20 (who is told) | T5, T16 | Integration, as Q23 decides; a deactivated person is never told |
+| Criterion 1, office after payment, rename | T3, T10, T16 | Integration; production check |
+| Criterion 2, member with no account | T7, T14 | E2E. Waits: journeys |
 | Criterion 3, "usuário removido" | T3 | API spec. Waits: journeys |
-| Criterion 4, wrong or unconfirmed e-mail; 5, day 8 and re-send; 6, office X then Y | T7, T13 | API specs |
+| Criterion 4, wrong or unconfirmed e-mail; 5, day 8 and re-send; 6, office X then Y | T7, T14 | API specs |
 | Criterion 7, removed with an open session | T3 | Integration. Waits: profiles, analyses, journeys |
 | Criterion 8, B's journey stays | Not here | M5 |
 | Criterion 9, last member | T3, T4 | Integration |
 | Criteria 10, 11, 13, 14 and 15, registering, accepting, expiry, duplicates | T8, T9 | API and isolation specs |
-| Criterion 12, client with no account | T9, T13 | E2E. Waits: the profile (M4) |
+| Criterion 12, client with no account | T9, T14 | E2E. Waits: the profile (M4) |
 | Criterion 16, two offices, one investor | T8, T9 | Isolation, for clients. Waits: profiles, journeys |
-| Criterion 17, client list | T8, T14 | Status only. Waits: profiles, journeys |
+| Criterion 17, client list | T8, T15 | Status only. Waits: profiles, journeys |
 | Criteria 18, 20, 22, 23, 24 and 26 | Not here | M5 |
 | Criterion 19, ending from the investor's side, declining | T9 | The link and the decline. Waits: journeys, profiles |
 | Criterion 21, ending a pending link from the office | T8 | API spec |
@@ -378,6 +388,7 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | 2026-12-26 | Q10: 7 days. Q11: 20 invitations a day per office | 30 days; 50 a day (this session's recommendations) | Owner |
 | 2026-12-26 | Q15: the owner hands the office over first, and only to an active member | Refuse only when no active member would remain | Owner |
 | 2026-12-26 | Q16: after a client leaves, the office sees the account's name only | What the office typed; the account's name and e-mail | Owner |
+| 2026-12-26 | Q17: a buyer deactivated before the first payment is confirmed is refunded automatically, and the admin is told | The plan waits and keeps being charged (this session's recommendation) | Owner |
 | 2026-12-26 | The role is a field of the membership, with a unique index for the owner | The owner's id on the office, which each request would have to read as well | This session; approved with this plan |
 | 2026-12-26 | A closure is refused by a guard inside the closing transactions | A check before the closure, which an acceptance at the same moment could pass; a hook, which runs too late to refuse | This session; approved with this plan |
 
@@ -385,8 +396,8 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 
 - **Risks:**
   - Rule 4 makes the deletion of a person's data wait for a step of their own (passing the ownership or removing colleagues). It is always possible for them to take it, but the lawyer should confirm it with the other points of Q-21.
-  - T5 changes routes that are already built. Nobody has an office before T15, so nothing changes for anyone until then.
-  - The code of T2 to T10 stays closed until T15. The E2E stack with the real sources, from T11, is what shows the flows working together before T15.
+  - T5 changes routes that are already built. Nobody has an office before T16, so nothing changes for anyone until then.
+  - The code of T2 to T11 stays closed until T16. The E2E stack with the real sources, from T12, is what shows the flows working together before T16.
   - Someone could use invitations to bother a person. The limits (Q11) and declining (Q6) reduce it, and an office can still register again an address that declined.
 - **Follow-ups filed:** None.
 - **Notes:**
