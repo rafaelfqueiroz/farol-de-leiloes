@@ -1,4 +1,4 @@
-// SPEC-008 BR-008-18, BR-008-24: what a property's change entries amount to over one window. Every expected
+// SPEC-008 BR-008-18: what a property's change entries amount to over one window. Every expected
 // value is written by hand from the entries of its case (TS-04).
 import { describe, expect, it } from 'vitest';
 import type { ChangeType, ChangeValue } from '../../auctions/domain/change-types.js';
@@ -338,71 +338,5 @@ describe('netChanges: availability', () => {
       appearedAt: at(10, 13),
       removedAt: null,
     });
-  });
-});
-
-// BR-008-24: the kind was off from 14h to 16h. 13h is before the pause, 15h in it, 17h after it.
-describe('netChanges: a pause inside the window', () => {
-  const pauses = [{ from: at(10, 14), to: at(10, 16) }];
-  const paused = (...entries: DigestChangeEntry[]) => netChanges(entries, { ...WINDOW, pauses });
-  const typesOf = (...entries: DigestChangeEntry[]) =>
-    paused(...entries).changes.map(({ type, oldValue, newValue }) => [type, oldValue, newValue]);
-  const flip = (type: ChangeType, hour: number) => entry(type, at(10, hour), false, true);
-
-  it('price: only the drops outside it, by their own values', () => {
-    expect(typesOf(drop(at(10, 15), '100.00', '90.00'))).toEqual([]);
-    expect(
-      typesOf(drop(at(10, 13), '100.00', '90.00'), drop(at(10, 15), '90.00', '80.00')),
-    ).toEqual([['PRICE_DROPPED', '100.00', '90.00']]);
-    expect(
-      typesOf(drop(at(10, 15), '100.00', '90.00'), drop(at(10, 17), '90.00', '80.00')),
-    ).toEqual([['PRICE_DROPPED', '90.00', '80.00']]);
-  });
-
-  it('price: a drop taken back in the pause is no news, a drop after a rise in it is', () => {
-    expect(
-      typesOf(drop(at(10, 13), '100.00', '90.00'), rise(at(10, 15), '90.00', '100.00')),
-    ).toEqual([]);
-    expect(
-      typesOf(rise(at(10, 15), '100.00', '150.00'), drop(at(10, 17), '150.00', '120.00')),
-    ).toEqual([['PRICE_DROPPED', '150.00', '120.00']]);
-  });
-
-  it('financing: started before the pause, told unless it stopped in it', () => {
-    expect(paused(flip('STARTED_FINANCING', 13)).changes).toHaveLength(1);
-    expect(typesOf(flip('STARTED_FINANCING', 13), flip('STOPPED_FINANCING', 15))).toEqual([]);
-    expect(typesOf(flip('STARTED_FGTS', 15))).toEqual([]);
-  });
-
-  it('a date changed before the pause is told, unless the pause put it back', () => {
-    const date = (hour: number, from: string, to: string) =>
-      entry('NEW_DATE', at(10, hour), from, to);
-    expect(typesOf(date(13, 'd1', 'd2'), date(15, 'd2', 'd3'))).toEqual([['NEW_DATE', 'd1', 'd2']]);
-    expect(typesOf(date(13, 'd1', 'd2'), date(15, 'd2', 'd1'))).toEqual([]);
-  });
-
-  it('left before the pause: told, unless it came back in it', () => {
-    expect(paused(removed(at(10, 13)))).toMatchObject({
-      changes: [{ type: 'BECAME_UNAVAILABLE' }],
-      removedAt: at(10, 13),
-    });
-    expect(paused(removed(at(10, 13)), returned(at(10, 15)))).toEqual(NOTHING);
-  });
-
-  it('left in the pause and still gone: nothing, whatever changed before', () => {
-    expect(paused(drop(at(10, 13), '100.00', '90.00'), removed(at(10, 15)))).toEqual(NOTHING);
-  });
-
-  it('left in the pause and back after it: returned', () => {
-    expect(paused(removed(at(10, 15)), returned(at(10, 17)))).toMatchObject({
-      changes: [{ type: 'RETURNED', at: at(10, 17) }],
-      appearedAt: at(10, 17),
-    });
-  });
-
-  it('back before the pause, left and back again: returned once', () => {
-    expect(
-      paused(returned(at(10, 13)), removed(at(10, 13)), returned(at(10, 15))).changes,
-    ).toMatchObject([{ type: 'RETURNED', at: at(10, 13) }]);
   });
 });

@@ -7,9 +7,8 @@ import {
   DEFAULT_PREFERENCE,
   eventOf,
   isPreferenceEnabled,
-  pausesOf,
+  turnedOnAt,
 } from './domain/notification-events.js';
-import type { Pause } from './domain/net-changes.js';
 import { decideRecipient, type RecipientDecision } from './domain/recipient-eligibility.js';
 import { NotificationPreferencesRepository } from './notification-preferences.repository.js';
 
@@ -40,13 +39,14 @@ export class NotificationEligibilityService {
   }
 
   /**
-   * AR-12: JOB ONLY. BR-008-24: the times the account had the e-mail of `eventType` off and then on
-   * again. Asked AFTER `checkByJob`, so that a pause that ended before that answer is among them.
+   * AR-12: JOB ONLY. BR-008-24: when the account last turned the e-mail of `eventType` on again; null
+   * when it never turned it off. Asked AFTER `checkByJob`, so that a notice turned on between the two
+   * is still seen as just turned on.
    */
-  async pausesByJob(accountId: string, eventType: string): Promise<Pause[]> {
+  async turnedOnAtByJob(accountId: string, eventType: string): Promise<Date | null> {
     const event = eventOf(eventType);
     if (!event) throw new Error('Unknown notification event type');
     const stored = await this.preferences.findAllOfAccountByJob(accountId);
-    return pausesOf(event, DEFAULT_PREFERENCE.channel, stored);
+    return turnedOnAt(event, DEFAULT_PREFERENCE.channel, stored);
   }
 }

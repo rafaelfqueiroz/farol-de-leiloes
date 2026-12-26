@@ -63,32 +63,26 @@ describe('NotificationEligibilityService.checkByJob', () => {
   });
 });
 
-describe('NotificationEligibilityService.pausesByJob', () => {
-  const from = new Date('2099-01-16T15:00:00.000Z');
-  const to = new Date('2099-01-16T16:00:00.000Z');
+describe('NotificationEligibilityService.turnedOnAtByJob', () => {
+  const at = new Date('2099-01-16T15:00:00.000Z');
 
-  it('BR-008-24: answers the times the notice was off and on again, or none', async () => {
+  it('BR-008-24: answers when the notice was last turned on again, or null', async () => {
     const { service, repository } = build({}, [
       {
         eventType: 'FOLLOWED_PROPERTY_CHANGE',
         channel: 'EMAIL',
         enabled: true,
-        history: [
-          { enabled: false, at: from },
-          { enabled: true, at: to },
-        ],
+        history: [{ enabled: true, at }],
       },
     ]);
-    await expect(service.pausesByJob(ID, 'FOLLOWED_PROPERTY_CHANGE')).resolves.toEqual([
-      { from, to },
-    ]);
-    await expect(service.pausesByJob(ID, 'SAVED_FILTER_NEW_PROPERTIES')).resolves.toEqual([]);
+    await expect(service.turnedOnAtByJob(ID, 'FOLLOWED_PROPERTY_CHANGE')).resolves.toEqual(at);
+    await expect(service.turnedOnAtByJob(ID, 'SAVED_FILTER_NEW_PROPERTIES')).resolves.toBeNull();
     expect(repository.findAllOfAccountByJob).toHaveBeenCalledWith(ID);
   });
 
   it('refuses an event type that is not in the table (a programming error)', async () => {
     const { service } = build(null);
-    await expect(service.pausesByJob(ID, 'NOPE')).rejects.toThrow(
+    await expect(service.turnedOnAtByJob(ID, 'NOPE')).rejects.toThrow(
       'Unknown notification event type',
     );
   });
