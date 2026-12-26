@@ -1,8 +1,10 @@
 // DV-19: which recursive searches read env files. git ignores those files and their names start with a
 // dot, so `git grep` and a plain `rg` skip them; `grep -r` reads every file it finds.
 
+/** The packages: folders of the root that hold env files, as the root itself does. */
+const ENV_PACKAGES = ['backend', 'frontend'];
 /** Where env files live, from the root of the repository. */
-const ENV_FOLDERS = ['', '.', 'backend', 'frontend'];
+const ENV_FOLDERS = ['', '.', ...ENV_PACKAGES];
 /** The names a glob is tried against: each file a `.gitignore` of this repository keeps out. */
 const ENV_NAMES = [
   '.env',
@@ -28,6 +30,19 @@ function globMatches(glob, name) {
   } catch {
     return false; // Not a glob, such as a range out of order.
   }
+}
+
+/**
+ * The folders a path operand may stand for: itself and, when its last segment is a glob or a list in
+ * braces, each package that segment matches: `*` at the root is `backend docs frontend …`.
+ */
+export function foldersOf(operand) {
+  const path = operand.replace(/\/+$/, '');
+  const at = path.lastIndexOf('/') + 1;
+  const segment = path.slice(at);
+  if (!/[*?[{]/.test(segment)) return [operand];
+  const matched = ENV_PACKAGES.filter((name) => globMatches(segment, name));
+  return [operand, ...matched.map((name) => path.slice(0, at) + name)];
 }
 
 /**

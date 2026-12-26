@@ -5,7 +5,7 @@
 // To add a refusal, first add its commands to backend/test/structural/agent-guard.spec.ts.
 import { posix } from 'node:path';
 import { changesMain } from './github-api.mjs';
-import { isEnvFolder, readsEnvFiles } from './search.mjs';
+import { foldersOf, isEnvFolder, readsEnvFiles } from './search.mjs';
 import { parseArguments, parseShell } from './shell.mjs';
 
 const refuse = (rule, reason) => ({ allow: false, rule, reason });
@@ -346,8 +346,8 @@ class Guard {
   search(name, args, scope) {
     const { options, files } = this.patternArguments(args, PATTERN_PROGRAMS[name]);
     if (!readsEnvFiles(name, options)) return null;
-    const folders = files.length || scope.hasMoreArguments ? files : ['.'];
-    const searched = folders.map((folder) => this.fromRoot(enter(scope.folder, folder)));
+    const operands = files.length || scope.hasMoreArguments ? files : ['.'];
+    const searched = operands.flatMap(foldersOf).map((folder) => this.fromRoot(enter(scope.folder, folder)));
     return searched.some(isEnvFolder) ? ENV_SEARCH : null;
   }
 
