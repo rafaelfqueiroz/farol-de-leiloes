@@ -156,7 +156,11 @@ export class FakeUsersService implements UsersPort {
   }
 
   /** The same table as `UsersService.linkGoogleIdentity`, read through `decideGoogleLink`. */
-  async linkGoogleIdentity(userId: string, googleId: string, now: Date): Promise<FakeLinkOutcome> {
+  async linkGoogleIdentity(
+    userId: string,
+    { googleId, name }: { googleId: string; name: string },
+    now: Date,
+  ): Promise<FakeLinkOutcome> {
     const account = this.accounts.get(userId);
     if (!account) return { result: 'not_found' };
     const decision = decideGoogleLink(account, googleId);
@@ -170,6 +174,7 @@ export class FakeUsersService implements UsersPort {
     account.googleId = googleId;
     account.emailVerified = true;
     if (decision === 'linked_unconfirmed') {
+      account.name = name;
       delete account.password;
       account.providers = account.providers.filter((p) => p !== 'local');
     }

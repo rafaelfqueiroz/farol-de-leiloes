@@ -135,6 +135,7 @@ describe('UsersService finders', () => {
 });
 
 const NOW = new Date('2026-06-01T12:00:00.000Z');
+const GOOGLE = { googleId: 'g-1', name: 'Ana Google' };
 
 describe('UsersService.linkGoogleIdentity (BR-001-10, BR-001-11, BR-001-16)', () => {
   /** Queues what the update returns (the account as it was), then the account read after it. */
@@ -148,7 +149,7 @@ describe('UsersService.linkGoogleIdentity (BR-001-10, BR-001-11, BR-001-16)', ()
   it('writes one conditional pipeline update keyed by the account, active status and free identity', async () => {
     const { Model, service } = link({ emailVerified: true });
 
-    await service.linkGoogleIdentity('u1', 'g-1', NOW);
+    await service.linkGoogleIdentity('u1', GOOGLE, NOW);
 
     expect(Model.findOneAndUpdate).toHaveBeenCalledTimes(1);
     const [filter, update, options] = Model.findOneAndUpdate.mock.calls[0] as [
@@ -167,7 +168,7 @@ describe('UsersService.linkGoogleIdentity (BR-001-10, BR-001-11, BR-001-16)', ()
   it('SPEC-010 DL-001-02: the same update moves consentResetAt to the Clock instant and clears the WhatsApp answer, only for an unconfirmed account', async () => {
     const { Model, service } = link({ emailVerified: false });
 
-    await service.linkGoogleIdentity('u1', 'g-1', NOW);
+    await service.linkGoogleIdentity('u1', GOOGLE, NOW);
 
     const [, pipeline] = Model.findOneAndUpdate.mock.calls[0] as [
       unknown,
@@ -188,13 +189,27 @@ describe('UsersService.linkGoogleIdentity (BR-001-10, BR-001-11, BR-001-16)', ()
     );
   });
 
+  it('DL-001-02: the same update takes the name Google gave, only for an unconfirmed account', async () => {
+    const { Model, service } = link({ emailVerified: false });
+
+    await service.linkGoogleIdentity('u1', GOOGLE, NOW);
+
+    const [, pipeline] = Model.findOneAndUpdate.mock.calls[0] as [
+      unknown,
+      [{ $set: Record<string, unknown> }],
+    ];
+    expect(pipeline[0].$set['name']).toEqual({
+      $cond: [{ $eq: ['$emailVerified', true] }, '$name', { $literal: 'Ana Google' }],
+    });
+  });
+
   it('a confirmed account is linked and the password stays (linked_confirmed)', async () => {
     const { service } = link(
       { emailVerified: true },
       { _id: 'u1', providers: ['local', 'google'] },
     );
 
-    await expect(service.linkGoogleIdentity('u1', 'g-1', NOW)).resolves.toEqual({
+    await expect(service.linkGoogleIdentity('u1', GOOGLE, NOW)).resolves.toEqual({
       result: 'linked_confirmed',
       account: { _id: 'u1', providers: ['local', 'google'] },
     });
@@ -205,7 +220,7 @@ describe('UsersService.linkGoogleIdentity (BR-001-10, BR-001-11, BR-001-16)', ()
     async (before) => {
       const { service } = link(before);
 
-      await expect(service.linkGoogleIdentity('u1', 'g-1', NOW)).resolves.toMatchObject({
+      await expect(service.linkGoogleIdentity('u1', GOOGLE, NOW)).resolves.toMatchObject({
         result: 'linked_unconfirmed',
       });
     },
@@ -219,7 +234,9 @@ describe('UsersService.linkGoogleIdentity (BR-001-10, BR-001-11, BR-001-16)', ()
     const { Model } = aModel({ findOne: current });
     Model.findOneAndUpdate.mockReturnValue(new FakeQuery(null));
 
-    await expect(aService(Model).linkGoogleIdentity('u1', 'g-1', NOW)).resolves.toEqual({ result });
+    await expect(aService(Model).linkGoogleIdentity('u1', GOOGLE, NOW)).resolves.toEqual({
+      result,
+    });
     expect(Model.findOneAndUpdate).toHaveBeenCalledTimes(1);
   });
 
@@ -227,7 +244,7 @@ describe('UsersService.linkGoogleIdentity (BR-001-10, BR-001-11, BR-001-16)', ()
     const { Model } = aModel();
     Model.findOneAndUpdate.mockReturnValue(new FakeQuery(null));
 
-    await expect(aService(Model).linkGoogleIdentity('u1', 'g-1', NOW)).resolves.toEqual({
+    await expect(aService(Model).linkGoogleIdentity('u1', GOOGLE, NOW)).resolves.toEqual({
       result: 'not_found',
     });
   });
@@ -239,7 +256,7 @@ describe('UsersService.linkGoogleIdentity (BR-001-10, BR-001-11, BR-001-16)', ()
       .mockReturnValueOnce(new FakeQuery({ emailVerified: true }));
     Model.findById.mockReturnValue(new FakeQuery({ _id: 'u1' }));
 
-    await expect(aService(Model).linkGoogleIdentity('u1', 'g-1', NOW)).resolves.toMatchObject({
+    await expect(aService(Model).linkGoogleIdentity('u1', GOOGLE, NOW)).resolves.toMatchObject({
       result: 'linked_confirmed',
     });
     expect(Model.findOneAndUpdate).toHaveBeenCalledTimes(2);
@@ -249,7 +266,7 @@ describe('UsersService.linkGoogleIdentity (BR-001-10, BR-001-11, BR-001-16)', ()
     const { Model } = aModel({ findOne: { status: 'active' } });
     Model.findOneAndUpdate.mockReturnValue(new FakeQuery(null));
 
-    await expect(aService(Model).linkGoogleIdentity('u1', 'g-1', NOW)).resolves.toEqual({
+    await expect(aService(Model).linkGoogleIdentity('u1', GOOGLE, NOW)).resolves.toEqual({
       result: 'google_conflict',
     });
   });
@@ -260,7 +277,7 @@ describe('UsersService.linkGoogleIdentity (BR-001-10, BR-001-11, BR-001-16)', ()
       new FakeQuery(Object.assign(new Error('dup'), { code: 11000 })),
     );
 
-    await expect(aService(Model).linkGoogleIdentity('u1', 'g-1', NOW)).resolves.toEqual({
+    await expect(aService(Model).linkGoogleIdentity('u1', GOOGLE, NOW)).resolves.toEqual({
       result: 'google_conflict',
     });
   });
@@ -269,13 +286,13 @@ describe('UsersService.linkGoogleIdentity (BR-001-10, BR-001-11, BR-001-16)', ()
     const { Model } = aModel();
     Model.findOneAndUpdate.mockReturnValue(new FakeQuery(new Error('network')));
 
-    await expect(aService(Model).linkGoogleIdentity('u1', 'g-1', NOW)).rejects.toThrow('network');
+    await expect(aService(Model).linkGoogleIdentity('u1', GOOGLE, NOW)).rejects.toThrow('network');
   });
 
   it('answers not_found when the account disappears after the update', async () => {
     const { service } = link({ emailVerified: true }, null);
 
-    await expect(service.linkGoogleIdentity('u1', 'g-1', NOW)).resolves.toEqual({
+    await expect(service.linkGoogleIdentity('u1', GOOGLE, NOW)).resolves.toEqual({
       result: 'not_found',
     });
   });
