@@ -8,7 +8,7 @@ import {
   offeredEvents,
   planPreferenceChanges,
   resolvePreferences,
-  turnedOnAt,
+  pausesOf,
   type EventType,
 } from './notification-events.js';
 
@@ -244,7 +244,7 @@ describe('planPreferenceChanges (BR-008-03, BR-008-05, BR-008-07)', () => {
   });
 });
 
-describe('turnedOnAt (BR-008-24)', () => {
+describe('pausesOf (BR-008-24)', () => {
   const at = (hour: number) => new Date(Date.UTC(2099, 0, 16, hour));
   const kind = eventOf('SAVED_FILTER_NEW_PROPERTIES');
   if (!kind) throw new Error('no such event');
@@ -262,9 +262,25 @@ describe('turnedOnAt (BR-008-24)', () => {
     { enabled: true, at: at(4) },
   ];
 
-  it('is the last time it was turned on, whatever the order of the entries', () => {
-    expect(turnedOnAt(kind, 'EMAIL', [row(HISTORY)])).toEqual(at(4));
-    expect(turnedOnAt(kind, 'EMAIL', [row([...HISTORY].reverse())])).toEqual(at(4));
+  const PAUSES = [
+    { from: at(1), to: at(2) },
+    { from: at(3), to: at(4) },
+  ];
+
+  it('is every time it was off and on again, oldest first, whatever the order of the entries', () => {
+    expect(pausesOf(kind, 'EMAIL', [row(HISTORY)])).toEqual(PAUSES);
+    expect(pausesOf(kind, 'EMAIL', [row([...HISTORY].reverse())])).toEqual(PAUSES);
+  });
+
+  it('leaves out one that has not ended', () => {
+    expect(pausesOf(kind, 'EMAIL', [row(HISTORY.slice(0, 3))])).toEqual(PAUSES.slice(0, 1));
+  });
+
+  it('has no beginning when its "off" is no longer kept', () => {
+    expect(pausesOf(kind, 'EMAIL', [row(HISTORY.slice(1))])).toEqual([
+      { from: new Date(0), to: at(2) },
+      PAUSES[1],
+    ]);
   });
 
   it.each([
@@ -273,7 +289,7 @@ describe('turnedOnAt (BR-008-24)', () => {
     ['turned off and never on again', [row(HISTORY.slice(0, 1))]],
     ['another kind', [row(HISTORY, { eventType: 'FOLLOWED_PROPERTY_CHANGE' })]],
     ['another channel', [row(HISTORY, { channel: 'WHATSAPP' })]],
-  ])('is null with %s', (_what, stored) => {
-    expect(turnedOnAt(kind, 'EMAIL', stored)).toBeNull();
+  ])('is empty with %s', (_what, stored) => {
+    expect(pausesOf(kind, 'EMAIL', stored)).toEqual([]);
   });
 });

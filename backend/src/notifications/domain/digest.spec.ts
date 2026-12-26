@@ -750,93 +750,126 @@ describe('composeDigest: first matches of a resumed account', () => {
 });
 
 // BR-008-24, AC-44: a kind turned off and on again since the last settled digest. The window starts at
-// PREVIOUS (12h); the kind is on again from 14h.
-describe('composeDigest: a kind turned on again inside the window', () => {
-  const NEW_ON_AT_14 = {
-    savedFilterNewProperties: at(10, 14),
-    followedPropertyChanges: null,
-  };
-  const CHANGES_ON_AT_14 = {
-    savedFilterNewProperties: null,
-    followedPropertyChanges: at(10, 14),
-  };
-  const F1_KNOWS = (...codes: string[]) => [{ filterId: 'F1', known: codes, following: codes }];
-
-  it('BR-008-24: new properties: what was listed before is recorded, never told', () => {
-    const result = compose({
-      turnedOnAt: NEW_ON_AT_14,
-      filters: [filter('F1', { matching: ['A', 'B', 'C'] })],
-      changes: [listed('A', at(10, 13)), listed('B', at(10, 14)), listed('C', at(10, 15))],
-    });
-    expect(result.sections).toEqual([filterSection('F1', fresh('C', 'F1', at(10, 15)))]);
-    expect(result.nextFilterStates).toEqual(F1_KNOWS('A', 'B', 'C'));
+// PREVIOUS (the 10th at 12h); the kind was off from 14h to 16h.
+describe('composeDigest: a kind paused inside the window', () => {
+  const PAUSE = { from: at(10, 14), to: at(10, 16) };
+  const NEW_PAUSED = { savedFilterNewProperties: [PAUSE], followedPropertyChanges: [] };
+  const CHANGES_PAUSED = { savedFilterNewProperties: [], followedPropertyChanges: [PAUSE] };
+  const dropAt = (hour: number, from = '100.00', to = '90.00') => ({
+    type: 'PRICE_DROPPED',
+    field: PRICE,
+    oldValue: from,
+    newValue: to,
+    at: at(10, hour),
   });
-
-  it('BR-008-24: new properties: a change that brought one in before is not told', () => {
-    const result = compose({
-      turnedOnAt: NEW_ON_AT_14,
+  const firstMatchOf = (changes: DigestChangeEntry[], extra: Partial<DigestInput> = {}) =>
+    compose({
+      pauses: NEW_PAUSED,
       filters: [filter('F1', { matching: ['A'] })],
-      changes: [drop('A', at(10, 13))],
+      changes,
+      ...extra,
     });
-    expect(result.sections).toEqual([]);
-    expect(result.nextFilterStates).toEqual(F1_KNOWS('A'));
+
+  it.each([
+    [13, true],
+    [14, false],
+    [15, false],
+    [16, false],
+    [17, true],
+  ])('new properties: listed at %ih, told: %s; recorded either way', (hour, told) => {
+    const result = firstMatchOf([listed('A', at(10, hour))]);
+    expect(result.sections).toEqual(
+      told ? [filterSection('F1', fresh('A', 'F1', at(10, hour)))] : [],
+    );
+    expect(result.nextFilterStates).toEqual([{ filterId: 'F1', known: ['A'], following: ['A'] }]);
   });
 
-  it('BR-008-24: new properties on again leaves the followed changes their whole window', () => {
+  it('new properties: what brought it in before the pause is told', () => {
+    expect(firstMatchOf([drop('A', at(10, 13))]).sections).toEqual([
+      filterSection('F1', changed('A', [filterReason('F1')], dropAt(13))),
+    ]);
+  });
+
+  it('two pauses: what is between them is told', () => {
+    const pauses = [PAUSE, { from: at(10, 18), to: at(10, 20) }];
     const result = compose({
-      turnedOnAt: NEW_ON_AT_14,
+      pauses: { savedFilterNewProperties: pauses, followedPropertyChanges: pauses },
+      favorites: ['P15', 'P17', 'P19'].map((code) => favorite(code)),
+      filters: [filter('F1', { matching: ['N15', 'N17', 'N19'] })],
+      changes: [15, 17, 19].flatMap((hour) => [
+        listed(`N${hour}`, at(10, hour)),
+        drop(`P${hour}`, at(10, hour)),
+      ]),
+    });
+    expect(result.sections).toEqual([
+      filterSection('F1', fresh('N17', 'F1', at(10, 17))),
+      followed(changed('P17', [FAVORITE], dropAt(17))),
+    ]);
+  });
+
+  describe('first matched in the pause, changed after it', () => {
+    const changes = [
+      listed('A', at(10, 15)),
+      drop('A', at(10, 15), '120.00', '100.00'),
+      drop('A', at(10, 17)),
+    ];
+
+    it('BR-008-17: is a followed change, of what came after it matched', () => {
+      expect(firstMatchOf(changes).sections).toEqual([
+        followed(changed('A', [filterReason('F1')], dropAt(17))),
+      ]);
+    });
+
+    it('BR-008-06: is not told with followed changes off', () => {
+      expect(firstMatchOf(changes, { enabled: CHANGES_OFF }).sections).toEqual([]);
+    });
+
+    it('BR-008-16: listed again after the pause, it is new', () => {
+      const again = [removed('A', at(10, 17)), returned('A', at(10, 18))];
+      expect(firstMatchOf([...changes, ...again]).sections).toEqual([
+        filterSection('F1', fresh('A', 'F1', at(10, 18))),
+      ]);
+    });
+  });
+
+  it('new properties paused leaves the followed changes alone', () => {
+    const result = compose({
+      pauses: NEW_PAUSED,
       favorites: [favorite('A')],
       filters: [following('F1', 'B')],
-      changes: [drop('A'), drop('B')],
+      changes: [drop('A', at(10, 15)), drop('B', at(10, 15))],
     });
     expect(result.sections).toEqual([
-      followed(changed('A', [FAVORITE], DROPPED), changed('B', [filterReason('F1')], DROPPED)),
-    ]);
-  });
-
-  it('BR-008-24: followed changes: only those since, for a favorite and for a filter', () => {
-    const LATER = {
-      type: 'PRICE_DROPPED',
-      field: PRICE,
-      oldValue: '90.00',
-      newValue: '80.00',
-      at: at(10, 15),
-    };
-    const result = compose({
-      turnedOnAt: CHANGES_ON_AT_14,
-      favorites: [favorite('A'), favorite('C')],
-      filters: [following('F1', 'B')],
-      changes: ['A', 'B']
-        .flatMap((code) => [drop(code), drop(code, at(10, 15), '90.00', '80.00')])
-        .concat(drop('C')),
-    });
-    expect(result.sections).toEqual([
-      followed(changed('A', [FAVORITE], LATER), changed('B', [filterReason('F1')], LATER)),
-    ]);
-  });
-
-  it('BR-008-24: followed changes on again leaves the new properties their whole window', () => {
-    const result = compose({
-      turnedOnAt: CHANGES_ON_AT_14,
-      filters: [filter('F1', { matching: ['A', 'B'] })],
-      changes: [listed('A'), drop('B')],
-    });
-    expect(result.sections).toEqual([
-      filterSection(
-        'F1',
-        fresh('A', 'F1', at(10, 13)),
-        changed('B', [filterReason('F1')], DROPPED),
+      followed(
+        changed('A', [FAVORITE], dropAt(15)),
+        changed('B', [filterReason('F1')], dropAt(15)),
       ),
     ]);
   });
 
-  it('BR-008-24: turned on before the previous digest changes nothing', () => {
+  it('followed changes: those before and after the pause, for a favorite and for a filter', () => {
     const result = compose({
-      turnedOnAt: { savedFilterNewProperties: at(9), followedPropertyChanges: at(9) },
-      favorites: [favorite('A')],
-      changes: [drop('A')],
+      pauses: CHANGES_PAUSED,
+      favorites: [favorite('A13'), favorite('A15')],
+      filters: [following('F1', 'B15', 'B17')],
+      changes: [
+        drop('A13', at(10, 13)),
+        drop('A15', at(10, 15)),
+        drop('B15', at(10, 15)),
+        drop('B17', at(10, 17)),
+      ],
     });
-    expect(result.sections).toEqual([followed(changed('A', [FAVORITE], DROPPED))]);
+    expect(result.sections).toEqual([
+      followed(
+        changed('B17', [filterReason('F1')], dropAt(17)),
+        changed('A13', [FAVORITE], dropAt(13)),
+      ),
+    ]);
+  });
+
+  it('followed changes paused leaves the new properties alone', () => {
+    const result = firstMatchOf([listed('A', at(10, 15))], { pauses: CHANGES_PAUSED });
+    expect(result.sections).toEqual([filterSection('F1', fresh('A', 'F1', at(10, 15)))]);
   });
 });
 

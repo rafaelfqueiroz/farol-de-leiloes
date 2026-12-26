@@ -160,17 +160,17 @@ export class DigestComposer {
     const properties = await this.factsOfGone(follows, changes);
     // BR-008-06, BR-008-11: asked last, as close to the send as the composition allows.
     const enabled = await this.enabledFor(accountId);
-    // BR-008-24: asked after what is on (NotificationEligibilityService.turnedOnAtByJob).
-    const [newOnAt, changesOnAt] = await Promise.all([
-      this.eligibility.turnedOnAtByJob(accountId, 'SAVED_FILTER_NEW_PROPERTIES'),
-      this.eligibility.turnedOnAtByJob(accountId, 'FOLLOWED_PROPERTY_CHANGE'),
+    // BR-008-24: asked after what is on (NotificationEligibilityService.pausesByJob).
+    const [newPauses, changePauses] = await Promise.all([
+      this.eligibility.pausesByJob(accountId, 'SAVED_FILTER_NEW_PROPERTIES'),
+      this.eligibility.pausesByJob(accountId, 'FOLLOWED_PROPERTY_CHANGE'),
     ]);
     const digest = this.decide(follows, cutoffAt, run, {
       enabled,
       changes,
       properties,
       notBefore,
-      turnedOnAt: { savedFilterNewProperties: newOnAt, followedPropertyChanges: changesOnAt },
+      pauses: { savedFilterNewProperties: newPauses, followedPropertyChanges: changePauses },
     });
     return {
       eligible: enabled.savedFilterNewProperties || enabled.followedPropertyChanges,

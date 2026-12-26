@@ -217,8 +217,12 @@ export class DigestAccountService {
    * BR-008-24: an attempt that failed keeps its window for the next one, but nothing is kept for a
    * pause. An account that may receive no part of a digest now is settled at once, as it is when the
    * digest can be composed. False when it may, or when that could not be settled: the attempt then
-   * counts as any other failure. (With one kind off and the other on, the window is kept, and
-   * `turnedOnAt` of domain/digest.ts holds the kind that was off.)
+   * counts as any other failure.
+   *
+   * With one kind off and the other on, the window is kept, and `pauses` of domain/digest.ts leaves
+   * out what the pause of the kind that was off holds, but only what has a date (a change entry). A
+   * match nothing dates is held back by `memoriesIfNotSent` alone: when nothing was composed during
+   * the pause, it can still be told after it.
    */
   private async settledAsPaused(
     claimed: Claimed,

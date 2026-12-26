@@ -2,6 +2,7 @@
 // can reach an account (BR-008-05), the defaults (BR-008-04) and whether a requested change is
 // allowed (BR-008-03, BR-008-07). Pure (AR-05): nothing but arguments in and values out.
 import type { Persona } from '../../access/domain/personas.js';
+import type { Pause } from './net-changes.js';
 
 /** BR-008-01, BR-008-03: the channels that exist. WhatsApp is not one until SPEC-025 ships it. */
 export const NOTIFICATION_CHANNELS = ['EMAIL'] as const;
@@ -92,20 +93,28 @@ export interface RecordedPreference extends StoredPreference {
 }
 
 /**
- * BR-008-24: when `channel` of `event` was last turned on again; null when it was never turned off.
- * Only a change of the value is recorded, so an "on" in the history always ends an "off".
+ * BR-008-24: the times `channel` of `event` was off and then on again, oldest first; one still off is
+ * not among them. Only a change of the value is recorded, so an "on" always ends an "off"; where that
+ * "off" is no longer kept (the history is bounded), the pause is taken to have no beginning.
  */
-export function turnedOnAt(
+export function pausesOf(
   event: NotificationEvent,
   channel: NotificationChannel,
   stored: readonly RecordedPreference[],
-): Date | null {
+): Pause[] {
   const row = stored.find((found) => found.eventType === event.type && found.channel === channel);
-  const turnedOn = (row?.history ?? []).filter((change) => change.enabled);
-  return turnedOn.reduce<Date | null>(
-    (latest, { at }) => (latest && latest >= at ? latest : at),
-    null,
-  );
+  const history = [...(row?.history ?? [])].sort((a, b) => a.at.getTime() - b.at.getTime());
+  const pauses: Pause[] = [];
+  let from: Date | null = null;
+  for (const { enabled, at } of history) {
+    if (enabled) {
+      pauses.push({ from: from ?? new Date(0), to: at });
+      from = null;
+    } else {
+      from = at;
+    }
+  }
+  return pauses;
 }
 
 export interface ResolvedPreference {

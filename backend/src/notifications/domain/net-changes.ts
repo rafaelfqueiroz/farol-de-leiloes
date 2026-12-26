@@ -50,13 +50,30 @@ export interface NetChanges {
   removedAt: Date | null;
 }
 
+/** BR-008-24: a time a kind of notice was off, both ends included. */
+export interface Pause {
+  readonly from: Date;
+  readonly to: Date;
+}
+
 /** `since` is exclusive (told last time), `upTo` inclusive. */
 export interface ChangeWindow {
   since: Date;
   upTo: Date;
+  /** What happened in one of these is not told. */
+  pauses?: readonly Pause[];
 }
 
-const APPEARED: ReadonlySet<ChangeType> = new Set<ChangeType>(['NEW', 'RETURNED']);
+const DATING: ReadonlySet<ChangeType> = new Set<ChangeType>(['NEW', ...REPORTED_CHANGE_TYPES]);
+
+/** Whether the digest can date a match by the entry: a (re)listing or a change it can tell. */
+export function isDating(entry: DigestChangeEntry): boolean {
+  return DATING.has(entry.type);
+}
+
+export function isPaused(at: Date, pauses: readonly Pause[]): boolean {
+  return pauses.some(({ from, to }) => at >= from && at <= to);
+}
 
 function change(
   type: ReportedChangeType,
@@ -78,46 +95,67 @@ function ends(
   return first && last ? { first, last } : null;
 }
 
-/** AR-17: lower only when the price at the end is below the price at the start, as decimals. */
-function priceDrop(entries: readonly DigestChangeEntry[]): DigestChange | null {
-  const prices = ends(entries, 'PRICE_DROPPED', 'PRICE_RAISED');
+/** AR-17: whether the price `to` is below `from`, as decimals. */
+function isLower(to: ChangeValue | undefined, from: ChangeValue): boolean {
+  if (typeof from !== 'string' || typeof to !== 'string') return false;
+  return new Decimal(to).lt(new Decimal(from));
+}
+
+/**
+ * Lower only when the price at the end is below the price at the start. `all`: the paused entries
+ * too, which may have taken the drop back.
+ */
+function priceDrop(
+  told: readonly DigestChangeEntry[],
+  all: readonly DigestChangeEntry[],
+): DigestChange | null {
+  const prices = ends(told, 'PRICE_DROPPED', 'PRICE_RAISED');
   if (!prices) return null;
   const { first, last } = prices;
-  if (typeof first.oldValue !== 'string' || typeof last.newValue !== 'string') return null;
-  return new Decimal(last.newValue).lt(new Decimal(first.oldValue))
+  const standing = ends(all, 'PRICE_DROPPED', 'PRICE_RAISED')?.last.newValue;
+  return isLower(last.newValue, first.oldValue) && isLower(standing, first.oldValue)
     ? change('PRICE_DROPPED', first, last)
     : null;
 }
 
-/** A payment method that was not accepted at the start of the window and is at its end. */
+/**
+ * A payment method that was not accepted at the start of the window and is at its end, the paused
+ * entries (`all`) included.
+ */
 function gained(
-  entries: readonly DigestChangeEntry[],
+  told: readonly DigestChangeEntry[],
+  all: readonly DigestChangeEntry[],
   started: 'STARTED_FINANCING' | 'STARTED_FGTS',
   stopped: ChangeType,
 ): DigestChange | null {
-  const flips = ends(entries, started, stopped);
-  return flips && flips.first.type === started && flips.last.type === started
+  const flips = ends(told, started, stopped);
+  return flips?.first.type === started &&
+    flips.last.type === started &&
+    ends(all, started, stopped)?.last.type === started
     ? change(started, flips.first, flips.last)
     : null;
 }
 
 /**
  * The type's net change: each field is netted on its own (a modality and a round label are not one
- * value), a field back where it started says nothing, and of those that differ the newest gives the
- * values.
+ * value), a field back where it started (in a pause too: `all`) says nothing, and of those that
+ * differ the newest gives the values.
  */
 function netOfFields(
-  entries: readonly DigestChangeEntry[],
+  told: readonly DigestChangeEntry[],
+  all: readonly DigestChangeEntry[],
   type: 'MODALITY_OR_ROUND_CHANGED' | 'NEW_DATE',
 ): DigestChange | null {
   const fields = new Map<string, { first: DigestChangeEntry; last: DigestChangeEntry }>();
-  for (const entry of entries) {
+  const standing = new Map<string, ChangeValue>();
+  for (const entry of all) if (entry.type === type) standing.set(entry.field, entry.newValue);
+  for (const entry of told) {
     if (entry.type !== type) continue;
     fields.set(entry.field, { first: fields.get(entry.field)?.first ?? entry, last: entry });
   }
   let newest: DigestChange | null = null;
   for (const { first, last } of fields.values()) {
-    if (first.oldValue === last.newValue) continue;
+    if (first.oldValue === last.newValue || first.oldValue === standing.get(first.field)) continue;
     if (newest === null || last.createdAt >= newest.at) newest = change(type, first, last);
   }
   return newest;
@@ -132,37 +170,45 @@ function netOfFields(
  *  - came (back) and left again inside it: nothing;
  *  - price: a drop only when the price ends below where it started;
  *  - financing and FGTS: only when not accepted at the start and accepted at the end.
+ *
+ * BR-008-24: an entry inside a pause is never told. It still counts for what stands at the end: a
+ * change made before a pause and undone in it is no news, nor is any change of a property that left
+ * in a pause and is still gone.
  */
 export function netChanges(
   entries: readonly DigestChangeEntry[],
-  { since, upTo }: ChangeWindow,
+  { since, upTo, pauses = [] }: ChangeWindow,
 ): NetChanges {
   // A stable sort: entries of one instant keep the order they were read in.
   const inWindow = entries
     .filter((entry) => entry.createdAt > since && entry.createdAt <= upTo)
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 
-  const appearances = inWindow.filter((entry) => APPEARED.has(entry.type));
-  const appearedAt = appearances[appearances.length - 1]?.createdAt ?? null;
-  const presence = ends(inWindow, 'NEW', 'RETURNED', 'BECAME_UNAVAILABLE');
+  const told = inWindow.filter((entry) => !isPaused(entry.createdAt, pauses));
+  const appeared = ends(told, 'NEW', 'RETURNED');
+  const appearedAt = appeared?.last.createdAt ?? null;
+  const presence = ends(told, 'NEW', 'RETURNED', 'BECAME_UNAVAILABLE');
+  const standing = ends(inWindow, 'NEW', 'RETURNED', 'BECAME_UNAVAILABLE')?.last;
 
-  if (presence?.last.type === 'BECAME_UNAVAILABLE') {
+  if (standing?.type === 'BECAME_UNAVAILABLE') {
     // Listed at the start only if the first thing that happened to it was leaving.
-    const wasListed = presence.first.type === 'BECAME_UNAVAILABLE';
+    const wasListed = presence?.last === standing && presence.first.type === 'BECAME_UNAVAILABLE';
     return {
-      changes: wasListed ? [change('BECAME_UNAVAILABLE', presence.last, presence.last)] : [],
+      changes: wasListed ? [change('BECAME_UNAVAILABLE', standing, standing)] : [],
       appearedAt,
-      removedAt: wasListed ? presence.last.createdAt : null,
+      removedAt: wasListed ? standing.createdAt : null,
     };
   }
 
   const changes = [
-    presence?.first.type === 'RETURNED' ? change('RETURNED', presence.first, presence.last) : null,
-    priceDrop(inWindow),
-    gained(inWindow, 'STARTED_FINANCING', 'STOPPED_FINANCING'),
-    gained(inWindow, 'STARTED_FGTS', 'STOPPED_FGTS'),
-    netOfFields(inWindow, 'MODALITY_OR_ROUND_CHANGED'),
-    netOfFields(inWindow, 'NEW_DATE'),
+    appeared?.first.type === 'RETURNED' && appeared.first === presence?.first
+      ? change('RETURNED', appeared.first, appeared.last)
+      : null,
+    priceDrop(told, inWindow),
+    gained(told, inWindow, 'STARTED_FINANCING', 'STOPPED_FINANCING'),
+    gained(told, inWindow, 'STARTED_FGTS', 'STOPPED_FGTS'),
+    netOfFields(told, inWindow, 'MODALITY_OR_ROUND_CHANGED'),
+    netOfFields(told, inWindow, 'NEW_DATE'),
   ].filter((found) => found !== null);
   return { changes, appearedAt, removedAt: null };
 }

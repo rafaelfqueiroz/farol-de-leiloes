@@ -160,6 +160,90 @@ describe('a pause of the daily digest (integration)', () => {
     );
   });
 
+  /** A day's update: N<day> is listed and the favorite P<day> drops from 200 to 150 thousand. */
+  async function updateWithBothKinds(day: number) {
+    app.clock.set(updateOf(day));
+    await listed(`N${day}`, day);
+    await app.priceDrop(`P${day}`, updateOf(day));
+    await app.completedImport(day);
+  }
+  /** Primed on day 15: favorites P<day>, known to a filter on RN. */
+  async function followingEachDay(...days: number[]) {
+    const ana = await app.account();
+    const codes = days.map((day) => `P${day}`);
+    for (const code of codes) {
+      await app.property(code);
+      await app.favorite(ana, code);
+    }
+    await app.alertFilter(ana, codes);
+    await app.tickAt(morningOf(15));
+    return ana;
+  }
+
+  it.each([[NEW], [CHANGES]])(
+    'BR-008-24: %s off and on after a day that failed: what happened before the pause is told',
+    async (kind) => {
+      const ana = await followingEachDay(16, 17);
+      await updateWithBothKinds(16);
+      refuse();
+      await app.tickAt(morningOf(16));
+      app.clock.set(noonOf(16));
+      await turn(ana, false, kind);
+      app.clock.set(after(noonOf(16), 60));
+      await turn(ana, true, kind);
+
+      await updateWithBothKinds(17);
+      await app.tickAt(morningOf(17));
+
+      expect(codesOf(ana)).toEqual(['N16', 'N17', 'P16', 'P17']);
+    },
+  );
+
+  it.each([
+    [NEW, ['N17', 'N19', 'P16', 'P17', 'P18', 'P19']],
+    [CHANGES, ['N16', 'N17', 'N18', 'N19', 'P17', 'P19']],
+  ])(
+    'BR-008-24: %s paused twice in one kept window: what happened between the pauses is told',
+    async (kind, told) => {
+      const ana = await followingEachDay(16, 17, 18, 19);
+      for (const day of [16, 17, 18]) {
+        // Off from the noon before day 16 and day 18 until the noon after.
+        app.clock.set(noonOf(day - 1));
+        await turn(ana, day === 17, kind);
+        await updateWithBothKinds(day);
+        refuse();
+        await app.tickAt(morningOf(day));
+        expect(await app.deliveryOf(ana)).toMatchObject({ state: 'FAILED' });
+      }
+      app.clock.set(noonOf(18));
+      await turn(ana, true, kind);
+
+      await updateWithBothKinds(19);
+      await app.tickAt(morningOf(19));
+
+      expect(codesOf(ana)).toEqual(told);
+    },
+  );
+
+  it('BR-008-06, BR-008-24: listed while new properties were off, changed after: no first match, so nothing with changes off', async () => {
+    const ana = await followingEachDay(16);
+    await turn(ana, false, NEW);
+    await updateWithBothKinds(16);
+    refuse();
+    await app.tickAt(morningOf(16));
+    app.clock.set(noonOf(16));
+    await turn(ana, true, NEW);
+    await turn(ana, false, CHANGES);
+
+    app.clock.set(updateOf(17));
+    await listed('N17', 17);
+    await app.priceDrop('N16', updateOf(17));
+    await app.completedImport(17);
+    await app.tickAt(morningOf(17));
+
+    expect(codesOf(ana)).toEqual(['N17']);
+  });
+
   it('BR-008-24: new properties turned on again before the same day’s retry: the retry holds none', async () => {
     const { ana } = await followed();
     await turn(ana, false, NEW);
