@@ -6,10 +6,12 @@
 import { posix } from 'node:path';
 import { changesMain } from './github-api.mjs';
 import {
-  foldersOf,
+  expandBraces,
   isEnvFolder,
   isQuiet,
   listsFiles,
+  matchesEnvFile,
+  pathsOf,
   printsNoLine,
   readsEnvFiles,
 } from './search.mjs';
@@ -292,7 +294,7 @@ function forLoop(commands, index) {
     if (first === 'done') depth -= 1;
     if (first === 'done' && depth <= 0) break;
   }
-  return { name, values, end };
+  return { name, values: values.flatMap(expandBraces), end };
 }
 const programName = (word) => word.slice(word.lastIndexOf('/') + 1);
 const has = (options, ...names) => options.some(({ name }) => names.includes(name));
@@ -533,18 +535,25 @@ class Guard {
     return files.some(isEnvFile) ? ENV_FILE : envFiles(files);
   }
 
-  /** A search of a whole folder. Without a path it searches the current one. */
+  /** The files and the folders a search is given. Without a path it searches the current folder. */
   search(name, args, scope) {
     const { options, files } = this.patternArguments(args, PATTERN_PROGRAMS[name]);
+    const holdsEnvFiles = (path) => {
+      const folder = enter(scope.folder, path);
+      return folder !== undefined && isEnvFolder(this.fromRoot(folder));
+    };
+    const paths = files.flatMap(pathsOf);
+    const namesOne = paths.some(
+      (path) =>
+        isEnvFile(path) || (matchesEnvFile(path) && holdsEnvFiles(`${posix.dirname(path)}/`)),
+    );
+    if (namesOne) return ENV_FILE;
+
     if (!readsEnvFiles(name, options)) return null;
     const printsNames = printsNoLine(name, options);
     if (printsNames && (!scope.namesAreOpened || isQuiet(options))) return null;
-    const operands = files.length || scope.hasMoreArguments ? files : ['.'];
-    const readsOne = operands
-      .flatMap(foldersOf)
-      .map((folder) => enter(scope.folder, folder))
-      .some((folder) => folder !== undefined && isEnvFolder(this.fromRoot(folder)));
-    if (!readsOne) return null;
+    const folders = paths.length || scope.hasMoreArguments ? paths : ['.'];
+    if (!folders.some(holdsEnvFiles)) return null;
     return printsNames ? ENV_NAMES : ENV_SEARCH;
   }
 

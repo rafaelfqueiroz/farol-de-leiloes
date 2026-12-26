@@ -32,17 +32,71 @@ function globMatches(glob, name) {
   }
 }
 
+/** The most words a list in braces is expanded to: each list multiplies them. */
+const MAX_WORDS = 1000;
+
+/** The words for the first list in braces of a word, or undefined when it has none. */
+function expandFirstList(word) {
+  for (let open = word.indexOf('{'); open >= 0; open = word.indexOf('{', open + 1)) {
+    if (word[open - 1] === '$') continue;
+    const items = [''];
+    let at = open + 1;
+    for (let depth = 0; at < word.length && (depth > 0 || word[at] !== '}'); at += 1) {
+      if (word[at] === '{') depth += 1;
+      if (word[at] === '}') depth -= 1;
+      if (word[at] === ',' && depth === 0) items.push('');
+      else items[items.length - 1] += word[at];
+    }
+    if (at < word.length && items.length > 1) {
+      return items.map((item) => word.slice(0, open) + item + word.slice(at + 1));
+    }
+  }
+  return undefined;
+}
+
+/** The words the shell makes of `a{b,c{d,e}}`: `ab acd ace`. */
+export function expandBraces(word) {
+  const expanded = [];
+  const left = [word];
+  while (left.length) {
+    const next = left.shift();
+    const words = expanded.length + left.length < MAX_WORDS ? expandFirstList(next) : undefined;
+    if (words) left.unshift(...words);
+    else expanded.push(next);
+  }
+  return expanded;
+}
+
+const hasGlob = (text) => /[*?[]/.test(text);
+
 /**
- * The folders a path operand may stand for: itself and, when its last segment is a glob or a list in
- * braces, each package that segment matches: `*` at the root is `backend docs frontend …`.
+ * The paths an operand may stand for: each word of its lists in braces, without the `**` + `/` that
+ * may match no folder too, and with a glob in its last segment replaced by each package it matches:
+ * `*` at the root is `backend docs frontend …`.
  */
-export function foldersOf(operand) {
-  const path = operand.replace(/\/+$/, '');
-  const at = path.lastIndexOf('/') + 1;
-  const segment = path.slice(at);
-  if (!/[*?[{]/.test(segment)) return [operand];
-  const matched = ENV_PACKAGES.filter((name) => globMatches(segment, name));
-  return [operand, ...matched.map((name) => path.slice(0, at) + name)];
+export const pathsOf = (operand) =>
+  expandBraces(operand)
+    .flatMap((path) => [path, path.replace(/(^|\/)(?:\*\*\/+)+/g, '$1')])
+    .flatMap((word) => {
+      const path = word.replace(/\/+$/, '');
+      const at = path.lastIndexOf('/') + 1;
+      const segment = path.slice(at);
+      if (!hasGlob(segment)) return [word];
+      const matched = ENV_PACKAGES.filter((name) => globMatches(segment, name));
+      return [word, ...matched.map((name) => path.slice(0, at) + name)];
+    });
+
+/**
+ * Whether the last segment of a path is a glob the shell expands to the name of an env file, in a
+ * folder that has one. `*` is not: it skips the names that start with a dot.
+ */
+export function matchesEnvFile(path) {
+  const segment = path.slice(path.lastIndexOf('/') + 1);
+  return (
+    segment.startsWith('.') &&
+    hasGlob(segment) &&
+    ENV_NAMES.some((name) => globMatches(segment, name))
+  );
 }
 
 /**
