@@ -1,4 +1,4 @@
-// DV-38, DV-39, DV-40: one text per agent procedure, in docs/procedures/, whatever the harness. The
+// DV-38 to DV-41: one text per agent procedure, in docs/procedures/, whatever the harness. The
 // wrappers of Claude Code and Codex once held full copies, which drifted apart; this keeps each one a
 // pointer to the shared file.
 import { describe, expect, it } from 'vitest';
@@ -277,6 +277,84 @@ describe('approved models still belong to levels, and working tasks to sub-agent
     const rule = lineWith(read(guideline), '| **DV-40** |');
     const words = ["each task's level", 'for each level', 'sub-agent'];
     expect(findMissingWords(guideline, rule, words)).toEqual([]);
+  });
+});
+
+describe('the local main is still fast-forwarded after a merge, and never forced (DV-41)', () => {
+  const MERGE = 'docs/procedures/orchestrate-merge-and-deploy.md';
+  const GUIDELINE = 'docs/guidelines/DEVELOPMENT.md';
+  const HEADING = 'Update the local `main`';
+  // The anchor GitHub gives that heading. The link check does not read anchors, so this one is pinned.
+  const LINK = 'orchestrate-merge-and-deploy.md#update-the-local-main';
+  const update = (): string => sectionOf(read(MERGE), HEADING);
+
+  it('the merge procedure still has the step, between the merge and the deploy', () => {
+    const headings = read(MERGE)
+      .split('\n')
+      .filter((line) => line.startsWith('## '));
+    expect(headings).toEqual(['## Ask', '## Merge', `## ${HEADING}`, '## Follow the deploy']);
+  });
+
+  it('it still names the commands that find the checkout of main and fast-forward it', () => {
+    const words = [
+      'git fetch origin --prune',
+      'git worktree list --porcelain',
+      'git merge --ff-only origin/main',
+      'git -C <folder> merge --ff-only origin/main',
+      'git fetch origin main:main',
+    ];
+    expect(findMissingWords(MERGE, update(), words)).toEqual([]);
+  });
+
+  it('it still says that the update is never forced, and that the owner is told what blocks it', () => {
+    const never = lineWith(update(), '**Never make it pass another way.**');
+    const forbidden = ['No stash', '`checkout`', '`restore`', '`reset`', '`clean`'];
+    const kept = ['deleting of untracked files', 'no merge commit', 'no rebase of `main`'];
+    const refused = ['stop', 'tell the owner', 'leave the checkout as it is', 'do none of them'];
+    const words = [...forbidden, ...kept, ...refused];
+    expect(findMissingWords(MERGE, never, words)).toEqual([]);
+  });
+
+  it('it still leaves `npm ci` in the checkout of main to the owner', () => {
+    const lockfile = lineWith(update(), 'package-lock.json');
+    const words = [
+      "git diff --name-only <old>..<new> -- '*package-lock.json'",
+      '`npm ci`',
+      'Never run it',
+    ];
+    expect(findMissingWords(MERGE, lockfile, words)).toEqual([]);
+  });
+
+  it('it still says what the step leaves alone', () => {
+    const limits = lineWith(update(), '**What it is not.**');
+    const words = ['no branch other than `main`', 'pushes nothing', 'removes no worktree'];
+    expect(findMissingWords(MERGE, limits, words)).toEqual([]);
+  });
+
+  it('the report on the deploy still says whether the local main was updated', () => {
+    const report = lineWith(sectionOf(read(MERGE), 'Follow the deploy'), 'what is live');
+    expect(findMissingWords(MERGE, report, ['local `main`', 'what blocked it'])).toEqual([]);
+  });
+
+  it('the rule is DV-41, defined once, and still names the limits and the procedure', () => {
+    const guideline = read(GUIDELINE);
+    expect(countRuleDefinitions(guideline, 'DV-41')).toBe(1);
+    const rule = lineWith(guideline, '| **DV-41** |');
+    const words = [
+      'fast-forward',
+      'nothing else',
+      'never',
+      'no stash',
+      'tells the owner which',
+      LINK,
+    ];
+    expect(findMissingWords(GUIDELINE, rule, words)).toEqual([]);
+  });
+
+  it('AGENTS.md still cites the rule, with the procedure', () => {
+    const line = lineWith(read('AGENTS.md'), 'DV-41');
+    const words = ['local `main`', 'fast-forward', 'never', `docs/procedures/${LINK}`];
+    expect(findMissingWords('AGENTS.md', line, words)).toEqual([]);
   });
 });
 

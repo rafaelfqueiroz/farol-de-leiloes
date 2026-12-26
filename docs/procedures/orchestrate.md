@@ -142,7 +142,7 @@ If this environment cannot start sessions, give the owner the filled-in brief to
 
 ## 6. Merge and deploy
 
-Follow [orchestrate-merge-and-deploy.md](orchestrate-merge-and-deploy.md) for every PR, the plan's included. The owner approves each one separately, at the commit they were shown.
+Follow [orchestrate-merge-and-deploy.md](orchestrate-merge-and-deploy.md) for every PR, the plan's included. The owner approves each one separately, at the commit they were shown. After a merge it also fast-forwards the local `main`, and never forces it (DV-41).
 
 ## 7. Keep the board true
 
