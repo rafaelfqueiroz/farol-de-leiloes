@@ -135,12 +135,22 @@
       "count": 1
     }
   },
-  "src/auth/dto/register.dto.ts": {
+  "src/auth/dto/person-name.decorator.ts": {
     "farol/module-public-surface": {
       "count": 1
     }
   },
+  "src/auth/dto/register.dto.ts": {
+    "farol/module-public-surface": {
+      "count": 2
+    }
+  },
   "src/auth/dto/update-profile.dto.ts": {
+    "farol/module-public-surface": {
+      "count": 2
+    }
+  },
+  "src/auth/google/google-identity.ts": {
     "farol/module-public-surface": {
       "count": 1
     }
