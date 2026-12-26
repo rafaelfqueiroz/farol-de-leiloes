@@ -108,6 +108,34 @@ const WRAPPERS = {
   gtimeout: { ...wrapper('-s', '--signal', '-k', '--kill-after'), skip: 1 },
 };
 const SHELLS = 'sh bash zsh dash ksh'.split(' ');
+const integration = (valued, ...attached) => ({ valued: valued.split(' '), attached });
+/**
+ * The options of each git subcommand that take a value, then the ones that take it only when it is
+ * attached, as `git <subcommand> -h` lists them: the same letter means other things in another one.
+ */
+const INTEGRATIONS = {
+  merge: integration(
+    '-s -X -m -F --strategy --strategy-option --message --file --cleanup --into-name',
+    '-S',
+  ),
+  pull: integration(
+    '-s -X -o --strategy --strategy-option --cleanup --upload-pack --depth --shallow-since ' +
+      '--shallow-exclude --deepen --refmap --server-option --negotiation-tip',
+    '-S',
+    '-r',
+    '-j',
+  ),
+  rebase: integration(
+    '-C -x -s -X --onto --whitespace --empty --exec --strategy --strategy-option',
+    '-S',
+    '-r',
+  ),
+  am: integration(
+    '-C -p --quoted-cr --whitespace --directory --exclude --include --patch-format ' +
+      '--resolvemsg --empty',
+    '-S',
+  ),
+};
 const PACKAGE_RUNNERS = ['npx', 'pnpx', 'bunx'];
 const NODE_RUNNERS = 'node tsx ts-node ts-node-dev nodemon'.split(' ');
 const PYTHONS = ['python', 'python3'];
@@ -268,6 +296,10 @@ class Guard {
     if (start === words.length) {
       // No program: the assignments are the shell's own, and stay.
       scope.assigned = { ...scope.assigned, ...assigned };
+      const exported = Object.entries(assigned).filter(([name]) =>
+        Object.hasOwn(scope.variables, name),
+      );
+      scope.variables = { ...scope.variables, ...Object.fromEntries(exported) };
       return null;
     }
     const [word, ...args] = words.slice(start);
@@ -334,9 +366,10 @@ class Guard {
       case 'export':
         for (const arg of args) {
           const [, key, value] = ASSIGNMENT.exec(arg) ?? [];
-          if (!key) continue;
-          scope.variables = { ...scope.variables, [key]: value };
-          scope.assigned = { ...scope.assigned, [key]: value };
+          if (key) scope.assigned = { ...scope.assigned, [key]: value };
+          // `export NAME` gives the programs that follow the value NAME has, or gets later.
+          const name = key ?? arg;
+          scope.variables = { ...scope.variables, [name]: scope.assigned[name] };
         }
         return null;
       default:
@@ -586,7 +619,7 @@ class Guard {
 
   gitSubcommand(subcommand, rest, scope, folder) {
     if (subcommand === 'commit') return this.commit(rest);
-    if (['merge', 'pull', 'rebase', 'am'].includes(subcommand)) {
+    if (Object.hasOwn(INTEGRATIONS, subcommand ?? '')) {
       return this.integrate(subcommand, rest);
     }
     if (subcommand === 'config') return this.config(rest);
@@ -615,12 +648,7 @@ class Guard {
 
   /** `merge`, `pull`, `rebase` and `am`: `-n` skips the hooks only in the last one. */
   integrate(subcommand, args) {
-    const valued =
-      '-m -F -s -X -x --message --file --strategy --strategy-option --cleanup --into-name --exec --onto';
-    const { options } = parseArguments(args, {
-      valued: valued.split(' '),
-      attached: ['-S', '-C', '-p'],
-    });
+    const { options } = parseArguments(args, INTEGRATIONS[subcommand]);
     const skips = this.skipsHooks(options) || (subcommand === 'am' && has(options, '-n'));
     return skips ? HOOKS : null;
   }
