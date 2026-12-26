@@ -65,10 +65,12 @@ The repository is public: read "What stays out" in README.md before writing.
 <!-- One row = one PR, small enough to review in one sitting. In a milestone overview, one row = one issue.
 The PR that delivers a task ticks it: put [x] in the first column and the PR number in the last. The first one also changes the plan's status to In progress. The board holds the live status. -->
 
-| Done | Task | Issue | What it delivers | Rules | Depends on | Model | PR |
-|---|---|---|---|---|---|---|---|
-| [ ] | T1 | #11 | <...> | <BR-011-01 to 04> | None | Sonnet | |
-| [ ] | T2 | #11 | <...> | <BR-011-05> | T1, Q1 | Sonnet | |
+| Done | Task | Issue | What it delivers | Rules | Depends on | Level | Model and effort | PR |
+|---|---|---|---|---|---|---|---|---|
+| [ ] | T1 | #11 | <...> | <BR-011-01 to 04> | None | <Light, Standard or Deep> | <model, effort: cost reason> | |
+| [ ] | T2 | #11 | <...> | <BR-011-05> | T1, Q1 | <Light, Standard or Deep> | <model, effort: cost reason> | |
+
+The planner proposes each level, model and effort (the cheapest model that meets the level), and the owner approves them with the plan (DV-40).
 
 **Order:** <what runs first, what can run in parallel, and why>
 

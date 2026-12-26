@@ -107,7 +107,7 @@ Use [`docs/plans/TEMPLATE.md`](../plans/TEMPLATE.md) every time, with every sect
 
 **Done plans are read only on reference.** Open one only when the issue, the code or another plan names it and it matters to this work, and link it in the header. Never read them all, or search through them: they keep growing, and would fill your context. They describe the code as it was then: check what you take from them against `main`. Never edit one. An issue added to a milestone whose overview is Done gets its own plan.
 
-**Level and model (DV-40).** Every task in the plan has its level (Light, Standard or Deep) and the model and effort proposed for it on the harness in use, with the cost reason: the cheapest model that meets the level. A security-relevant task is Deep.
+**Level and model (DV-40).** Every task in the plan has its level (Light, Standard or Deep) and the model and effort proposed for it on the harness in use, with the cost reason: the cheapest model that meets the level. A task that is a security review is Deep.
 
 **Keep the path short.** Take the smallest set of PRs that meets the rules, one approach and not a survey. No work for later milestones.
 
