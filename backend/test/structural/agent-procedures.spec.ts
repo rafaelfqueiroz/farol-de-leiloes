@@ -191,6 +191,22 @@ describe('the safeguards of the PR review stay in its text (DV-38, SC-33)', () =
       expect(findMissingWords(file, pointer, words)).toEqual([]);
     },
   );
+
+  it('on Codex, with no model approved, the owner is asked before the security pass (DV-40)', () => {
+    const statement = lineWith(read(CODEX_PR_REVIEW), '**Models (DV-40):**');
+    const words = ['If none was approved, ask the owner', 'Deep', 'before the security pass'];
+    expect(findMissingWords(CODEX_PR_REVIEW, statement, words)).toEqual([]);
+  });
+
+  it('a security review is Deep in ad-hoc work too, and each report names its model (DV-40)', () => {
+    const guideline = 'docs/guidelines/DEVELOPMENT.md';
+    const rule = lineWith(read(guideline), '| **DV-40** |');
+    const level = lineWith(read(PR_REVIEW), '**Level (DV-40).**');
+    expect([
+      ...findMissingWords(guideline, rule, ['asks the owner which model meets Deep']),
+      ...findMissingWords(PR_REVIEW, level, ['name the model', 'ask the owner']),
+    ]).toEqual([]);
+  });
 });
 
 const SHARED = 'docs/procedures/reviewers/code.md';

@@ -92,4 +92,4 @@ When a procedure step says to fix, run checks or push, that step is still done: 
 
 ### Model level per task (DV-40)
 
-Every task has a level: Light, Standard or Deep. For planned work, the plan proposes a model and effort for each task and the owner approves them with it; ad-hoc work runs on the session's model. The levels and the full rule are DV-40 in [DEVELOPMENT.md §6](docs/guidelines/DEVELOPMENT.md#rules-for-ai-coding-agents).
+Every task has a level: Light, Standard or Deep. For planned work, the plan proposes a model and effort for each task and the owner approves them with it; ad-hoc work runs on the session's model, except a security review, which is always Deep. The levels and the full rule are DV-40 in [DEVELOPMENT.md §6](docs/guidelines/DEVELOPMENT.md#rules-for-ai-coding-agents).

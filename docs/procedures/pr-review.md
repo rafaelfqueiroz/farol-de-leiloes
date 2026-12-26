@@ -32,7 +32,7 @@ Order: **security**, then its triage and fixes (steps 3 and 4), then **code**, s
 
 Each pass is run by a reviewer that starts from a fresh context and only reads, and that follows its brief: [reviewers/security.md](reviewers/security.md), then [reviewers/code.md](reviewers/code.md). It never continues from this session's context: the reviewer must not inherit the author's reasoning. The wrapper says how the harness starts one.
 
-**Level (DV-40).** The security pass is always Deep. The code pass is Standard, unless the plan or the owner says otherwise.
+**Level (DV-40).** The security pass is always Deep. The code pass is Standard, unless the plan or the owner says otherwise. Where the harness does not fix the reviewer's model and none was approved for Deep, ask the owner which model meets it before the security pass, in ad-hoc work too. The report and the PR comment name the model each pass ran on; add it to the comment if the reviewer could not tell.
 
 **If the harness cannot start a separate reviewer,** the same agent runs the passes one after another, each in a new session or after clearing its context. It then says in the report ("blockers") and on the PR that the reviewer was not independent (DV-38), and a PR in SC-33's scope still needs the manual read that rule asks for: by the owner or another person, never by the agent that wrote or reviewed the change.
 

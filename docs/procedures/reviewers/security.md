@@ -56,6 +56,7 @@ Reply with the report in markdown, in exactly this shape. Put code identifiers i
 
 - Scope: `git diff <base>...<head>` (<head sha>, <n> files)
 - Read against: <docs and rule ids>
+- Model: <the model you ran on, or unknown>
 - Tests run: <spec files and results>. Not run: <what and why>
 
 ## Verdict
