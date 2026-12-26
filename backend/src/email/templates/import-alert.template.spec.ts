@@ -28,7 +28,8 @@ const UNCHANGED =
 const CODES_INTRO = 'Códigos da execução (para consultar o registro e o runbook):';
 const FOOTER = 'Todos os administradores recebem este aviso, uma vez por execução.';
 
-const P = 'margin:12px 0 0;font-size:16px;line-height:24px;font-weight:400;color:#0F1B2B';
+const P =
+  'margin:12px 0 0;font-size:16px;line-height:24px;font-weight:400;color:#0F1B2B;word-break:break-word';
 const HTML = `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -67,7 +68,7 @@ const HTML = `<!DOCTYPE html>
 <p class="e-ink" style="${P}">${CODES_INTRO}</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;margin:8px 0 0;width:100%"><tr><td class="e-box" bgcolor="#EDF1F5" style="background:#EDF1F5;border-radius:6px;padding:12px 16px;font-size:14px;line-height:22px;color:#0F1B2B;word-break:break-word">LIST_BLOCKED</td></tr></table>
 <div class="e-rule" style="margin:32px 0 0;padding:16px 0 0;border-top:1px solid #E3E8EF">
-<p class="e-muted" style="margin:0px 0 0;font-size:13px;line-height:20px;font-weight:400;color:#4A5A70">${FOOTER}</p>
+<p class="e-muted" style="margin:0px 0 0;font-size:13px;line-height:20px;font-weight:400;color:#4A5A70;word-break:break-word">${FOOTER}</p>
 </div>
 </td></tr></table>
 <!--[if mso]></td></tr></table><![endif]-->

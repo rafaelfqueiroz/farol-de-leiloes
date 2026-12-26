@@ -538,10 +538,13 @@ The theme, tokens, shared patterns, formatters and logo from issue #38 are in pl
 
 ## 13. Outgoing e-mails
 
-The API composes them, so the theme and the components do not reach them. SPEC-008 part L (owner-approved on 2026-12-25, Quadro 3, boards E0 to E10): every e-mail goes on the shared layout of `backend/src/email/layout/` (ARCHITECTURE §13). The import alert is on it; the others follow. A new e-mail or a new block needs an approved frame first (DS-30), and its words approved in `email-text.ts` (DS-20).
+The API composes them, so the theme and the components do not reach them. SPEC-008 part L (owner-approved on 2026-12-25, Quadro 3, boards E0 to E10): every e-mail goes on the shared layout of `backend/src/email/layout/` (ARCHITECTURE §13). The confirmation, password recovery, support, payment-failed and import-alert e-mails are on it; the reminder and the digest follow. A new e-mail or a new block needs an approved frame first (DS-30), and its words approved in `email-text.ts` (DS-20).
 
 - **Two parts, one wording.** HTML and plain text say the same. The two parts differ only where the boards draw it: the brand, a button's label or link to copy, and the sentences E10 marks as text only.
 - **No image** (the brand is text under the amber line), script, web font or hidden preview text.
+- **Quoted message** (owner, 2026-12-25): in the two support e-mails the plain-text version quotes the person's message the way mail programs quote text, "> " before every line. The HTML is as on the boards.
+- **Greeting** (owner, 2026-12-25): the account name is used once the address is confirmed; before that the e-mail opens with "Olá.".
+- **No reply invited** (owner, 2026-12-25): an automatic e-mail names no `Reply-To` and none asks for an answer. One that sends a person to the support says it is automatic and prints the support address (`SUPPORT_EMAIL`) as text (`SUPPORT_CONTACT_TEXT`). The `Reply-To` of the two support e-mails is in ARCHITECTURE §13.
 - **Mail programs:** presentation tables, inline light styles and `bgcolor`, system fonts, one column of at most 600 px, text of 13 px or more, a 44 px button, `lang="pt-BR"`, `<title>` equal to the subject.
 - **Colours** are the site's tokens (§2). The dark ones are one `prefers-color-scheme` style block; a program that drops it shows the light design, which stands on its own. Gmail recolours on its own and Outlook on Windows drops the round corners: both are accepted and checked by hand ([email-sending.md](../runbooks/email-sending.md)).
 

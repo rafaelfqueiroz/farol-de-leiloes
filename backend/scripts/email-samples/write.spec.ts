@@ -11,6 +11,12 @@ const FILES = [
   'import-alert-failed.eml',
   'import-alert-no-new-list.eml',
   'import-alert-rejected-list.eml',
+  'password-recovery-unconfirmed.eml',
+  'password-recovery.eml',
+  'payment-failed.eml',
+  'support-confirmation.eml',
+  'support-notice.eml',
+  'verification.eml',
 ];
 
 let dir: string;
@@ -33,7 +39,7 @@ const unquoted = (eml: string) =>
   ).toString('utf8');
 
 describe('writeEmailSamples', () => {
-  it('writes one import alert per outcome into the folder it is given, made if absent', async () => {
+  it('writes one file per e-mail, and one per outcome of the import alert, into the folder it is given, made if absent', async () => {
     const out = join(dir, 'new-folder');
 
     const written = await writeEmailSamples({ out });
@@ -54,6 +60,70 @@ describe('writeEmailSamples', () => {
     expect(eml).toContain(`\r\nResultado: ${result}\r\n`);
     expect(eml).toContain(`\r\n${code}\r\n`);
   });
+
+  // Each holds lines of the text part that only its e-mail writes.
+  it.each([
+    [
+      'verification.eml',
+      ['Verifique seu e-mail', 'https://farol.example.test/verify-email/exemplo-ficticio'],
+    ],
+    [
+      'password-recovery.eml',
+      ['Redefinir senha', 'https://farol.example.test/reset-password/exemplo-ficticio'],
+    ],
+    [
+      'support-confirmation.eml',
+      ['Recebemos sua solicitação de suporte', 'Protocolo: FL-2027-000123'],
+    ],
+    [
+      'support-notice.eml',
+      ['Nova solicitação de suporte', 'Solicitante: Ana Exemplo (ana@example.test)'],
+    ],
+    [
+      'payment-failed.eml',
+      ['Não conseguimos cobrar a renovação do plano', 'https://farol.example.test/office/plan'],
+    ],
+  ])('%s holds the e-mail its name says', async (name, lines) => {
+    await writeEmailSamples({ out: dir });
+
+    const eml = unquoted(await read(name));
+    for (const line of lines) expect(eml).toContain(`\r\n${line}\r\n`);
+  });
+
+  // The plain-text version quotes the person's message the way mail programs quote text.
+  it.each(['support-confirmation.eml', 'support-notice.eml'])(
+    '%s quotes every line of the message',
+    async (name) => {
+      await writeEmailSamples({ out: dir });
+
+      expect(unquoted(await read(name))).toContain(
+        '\r\n> Não consigo abrir a página de um imóvel.\r\n> Aparece uma tela em branco.\r\n',
+      );
+    },
+  );
+
+  // The name is used once the address is confirmed.
+  it.each([
+    ['verification.eml', 'Olá.'],
+    ['password-recovery.eml', 'Olá, Ana.'],
+    ['password-recovery-unconfirmed.eml', 'Olá.'],
+  ])('%s greets with "%s"', async (name, line) => {
+    await writeEmailSamples({ out: dir });
+
+    expect(unquoted(await read(name))).toContain(`\r\n${line}\r\n`);
+  });
+
+  // The line about answering, on the three e-mails that carry it, with a mailbox that does not exist.
+  it.each(['verification.eml', 'password-recovery.eml', 'payment-failed.eml'])(
+    '%s says not to reply and where to write to the support',
+    async (name) => {
+      await writeEmailSamples({ out: dir });
+
+      expect(unquoted(await read(name))).toContain(
+        '\r\nEste é um e-mail automático, por favor não responda. Para falar com o suporte, escreva para suporte@farol.example.test.\r\n',
+      );
+    },
+  );
 
   it('writes whole messages: HTML and text in UTF-8, CRLF lines, fictitious addresses, no reply-to header', async () => {
     await writeEmailSamples({ out: dir });

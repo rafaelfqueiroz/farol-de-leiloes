@@ -55,7 +55,22 @@ const FOOTER: TextStyle = { ...HINT, size: 13 };
 
 /** A paragraph `above` px under what precedes it; `inner` is markup this file wrote. */
 function paragraph(inner: string, above: number, style: TextStyle = BODY): string {
-  return `<p class="${style.className}" style="margin:${above}px 0 0;font-size:${style.size}px;line-height:${style.height}px;font-weight:${style.weight};color:${light(style.colour)}">${inner}</p>`;
+  // A value with no space in it (a name, a subject) breaks instead of widening the message.
+  return `<p class="${style.className}" style="margin:${above}px 0 0;font-size:${style.size}px;line-height:${style.height}px;font-weight:${style.weight};color:${light(style.colour)};word-break:break-word">${inner}</p>`;
+}
+
+/** A sentence as markup, each value of `strong` in bold where `{name}` stands for it. */
+function sentence(text: string, strong: Readonly<Record<string, string>> = {}): string {
+  // Split with the placeholders kept: the odd pieces are names, the even ones our own words. One
+  // pass, so a value is never read for placeholders.
+  return text
+    .split(/\{(\w+)\}/)
+    .map((piece, index) => {
+      if (index % 2 === 0) return escapeHtml(piece);
+      const value = strong[piece];
+      return value === undefined ? `{${piece}}` : `<strong>${escapeHtml(value)}</strong>`;
+    })
+    .join('');
 }
 
 /** The grey box; `inner` is markup this file wrote. */
@@ -68,10 +83,14 @@ function button(label: string, url: string): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:separate;margin:24px 0 0"><tr><td class="e-button" bgcolor="${light('primary')}" style="background:${light('primary')};border-radius:6px"><a class="e-button-text" href="${escapeHtml(url)}" style="display:inline-block;padding:12px 20px;font-size:16px;line-height:20px;font-weight:600;color:${light('on-primary')};text-decoration:none">${escapeHtml(label)}</a></td></tr></table>`;
 }
 
-function blockHtml(block: Block): string {
+function blockHtml(block: Block, previous: Block | undefined): string {
   switch (block.type) {
     case 'paragraph':
-      return paragraph(escapeHtml(block.text), 12);
+      // Board E8: what follows the box of the link to copy stands further from it.
+      return paragraph(
+        sentence(block.text, block.strong),
+        previous?.type === 'copy-link' ? 16 : 12,
+      );
     case 'fields':
       return block.fields
         .map(({ label, value }) =>
@@ -80,9 +99,10 @@ function blockHtml(block: Block): string {
         .join('\n');
     case 'box': {
       const inner = escapeHtmlWithLineBreaks(block.text);
-      return block.intro === undefined
-        ? box(inner, 12)
-        : `${paragraph(escapeHtml(block.intro), 12)}\n${box(inner, 8)}`;
+      if (block.intro === undefined) return box(inner, 12);
+      const intro = escapeHtml(block.intro);
+      const label = block.strongIntro ? `<strong>${intro}</strong>` : intro;
+      return `${paragraph(label, 12)}\n${box(inner, 8)}`;
     }
     case 'button':
       return button(block.label, block.url);
@@ -112,10 +132,11 @@ function footerHtml(lines: readonly string[]): string {
 export function renderHtml(content: EmailContent): string {
   const headingColour: EmailColour = content.tone === 'alert' ? 'error' : 'ink';
   const headingClass = content.tone === 'alert' ? 'e-error' : 'e-ink';
+  const shown = content.blocks.filter((block) => block.only !== 'text');
   const inside = [
     brand(),
     `<h1 class="${headingClass}" style="margin:0;font-size:24px;line-height:32px;font-weight:700;color:${light(headingColour)}">${escapeHtml(content.heading)}</h1>`,
-    ...content.blocks.filter((block) => block.only !== 'text').map(blockHtml),
+    ...shown.map((block, index) => blockHtml(block, shown[index - 1])),
     footerHtml(content.footer),
   ]
     .filter(Boolean)
