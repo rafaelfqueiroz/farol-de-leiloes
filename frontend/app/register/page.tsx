@@ -88,6 +88,8 @@ export default function RegisterPage() {
     // BR-001-02: the acceptance blocks the submit on the client; the API refuses it as well
     setTermsMissing(problems.acceptTerms !== undefined);
     setFieldErrors(invalid);
+    // BR-001-25: the name field has no message of its own, so it reads as the API's refusal would
+    if (problems.name) setError(apiErrorMessage(new ApiError('VALIDATION_FAILED')));
     if (
       problems.name ||
       problems.email ||

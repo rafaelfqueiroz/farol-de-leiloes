@@ -158,8 +158,47 @@ describe.each([
     'محمد علي',
     '山田 太郎',
     'क्\u200Dष',
+    'می\u200Cروم',
+    'Νίκος Παπαδόπουλος',
+    'דוד כהן',
+    'ひまり さくら',
+    '김민준',
+    'สมชาย ใจดี',
+    'አበበ',
+    '👩\u200D💻',
+    '❤\uFE0F',
+    '1\uFE0F\u20E3',
+    'Ana 🏠',
+    '\u3164Ana',
   ])('accepts %s as typed', async (name) => {
     expect(await parsedName(name)).toBe(name);
+  });
+
+  it('counts every character toward the limit, variation selectors included', async () => {
+    expect(await refused('a\uFE0F'.repeat(60))).toEqual([]);
+    expect(await refused(`${'a\uFE0F'.repeat(60)}a`)).toEqual(['name']);
+    expect(await refused(`${'a\uFE0E'.repeat(60)}a`)).toEqual(['name']);
+  });
+
+  it.each([
+    ['a zero-width space', '\u200B'],
+    ['a zero-width joiner', '\u200D'],
+    ['a word joiner', '\u2060'],
+    ['a soft hyphen', '\u00AD'],
+    ['a variation selector', '\uFE0F'],
+    ['a combining mark alone', '\u0301'],
+    ['the Hangul filler', '\u3164'],
+    ['the Hangul choseong and jungseong fillers', '\u115F\u1160'],
+    ['the halfwidth Hangul filler', '\uFFA0'],
+    ['the blank Braille pattern', '\u2800'],
+    ['the musical null notehead', '\u{1D159}'],
+    ['the blank Egyptian hieroglyphs', '\u{13441}\u{13442}'],
+    ['a private-use character', '\uE000'],
+    ['an unassigned code point', '\u0378'],
+    ['a tag character', '\u{E0041}'],
+    ['invisible characters between spaces', ' \u200B \u3164 '],
+  ])('needs a visible character: refuses %s as the whole name', async (_what, name) => {
+    expect(await refused(name)).toEqual(['name']);
   });
 });
 

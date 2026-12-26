@@ -41,16 +41,23 @@ const TERMS = 'Li e aceito os Termos de uso e a Política de privacidade.';
 const WHATSAPP = 'Quero receber avisos por WhatsApp (opcional).';
 
 async function fill({
+  name = 'Ana',
   password = 'secret-one',
   confirmation = password,
   accept = true,
   whatsapp = false,
-}: { password?: string; confirmation?: string; accept?: boolean; whatsapp?: boolean } = {}) {
+}: {
+  name?: string;
+  password?: string;
+  confirmation?: string;
+  accept?: boolean;
+  whatsapp?: boolean;
+} = {}) {
   const user = userEvent.setup();
   render(<RegisterPage />);
   // the submit stays off until the versions in force are known
   await screen.findByText(/Versões vigentes/);
-  await user.type(screen.getByLabelText(/nome/i), 'Ana');
+  await user.type(screen.getByLabelText(/nome/i), name);
   await user.type(screen.getByLabelText(/^e-?mail/i), 'a@b.com');
   await user.type(screen.getByLabelText(/^senha/i), password);
   await user.type(screen.getByLabelText(/confirmar senha/i), confirmation);
@@ -272,6 +279,13 @@ describe('RegisterPage', () => {
     expect(
       screen.queryByText('Aceite os termos e a política para criar a conta.'),
     ).not.toBeInTheDocument();
+  });
+
+  it('BR-001-25: a name with no visible character is not sent, and reads as a refused field', async () => {
+    await fill({ name: '\u200B\u3164' });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(messages.errors.VALIDATION_FAILED);
+    expect(env.register).not.toHaveBeenCalled();
   });
 
   it('refuses passwords that differ, under the confirmation field', async () => {

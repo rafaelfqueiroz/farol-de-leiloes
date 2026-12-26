@@ -29,9 +29,12 @@ describe('the account name in an e-mail', () => {
     );
   });
 
-  it.each([undefined, '', ' \n ', '\u202E'])('greets with "Olá." for the name %j', (name) => {
-    expect(greeting(name, true)).toEqual({ type: 'paragraph', text: 'Olá.' });
-  });
+  it.each([undefined, '', ' \n ', '\u202E', '\u200B\u3164'])(
+    'greets with "Olá." for the name %j',
+    (name) => {
+      expect(greeting(name, true)).toEqual({ type: 'paragraph', text: 'Olá.' });
+    },
+  );
 
   it('uses the name once the address is confirmed, and not before', () => {
     expect(greeting('Fulana', true)).toEqual({
