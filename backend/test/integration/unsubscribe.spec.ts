@@ -172,6 +172,22 @@ describe('one-click unsubscribe (integration)', () => {
       expect(await preferences.countDocuments({ userId: new Types.ObjectId(who.id) })).toBe(2);
     });
 
+    it('BR-008-12: the link the reminder e-mail carries turns off reminder e-mails and nothing else', async () => {
+      const who = await account();
+      await scheduleReminder(who);
+      app.harness.clock.set(SEND_AT);
+      await runScheduler();
+      const links = app.harness.mailbox.reminderEmails.find((sent) => sent.email === who.email)
+        ?.payload.unsubscribe;
+      const token = links?.pageUrl.slice(`${SITE}/avisos/cancelar#`.length) ?? '';
+      expect(links?.headerUrl).toBe(`${SITE}/api/unsubscribe/${token}`);
+
+      await call('one-click', token).expect(204);
+
+      expect(await enabled(who)).toEqual([true, true, false]);
+      expect(await changes(who, REMINDER)).toEqual([[false, 'ONE_CLICK']]);
+    });
+
     it('BR-008-38: a reminder link leaves scheduled reminders until their send time', async () => {
       const who = await account();
       const reminder = await scheduleReminder(who);

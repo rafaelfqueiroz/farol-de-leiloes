@@ -19,6 +19,7 @@ import { Clock } from '../common/clock/clock.js';
 import type { DueCursor } from './reminders.repository.js';
 import { ReminderCancelReason } from './domain/reminder-state.js';
 import { NotificationEligibilityService } from '../notifications/notification-eligibility.service.js';
+import { UnsubscribeLinks } from '../notifications/unsubscribe-links.js';
 import schedulerConfig, { SchedulerConfig } from '../config/scheduler.config.js';
 import { logSafeError } from '../common/errors/log-safe-error.js';
 import { jobErrorCode } from '../common/services/job-error-code.js';
@@ -49,6 +50,7 @@ export class RemindersScheduler implements OnModuleInit {
     @Inject(schedulerConfig.KEY) private readonly config: SchedulerConfig,
     private readonly eligibility: NotificationEligibilityService,
     private readonly clock: Clock, // AR-24
+    private readonly unsubscribeLinks: UnsubscribeLinks,
   ) {}
 
   async onModuleInit() {
@@ -60,6 +62,12 @@ export class RemindersScheduler implements OnModuleInit {
     }
 
     this.logger.log('Reminders scheduler initialized. Running every minute.');
+    // BR-008-12: sending goes on without the key; this says once what the e-mails go without.
+    if (!this.unsubscribeLinks.isConfigured()) {
+      this.logger.warn(
+        'UNSUBSCRIBE_SECRET is not set: reminder e-mails go without the one-click unsubscribe',
+      );
+    }
   }
 
   // BR-008-30: every minute. AR-25: the zone is explicit on every cron, even this one.
@@ -314,7 +322,7 @@ export class RemindersScheduler implements OnModuleInit {
   }
 
   private async sendEmailReminder(
-    user: { name: string; email: string },
+    user: { name: string; email: string; emailVerified?: boolean },
     reminder: PopulatedReminder,
     movedDateAt: Date | undefined,
   ): Promise<SendResult> {
@@ -324,15 +332,28 @@ export class RemindersScheduler implements OnModuleInit {
       const dateAt = movedDateAt ?? reminder.dateAt ?? null;
       const round =
         reminder.roundLabel != null && dateAt ? { label: reminder.roundLabel, dateAt } : null;
+      // BR-008-12: a link of the reminder's own account, for reminder e-mails; none without a key.
+      const unsubscribe = this.unsubscribeLinks.linksFor(String(reminder.userId), 'reminder');
       const payload: ReminderEmailInput = {
         userName: user.name,
-        auctionTitle: auction?.title ?? null,
-        auctionCode: auction?.code ?? '',
-        auctionCity: auction?.address?.city ?? null,
-        auctionState: auction?.address?.state ?? null,
+        addressConfirmed: user.emailVerified === true,
+        // What names the property and nothing else of it (board E4, choice 15).
+        property: {
+          code: auction?.code ?? '',
+          title: auction?.title ?? null,
+          propertyType: auction?.propertyType ?? null,
+          address: auction?.address
+            ? {
+                neighborhood: auction.address.neighborhood,
+                city: auction.address.city,
+                state: auction.address.state,
+              }
+            : null,
+        },
         round,
         description: reminder.description ?? null,
         sendAt: reminder.sendAt,
+        ...(unsubscribe ? { unsubscribe } : {}),
       };
 
       const receipt = await this.emailService.sendReminderEmail(user.email, payload);

@@ -14,6 +14,7 @@ const FILES = [
   'password-recovery-unconfirmed.eml',
   'password-recovery.eml',
   'payment-failed.eml',
+  'reminder.eml',
   'support-confirmation.eml',
   'support-notice.eml',
   'verification.eml',
@@ -72,6 +73,16 @@ describe('writeEmailSamples', () => {
       ['Redefinir senha', 'https://farol.example.test/reset-password/exemplo-ficticio'],
     ],
     [
+      'reminder.eml',
+      [
+        'Lembrete de leilão',
+        'Casa em Lagoa Nova, Natal/RN',
+        '2º Leilão: 10/02/2027 10:00 (horário de Brasília)',
+        'Ver detalhes do leilão: https://farol.example.test/auction/0000000000001',
+        'Não quero mais receber lembretes por e-mail: https://farol.example.test/avisos/cancelar#exemplo-ficticio',
+      ],
+    ],
+    [
       'support-confirmation.eml',
       ['Recebemos sua solicitação de suporte', 'Protocolo: FL-2027-000123'],
     ],
@@ -107,14 +118,15 @@ describe('writeEmailSamples', () => {
     ['verification.eml', 'Olá.'],
     ['password-recovery.eml', 'Olá, Ana.'],
     ['password-recovery-unconfirmed.eml', 'Olá.'],
+    ['reminder.eml', 'Olá, Ana.'],
   ])('%s greets with "%s"', async (name, line) => {
     await writeEmailSamples({ out: dir });
 
     expect(unquoted(await read(name))).toContain(`\r\n${line}\r\n`);
   });
 
-  // The line about answering, on the three e-mails that carry it, with a mailbox that does not exist.
-  it.each(['verification.eml', 'password-recovery.eml', 'payment-failed.eml'])(
+  // The line about answering, on the e-mails that carry it, with a mailbox that does not exist.
+  it.each(['verification.eml', 'password-recovery.eml', 'payment-failed.eml', 'reminder.eml'])(
     '%s says not to reply and where to write to the support',
     async (name) => {
       await writeEmailSamples({ out: dir });
@@ -138,6 +150,24 @@ describe('writeEmailSamples', () => {
       expect(eml).toMatch(/^To: admin@example\.test\r$/m);
       expect(eml).toMatch(/^Subject: /m);
       expect(eml).not.toMatch(/^Reply-To:/m);
+    }
+  });
+
+  // So a sent sample shows whether the sender's DKIM signature covers them.
+  it('writes the one-click unsubscribe headers on the reminder, the optional e-mail, and on no other', async () => {
+    await writeEmailSamples({ out: dir });
+
+    for (const name of FILES) {
+      // Headers are folded; unfolded, each is one line.
+      const headers = (await read(name)).split('\r\n\r\n')[0]?.replaceAll(/\r\n[ \t]+/g, ' ');
+      if (name === 'reminder.eml') {
+        expect(headers).toMatch(
+          /^List-Unsubscribe: <https:\/\/farol\.example\.test\/api\/unsubscribe\/exemplo-ficticio>\r?$/m,
+        );
+        expect(headers).toMatch(/^List-Unsubscribe-Post: List-Unsubscribe=One-Click\r?$/m);
+      } else {
+        expect(headers).not.toContain('List-Unsubscribe');
+      }
     }
   });
 

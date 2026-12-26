@@ -4,7 +4,6 @@
 import { describe, expect, it, inject } from 'vitest';
 import {
   addYearsAnniversary,
-  BRASILIA_TIME_MARKER,
   BRASILIA_TIME_ZONE,
   brasiliaCalendarDate,
   brasiliaMonthBounds,
@@ -12,7 +11,6 @@ import {
   brasiliaWallClockToInstant,
   endOfBrasiliaDay,
   formatBrasiliaDateTime,
-  formatBrasiliaDateTimeMarked,
   isSameBrasiliaDay,
   startOfBrasiliaDay,
 } from './brasilia-time.js';
@@ -276,13 +274,6 @@ describe('formatBrasiliaDateTime', () => {
 
   it('shows a 02:30 UTC instant on the previous Brasília day', () => {
     expect(formatBrasiliaDateTime(utc('2026-02-01T02:30:00.000Z'))).toBe('31/01/2026 23:30');
-  });
-
-  it('marks the time as Brasília time', () => {
-    expect(BRASILIA_TIME_MARKER).toBe('(horário de Brasília)');
-    expect(formatBrasiliaDateTimeMarked(utc('2026-01-26T13:00:00.000Z'))).toBe(
-      '26/01/2026 10:00 (horário de Brasília)',
-    );
   });
 });
 

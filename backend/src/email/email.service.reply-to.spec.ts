@@ -19,10 +19,8 @@ const AUTOMATIC: [string, (service: EmailService) => Promise<unknown>][] = [
     (s) =>
       s.sendReminderEmail(ADDRESS, {
         userName: 'Fulana',
-        auctionTitle: null,
-        auctionCode: 'A-1',
-        auctionCity: null,
-        auctionState: null,
+        addressConfirmed: true,
+        property: { code: 'A-1' },
         round: null,
         description: null,
         sendAt: new Date('2026-12-15T13:00:00Z'),

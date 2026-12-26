@@ -31,8 +31,14 @@ const EVERY_BLOCK: EmailContent = {
     { type: 'button', label: 'Botao sem rotulo no texto', url: `${LINK}-2`, textForm: 'url' },
     { type: 'copy-link', intro: 'Copie o endereco:', url: `${LINK}-2` },
     { type: 'deadline', text: 'Prazo de teste' },
+    {
+      type: 'property-card',
+      name: 'Nome do imovel',
+      details: [{ label: 'Detalhe:', value: 'Valor do detalhe' }],
+    },
+    { type: 'box', label: 'Rotulo dentro:', text: 'Texto da nota' },
   ],
-  footer: ['Rodape um', 'Rodape dois'],
+  footer: ['Rodape um', { label: 'Ligacao do rodape', url: `${LINK}-3` }, 'Rodape dois'],
 };
 
 const render = (content: Partial<EmailContent> = {}) =>
@@ -77,7 +83,13 @@ describe('the plain-text part', () => {
         '',
         'Prazo de teste',
         '',
+        'Nome do imovel',
+        'Detalhe: Valor do detalhe',
+        '',
+        'Rotulo dentro: Texto da nota',
+        '',
         'Rodape um',
+        `Ligacao do rodape: ${LINK}-3`,
         'Rodape dois',
         '',
       ].join('\n'),
@@ -109,7 +121,13 @@ describe('the plain-text part', () => {
       'Botao com rotulo',
       'Antes do link:',
       'Prazo de teste',
+      'Nome do imovel',
+      'Detalhe:',
+      'Valor do detalhe',
+      'Rotulo dentro:',
+      'Texto da nota',
       'Rodape um',
+      'Ligacao do rodape',
       'Rodape dois',
     ];
     for (const words of shared) {
@@ -156,8 +174,12 @@ describe('the html part', () => {
       const size = styleOf(element).get('font-size');
       if (size !== undefined) expect(parseInt(size, 10)).toBeGreaterThanOrEqual(13);
     }
-    expect(tagged(html, 'a')).toHaveLength(2);
-    for (const anchor of tagged(html, 'a')) {
+    // A footer link is a phrase in the text of the footer, not a button.
+    const buttons = tagged(html, 'a').filter(
+      (anchor) => attributeOf(anchor, 'class') === 'e-button-text',
+    );
+    expect(buttons).toHaveLength(2);
+    for (const anchor of buttons) {
       const style = styleOf(anchor);
       expect(style.get('padding')).toBe('12px 20px');
       expect(style.get('line-height')).toBe('20px');
@@ -238,6 +260,7 @@ describe('the html part', () => {
     expect(tagged(html, 'a').map((anchor) => attributeOf(anchor, 'href'))).toEqual([
       `${LINK}-1`,
       `${LINK}-2`,
+      `${LINK}-3`,
     ]);
   });
 });
@@ -256,8 +279,10 @@ describe('what a value can do', () => {
       { type: 'button', label: HOSTILE, url: LINK, textForm: 'labelled' },
       { type: 'copy-link', intro: HOSTILE, url: LINK },
       { type: 'deadline', text: HOSTILE },
+      { type: 'property-card', name: HOSTILE, details: [{ label: HOSTILE, value: HOSTILE }] },
+      { type: 'box', label: HOSTILE, text: HOSTILE },
     ],
-    footer: [HOSTILE],
+    footer: [HOSTILE, { label: HOSTILE, url: LINK }],
   };
 
   it('is never markup', () => {
@@ -266,8 +291,8 @@ describe('what a value can do', () => {
     expect(html).not.toContain('<img');
     expect(html).not.toContain('onerror=alert(1)>');
     // title, h1, paragraph, bold value, label, value, intro, box, button, copy intro, deadline,
-    // footer.
-    expect(html.split('&lt;img').length - 1).toBe(12);
+    // the card's name, label and value, the label inside a box and its text, footer line and link.
+    expect(html.split('&lt;img').length - 1).toBe(18);
   });
 
   it('is one line everywhere, so it forges no line of the message', () => {
@@ -292,6 +317,12 @@ describe('what a value can do', () => {
     ['link to copy', { type: 'copy-link', intro: 'x', url: 'javascript:alert(1)' }],
   ] as const)('cannot send a %s anywhere but to the site', (_what, block) => {
     expect(() => render({ blocks: [block] })).toThrow('not a page of the site');
+  });
+
+  it('cannot send a footer link anywhere but to the site', () => {
+    expect(() => render({ footer: [{ label: 'x', url: 'https://evil.example' }] })).toThrow(
+      'not a page of the site',
+    );
   });
 
   it('does not render a foreign link in a part that would leave it out', () => {
@@ -439,5 +470,85 @@ describe('a quoted box', () => {
 
     expect(rendered(message, true).html).toBe(rendered(message, false).html);
     expect(rendered(message, false).text).not.toContain('> ');
+  });
+});
+
+// Board E2: the property of a reminder, one grey box with the name over its details.
+describe('the property card', () => {
+  const { html, text } = render({
+    blocks: [
+      {
+        type: 'property-card',
+        name: 'Nome do imovel',
+        details: [
+          { label: 'Codigo:', value: '0001' },
+          { label: 'Etapa:', value: 'amanha' },
+        ],
+      },
+    ],
+    footer: [],
+  });
+  const lines = tagged(html, 'p');
+
+  it('is one box 16 px under what precedes it: the name larger, then each detail 4 px apart', () => {
+    expect(html).toContain('border-collapse:separate;margin:16px 0 0;width:100%');
+    expect(html.match(/class="e-box"/g)).toHaveLength(1);
+    expect(
+      lines.map((line) => ({
+        words: textOf(line),
+        margin: styleOf(line).get('margin'),
+        size: styleOf(line).get('font-size'),
+        weight: styleOf(line).get('font-weight'),
+      })),
+    ).toEqual([
+      { words: 'Nome do imovel', margin: '0px 0 0', size: '18px', weight: '600' },
+      { words: 'Codigo: 0001', margin: '4px 0 0', size: '15px', weight: '400' },
+      { words: 'Etapa: amanha', margin: '4px 0 0', size: '15px', weight: '400' },
+    ]);
+    expect(html).toContain('<strong>Codigo:</strong> 0001</p>');
+  });
+
+  it('is the name and a line per detail in the text', () => {
+    expect(text).toBe('Titulo de teste\n\nNome do imovel\nCodigo: 0001\nEtapa: amanha\n');
+  });
+});
+
+describe('a bold label inside a box', () => {
+  const { html, text } = render({
+    blocks: [{ type: 'box', label: 'Rotulo:', text: 'Um\nDois', keepLineBreaks: true }],
+    footer: [],
+  });
+
+  it('is on a line of its own over the text in the html, 12 px under what precedes the box', () => {
+    expect(html).toContain('<strong>Rotulo:</strong><br>Um<br>Dois</td>');
+    expect(html).toContain('border-collapse:separate;margin:12px 0 0;width:100%');
+  });
+
+  it('starts the line of the text in the plain-text part', () => {
+    expect(text).toBe('Titulo de teste\n\nRotulo: Um\nDois\n');
+  });
+});
+
+describe('a link in the footer', () => {
+  const { html, text } = render({
+    blocks: [],
+    footer: ['Antes', { label: 'Primeira', url: `${LINK}#a` }, { label: 'Segunda', url: LINK }],
+  });
+
+  it('is the phrase itself in the html, underlined, in a paragraph of its own', () => {
+    const [first, second] = tagged(html, 'a') as [HtmlElement, HtmlElement];
+    expect([textOf(first), textOf(second)]).toEqual(['Primeira', 'Segunda']);
+    expect(attributeOf(first, 'href')).toBe(`${LINK}#a`);
+    expect(styleOf(first).get('text-decoration')).toBe('underline');
+    expect(styleOf(first).get('color')).toBe(EMAIL_COLOURS.primary.light);
+    expect(tagged(html, 'p').map((line) => styleOf(line).get('margin'))).toEqual([
+      '0px 0 0',
+      '8px 0 0',
+      '8px 0 0',
+    ]);
+  });
+
+  it('is the phrase and the address in the plain-text part', () => {
+    expect(text).toBe(`Titulo de teste\n\nAntes\nPrimeira: ${LINK}#a\nSegunda: ${LINK}\n`);
   });
 });

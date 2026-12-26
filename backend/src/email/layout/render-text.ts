@@ -1,7 +1,7 @@
 // SPEC-008 part L: the plain-text part, as the boards write it. Takes a message already prepared by
 // render-email.ts (values held to one line, links checked).
 import { fill } from '../fill-text.js';
-import type { Block, EmailContent } from './blocks.js';
+import type { Block, EmailContent, Field } from './blocks.js';
 
 interface Chunk {
   readonly text: string;
@@ -15,6 +15,9 @@ const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/g;
 /** `text` with "> " before every line, empty ones too; the text itself is left as it is. */
 const quote = (text: string): string => `> ${text.replace(LINE_BREAK, '$&> ')}`;
 
+const fieldLines = (fields: readonly Field[]): string[] =>
+  fields.map(({ label, value }) => `${label} ${value}`);
+
 function chunkOf(block: Block): Chunk | null {
   switch (block.type) {
     case 'paragraph':
@@ -22,9 +25,12 @@ function chunkOf(block: Block): Chunk | null {
     case 'deadline':
       return { text: block.text };
     case 'fields':
-      return { text: block.fields.map(({ label, value }) => `${label} ${value}`).join('\n') };
+      return { text: fieldLines(block.fields).join('\n') };
+    case 'property-card':
+      return { text: [block.name, ...fieldLines(block.details)].join('\n') };
     case 'box': {
-      const text = block.quoted ? quote(block.text) : block.text;
+      const quoted = block.quoted ? quote(block.text) : block.text;
+      const text = block.label === undefined ? quoted : `${block.label} ${quoted}`;
       return { text: block.intro === undefined ? text : `${block.intro}\n${text}` };
     }
     case 'button':
@@ -45,7 +51,10 @@ export function renderText(content: EmailContent): string {
       return chunk && block.attached ? { ...chunk, attached: true } : chunk;
     })
     .filter((chunk) => chunk !== null);
-  if (content.footer.length > 0) chunks.push({ text: content.footer.join('\n') });
+  const footer = content.footer.map((line) =>
+    typeof line === 'string' ? line : `${line.label}: ${line.url}`,
+  );
+  if (footer.length > 0) chunks.push({ text: footer.join('\n') });
   return (
     chunks.reduce(
       (message, chunk) => `${message}${chunk.attached ? '\n' : '\n\n'}${chunk.text}`,
