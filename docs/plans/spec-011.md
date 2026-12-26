@@ -7,7 +7,7 @@
 | **Milestone overview** | [m3.md](m3.md) |
 | **Earlier plans** | None |
 | **Status** | Approved once this file is on `main` |
-| **Checked against** | `main` at `72bc1fcb` and the wiki at `3720c57`, 2026-12-26 |
+| **Checked against** | `main` at `6e9763bb` and the wiki at `3720c57`, 2026-12-26 |
 
 Task numbers here (T1 to T18) are this plan's own. The overview's tasks are named by their issue: #169, #314, #320.
 
@@ -20,7 +20,7 @@ Once this is live, a person who pays for a first advisor plan gets an office and
   - BR-011-23 to 26, 28 to 34 and 37: M5, with SPEC-016. BR-011-27 and BR-011-36 come now (Q6).
   - The parts that need investor profiles (M4), analyses (M4) or journeys (M5). Section 6 names the part of each rule that waits.
   - What a closure does to the paid plan: #320. The admin grant's side of BR-002-21: #314.
-- **Depends on:** #1, #2, #8, #12 (Done). #169's own T1 ([its plan](issue-169.md)), one PR that removes the legacy fields from the code, for T2, T5 and T14. For T18 only: #269 and #268 done, #314 merged, #320 live.
+- **Depends on:** #1, #2, #8, #12 (Done). #169's own T1 ([its plan](issue-169.md)), one PR that removes the legacy fields from the code, for T2, T5 and T14: merged on 2026-12-26 (#373). For T18 only: #269 and #268 done, #314 merged, #320 live.
 - **Candidates:** None.
 
 ## 2. Questions for the owner
@@ -75,7 +75,7 @@ The texts of the screens and of the e-mails come with the frames (3.4), not here
 
 - **Access seams.** `MEMBERSHIP_SOURCE` and `CLIENT_LINK_SOURCE` answer "none" and may be bound only in `backend/src/access/access.module.ts:57-58`. They are read on every request (`backend/src/access/access-context.ts:297-304`), so a removed member is refused on the next one. A membership carries only `officeId`, so there is no place for a role yet (`backend/src/access/sources/membership.source.ts:14-21`).
 - **The plan belongs to every member today.** All eight routes of `/api/office/subscription` go through one check, `officeOf` (`backend/src/subscriptions/subscriptions-billing.service.ts:723-728`). The failed-payment e-mail goes to all members (`backend/src/subscriptions/payment-failed-email.notifier.ts:24-44`), and its footer says so (`backend/src/email/email-text.ts:139-149`). The menu, `/plans` and the banner show the plan to every advisor, and all read the same route (`frontend/app/components/plans/BillingBanner.tsx:46-71`).
-- **Nothing can refuse a closure** except the last-admin rule, which is written inside the closing transaction (`backend/src/users/users.service.ts:1328-1362`). The admin's closure has its own transaction (`backend/src/admin-accounts/account-status.service.ts:189-220`). Hooks run only afterwards.
+- **Nothing can refuse a closure** except the last-admin rule, which is written inside the closing transaction (`backend/src/users/users.service.ts:1319-1352`). The admin's closure has its own transaction (`backend/src/admin-accounts/account-status.service.ts:189-220`). Hooks run only afterwards.
 - **Import direction.** `access` is a Platform module, and a Platform module may not import a feature (`backend/eslint-rules/module-layers.mjs`). A new Platform module that uses the scoped repositories would import `access` back, a new cycle, which `backend/test/structural/module-layers.spec.ts` refuses.
 - **Read-only offices.** `OwnerScopedRepository` refuses their writes (`backend/src/access/owner-scoped.repository.ts:139`, `:242-259`), with no exception. An existing precedent of a named exception is `releaseByJob` (`backend/src/access/owner-counter.repository.ts:175`).
 - **First payment.** The subscription becomes active first, and then the office is requested, outside any transaction (`backend/src/subscriptions/subscriptions.service.ts:539-576`). If that fails, the provider's webhook and the daily reconcile job try again, with no limit and no refund. Nothing reads the buyer's account at that point.
@@ -83,7 +83,7 @@ The texts of the screens and of the e-mails come with the frames (3.4), not here
 - **Closure.** The hook list is fixed and empty (`backend/src/privacy/rights/privacy-rights.module.ts:68`), and `privacy` is a Platform module. Personal-data providers already register themselves through a module that imports nothing (`backend/src/privacy/registry/personal-data-registry.module.ts:4-13`).
 - **E-mail.** The always-on event `ADVISOR_INVITATION` exists (`backend/src/notifications/domain/notification-events.ts:50`), with no e-mail type (`backend/src/email/domain/mail-type.ts:5-14`), template or sender. The delivery log needs an account (`backend/src/reminders/schemas/notification-log.schema.ts:44-50`), and an invited person may have none.
 - **Return after sign-in.** `safeNextPath` refuses a `#` (`frontend/lib/safe-redirect.ts:12`), so a token in the link's fragment does not survive a sign-in.
-- **Frontend.** The menu group "Escritório" exists with one item (`frontend/app/components/patterns/app-shell-navigation.ts:139-154`). `/api/auth/me` answers personas, but no office.
+- **Frontend.** The menu group "Escritório" exists with one item (`frontend/app/components/patterns/app-shell-navigation.ts:138-153`). `/api/auth/me` answers personas, but no office.
 
 **No longer true in #11's own plan:**
 
@@ -252,7 +252,7 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 - **Frames (DS-30):** none is approved. This session draws them next. All questions are answered. They show the owner's and the member's view of each screen, on phone and desktop, with loading, empty, error and read-only states, choices side by side, and the e-mails with their texts. The frames also show how the owner sees that a colleague's account is deactivated and cannot receive the office. The owner approves them on #11. The menu labels are the ones DESIGN.md already records (`docs/guidelines/DESIGN.md:249`).
 - **Where the role comes from.** `GET /api/auth/me` answers `officeRole` (`owner`, `member` or none), for the menu and the pages. The pages use it only to show or hide; the server decides.
 - The pages use the existing patterns (`DataTable`, `StatusBadge`, `ConfirmDialog`, `EmptyState`, `Pager`) and the data access of `/office/plan`. No new library.
-- **Texts that become untrue** (`frontend/messages/pt-BR.json`): "Todos os membros receberam um e-mail com este aviso" (`:1512`, because of Q23), and "A assinatura não é cancelada" on the deactivation dialog (`:2006`), and "Nada foi apagado e as assinaturas continuam como estavam" (`:1941`), both because of Q17. Tests pin the first two.
+- **Texts that become untrue** (`frontend/messages/pt-BR.json`): "Todos os membros receberam um e-mail com este aviso" (`:1505`, because of Q23), and "A assinatura não é cancelada" on the deactivation dialog (`:1999`), and "Nada foi apagado e as assinaturas continuam como estavam" (`:1934`), both because of Q17. Tests pin the first two.
 - The card on `/profile` appears only when the account has a link, so nobody sees it before T18.
 - The page of the invitation gets the protections of the unsubscribe page: no referrer, no index, and the Sentry scrubber (`frontend/next.config.ts:50-65`, `frontend/lib/sentry-scrubber.ts:11-12`).
 - Sign-in and sign-up receive `next=/convites`, with no token. No change to `safeNextPath`.
