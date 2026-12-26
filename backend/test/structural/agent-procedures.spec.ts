@@ -6,10 +6,15 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
 import { join, posix } from 'path';
 import {
   AGENT_PROCEDURES,
+  AGENTS_MD_MAX_BYTES,
+  CLAUDE_MD_BUDGET,
+  countRuleDefinitions,
   findBrokenLinks,
   findBudgetProblems,
+  findImportProblems,
   findModelNames,
   findPointerProblems,
+  findSizeProblems,
   findUnlistedWrappers,
   NO_MODEL_NAMES_IN,
   WRAPPER_BUDGET,
@@ -64,6 +69,28 @@ describe('agent procedures live once, in docs/procedures/ (DV-38, DV-39)', () =>
     const files = markdownFiles(path);
     expect(files).not.toEqual([]);
     expect(files.flatMap((file) => findModelNames(file, read(file)))).toEqual([]);
+  });
+});
+
+describe('AGENTS.md is the one instruction file for every harness (DV-40)', () => {
+  it('CLAUDE.md imports it and adds only what is specific to Claude Code', () => {
+    const content = read('CLAUDE.md');
+    expect([
+      ...findImportProblems(content),
+      ...findBudgetProblems('CLAUDE.md', content, CLAUDE_MD_BUDGET),
+    ]).toEqual([]);
+  });
+
+  it('fits in what Codex loads', () => {
+    expect(findSizeProblems(read('AGENTS.md'))).toEqual([]);
+  });
+
+  it('says where the procedures are', () => {
+    expect(read('AGENTS.md')).toContain('](docs/procedures/README.md)');
+  });
+
+  it('leaves the task levels to one rule, DV-40 in DEVELOPMENT.md', () => {
+    expect(countRuleDefinitions(read('docs/guidelines/DEVELOPMENT.md'), 'DV-40')).toBe(1);
   });
 });
 
@@ -134,8 +161,47 @@ describe('findBudgetProblems', () => {
     expect(problems[0]).toContain('Move what every harness needs to its shared file');
   });
 
+  it('applies the budget it is given', () => {
+    const [problem] = findBudgetProblems(
+      'CLAUDE.md',
+      'x\n'.repeat(CLAUDE_MD_BUDGET.lines + 1),
+      CLAUDE_MD_BUDGET,
+    );
+    expect(problem).toContain('Move what every harness needs to AGENTS.md');
+  });
+
   it('rejects a step restated in one long line', () => {
     expect(findBudgetProblems('w.md', 'x'.repeat(WRAPPER_BUDGET.characters + 1))).toHaveLength(1);
+  });
+});
+
+describe('findImportProblems', () => {
+  it('accepts the import on the first line', () => {
+    expect(findImportProblems('@AGENTS.md\n\n## Claude Code only\n')).toEqual([]);
+  });
+
+  it.each(['# CLAUDE.md\n\n@AGENTS.md\n', '`@AGENTS.md`\n', '@AGENTS.md and more\n', ''])(
+    'rejects %j',
+    (content) => {
+      expect(findImportProblems(content)).toHaveLength(1);
+    },
+  );
+});
+
+describe('findSizeProblems', () => {
+  it('counts bytes, and accepts only less than the limit', () => {
+    expect(findSizeProblems('x'.repeat(AGENTS_MD_MAX_BYTES - 1))).toEqual([]);
+    expect(findSizeProblems('x'.repeat(AGENTS_MD_MAX_BYTES))).toHaveLength(1);
+    expect(findSizeProblems('—'.repeat(AGENTS_MD_MAX_BYTES / 2))).toHaveLength(1);
+  });
+});
+
+describe('countRuleDefinitions', () => {
+  it('counts the rows that define the rule, not the ones that cite it', () => {
+    const rows = '| **DV-39** | A plan has levels (DV-40). |\n| **DV-40** | Levels.   |\n';
+    expect(countRuleDefinitions(rows, 'DV-40')).toBe(1);
+    expect(countRuleDefinitions(rows + rows, 'DV-40')).toBe(2);
+    expect(countRuleDefinitions(rows, 'DV-4')).toBe(0);
   });
 });
 

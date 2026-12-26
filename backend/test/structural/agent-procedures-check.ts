@@ -1,6 +1,6 @@
 // DV-38, DV-39, DV-40: the agent procedures and reviewer briefs are written once, in docs/procedures/,
-// and each coding-agent harness has only a thin wrapper that points at them. Kept pure so the checks
-// themselves are testable.
+// and each coding-agent harness has only a thin wrapper that points at them. In the same way AGENTS.md is
+// the one instruction file, and CLAUDE.md imports it. Kept pure so the checks themselves are testable.
 import { posix } from 'path';
 
 /** The coding-agent harnesses the repository has wrappers for. Adding one here asks for its wrappers. */
@@ -63,14 +63,66 @@ export function findUnlistedWrappers(files: string[], procedures: AgentProcedure
  * Files and folders whose Markdown names no coding model (DV-40). To cover more of the repository,
  * add its path here: a folder is scanned with everything below it.
  */
-export const NO_MODEL_NAMES_IN: string[] = ['docs/procedures'];
+export const NO_MODEL_NAMES_IN: string[] = [
+  'AGENTS.md',
+  'docs/guidelines',
+  'docs/plans/README.md',
+  'docs/plans/TEMPLATE.md',
+  'docs/procedures',
+];
+
+/** How long a harness-specific file may be, and where the text every harness needs goes instead. */
+export interface Budget {
+  lines: number;
+  characters: number;
+  sharedPlace: string;
+}
 
 /**
  * A wrapper holds its front matter, the pointer and a few harness mechanics: the longest one today has
  * 15 lines, and the texts they replaced had 87 to 166. A paragraph is one line in this repository's
  * Markdown, so the characters are limited too: a restated step would fit in the lines alone.
  */
-export const WRAPPER_BUDGET = { lines: 25, characters: 2500 };
+export const WRAPPER_BUDGET: Budget = {
+  lines: 25,
+  characters: 2500,
+  sharedPlace: 'its shared file in docs/procedures/',
+};
+
+/**
+ * CLAUDE.md holds the import and what only Claude Code needs: its commands, its settings, its
+ * sub-agents and its models. That takes about 20 lines; the full copy it replaced had 113 lines and
+ * 7,200 characters, so a section copied back from AGENTS.md goes over one limit or the other.
+ */
+export const CLAUDE_MD_BUDGET: Budget = {
+  lines: 30,
+  characters: 2500,
+  sharedPlace: 'AGENTS.md',
+};
+
+/** Codex stops adding instruction files once they reach this size (its default limit). */
+export const AGENTS_MD_MAX_BYTES = 32 * 1024;
+
+/** Claude Code loads AGENTS.md only through this import, outside backticks and code blocks. */
+export function findImportProblems(claudeMd: string): string[] {
+  const [firstLine = ''] = claudeMd.split('\n');
+  return firstLine === '@AGENTS.md'
+    ? []
+    : [`CLAUDE.md: its first line must be exactly "@AGENTS.md", not "${firstLine}"`];
+}
+
+/** The size of AGENTS.md in bytes, not characters: accents and dashes take two or three. */
+export function findSizeProblems(agentsMd: string): string[] {
+  const bytes = Buffer.byteLength(agentsMd, 'utf8');
+  return bytes < AGENTS_MD_MAX_BYTES
+    ? []
+    : [`AGENTS.md: ${bytes} bytes; Codex needs it under ${AGENTS_MD_MAX_BYTES}`];
+}
+
+/** How many rows of a guideline's rule tables define the rule. Citing it elsewhere does not count. */
+export function countRuleDefinitions(guideline: string, rule: string): number {
+  return guideline.split('\n').filter((line) => line.startsWith(`| **${rule}** |`)).length;
+}
 
 /** The instructions a harness gives its agent: the text after the front matter, or the TOML string. */
 export function wrapperInstructions(file: string, content: string): string {
@@ -88,14 +140,18 @@ export function findPointerProblems(file: string, content: string, shared: strin
     : [`${file}: its first instruction must be "Read \`${shared}\` in full and follow it exactly"`];
 }
 
-export function findBudgetProblems(file: string, content: string): string[] {
+export function findBudgetProblems(
+  file: string,
+  content: string,
+  budget: Budget = WRAPPER_BUDGET,
+): string[] {
   const lines = content.trimEnd().split('\n').length;
   const characters = content.length;
-  if (lines <= WRAPPER_BUDGET.lines && characters <= WRAPPER_BUDGET.characters) return [];
+  if (lines <= budget.lines && characters <= budget.characters) return [];
   return [
-    `${file}: ${lines} lines and ${characters} characters, over the wrapper budget of ` +
-      `${WRAPPER_BUDGET.lines} and ${WRAPPER_BUDGET.characters}. Move what every harness needs to ` +
-      'its shared file in docs/procedures/',
+    `${file}: ${lines} lines and ${characters} characters, over its budget of ` +
+      `${budget.lines} and ${budget.characters}. Move what every harness needs to ` +
+      budget.sharedPlace,
   ];
 }
 
