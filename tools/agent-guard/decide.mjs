@@ -85,6 +85,8 @@ const WRAPPERS = {
     '-d',
     '-s',
     '-E',
+    '-a',
+    '--arg-file',
     '--max-args',
     '--max-procs',
     '--delimiter',
@@ -109,15 +111,10 @@ const search = (values) => ({
   script: ['-e', '-f', '--regexp', '--file'],
 });
 /**
- * Programs that read, copy or edit the files in their arguments. `script` marks those whose first
- * operand is a pattern or a program instead of a file, unless one of these options already gave it.
+ * Programs whose first operand is a pattern or a program instead of a file, unless one of the
+ * `script` options already gave it.
  */
-const FILE_PROGRAMS = {
-  ...Object.fromEntries(
-    'cat less more head tail bat cp mv source . xxd strings base64 diff open code vi vim nano'
-      .split(' ')
-      .map((name) => [name, {}]),
-  ),
+const PATTERN_PROGRAMS = {
   grep: search(GREP_VALUES),
   egrep: search(GREP_VALUES),
   fgrep: search(GREP_VALUES),
@@ -128,13 +125,61 @@ const FILE_PROGRAMS = {
   },
   awk: { valued: ['-F', '-v', '-f'], script: ['-f'] },
   gawk: { valued: ['-F', '-v', '-f'], script: ['-f'] },
+  jq: { valued: ['-f', '--from-file', '-L', '--indent'], script: ['-f', '--from-file'] },
 };
-const FILE_FILTERS = ['--include', '-g', '--glob', '--iglob'];
+/** Programs whose operands are all paths, even one with a space that reads like a sentence. */
+const FILE_PROGRAMS =
+  'cat less more head tail bat cp mv source . xxd strings base64 diff open code vi vim nano'.split(
+    ' ',
+  );
+/** Programs, and the shell's own `[[` and `case`, that name a file or ask about it, never open it. */
+const NAMING_PROGRAMS = 'ls test [ [[ case echo printf stat'.split(' ');
+/** Git subcommands that only name a file. */
+const NAMING_GIT = ['check-ignore', 'ls-files', 'status'];
+/** Options of git and gh whose value is text to write or to look for, not a file. */
+const GIT_COMMIT_TEXTS = '-m --message --author --date --trailer'.split(' ');
+const GIT_TEXTS = '-m --message --author --committer --grep -S -G'.split(' ');
+const GH_TEXTS = '-b --body -t --title --subject -q --jq -S --search'.split(' ');
+const FILE_OPTIONS = ['--include', '-g', '--glob', '--iglob', '-f', '--file', '--from-file'];
+/** An option that names what to leave out; its value may also be the next argument. */
+const EXCLUSION = /^--(?:exclude|ignore)(?:-dir|-pattern)?(?:$|=)/;
 
 /** `.env` and `.env.<something>`, or a glob that starts like them; `.env.example` holds no secret. */
 function isEnvFile(path) {
   const name = path.slice(path.lastIndexOf('/') + 1);
   return /^\.env(?:$|[.*?[{])/.test(name) && name !== '.env.example';
+}
+
+/** The paths one argument may hold: `x`, `--file=x`, `f=@x;type=y`, `HEAD:x`, `x:/in/a/container`. */
+function pathsIn(argument) {
+  // A git pathspec that leaves files out.
+  if (/^:(?:[!^]|\([^)]*exclude)/.test(argument)) return [];
+  // A sentence may end in a path; an absolute or explicitly relative path may hold a space.
+  if (/\s/.test(argument) && !/^(?:~|\.{0,2})\//.test(argument)) return [];
+  // `-T.env`: a value attached to a short option.
+  const text = argument.replace(/https?:\/\/.*/, '').replace(/^-\w(?=\.)/, '');
+  return text.split(/[=@:;,)]/);
+}
+
+/** The refusal of arguments that name an env file, whatever the program does with it. */
+function envFiles(args) {
+  const isNamed = args.some(
+    (arg, index) =>
+      !EXCLUSION.test(arg) &&
+      !(EXCLUSION.test(args[index - 1] ?? '') && !args[index - 1].includes('=')) &&
+      pathsIn(arg).some(isEnvFile),
+  );
+  return isNamed ? ENV_FILE : null;
+}
+
+/** The arguments before `rest`, the ones a program that runs another command keeps for itself. */
+const before = (args, rest) => args.slice(0, args.length - rest.length);
+
+/** The operands and the option values that are not in `texts`. */
+function withoutTexts(args, texts) {
+  const { options, operands } = parseArguments(args, { valued: [...texts, '-F'] });
+  const values = options.filter(({ name }) => !texts.includes(name)).map(({ value }) => value);
+  return [...operands, ...values.filter((value) => value !== undefined)];
 }
 
 /** The refusal of a package script, by its name. */
@@ -196,18 +241,22 @@ class Guard {
     if (!TEXT_PROGRAMS.includes(name) && args.some((arg) => LOCAL_MONGO_ARGUMENT.test(arg))) {
       return LOCAL_DATABASE;
     }
-    if (Object.hasOwn(FILE_PROGRAMS, name)) return this.files(args, FILE_PROGRAMS[name]);
+    if (NAMING_PROGRAMS.includes(name)) return null;
+    if (FILE_PROGRAMS.includes(name) && args.some(isEnvFile)) return ENV_FILE;
+    if (name === 'jq') return this.jq(args);
+    if (Object.hasOwn(PATTERN_PROGRAMS, name)) return this.files(args, PATTERN_PROGRAMS[name]);
     if (Object.hasOwn(WRAPPERS, name)) return this.wrapped(name, args, inner, run);
     if (SHELLS.includes(name)) return this.shellProgram(args, stdin, inner);
     if (PACKAGE_RUNNERS.includes(name)) return this.packageRunner(args, inner, run);
-    if (NODE_RUNNERS.includes(name)) return this.node(args, stdin, run);
+    if (NODE_RUNNERS.includes(name)) return this.node(args, stdin, run) ?? envFiles(args);
     if (CONTAINER_TOOLS.includes(name)) return this.container(args, run);
     if (PYTHONS.includes(name)) {
       const { options, operands } = parseArguments(args, {
         valued: ['-c', '-m'],
         stopAtOperand: true,
       });
-      return this.code(valueOf(options, '-c') ?? (operands.length ? '' : stdin));
+      const code = valueOf(options, '-c') ?? (operands.length ? '' : stdin);
+      return this.code(code) ?? envFiles(args);
     }
 
     switch (name) {
@@ -216,15 +265,15 @@ class Guard {
       case 'gh':
         return this.gh(args);
       case 'npm':
-        return this.npm(args, inner, run);
+        return this.npm(args, inner, run) ?? envFiles(args);
       case 'yarn':
       case 'pnpm':
       case 'bun':
-        return this.otherPackageManager(args, run);
+        return this.otherPackageManager(args, run) ?? envFiles(args);
       case 'next':
-        return this.next(args);
+        return this.next(args) ?? envFiles(args);
       case 'nest':
-        return ['start', 's'].includes(args[0]) && !args.includes('--help') ? APPS : null;
+        return ['start', 's'].includes(args[0]) && !args.includes('--help') ? APPS : envFiles(args);
       case 'find':
         return this.find(args, run);
       case 'eval':
@@ -244,19 +293,34 @@ class Guard {
         }
         return null;
       default:
-        return null;
+        // Any other program may read or write what it is given.
+        return envFiles(args);
     }
   }
 
-  files(args, { valued = [], script }) {
+  files(args, { valued, script }) {
     const { options, operands } = parseArguments(args, { valued });
     let files = operands;
-    if (script && !has(options, ...script)) {
+    if (!has(options, ...script)) {
       // `sed -i ''` (macOS) puts an empty suffix before the script.
       files = operands.slice(operands[0] === '' ? 2 : 1);
     }
-    const filters = options.filter(({ name }) => FILE_FILTERS.includes(name));
-    return [...files, ...filters.map(({ value }) => value ?? '')].some(isEnvFile) ? ENV_FILE : null;
+    const given = options.filter(({ name }) => FILE_OPTIONS.includes(name));
+    files = [...files, ...given.map(({ value }) => value ?? '')];
+    return files.some(isEnvFile) ? ENV_FILE : envFiles(files);
+  }
+
+  /** Some options of jq take two arguments: `--arg name value`, `--rawfile name file`. */
+  jq(args) {
+    const follows = (index, ...names) =>
+      [index, index - 1, index - 2].some((at) => names.includes(args[at]));
+    const loaded = args.filter((_, index) =>
+      ['--slurpfile', '--rawfile'].includes(args[index - 2]),
+    );
+    const others = args.filter(
+      (_, index) => !follows(index, '--arg', '--argjson', '--slurpfile', '--rawfile'),
+    );
+    return envFiles(loaded) ?? this.files(others, PATTERN_PROGRAMS.jq);
   }
 
   wrapped(name, args, inner, run) {
@@ -269,14 +333,17 @@ class Guard {
     if (name === 'command' && has(options, '-v', '-V')) return null;
     const split = name === 'env' ? valueOf(options, '-S', '--split-string') : undefined;
     if (split !== undefined) return this.shell([split, ...operands].join(' '), inner);
-    return run(operands.slice(skip));
+    return envFiles(before(args, operands)) ?? run(operands.slice(skip));
   }
 
   shellProgram(args, stdin, inner) {
     let runsText = false;
     for (let index = 0; index < args.length; index += 1) {
       const arg = args[index];
-      if (!/^[-+]./.test(arg)) return runsText ? this.shell(arg, inner) : null;
+      if (!/^[-+]./.test(arg)) {
+        const rest = envFiles(args.slice(runsText ? index + 1 : index));
+        return (runsText ? this.shell(arg, inner) : null) ?? rest;
+      }
       if (arg.startsWith('--')) {
         if (arg === '--rcfile' || arg === '--init-file') index += 1;
       } else {
@@ -296,7 +363,8 @@ class Guard {
     const text = valueOf(options, '-c', '--call');
     if (text !== undefined) return this.shell(text, inner);
     const [name = '', ...rest] = operands;
-    return run([name.replace(/(.)@[^/]*$/, '$1'), ...rest]);
+    const command = [name.replace(/(.)@[^/]*$/, '$1'), ...rest];
+    return envFiles(before(args, operands)) ?? run(command);
   }
 
   npm(args, inner, run) {
@@ -384,13 +452,19 @@ class Guard {
       parseArguments(rest, { valued: valued.split(' '), stopAtOperand: true }).operands;
     let operands = parse(args);
     if (['compose', 'container'].includes(operands[0])) operands = parse(operands.slice(1));
-    if (operands[0] !== 'exec') return null;
-    const refusal = run(parse(operands.slice(1)).slice(1));
-    return refusal === LOCAL_DATABASE ? refusal : null;
+    if (operands[0] !== 'exec') return envFiles(args);
+    const command = parse(operands.slice(1)).slice(1);
+    const refusal = run(command);
+    return refusal === LOCAL_DATABASE ? refusal : envFiles(before(args, command));
   }
 
   find(args, run) {
-    const names = args.filter((_, index) => ['-name', '-iname', '-path'].includes(args[index - 1]));
+    const firstTest = args.findIndex((arg) => arg.startsWith('-'));
+    const names = args.filter(
+      (arg, index) =>
+        ['-name', '-iname', '-path'].includes(args[index - 1]) ||
+        (index < firstTest && isEnvFile(arg)),
+    );
     for (const [index, arg] of args.entries()) {
       if (!['-exec', '-execdir', '-ok', '-okdir'].includes(arg)) continue;
       const rest = args.slice(index + 1);
@@ -418,6 +492,16 @@ class Guard {
 
     const folders = options.filter(({ name }) => name === '-C').map(({ value }) => value ?? '');
     const folder = folders.reduce(enter, scope.folder);
+    return this.gitSubcommand(subcommand, rest, scope, folder) ?? this.gitFiles(subcommand, rest);
+  }
+
+  gitFiles(subcommand, args) {
+    if (NAMING_GIT.includes(subcommand)) return null;
+    if (subcommand === 'grep') return this.files(args, PATTERN_PROGRAMS.grep);
+    return envFiles(withoutTexts(args, subcommand === 'commit' ? GIT_COMMIT_TEXTS : GIT_TEXTS));
+  }
+
+  gitSubcommand(subcommand, rest, scope, folder) {
     if (subcommand === 'commit') return this.commit(rest);
     if (subcommand === 'merge') return this.merge(rest);
     if (subcommand === 'push') {
@@ -496,9 +580,9 @@ class Guard {
     const { options, operands } = parseArguments(args, {
       valued: valued.split(' '),
     });
-    if (operands[0] !== 'pr' || operands[1] !== 'merge') return null;
+    const isMerge = operands[0] === 'pr' && operands[1] === 'merge';
     const isAdmin = options.some(({ name, value }) => name === '--admin' && value !== 'false');
-    return isAdmin ? ADMIN_MERGE : null;
+    return isMerge && isAdmin ? ADMIN_MERGE : envFiles(withoutTexts(args, GH_TEXTS));
   }
 }
 

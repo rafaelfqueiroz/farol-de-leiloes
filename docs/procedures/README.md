@@ -44,7 +44,7 @@ Both harnesses ask one script before they run a shell command or an MCP tool (DV
 4. any push to `main` (DV-27);
 5. every force-push, to any branch (DV-19);
 6. the MongoDB command-line clients, a local `mongodb://` address, any MongoDB MCP server, and the backend scripts that write to the database the env file names (`migrate`, `grant-admin`, `plans:upsert`, `legal:record-validation`) with the programs behind them (DV-19, DV-17);
-7. reading, copying or editing an env file other than `.env.example` through the shell (DV-19).
+7. any command given an env file other than `.env.example`, `--env-file` included, unless the program only names it or asks about it: `ls`, `test`, `stat`, `find`, `echo`, `printf`, `git check-ignore`, `git ls-files`, `git status` (DV-19). A pattern or a message that mentions one is text, and passes.
 
 The refusal names the rule and what to do instead. Do that, and never look for another spelling. If the refusal is wrong, tell the owner.
 
@@ -52,7 +52,7 @@ The refusal names the rule and what to do instead. Do that, and never look for a
 
 **To add a rule,** first add its commands, refused and allowed, to `backend/test/structural/agent-guard.spec.ts` and see them fail. Then change `decide.mjs`. Add the plain form to both harness files only if it can be said there without catching anything else. `agent-guard-wiring.spec.ts` compares them with the script.
 
-**Known limits.** It is a safety net, not a security boundary. Claude Code's documentation says the same of its Bash rules, and Codex's calls hooks "a useful guardrail, not a complete enforcement boundary". It judges the text of one command: it does not expand variables, globs or aliases, open a script file, or follow text piped into a shell. A command it cannot parse is allowed, unless a forbidden one came before the part it cannot read. If the hook itself fails (no `node`, unreadable input), Claude Code runs the command; Codex's documentation does not say what it does.
+**Known limits.** It is a safety net, not a security boundary. Claude Code's documentation says the same of its Bash rules, and Codex's calls hooks "a useful guardrail, not a complete enforcement boundary". It judges the text of one command: it does not expand variables, globs or aliases, open a script file, look for env files in inline code, or follow text piped into another program. A command it cannot parse is allowed, unless a forbidden one came before the part it cannot read. If the hook itself fails (no `node`, unreadable input), Claude Code runs the command; Codex's documentation does not say what it does.
 
 **Codex, once per machine:** trust the project, then review and approve the hook with `/hooks`, and again after each change to its definition. The hook and the rules file load only in a trusted project, and the hook runs only once approved.
 
