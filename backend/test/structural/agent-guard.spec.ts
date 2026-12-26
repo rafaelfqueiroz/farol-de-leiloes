@@ -61,6 +61,9 @@ const REFUSED: Record<string, { rule: string; hint: string; commands: string[] }
       'echo `npm run dev`',
       'eval "npm run dev"',
       lines("bash <<'EOF'", 'npm run dev', 'EOF'),
+      // Only `<<-` takes the tabs off, so only there does a line with one end the here-document.
+      lines('bash <<EOF', '\tEOF', 'npm run dev', 'EOF'),
+      lines('cat <<-EOF', '\tx', '\tEOF', 'npm run dev'),
       'npm \\\n  run dev',
     ],
   },
@@ -760,6 +763,7 @@ const ALLOWED: Record<string, string[]> = {
     'git push -o "--force" origin chore/x',
     'printf "%s" "git push --force" > notes.md',
     lines('cat > notes.md <<EOF', "don't git push --force", 'mongosh; cat .env', 'EOF'),
+    lines('cat > notes.md <<EOF', '\tEOF', 'git push --force', 'EOF'),
     '(( n << 1 ))',
     'echo $(( (1 + 2) << 1 ))',
     lines('(( n << 1 ))', 'cat > notes.md <<EOF', 'git push --force', 'EOF'),

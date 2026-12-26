@@ -135,7 +135,8 @@ class Parser {
       while (this.at < this.text.length) {
         const newline = this.text.indexOf('\n', this.at);
         const end = newline < 0 ? this.text.length : newline;
-        const line = this.text.slice(this.at, end).replace(stripsTabs ? /^\t+/ : /^/, '');
+        const text = this.text.slice(this.at, end);
+        const line = stripsTabs ? text.replace(/^\t+/, '') : text;
         this.at = end + 1;
         if (line === target) break;
         body.push(line);
