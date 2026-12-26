@@ -185,7 +185,7 @@ An issue that adds a page or changes a page's layout also needs a **page frame a
 | **DV-21** | Code never silently disagrees with a spec. If implementation shows a rule is wrong, the spec is amended (with a Decision Log entry) in the same cycle, and the PR links the amendment. |
 | **DV-22** | Domain rules are written test-first: the test states the rule with a hand-computed expectation (TS-04), then the code makes it pass.                                                   |
 | **DV-23** | Work that is out of scope for the current PR becomes an issue on the board, not a `TODO` and not a silent expansion of the PR.                                                         |
-| **DV-39** | Work run with the [orchestrate procedure](../procedures/orchestrate.md) is built from a plan in [`docs/plans/`](../plans/README.md), written from its template, which carries each task's level and approved model (DV-40). A new [plan reviewer](../procedures/reviewers/plan.md) checks it first, and the owner approves it by merging its PR. Nothing is built before that. A plan marked Done is never changed: it is kept as a source of knowledge. |
+| **DV-39** | Work run with the [orchestrate procedure](../procedures/orchestrate.md) is built from a plan in [`docs/plans/`](../plans/README.md), written from its template, which carries each task's level and approved model (DV-40). A new [plan reviewer](../procedures/reviewers/plan.md) checks it first (where the harness cannot start one, the author reviews it in a fresh context and tells the owner that the review was not independent), and the owner approves it by merging its PR. Nothing is built before that. A plan marked Done is never changed: it is kept as a source of knowledge. |
 
 ## 8. Git and pull requests
 

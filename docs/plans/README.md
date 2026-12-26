@@ -26,7 +26,7 @@ A plan delivered by a single PR goes straight from Approved to Done. A plan that
 
 - **Same sections, same order**, in every plan. A section that does not apply says "None."
 - **Nothing guessed.** Code is cited as `path:line` at the commit in the header, and behaviour by its rule id. Anything else is a question for the owner.
-- **Reviewed before it is approved**, by a new [plan reviewer](../procedures/reviewers/plan.md) that did not write it.
+- **Reviewed before it is approved**, by a new [plan reviewer](../procedures/reviewers/plan.md) that did not write it. Where the harness cannot start one, DV-39 says what the author does instead.
 - **Short.** Aim for one page for an issue, and for what a person can read in ten minutes for a spec. Link to the spec and the guidelines instead of repeating them.
 - **Kept up to date by the work.** The PR that delivers a task ticks it, updates the status and logs its decisions. New tasks, a changed migration or rollout, a changed model or effort (DV-40), or a dropped rule need the owner's yes first.
 - **The board has the live status of each issue**, the spec has the behaviour, and the plan has the path. When a plan and a spec disagree, the spec wins (DV-21).
