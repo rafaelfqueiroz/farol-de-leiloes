@@ -344,6 +344,7 @@ export class AuthController {
   }
 
   @Post('set-password')
+  @UseGuards(ThrottlerGuard) // SC-04
   @HttpCode(HttpStatus.OK)
   @ApiJwtAuth()
   @ApiOperation({
@@ -351,6 +352,7 @@ export class AuthController {
     description: 'Ends every other session of the account (BR-001-19).',
   })
   @ApiOkResponse({ type: MessageResponseDto })
+  @ApiTooManyRequestsResponse({ description: 'TOO_MANY_REQUESTS', type: ErrorResponseDto })
   async setPassword(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: SetPasswordDto,
