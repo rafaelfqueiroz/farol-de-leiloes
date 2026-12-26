@@ -194,8 +194,9 @@ describe('SPEC-010 races the owner found in review (#178)', () => {
       profile.open();
       const response = await late;
 
-      expect(response.status).toBe(404);
-      expect(response.body).toEqual({ code: 'USER_NOT_FOUND', context: {} });
+      // DL-001-02: the closure moved the credential version the session was opened with
+      expect(response.status).toBe(401);
+      expect(response.body).toEqual({ code: 'UNAUTHENTICATED', context: {} });
       // Nothing came back: no name, no phone, `purgedAt` still set (so the scan never loses it).
       const after = await rawUser(ana);
       expect(after).toEqual(tombstone);
@@ -215,11 +216,12 @@ describe('SPEC-010 races the owner found in review (#178)', () => {
       await expect(users.update(ana.id, { name: 'Outro' })).rejects.toMatchObject({
         code: 'USER_NOT_FOUND',
       });
+      // at the version the closure left, so that the status alone refuses the profile write
       await expect(
-        users.updateProfile(ana.id, { name: 'Outro', phone: '+55 11 91111-1111' }),
-      ).rejects.toMatchObject({ code: 'USER_NOT_FOUND' });
-      await expect(users.updateProfile(ana.id, {})).rejects.toMatchObject({
-        code: 'USER_NOT_FOUND',
+        users.updateProfile(ana.id, { name: 'Outro', phone: '+55 11 91111-1111' }, 1),
+      ).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+      await expect(users.updateProfile(ana.id, {}, 1)).rejects.toMatchObject({
+        code: 'UNAUTHENTICATED',
       });
       await expect(users.setPassword(ana.id, 'Another password 1')).rejects.toMatchObject({
         code: 'USER_NOT_FOUND',
