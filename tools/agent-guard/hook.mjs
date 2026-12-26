@@ -1,6 +1,7 @@
-// DV-19: the PreToolUse hook of both coding-agent harnesses (.claude/settings.json, .codex/hooks.json).
-// It reads the harness's JSON on stdin and asks decide.mjs. Exit code 2 refuses the call, with the
-// reason on stderr; 0 lets it through. Input it cannot read is reported with exit code 1.
+// DV-19: the PreToolUse hook of both coding-agent harnesses (.claude/settings.json, .codex/hooks.json),
+// started by hook.sh. It reads the harness's JSON on stdin and asks decide.mjs. "allow" on stdout with
+// exit code 0 lets the call through; exit code 2 refuses it, with the reason on stderr. A call it
+// cannot read, or an error of its own, is refused too.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -51,13 +52,17 @@ try {
     currentBranch: (folder) => branchOf(absolute(folder)),
     fromRoot: (folder) => fromRoot(absolute(folder)),
   });
-  if (!decision.allow) {
+  if (decision.allow) {
+    console.log('allow');
+  } else {
     console.error(`Refused by the agent guard (${decision.rule}): ${decision.reason}`);
     process.exitCode = 2;
   }
 } catch (error) {
   console.error(
-    `The agent guard could not read this call, so it checked nothing: ${error.message}`,
+    `The agent guard failed: ${error.message}\n` +
+      'This is not a refusal of the command itself: the guard could not read the call or judge it (DV-19). ' +
+      'Report this error to the owner.',
   );
-  process.exitCode = 1;
+  process.exitCode = 2;
 }

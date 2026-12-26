@@ -848,7 +848,8 @@ describe('the hook both harnesses run (DV-19)', () => {
     });
     return { status, stderr, stdout };
   };
-  const passed = { status: 0, stderr: '', stdout: '' };
+  // The launcher (hook.sh) takes no other answer for a yes.
+  const passed = { status: 0, stderr: '', stdout: 'allow\n' };
 
   const shapes: [string, (command: string) => unknown][] = [
     [
@@ -918,12 +919,11 @@ describe('the hook both harnesses run (DV-19)', () => {
     expect(run({ tool_name: 'mcp__github__get_issue', tool_input: { id: 1 } })).toEqual(passed);
   });
 
-  it.each(['', 'not json', 'null'])(
-    'on input it cannot read (%j) it says so and blocks nothing',
-    (text) => {
-      const { status, stderr } = run(text);
-      expect(status).toBe(1);
-      expect(stderr).toContain('agent guard');
-    },
-  );
+  it.each(['', 'not json', 'null'])('refuses input it cannot read (%j), and says why', (text) => {
+    const { status, stderr, stdout } = run(text);
+    expect(status).toBe(2);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('The agent guard failed');
+    expect(stderr).toContain('not a refusal of the command itself');
+  });
 });

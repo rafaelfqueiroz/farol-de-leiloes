@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/tools/agent-guard/hook.mjs\"",
+            "command": "f=\"$(git rev-parse --show-toplevel)/tools/agent-guard/hook.sh\"; [ -f \"$f\" ] || { echo \"The agent guard could not start: $f is missing. Restore tools/agent-guard/. This is not a refusal of the command itself (DV-19).\" >&2; exit 2; }; sh \"$f\" || exit 2",
             "timeout": 30
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/tools/agent-guard/hook.mjs\"",
+            "command": "f=\"$(git rev-parse --show-toplevel)/tools/agent-guard/hook.sh\"; [ -f \"$f\" ] || { echo \"The agent guard could not start: $f is missing. Restore tools/agent-guard/. This is not a refusal of the command itself (DV-19).\" >&2; exit 2; }; sh \"$f\" || exit 2",
             "timeout": 30
           }
         ]

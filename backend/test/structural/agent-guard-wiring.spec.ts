@@ -1,15 +1,28 @@
 // DV-19: both coding-agent harnesses ask the one agent guard, and the visible rules each of them
 // also has (deny rules, prefix rules) never say more than it does.
-import { existsSync, readFileSync } from 'fs';
-import { join } from 'path';
-import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'child_process';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'fs';
+import { tmpdir } from 'os';
+import { dirname, join } from 'path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decide } from '../../../tools/agent-guard/decide.mjs';
+import { cleanGitEnv } from '../support/clean-git-env.js';
 import {
   CLAUDE_GUARDED_TOOLS,
   commandsOfBashRule,
   findDatabaseServers,
   findHookProblems,
-  GUARD_HOOK,
+  GUARD_LAUNCHER,
+  guardCommand,
   GUARDED_TOOLS,
   readCodexRules,
 } from './agent-guard-wiring-check.js';
@@ -43,7 +56,7 @@ const isAllowed = (command: string): boolean => decide({ toolName: 'Bash', comma
 
 describe('both harnesses ask the agent guard (DV-19)', () => {
   it('the hook exists where they look for it', () => {
-    expect(existsSync(join(root, GUARD_HOOK))).toBe(true);
+    expect(existsSync(join(root, GUARD_LAUNCHER))).toBe(true);
   });
 
   it.each([
@@ -115,8 +128,158 @@ describe('the rules of Codex (DV-19)', () => {
   });
 });
 
+// The commands of both harnesses, run as they run them: `sh -c`, with the call on stdin.
+describe('the hook command of each harness (DV-19)', () => {
+  interface Hooks {
+    hooks: { PreToolUse: { hooks: { command: string }[] }[] };
+  }
+  const commandsOf = (file: string): string[] => [
+    ...new Set(
+      (JSON.parse(read(file)) as Hooks).hooks.PreToolUse.flatMap(({ hooks }) =>
+        hooks.map(({ command }) => command),
+      ),
+    ),
+  ];
+  const guardFiles = readdirSync(join(root, 'tools', 'agent-guard'));
+  let scratch = '';
+  let bin = '';
+
+  beforeAll(() => {
+    scratch = mkdtempSync(join(tmpdir(), 'agent-guard-launcher-'));
+    // Only what the command needs besides Node.
+    bin = join(scratch, 'bin');
+    mkdirSync(bin);
+    const env = cleanGitEnv();
+    for (const program of ['sh', 'git']) {
+      const { stdout } = spawnSync('/bin/sh', ['-c', `command -v ${program}`], {
+        encoding: 'utf8',
+        env,
+      });
+      writeFileSync(join(bin, program), `#!/bin/sh\nexec '${stdout.trim()}' "$@"\n`, {
+        mode: 0o755,
+      });
+    }
+  });
+  afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+  /** A project with the guard's files, all but `without`, and with `changed` ones. */
+  const project = (without: string[] = [], changed: Record<string, string> = {}): string => {
+    const folder = mkdtempSync(join(scratch, 'my project-'));
+    const guard = join(folder, 'tools', 'agent-guard');
+    mkdirSync(guard, { recursive: true });
+    for (const file of guardFiles.filter((name) => !without.includes(name))) {
+      copyFileSync(join(root, 'tools', 'agent-guard', file), join(guard, file));
+    }
+    for (const [file, text] of Object.entries(changed)) writeFileSync(join(guard, file), text);
+    copyFileSync(join(root, '.node-version'), join(folder, '.node-version'));
+    spawnSync('git', ['init', '--quiet', folder], { env: cleanGitEnv() });
+    return folder;
+  };
+  const call = (command: string): string =>
+    JSON.stringify({ tool_name: 'Bash', tool_input: { command } });
+  const run = (
+    command: string,
+    folder: string,
+    input = call('npm run check'),
+    extra: Record<string, string> = {},
+  ) => {
+    const { status, stdout, stderr } = spawnSync('/bin/sh', ['-c', command], {
+      cwd: folder,
+      encoding: 'utf8',
+      input,
+      env: cleanGitEnv({ CLAUDE_PROJECT_DIR: folder, ...extra }),
+    });
+    return { status, stdout, stderr };
+  };
+  const passed = { status: 0, stdout: '', stderr: '' };
+  const notARefusal = 'not a refusal of the command itself';
+  /** No Node on PATH; `folders` are the only other places to look in. */
+  const withoutNode = (folders = ''): Record<string, string> => ({
+    PATH: bin,
+    AGENT_GUARD_NODE_FOLDERS: folders,
+  });
+
+  describe.each([CLAUDE_SETTINGS, CODEX_HOOKS])('%s', (file) => {
+    const [command = '', ...others] = commandsOf(file);
+
+    it('is one command', () => {
+      expect(others).toEqual([]);
+    });
+
+    it('allows a command the guard allows, and refuses one it refuses', () => {
+      expect(run(command, root)).toEqual(passed);
+      const refused = run(command, root, call('npm run start:dev'));
+      expect(refused.status).toBe(2);
+      expect(refused.stderr).toContain('DV-18');
+      expect(refused.stderr).not.toContain(notARefusal);
+    });
+
+    it('allows a call that carries no command', () => {
+      const input = JSON.stringify({ tool_name: 'mcp__docs__search', tool_input: { query: 'x' } });
+      expect(run(command, root, input)).toEqual(passed);
+      expect(run(command, root, '{}')).toEqual(passed);
+    });
+
+    it('refuses when the launcher is missing', () => {
+      const empty = mkdtempSync(join(scratch, 'empty-'));
+      const { status, stderr } = run(command, empty);
+      expect(status).toBe(2);
+      expect(stderr).toContain('could not start');
+      expect(stderr).toContain(notARefusal);
+    });
+
+    it('refuses when the script is missing', () => {
+      const { status, stderr } = run(command, project(['hook.mjs']));
+      expect(status).toBe(2);
+      expect(stderr).toContain('could not start');
+      expect(stderr).toContain('Restore tools/agent-guard/');
+      expect(stderr).toContain(notARefusal);
+    });
+
+    it('refuses when Node is nowhere to be found', () => {
+      const { status, stderr } = run(command, root, call('npm run check'), withoutNode());
+      expect(status).toBe(2);
+      expect(stderr).toContain('could not start');
+      expect(stderr).toContain('Install Node');
+      expect(stderr).toContain(notARefusal);
+    });
+
+    it('finds Node in an install folder when it is not on PATH', () => {
+      const folders = `${join(scratch, 'nowhere')}:${dirname(process.execPath)}`;
+      expect(run(command, root, call('npm run check'), withoutNode(folders))).toEqual(passed);
+      expect(run(command, root, call('npm run dev'), withoutNode(folders)).status).toBe(2);
+    });
+
+    it.each([
+      ['a file of the guard is missing', () => project(['decide.mjs'])],
+      ['the script throws', () => project([], { 'decide.mjs': 'export const decide = null;' })],
+      ['the script ends with another code', () => project([], { 'hook.mjs': 'process.exit(3);' })],
+      ['the script ends without an answer', () => project([], { 'hook.mjs': '' })],
+    ])('refuses when %s', (_, makeProject) => {
+      const { status, stderr } = run(command, makeProject());
+      expect(status).toBe(2);
+      expect(stderr).toContain('The agent guard failed');
+      expect(stderr).toContain(notARefusal);
+    });
+
+    it.each(['', 'not json', 'null'])('refuses input it cannot read (%j)', (input) => {
+      const { status, stderr } = run(command, root, input);
+      expect(status).toBe(2);
+      expect(stderr).toContain('The agent guard failed');
+      expect(stderr).toContain(notARefusal);
+    });
+  });
+
+  it('refuses when no variable or repository names the root', () => {
+    const [claude = ''] = commandsOf(CLAUDE_SETTINGS);
+    const [codex = ''] = commandsOf(CODEX_HOOKS);
+    expect(run(claude, root, call('ls'), { CLAUDE_PROJECT_DIR: '' }).status).toBe(2);
+    expect(run(codex, tmpdir(), call('ls')).status).toBe(2);
+  });
+});
+
 describe('findHookProblems', () => {
-  const config = (matcher: string, command = `node "ROOT/${GUARD_HOOK}"`): string =>
+  const config = (matcher: string, command = guardCommand('ROOT')): string =>
     JSON.stringify({ hooks: { PreToolUse: [{ matcher, hooks: [{ type: 'command', command }] }] } });
 
   it('accepts one entry that matches both kinds of tool', () => {
@@ -133,7 +296,9 @@ describe('findHookProblems', () => {
   it.each([
     ['only shell commands', config('Bash'), 1],
     ['a server name without its tools', config('Bash|mcp__mongodb'), 1],
-    ['another script', config('.*', 'node "ROOT/other.mjs"'), 2],
+    ['another script', config('.*', 'sh "ROOT/other.sh" || exit 2'), 2],
+    ['node without the launcher', config('.*', 'node "ROOT/tools/agent-guard/hook.mjs"'), 2],
+    ['a launcher that may be missing', config('.*', `sh "ROOT/${GUARD_LAUNCHER}"`), 2],
     ['no hooks', '{}', 2],
   ])('rejects %s', (_, content, problems) => {
     expect(findHookProblems('x', content, 'ROOT')).toHaveLength(problems);

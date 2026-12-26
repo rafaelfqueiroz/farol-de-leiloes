@@ -1,7 +1,17 @@
 // DV-19: what each coding-agent harness's configuration must say so that the agent guard
 // (tools/agent-guard/) is asked. Kept pure so the checks themselves are testable.
 
-export const GUARD_HOOK = 'tools/agent-guard/hook.mjs';
+/** The launcher of the hook: it finds Node, and refuses the call when the guard cannot answer. */
+export const GUARD_LAUNCHER = 'tools/agent-guard/hook.sh';
+
+/**
+ * The hook command of a harness. `root` is how the harness writes the repository root. The command
+ * itself refuses the call when the launcher is not there, so a missing file never lets one through.
+ */
+export const guardCommand = (root: string): string =>
+  `f="${root}/${GUARD_LAUNCHER}"; [ -f "$f" ] || { ` +
+  'echo "The agent guard could not start: $f is missing. Restore tools/agent-guard/. ' +
+  'This is not a refusal of the command itself (DV-19)." >&2; exit 2; }; sh "$f" || exit 2';
 
 /** What the hook has to see in every harness: shell commands, and the tools of MCP servers. */
 export const GUARDED_TOOLS = ['Bash', 'mcp__mongodb__find'];
@@ -18,21 +28,23 @@ interface HookConfig {
 const matches = (matcher: string, tool: string): boolean =>
   /^[\w|]+$/.test(matcher) ? matcher.split('|').includes(tool) : new RegExp(matcher).test(tool);
 
-/** `root` is how the harness writes the repository root in a hook command. */
 export function findHookProblems(
   file: string,
   content: string,
   root: string,
   tools = GUARDED_TOOLS,
 ): string[] {
-  const command = `node "${root}/${GUARD_HOOK}"`;
+  const command = guardCommand(root);
   const entries = (JSON.parse(content) as HookConfig).hooks?.PreToolUse ?? [];
   const guarded = entries.filter(({ hooks = [] }) =>
     hooks.some((hook) => hook.type === 'command' && hook.command === command),
   );
   return tools
     .filter((tool) => !guarded.some(({ matcher = '' }) => matches(matcher, tool)))
-    .map((tool) => `${file}: no PreToolUse hook runs ${command} for ${tool} (DV-19)`);
+    .map(
+      (tool) =>
+        `${file}: no PreToolUse hook runs the fail-closed ${GUARD_LAUNCHER} for ${tool} (DV-19)`,
+    );
 }
 
 /** The commands a `Bash(...)` rule stands for: `*` with nothing in its place, and with a word. */
