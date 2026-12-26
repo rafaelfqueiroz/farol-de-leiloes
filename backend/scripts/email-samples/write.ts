@@ -6,6 +6,12 @@ import { join } from 'node:path';
 import * as nodemailer from 'nodemailer';
 import { alertContent, type AlertOutcome } from '../../src/auctions/domain/import-alert-content.js';
 import { renderEmail, type RenderedEmail } from '../../src/email/layout/render-email.js';
+import type { DigestItem, DigestSection } from '../../src/notifications/domain/digest.js';
+import type { DigestChange } from '../../src/notifications/domain/net-changes.js';
+import {
+  type DigestMessageProperty,
+  renderDigest,
+} from '../../src/notifications/digest/templates/digest.template.js';
 import { PREFERENCES_PATH } from '../../src/email/site-paths.js';
 import { getImportAlertEmail } from '../../src/email/templates/import-alert.template.js';
 import { getPaymentFailedEmail } from '../../src/email/templates/payment-failed.template.js';
@@ -72,11 +78,129 @@ const reminder = () =>
   );
 
 /** The one-click address of the optional e-mails' samples, as the header names it. */
+const ONE_CLICK_ADDRESS = `${SITE}/api/unsubscribe/exemplo-ficticio`;
 const ONE_CLICK: Record<string, string> = {
-  reminder: `${SITE}/api/unsubscribe/exemplo-ficticio`,
+  digest: ONE_CLICK_ADDRESS,
+  'digest-minimal': ONE_CLICK_ADDRESS,
+  reminder: ONE_CLICK_ADDRESS,
 };
 
+// The digest of board E1 (TS-27): one saved filter cut at 10 of 25, and the followed changes.
+const DIGEST_FILTER = 'exemplo';
+const code = (number: number) => String(number).padStart(13, '0');
+const place = (propertyType: string, neighborhood: string): DigestMessageProperty => ({
+  title: null,
+  propertyType,
+  neighborhood,
+  city: 'Natal',
+  state: 'RN',
+});
+const byFilter = { kind: 'FILTER', filterId: DIGEST_FILTER } as const;
+const favorite = { kind: 'FAVORITE' } as const;
+const told = (
+  type: DigestChange['type'],
+  oldValue: DigestChange['oldValue'] = null,
+  newValue: DigestChange['newValue'] = null,
+  field = 'x',
+): DigestChange => ({
+  type,
+  field,
+  oldValue,
+  newValue,
+  at: new Date('2027-01-15T09:00:00.000Z'),
+});
+const priceDrop = (from: string, to: string) => told('PRICE_DROPPED', from, to);
+const newItem = (number: number): DigestItem => ({
+  code: code(number),
+  kind: 'NEW',
+  changes: [],
+  reasons: [byFilter],
+  changedAt: null,
+});
+const changed = (
+  number: number,
+  changes: DigestChange[],
+  reasons: DigestItem['reasons'] = [favorite],
+): DigestItem => ({ code: code(number), kind: 'CHANGED', changes, reasons, changedAt: null });
+
+const NEW_NEIGHBOURHOODS = [
+  'Lagoa Nova',
+  'Ponta Negra',
+  'Tirol',
+  'Petrópolis',
+  'Candelária',
+  'Neópolis',
+  'Alecrim',
+  'Barro Vermelho',
+  'Lagoa Seca',
+];
+
+const DIGEST_PROPERTIES = new Map<string, DigestMessageProperty>([
+  ...NEW_NEIGHBOURHOODS.map(
+    (neighbourhood, index) => [code(index + 1), place('Casa', neighbourhood)] as const,
+  ),
+  [code(10), place('Casa', 'Capim Macio')],
+  [code(11), place('Apartamento', 'Tirol')],
+  [code(12), place('Terreno', 'Candelária')],
+  [code(13), place('Casa', 'Neópolis')],
+  [code(14), place('Apartamento', 'Petrópolis')],
+  [code(15), place('Casa', 'Alecrim')],
+]);
+
+const FULL_DIGEST: DigestSection[] = [
+  {
+    kind: 'FILTER',
+    filterId: DIGEST_FILTER,
+    items: [
+      ...NEW_NEIGHBOURHOODS.map((_, index) => newItem(index + 1)),
+      changed(10, [priceDrop('210000.00', '187500.00')], [byFilter]),
+    ],
+    total: 25,
+  },
+  {
+    kind: 'FOLLOWED_CHANGES',
+    items: [
+      changed(11, [
+        priceDrop('200000.00', '180000.00'),
+        told('NEW_DATE', 'open', '2027-02-10T13:00:00.000Z'),
+      ]),
+      changed(12, [told('BECAME_UNAVAILABLE')]),
+      changed(13, [told('RETURNED')]),
+      changed(14, [
+        told('MODALITY_OR_ROUND_CHANGED', 'SFI_AUCTION', 'DIRECT_ONLINE_SALES', 'modality'),
+      ]),
+      changed(15, [told('STARTED_FINANCING'), told('STARTED_FGTS')], [favorite, byFilter]),
+    ],
+    total: 5,
+  },
+];
+
+const digest = (sections: DigestSection[]) =>
+  renderDigest({
+    dataDate: DAY,
+    sections,
+    filters: new Map([
+      [
+        DIGEST_FILTER,
+        {
+          name: 'Casas em Natal',
+          criteria: { state: 'RN', city: ['Natal'], propertyType: ['Casa'] },
+        },
+      ],
+    ]),
+    properties: DIGEST_PROPERTIES,
+    siteUrl: SITE,
+    unsubscribe: {
+      headerUrl: ONE_CLICK_ADDRESS,
+      pageUrl: `${SITE}/avisos/cancelar#exemplo-ficticio`,
+    },
+  });
+
 const SAMPLES: Record<string, () => RenderedEmail> = {
+  digest: () => digest(FULL_DIGEST),
+  // The least a digest holds: one new property of one filter.
+  'digest-minimal': () =>
+    digest([{ kind: 'FILTER', filterId: DIGEST_FILTER, items: [newItem(1)], total: 1 }]),
   reminder,
   verification: () =>
     renderEmail(
