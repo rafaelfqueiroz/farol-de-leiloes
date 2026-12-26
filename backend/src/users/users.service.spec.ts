@@ -342,16 +342,51 @@ describe('UsersService.writeAtCredentialVersion', () => {
 });
 
 describe('UsersService.completeTakeoverCleanup', () => {
-  it('removes the mark and nothing else', async () => {
-    const updateOne = vi.fn().mockReturnValue({ exec: vi.fn().mockResolvedValue({}) });
-    const service = new UsersService({ updateOne } as unknown as ServiceDeps[0]);
+  const session = { id: 'session' };
+  function withMatched(matchedCount: number) {
+    const updateOne = vi
+      .fn()
+      .mockReturnValue({ exec: vi.fn().mockResolvedValue({ matchedCount }) });
+    const transaction = vi.fn((work: (held: unknown) => Promise<unknown>) => work(session));
+    const service = new UsersService({
+      updateOne,
+      db: { transaction },
+    } as unknown as ServiceDeps[0]);
+    return { service, updateOne };
+  }
 
-    await service.completeTakeoverCleanup('u1');
+  it('removes the mark first, then runs the removal on the same transaction', async () => {
+    const { service, updateOne } = withMatched(1);
+    const remove = vi.fn().mockResolvedValue(undefined);
+
+    await service.completeTakeoverCleanup('u1', remove);
 
     expect(updateOne).toHaveBeenCalledWith(
-      { _id: { $eq: 'u1' } },
+      { _id: { $eq: 'u1' }, takeoverCleanupDue: { $eq: true } },
       { $unset: { takeoverCleanupDue: '' } },
-      { timestamps: false },
+      { timestamps: false, session },
+    );
+    expect(remove).toHaveBeenCalledWith(session);
+    expect(updateOne.mock.invocationCallOrder[0]).toBeLessThan(
+      remove.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it('runs no removal when the account is not marked', async () => {
+    const { service } = withMatched(0);
+    const remove = vi.fn();
+
+    await service.completeTakeoverCleanup('u1', remove);
+
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('lets a failing removal fail the transaction', async () => {
+    const { service } = withMatched(1);
+    const failure = new Error('write failed');
+
+    await expect(service.completeTakeoverCleanup('u1', () => Promise.reject(failure))).rejects.toBe(
+      failure,
     );
   });
 });

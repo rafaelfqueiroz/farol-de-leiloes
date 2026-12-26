@@ -2,6 +2,7 @@
 // data exports: a queued one is not built, a ready one is no longer downloadable (its file is
 // deleted by the hourly run), and the owner's own request creates a new one.
 import { Injectable } from '@nestjs/common';
+import type { ClientSession } from 'mongoose';
 import {
   AccountTakeoverCleanup,
   type AccountTakeoverEffect,
@@ -17,7 +18,7 @@ export class DataExportsTakeover implements AccountTakeoverEffect {
     cleanup.register(this);
   }
 
-  async run(userId: string): Promise<void> {
-    await this.exports.cancelLiveOf(userId);
+  async run(userId: string, session: ClientSession): Promise<void> {
+    await this.exports.cancelLiveOf(userId, session);
   }
 }

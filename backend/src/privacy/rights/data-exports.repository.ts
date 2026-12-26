@@ -220,9 +220,10 @@ export class DataExportsRepository {
    * SPEC-010 BR-010-14: the account was closed: every live export (queued, or ready and not yet
    * downloaded) becomes `cancelled` in one update, which makes the worker's `markReady` match
    * nothing whichever of the two ran first. The file key stays on the row so the file is deleted by
-   * whoever finds it (`findWithStaleFile`). Answers how many it cancelled; idempotent.
+   * whoever finds it (`findWithStaleFile`). Answers how many it cancelled; idempotent. The take-over
+   * of an unconfirmed account does the same on the `session` of its clean-up (DL-001-02).
    */
-  async cancelLiveOf(userId: string): Promise<number> {
+  async cancelLiveOf(userId: string, session?: ClientSession): Promise<number> {
     const result = await this.model
       .updateMany(
         {
@@ -232,6 +233,7 @@ export class DataExportsRepository {
         // The claim stays: a worker that is still building keeps its lease visible, so the purge waits
         // for it instead of deleting the row under it (see DataExportsPersonalData).
         { $set: { status: 'cancelled' }, $unset: { live: '' } },
+        session ? { session } : {},
       )
       .exec();
     return result.modifiedCount;

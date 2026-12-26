@@ -1,14 +1,20 @@
 // SPEC-001 DL-001-02: what the take-over of an unconfirmed account removes in other modules. The
 // module that owns the records registers the effect (AR-09): users and auth never import it. The
-// link marks the account in its own atomic update (`takeoverCleanupDue`), and the mark goes only
-// once every effect has run; AuthService issues no session for a marked account before that.
+// link marks the account in its own atomic update (`takeoverCleanupDue`); every effect runs in the
+// one transaction that removes the mark, so they happen whole and once. Before it has committed,
+// AuthService issues no session for the account, and whatever writes its records without a session
+// (the unsubscribe link) finishes it first.
 import { Injectable } from '@nestjs/common';
+import type { ClientSession } from 'mongoose';
 import type { UserAccount } from './user-account.js';
 import { UsersService } from './users.service.js';
 
 export interface AccountTakeoverEffect {
-  /** Removes the account's records of one kind; idempotent, so it may be run again. */
-  run(userId: string): Promise<void>;
+  /**
+   * Removes the account's records of one kind, writing on `session` only (the transaction may be
+   * run again).
+   */
+  run(userId: string, session: ClientSession): Promise<void>;
 }
 
 @Injectable()
@@ -21,13 +27,16 @@ export class AccountTakeoverCleanup {
     this.effects.push(effect);
   }
 
-  /** Nothing for an account without the mark. A failing effect does not skip the others. */
+  /**
+   * Nothing for an account without the mark, as read by the caller or as stored by now. A failing
+   * effect fails the whole: nothing is removed and the mark stays.
+   */
   async finish(account: Pick<UserAccount, '_id' | 'takeoverCleanupDue'>): Promise<void> {
     if (!account.takeoverCleanupDue) return;
     const userId = typeof account._id === 'string' ? account._id : account._id.toHexString();
-    const results = await Promise.allSettled(this.effects.map((effect) => effect.run(userId)));
-    const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
-    if (failed) throw failed.reason;
-    await this.users.completeTakeoverCleanup(userId);
+    await this.users.completeTakeoverCleanup(userId, async (session) => {
+      // one after the other: the operations of a transaction share its session
+      for (const effect of this.effects) await effect.run(userId, session);
+    });
   }
 }

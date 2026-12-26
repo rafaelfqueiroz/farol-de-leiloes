@@ -1,14 +1,20 @@
 // SPEC-001 DL-001-02, SPEC-010 BR-010-11, SPEC-008 BR-008-04: a Google link of an UNCONFIRMED
 // account cancels its live data exports and puts its notification preferences back to the defaults,
-// and a request of an earlier session writes neither. A confirmed account keeps both. Real MongoDB
+// once: the clean-up is one transaction, and what is chosen after it stays. A request of an earlier
+// session writes neither. A confirmed account keeps both. Real MongoDB
 // through the HTTP API (TESTING §2, TS-02); storage is the fake R2 port (TS-07). Each race holds a
 // REAL call, runs the link to completion in that gap and then lets the call go on (TS-06).
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
-import { PreferenceOffEffects } from '../../src/notifications/preference-off-effects.js';
+import { NotificationPreferencesRepository } from '../../src/notifications/notification-preferences.repository.js';
 import { NotificationPreferencesService } from '../../src/notifications/notification-preferences.service.js';
+import { PreferenceOffEffects } from '../../src/notifications/preference-off-effects.js';
+import { sealUnsubscribeToken } from '../../src/notifications/unsubscribe-token.js';
+import { UnsubscribeModule } from '../../src/notifications/unsubscribe.module.js';
 import { DataExportService } from '../../src/privacy/rights/data-export.service.js';
 import { DataExportsRepository } from '../../src/privacy/rights/data-exports.repository.js';
+import { AccountTakeoverCleanup } from '../../src/users/account-takeover-cleanup.js';
+import { UsersService } from '../../src/users/users.service.js';
 import { createRightsApp, oid, PASSWORD, type RightsApp } from '../support/privacy-rights-app.js';
 import { useTestDatabase } from '../support/test-database.js';
 
@@ -23,6 +29,7 @@ interface Listed {
 }
 
 const TURNED_OFF = ['PROPERTY_DATE_REMINDER', 'FOLLOWED_PROPERTY_CHANGE'];
+const LINK_KEY = 'takeover-link-signing-value-for-tests';
 
 describe('SPEC-001 the Google link of an unconfirmed account: exports and preferences', () => {
   const db = useTestDatabase();
@@ -114,7 +121,9 @@ describe('SPEC-001 the Google link of an unconfirmed account: exports and prefer
   }
 
   beforeAll(async () => {
-    app = await createRightsApp(db);
+    app = await createRightsApp(db, { UNSUBSCRIBE_SECRET: LINK_KEY }, undefined, undefined, [
+      UnsubscribeModule,
+    ]);
   });
 
   afterAll(async () => {
@@ -298,6 +307,110 @@ describe('SPEC-001 the Google link of an unconfirmed account: exports and prefer
 
       expect(await preferencesOf(account)).toHaveLength(2);
       expect((await requestExport(later).expect(202)).body.id).toBe(mine.id);
+    });
+  });
+
+  describe('the clean-up runs whole and once (DL-001-02)', () => {
+    const unsubscribe = (account: Registered) =>
+      request(server())
+        .post('/api/unsubscribe/one-click')
+        .send({ token: sealUnsubscribeToken(LINK_KEY, account.id, 'reminder') });
+
+    const markOf = async (account: Registered) =>
+      (await app.collection('users').findOne({ _id: oid(account.id) }))?.['takeoverCleanupDue'];
+
+    const failOnce = (part: 'exports' | 'preferences') => {
+      const failure = new Error('write failed');
+      if (part === 'exports') {
+        vi.spyOn(app.get(DataExportsRepository), 'cancelLiveOf').mockRejectedValueOnce(failure);
+      } else {
+        vi.spyOn(
+          app.get(NotificationPreferencesRepository),
+          'deleteAllOfAccountByTakeover',
+        ).mockRejectedValueOnce(failure);
+      }
+    };
+
+    it.each(['exports', 'preferences'] as const)(
+      'DL-001-02: when its %s part fails, nothing is removed and it stays owed',
+      async (part) => {
+        const account = await register();
+        await savePreferences(account.token, TURNED_OFF).expect(200);
+        await requestExport(account.token).expect(202);
+        await app.exportJob.runBuild();
+        failOnce(part);
+
+        await expect(link(account)).rejects.toThrow('write failed');
+
+        expect(await preferencesOf(account)).toHaveLength(2);
+        expect((await exportsOf(account)).map((row) => row['status'])).toEqual(['ready']);
+        expect(await markOf(account)).toBe(true);
+
+        await signInWithGoogle(account);
+
+        expect(await preferencesOf(account)).toEqual([]);
+        expect((await exportsOf(account)).map((row) => row['status'])).toEqual(['cancelled']);
+        expect(await markOf(account)).toBeUndefined();
+      },
+    );
+
+    it('BR-008-12: an unsubscribe made while it is owed completes it first, and stays', async () => {
+      const account = await register();
+      await savePreferences(account.token, ['FOLLOWED_PROPERTY_CHANGE']).expect(200);
+      failOnce('exports');
+      await expect(link(account)).rejects.toThrow('write failed');
+
+      await unsubscribe(account).expect(204);
+      const owner = await signInWithGoogle(account);
+
+      const enabled = await enabledOf(owner);
+      expect(enabled['PROPERTY_DATE_REMINDER']).toBe(false);
+      expect(enabled['FOLLOWED_PROPERTY_CHANGE']).toBe(true);
+      expect(await preferencesOf(account)).toMatchObject([
+        { eventType: 'PROPERTY_DATE_REMINDER', history: [{ source: 'ONE_CLICK' }] },
+      ]);
+    });
+
+    it('DL-001-02: a run that comes after another has completed it removes nothing', async () => {
+      const account = await register();
+      // the link's own run, held with the account as it was then
+      const held = holdNext(app.get(AccountTakeoverCleanup), 'finish');
+      const first = link(account);
+      await held.arrived;
+      const owner = await signInWithGoogle(account);
+      await savePreferences(owner, TURNED_OFF).expect(200);
+      const mine = (await requestExport(owner).expect(202)).body as { id: string };
+
+      held.release();
+      await first;
+
+      expect(await preferencesOf(account)).toHaveLength(2);
+      expect((await exportsOf(account)).map((row) => [String(row['_id']), row['status']])).toEqual([
+        [mine.id, 'queued'],
+      ]);
+    });
+
+    it('DL-001-02: two sign-ins at once complete it once, and both get a session', async () => {
+      const account = await register();
+      failOnce('preferences');
+      await expect(link(account)).rejects.toThrow('write failed');
+      const marked = await app.get(UsersService).findById(account.id);
+      if (!marked) throw new Error('no account');
+      const reset = vi.spyOn(
+        app.get(NotificationPreferencesRepository),
+        'deleteAllOfAccountByTakeover',
+      );
+      reset.mockClear(); // the link's own call is not counted
+
+      const sessions = await Promise.all([
+        app.authService.startSession(marked),
+        app.authService.startSession(marked),
+      ]);
+
+      expect(reset).toHaveBeenCalledTimes(1);
+      for (const session of sessions) {
+        await get(session.accessToken, '/api/auth/me').expect(200);
+      }
     });
   });
 });

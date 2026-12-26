@@ -2,6 +2,7 @@
 // preferences back to the defaults. A default is the absence of a row, so the rows go, each with its
 // record of changes.
 import { Injectable } from '@nestjs/common';
+import type { ClientSession } from 'mongoose';
 import {
   AccountTakeoverCleanup,
   type AccountTakeoverEffect,
@@ -17,7 +18,7 @@ export class NotificationPreferencesTakeover implements AccountTakeoverEffect {
     cleanup.register(this);
   }
 
-  async run(userId: string): Promise<void> {
-    await this.preferences.deleteAllOfAccountByTakeover(userId);
+  async run(userId: string, session: ClientSession): Promise<void> {
+    await this.preferences.deleteAllOfAccountByTakeover(userId, session);
   }
 }

@@ -420,15 +420,27 @@ export class UsersService {
       .exec();
   }
 
-  /** DL-001-02: what a take-over removes in other modules is gone (AccountTakeoverCleanup). */
-  async completeTakeoverCleanup(userId: string): Promise<void> {
-    await this.userRepository
-      .updateOne(
-        { _id: { $eq: userId } },
-        { $unset: { takeoverCleanupDue: '' } },
-        { timestamps: false },
-      )
-      .exec();
+  /**
+   * DL-001-02: what a take-over removes in other modules (AccountTakeoverCleanup), in ONE
+   * transaction with the removal of the account's mark. The mark goes first, and `remove` runs only
+   * when this call took it: of any number of calls, one removes and the others do nothing. When
+   * `remove` throws, nothing is removed and the mark stays. It may run again, writing on `session`
+   * only.
+   */
+  async completeTakeoverCleanup(
+    userId: string,
+    remove: (session: ClientSession) => Promise<void>,
+  ): Promise<void> {
+    await this.userRepository.db.transaction(async (session) => {
+      const taken = await this.userRepository
+        .updateOne(
+          { _id: { $eq: userId }, takeoverCleanupDue: { $eq: true } },
+          { $unset: { takeoverCleanupDue: '' } },
+          { timestamps: false, session },
+        )
+        .exec();
+      if (taken.matchedCount > 0) await remove(session);
+    });
   }
 
   /**

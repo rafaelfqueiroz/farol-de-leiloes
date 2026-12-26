@@ -706,7 +706,7 @@ describe('the clean-up of a take-over (DL-001-02)', () => {
 
     await ctx.service.beginGoogleSignIn(identity());
 
-    expect(ctx.effect.run).toHaveBeenCalledWith(ID);
+    expect(ctx.effect.run).toHaveBeenCalledWith(ID, expect.anything());
     expect(ctx.users.accounts.get(ID)?.takeoverCleanupDue).toBeUndefined();
   });
 

@@ -1,3 +1,4 @@
+import type { ClientSession } from 'mongoose';
 import { normalizeEmail } from '../../src/common/normalize-email.js';
 import { DomainError } from '../../src/common/errors/domain-error.js';
 import {
@@ -26,6 +27,9 @@ export type FakeAccount = UserAccount & {
   recoveryEmailSentAt?: AccountEmailEntry[];
   confirmationEmailSentAt?: AccountEmailEntry[];
 };
+
+/** What a fake transaction hands its work; the effects of the specs only pass it on. */
+const FAKE_SESSION = {} as ClientSession;
 
 type FakeLinkOutcome =
   | { result: 'linked_confirmed' | 'linked_unconfirmed'; account: FakeAccount }
@@ -186,8 +190,15 @@ export class FakeUsersService implements UsersPort {
     return { result: decision, account };
   }
 
-  async completeTakeoverCleanup(userId: string): Promise<void> {
-    delete this.accounts.get(userId)?.takeoverCleanupDue;
+  /** As the real one: only while marked, and a removal that fails leaves the mark. */
+  async completeTakeoverCleanup(
+    userId: string,
+    remove: (session: ClientSession) => Promise<void>,
+  ): Promise<void> {
+    const account = this.accounts.get(userId);
+    if (!account?.takeoverCleanupDue) return;
+    await remove(FAKE_SESSION);
+    delete account.takeoverCleanupDue;
   }
 
   async findById(id: string): Promise<FakeAccount | null> {
