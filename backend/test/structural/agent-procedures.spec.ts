@@ -15,6 +15,7 @@ import {
   findMissingWords,
   findModelNames,
   findPointerProblems,
+  findSandboxKeys,
   findSizeProblems,
   findUnlistedWrappers,
   INSTRUCTION_FILES,
@@ -99,6 +100,7 @@ describe('AGENTS.md is the one instruction file for every harness (DV-40)', () =
 });
 
 const PR_REVIEW = 'docs/procedures/pr-review.md';
+const CODEX_PR_REVIEW = '.agents/skills/pr-review/SKILL.md';
 
 describe('the safeguards of the PR review stay in its text (DV-38, SC-33)', () => {
   it.each([
@@ -127,6 +129,30 @@ describe('the safeguards of the PR review stay in its text (DV-38, SC-33)', () =
     const file = 'docs/procedures/orchestrate-merge-and-deploy.md';
     const words = ['not independent', 'not enforced as read-only', 'pending manual read'];
     expect(findMissingWords(file, sectionOf(read(file), 'Ask'), words)).toEqual([]);
+  });
+
+  it('on Codex a pass runs in a read-only session, and the exception has consequences', () => {
+    const statement = lineWith(read(CODEX_PR_REVIEW), '**Read-only (step 2):**');
+    const words = [
+      'run each pass from a session started with `sandbox_mode = "read-only"`',
+      'Only if that is impossible',
+      'not enforced as read-only',
+      '`git status --short`',
+      '`git diff --stat`',
+    ];
+    expect(findMissingWords(CODEX_PR_REVIEW, statement, words)).toEqual([]);
+  });
+
+  it('every harness checks the tree after a pass', () => {
+    const statement = lineWith(read(PR_REVIEW), '**After each pass,');
+    const words = ['`git status --short`', '`git diff --stat`', 'discard'];
+    expect(findMissingWords(PR_REVIEW, statement, words)).toEqual([]);
+  });
+
+  it('no Codex agent file sets sandbox_mode, which Codex ignores there', () => {
+    const files = filesBelow('.codex/agents');
+    expect(files).not.toEqual([]);
+    expect(files.flatMap((file) => findSandboxKeys(file, read(file)))).toEqual([]);
   });
 });
 
@@ -161,6 +187,20 @@ describe('findPointerProblems', () => {
   it('does not take a pointer in the front matter or in a TOML comment for an instruction', () => {
     expect(findPointerProblems('w.md', `---\n${POINTER}\n---\n`, SHARED)).toHaveLength(1);
     expect(findPointerProblems('w.toml', `# ${POINTER}\nname = "x"\n`, SHARED)).toHaveLength(1);
+  });
+});
+
+describe('findSandboxKeys', () => {
+  it.each(['sandbox_mode = "read-only"', '"sandbox_mode"="read-only"'])('rejects %j', (key) => {
+    const [problem, ...others] = findSandboxKeys('w.toml', `${key}\n${tomlWrapper(POINTER)}`);
+    expect(problem).toContain('Codex ignores it in an agent file');
+    expect(others).toEqual([]);
+    expect(findSandboxKeys('w.toml', `${tomlWrapper(POINTER)}${key}\n`)).toHaveLength(1);
+  });
+
+  it('accepts the words in a comment or in the instructions', () => {
+    const content = `# sandbox_mode = "x" is ignored\n${tomlWrapper('sandbox_mode = "read-only"')}`;
+    expect(findSandboxKeys('w.toml', content)).toEqual([]);
   });
 });
 

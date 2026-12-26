@@ -47,6 +47,8 @@ Focus: <the areas of your checklist this diff touches>
 Return a structured summary with these exact fields: the full report in your report format, ending with its "Summary" section (verdict, findings, vulnerabilities_on_main, tests_run, blockers).
 ```
 
+**After each pass, check that the reviewer changed nothing,** above all where the harness cannot enforce read-only: `git status --short` and `git diff --stat` print what they printed before the pass, and `git rev-parse HEAD` is the same commit. If not, discard what the reviewer changed, and only that, and report it to the user and on the PR.
+
 Save each reply unchanged outside the repository (the temporary directory the harness gives the session, or `mktemp -d`) as `pr<n>-security-review.md` and `pr<n>-code-review.md`. Reports are never committed. A reply without a "Checked and fine" list or without `file:line` on its findings is incomplete: ask that reviewer to finish it.
 
 ## 3. Triage

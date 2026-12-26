@@ -34,6 +34,16 @@ The procedures start the reviewers. To run one by itself, ask for it by name.
 3. Add the harness to the table in `backend/test/structural/agent-procedures-check.ts`, and a column to the tables above.
 4. List below what you could not try.
 
+## Codex: read-only comes from the session
+
+Never add `sandbox_mode` to a file in `.codex/agents/`: Codex ignores it there, so it would only look like protection. Its [page on sub-agents](https://learn.chatgpt.com/docs/agent-configuration/subagents.md) says:
+
+- "Subagents inherit the parent turn's current sandbox and approval settings", and "A custom agent file can't replace those settings."
+- "Custom agent instructions can ask an agent to avoid edits, but they don't create a separate read-only sandbox."
+- `sandbox_mode`, `approval_policy`, `model_provider` and `mcp_servers` "don't override the parent configuration when placed in a custom agent file."
+
+So a pass is read-only only when the session that spawns the reviewer is, as the [`pr-review` wrapper](../../.agents/skills/pr-review/SKILL.md) says.
+
 ## Not verified on a running Codex
 
 The Codex wrappers were written from its documentation, and no procedure has been run with them yet:

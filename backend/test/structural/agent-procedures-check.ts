@@ -132,6 +132,20 @@ export function wrapperInstructions(file: string, content: string): string {
   return pattern.exec(content)?.[1]?.trim() ?? '';
 }
 
+/**
+ * Codex ignores `sandbox_mode` in a custom agent file: a sub-agent keeps its parent session's sandbox.
+ * The key there would only look like protection (DV-38). Naming it in the instructions is fine.
+ */
+export function findSandboxKeys(file: string, content: string): string[] {
+  const settings = content.replace(/"""[\s\S]*?"""/g, '""');
+  return /^\s*["']?sandbox_mode["']?\s*=/m.test(settings)
+    ? [
+        `${file}: remove sandbox_mode. Codex ignores it in an agent file, so it protects nothing: ` +
+          'start the parent session read-only instead (docs/procedures/README.md)',
+      ]
+    : [];
+}
+
 /** A wrapper's first instruction is to read its shared file, named by its exact path. */
 export function findPointerProblems(file: string, content: string, shared: string): string[] {
   const [firstLine = ''] = wrapperInstructions(file, content).split('\n');
