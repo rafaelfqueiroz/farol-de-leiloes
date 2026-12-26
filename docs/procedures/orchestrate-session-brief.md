@@ -13,7 +13,8 @@ Continue PR: <the number of a claim to take over, or none>
 In scope: <...>
 Out of scope: <...>. A problem found outside it becomes an issue on board 4 (DV-23), never extra work in a PR.
 Owner decisions so far: <decision and date, or none>
-Level, model and effort the owner approved for these tasks (DV-40): <T1: Standard, model, effort, or none yet>
+Model and effort the owner approved for each level, with the plan (DV-40): <Light: ...; Standard: ...; Deep: ...; exceptions: T2, ...; or none yet>
+Model and effort approved for this session: <...>
 Other sessions running: <issue and the files they own, or none>
 
 If you are writing the plan:
@@ -27,6 +28,7 @@ If you are applying the owner's answers:
 
 If you are building:
 - Work from the plan on main, task by task, one PR per task. If it does not fit what you find, stop and report. Do not improvise.
+- You orchestrate. Give each working task (implementing a piece, its tests, a review pass, the checks, a search) to a sub-agent, started on the model and effort approved for that work's level. Without sub-agents, follow "Without sub-agents" in step 5 of docs/procedures/orchestrate.md.
 - Claim each task first: look for an open PR whose body says "Claims #<issue> T<n>". If there is one that is not yours to continue, stop and report. If not, push the branch with an empty commit, open a draft PR with that line, and look again: the older claim keeps the task.
 - Tests first (TESTING.md). `npm run check` passes in every package touched. Never use --no-verify.
 - In the same PR, tick your task in the plan with the PR number, and log your decisions. If the plan still says Approved, change it to In progress, and do the same in the milestone overview, if there is one.

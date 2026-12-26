@@ -220,6 +220,55 @@ describe('the PR review still names its safeguards (DV-38, SC-33)', () => {
   });
 });
 
+describe('approved models still belong to levels, and working tasks to sub-agents (DV-39, DV-40)', () => {
+  const PLAN_TEMPLATE = 'docs/plans/TEMPLATE.md';
+  const ORCHESTRATE = 'docs/procedures/orchestrate.md';
+  const SESSION_BRIEF = 'docs/procedures/orchestrate-session-brief.md';
+
+  it('the plan template still has a level per task, and one table of models per level', () => {
+    const tasks = sectionOf(read(PLAN_TEMPLATE), '4. Tasks');
+    const taskTable = lineWith(tasks, '| Done | Task |');
+    expect(findMissingWords(PLAN_TEMPLATE, taskTable, ['| Level |'])).toEqual([]);
+    expect(taskTable).not.toContain('Model');
+    const levelTable = lineWith(tasks, '| Level | Used for');
+    const columns = ['Model and effort', 'Cost reason'];
+    expect(findMissingWords(PLAN_TEMPLATE, levelTable, columns)).toEqual([]);
+  });
+
+  it.each([
+    ORCHESTRATE,
+    ...AGENT_PROCEDURES.filter(({ name }) => name === 'orchestrate').flatMap(({ wrappers }) =>
+      Object.values(wrappers),
+    ),
+  ])('%s still mentions a sub-agent for each working task, on its approved model', (file) => {
+    const statement = lineWith(read(file), '**Working tasks');
+    const words = ['sub-agent', 'model', 'effort', 'level', 'DV-40'];
+    expect(findMissingWords(file, statement, words)).toEqual([]);
+  });
+
+  it('the session brief still names the models per level, and the sub-agents that use them', () => {
+    const brief = read(SESSION_BRIEF);
+    expect([
+      ...findMissingWords(SESSION_BRIEF, lineWith(brief, '(DV-40)'), ['level', 'effort']),
+      ...findMissingWords(SESSION_BRIEF, lineWith(brief, 'working task'), ['sub-agent', 'level']),
+    ]).toEqual([]);
+  });
+
+  it('the procedure still asks for the model of the issue sessions before it writes a plan', () => {
+    const scope = sectionOf(read(ORCHESTRATE), '1. Work out the scope');
+    const question = lineWith(scope, 'first question');
+    const words = ['issue sessions', 'model and effort', 'Deep', 'DV-40'];
+    expect(findMissingWords(ORCHESTRATE, question, words)).toEqual([]);
+  });
+
+  it('the rule still names the level of a task, the model of a level and the sub-agents', () => {
+    const guideline = 'docs/guidelines/DEVELOPMENT.md';
+    const rule = lineWith(read(guideline), '| **DV-40** |');
+    const words = ["each task's level", 'for each level', 'sub-agent'];
+    expect(findMissingWords(guideline, rule, words)).toEqual([]);
+  });
+});
+
 describe('the reviewer wrappers keep what limits a reviewer (DV-38, SC-33)', () => {
   it.each(REVIEWERS.map(({ wrappers }) => wrappers.claudeCode))(
     '%s gives the reviewer a list of tools, with none that edits',

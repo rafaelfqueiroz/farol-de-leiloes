@@ -30,7 +30,7 @@ A good plan lets a session that knows nothing else build the right thing without
 
 **Safe order.** Do the dependencies hold? Does each step leave production working, with the previous release able to run on the new data until the contract step (AR-28)? Are undoing, backups and the owner's steps stated for every migration? Do two tasks marked as parallel edit the same files? Is a page waiting for a frame that is not approved (DS-30)?
 
-**Levels and models (DV-40).** Does every task have a level (Light, Standard or Deep) that fits its work, and a proposed model and effort with a cost reason? Is every task that is a security review Deep?
+**Levels and models (DV-40).** Does every task have a level (Light, Standard or Deep) that fits its work, or "own plan" in an overview? Does every level the work uses, the review passes and mechanical work included, have a proposed model and effort with a cost reason? Does a task that departs from its level's model say why? Is every task that is a security review Deep?
 
 **Follows the template and stays public-safe.** All sections, in order. The PR changes no plan that is already Done on `main` (P1 if it does). Nothing that "What stays out" in `docs/plans/README.md` forbids.
 

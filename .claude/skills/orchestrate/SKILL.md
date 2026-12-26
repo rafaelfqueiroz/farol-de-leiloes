@@ -11,5 +11,6 @@ Read `docs/procedures/orchestrate.md` in full and follow it exactly. This file o
 - **Research (step 3):** read-only sub-agents of type `Explore`.
 - **Plan review (step 4):** spawn a new sub-agent of type `plan-reviewer` every time, never a fork. Its own file sets its model.
 - **PR review (step 5):** `/pr-review <PR#>`.
-- **Models (step 5, DV-40):** pass the approved model and effort to `start_session`, or the approved model as a sub-agent's `model` override.
+- **Issue sessions' model (step 1):** pass the model and effort approved for them to `start_session`.
+- **Working tasks (step 5, DV-40):** start a sub-agent for each, with both the `model` and the `effort` approved for its level. The reviewers' own files set their model: override it only when the plan names another.
 - **Merging (step 6):** `.claude/settings.json` asks the owner to confirm each `gh pr merge`, and each comment on a PR or an issue.

@@ -65,12 +65,20 @@ The repository is public: read "What stays out" in README.md before writing.
 <!-- One row = one PR, small enough to review in one sitting. In a milestone overview, one row = one issue.
 The PR that delivers a task ticks it: put [x] in the first column and the PR number in the last. The first one also changes the plan's status to In progress. The board holds the live status. -->
 
-| Done | Task | Issue | What it delivers | Rules | Depends on | Level | Model and effort | PR |
-|---|---|---|---|---|---|---|---|---|
-| [ ] | T1 | #11 | <...> | <BR-011-01 to 04> | None | <Light, Standard or Deep> | <model, effort: cost reason> | |
-| [ ] | T2 | #11 | <...> | <BR-011-05> | T1, Q1 | <Light, Standard or Deep> | <model, effort: cost reason> | |
+| Done | Task | Issue | What it delivers | Rules | Depends on | Level | PR |
+|---|---|---|---|---|---|---|---|
+| [ ] | T1 | #11 | <...> | <BR-011-01 to 04> | None | <Light, Standard or Deep; in an overview, "own plan" for an issue that gets one> | |
+| [ ] | T2 | #11 | <...> | <BR-011-05> | T1, Q1 | <Standard; exception: model, effort, and why its level's model does not fit> | |
 
-The planner proposes each level, model and effort (the cheapest model that meets the level), and the owner approves them with the plan (DV-40).
+**Models on <the harness in use>:** the cheapest that meets each level. The owner approves this table with the plan (DV-40).
+
+<!-- Only the levels the work uses, the review passes and mechanical work included. A task that needs another model says so in its Level cell. -->
+
+| Level | Used for | Model and effort | Cost reason |
+|---|---|---|---|
+| Light | <searches, formatting, running the checks, commit messages> | <model, effort> | <...> |
+| Standard | <T1, T2, the code pass> | <model, effort> | <...> |
+| Deep | <the security pass> | <model, effort> | <...> |
 
 **Order:** <what runs first, what can run in parallel, and why>
 

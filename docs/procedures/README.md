@@ -50,5 +50,6 @@ The Codex wrappers were written from its documentation, and no procedure has bee
 
 - that `$pr-review` and `$orchestrate` load the wrapper, and that the agent then reads the shared file;
 - that a custom agent is spawned by the name in its file, with a fresh context;
+- that a sub-agent runs on the model and `model_reasoning_effort` its spawn request names. The same page says a spawn request can name both, that a value in the agent's file would win over it, and that naming only a model resets the effort to that model's default;
 - that a review works in a read-only session: `gh` needs the network, and unit tests may need to write temporary files;
 - that a plan review works in a read-only session: the reviewer must be able to read the wiki clone made for it outside the repository, and `gh` needs the network for the issue and the board.
