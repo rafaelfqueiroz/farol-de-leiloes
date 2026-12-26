@@ -74,7 +74,7 @@ describe('UsersService.createGoogleAccount', () => {
       NOW,
     );
 
-    // No password, no role, no plan: the schema defaults make it a free searcher. The status is
+    // No password, no role, no plan: a new account is a searcher (BR-001-03). The status is
     // `pending` until the consent records exist (SPEC-010 BR-010-01).
     expect(created).toEqual([
       {

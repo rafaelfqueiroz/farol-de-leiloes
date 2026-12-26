@@ -208,10 +208,8 @@ describe('access guards over HTTP (SPEC-002)', () => {
       expect(response.body).toEqual({ code: 'EMAIL_VERIFICATION_REQUIRED', context: {} });
     });
 
-    it('refuses anyone else with FORBIDDEN, including the legacy plan role admin', async () => {
-      const legacy = await appFor({}, { ...TEST_USER, role: 'admin', isAdmin: false });
-
-      for (const app of [searcher, advisor, legacy]) {
+    it('refuses anyone else with FORBIDDEN', async () => {
+      for (const app of [searcher, advisor]) {
         const response = await request(app.getHttpServer()).get('/api/probe/admin').expect(403);
         expect(response.body).toEqual({ code: 'FORBIDDEN', context: {} });
       }

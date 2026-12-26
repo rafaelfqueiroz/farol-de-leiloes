@@ -17,8 +17,6 @@ const user = {
   emailVerified: true,
   providers: ['local'],
   credentialVersion: 0,
-  role: 'free',
-  subscriptionStatus: null,
   whatsappPromptPending: true,
 } as unknown as AuthenticatedUser;
 const access = { isAdmin: false, personas: ['searcher'] } as unknown as AccessContext;

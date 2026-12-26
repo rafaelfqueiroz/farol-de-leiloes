@@ -5,7 +5,7 @@ import { accessContextOf, type RequestWithAccess } from '../decorators/access.de
 /**
  * SPEC-002 BR-002-23 / DL-002-05: platform-operation endpoints (import monitoring, maintenance,
  * coupons, account administration) need the admin capability, `users.isAdmin`, read fresh on this
- * request (BR-002-15). Nothing else counts: not the plan tier in `role`, not a header. Admin
+ * request (BR-002-15). Nothing else counts: not a stored legacy value, not a header. Admin
  * capability opens no client data (SC-09); those routes never use this guard as a key.
  *
  * SC-07: never skipped for @Public(); an access requirement overrides it (isPublicRoute), so a

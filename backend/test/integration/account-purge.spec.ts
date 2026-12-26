@@ -192,7 +192,6 @@ describe('SPEC-010 purging closed accounts (BR-010-15)', () => {
           'createdAt',
           'updatedAt',
           'credentialVersion',
-          'role',
           'whatsappPromptAnsweredAt',
         ].sort(),
       );
@@ -707,6 +706,34 @@ describe('SPEC-010 purging closed accounts (BR-010-15)', () => {
       expect(await app.exportJob.runBuild()).toMatchObject({ ready: 0, discarded: 1 });
 
       expect(app.storage.files.size).toBe(0);
+    });
+  });
+
+  describe('BR-010-08, BR-010-15: the old per-person plan values still stored', () => {
+    it('are exported as legacyBilling, and the purge removes the status and both Stripe ids, not the role', async () => {
+      await drain();
+      const who = await seedAccount(app, label(), 'Caio Legado Unico', '+55 31 98888-7777');
+      const legacy = {
+        role: 'premium',
+        subscriptionStatus: 'active',
+        stripeCustomerId: 'cus_ficticio_legado',
+        stripeSubscriptionId: 'sub_ficticio_legado',
+      };
+      await app.collection('users').updateOne({ _id: oid(who.id) }, { $set: legacy });
+
+      const view = await app.as(who).get('/api/privacy/my-data').expect(200);
+      expect(JSON.stringify(view.body)).toContain(JSON.stringify(legacy));
+
+      await closeAccount(who);
+      app.harness.clock.advance(30 * DAY);
+      await app.purgeJob.run();
+
+      const tomb = await app.collection('users').findOne({ _id: oid(who.id) });
+      expect(tomb).toMatchObject({ purgedAt: expect.any(Date) as unknown, role: 'premium' });
+      for (const field of ['subscriptionStatus', 'stripeCustomerId', 'stripeSubscriptionId']) {
+        expect(tomb, field).not.toHaveProperty(field);
+      }
+      app.harness.clock.advance(MINUTE);
     });
   });
 });

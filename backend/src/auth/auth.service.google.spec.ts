@@ -351,7 +351,7 @@ describe('AuthService.exchangeGoogleCode (BR-001-20, BR-001-09)', () => {
     expect(result).toMatchObject({
       status: 'signed_in',
       accessToken: 'jwt:64b000000000000000000001',
-      user: { email: 'ana@example.test', role: 'free', providers: ['local', 'google'] },
+      user: { email: 'ana@example.test', providers: ['local', 'google'] },
     });
     expect(ctx.sessionRepo.stored).toHaveLength(1);
     await expect(ctx.service.exchangeGoogleCode(code)).rejects.toEqual(
@@ -438,8 +438,6 @@ describe('AuthService.completeGoogleSignup (BR-001-03, BR-001-09, SPEC-010 BR-01
     });
     expect(created?.password).toBeUndefined();
     expect(result.user).toMatchObject({
-      role: 'free',
-      subscriptionStatus: null,
       providers: ['google'],
     });
     expect(result.accessToken).toMatch(/^jwt:/);

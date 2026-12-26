@@ -19,7 +19,6 @@ const meBody = {
   email: 'a@b.com',
   name: 'A',
   providers: ['local'],
-  role: 'free',
   emailVerified: false,
 };
 
@@ -64,8 +63,6 @@ describe('AuthProvider session', () => {
       user: null,
       isAuthenticated: false,
       emailVerified: false,
-      role: 'free',
-      hasSubscription: false,
     });
   });
 

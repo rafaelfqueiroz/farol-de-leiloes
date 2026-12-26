@@ -145,9 +145,9 @@ describe('SPEC-001 Google sign-in (integration)', () => {
         name: 'Ana Google',
         providers: ['google'],
         emailVerified: true,
-        role: 'free',
-        subscriptionStatus: null,
       });
+      expect(created.body.user).not.toHaveProperty('role');
+      expect(created.body.user).not.toHaveProperty('subscriptionStatus');
       expect(Object.keys(created.body).sort()).toEqual(['accessToken', 'user']);
 
       // The stored document: no password, no plan, no Stripe data, active, searcher defaults only.
@@ -157,15 +157,21 @@ describe('SPEC-001 Google sign-in (integration)', () => {
         providers: ['google'],
         emailVerified: true,
         status: 'active',
-        role: 'free',
-        subscriptionStatus: null,
       });
       expect(stored).not.toHaveProperty('password');
+      // BR-012-06, BR-012-14: a new account stores none of the old per-person plan fields.
+      expect(stored).not.toHaveProperty('role');
+      expect(stored).not.toHaveProperty('subscriptionStatus');
       expect(stored).not.toHaveProperty('stripeCustomerId');
       expect(stored).not.toHaveProperty('stripeSubscriptionId');
 
       // The new session works, and the confirmed email unlocks the account features (BR-001-04).
-      await request(server()).get('/api/auth/me').set(as(created.body.accessToken)).expect(200);
+      const me = await request(server())
+        .get('/api/auth/me')
+        .set(as(created.body.accessToken))
+        .expect(200);
+      expect(me.body).not.toHaveProperty('role');
+      expect(me.body).not.toHaveProperty('subscriptionStatus');
     });
 
     it('spends the code and deletes the stored Google profile when the account is created', async () => {
@@ -753,7 +759,6 @@ describe('SPEC-001 Google sign-in (integration)', () => {
       };
       const { insertedId } = await collection('users').insertOne({
         ...doc,
-        role: 'free',
         createdAt: new Date(),
         updatedAt: new Date(),
       });

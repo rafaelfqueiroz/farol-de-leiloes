@@ -19,7 +19,7 @@ interface Stored {
   status?: string;
 }
 
-const CONFIRMED: Stored = { emailVerified: true, role: 'free' };
+const CONFIRMED: Stored = { emailVerified: true };
 
 function commandFor(
   stored: Stored | null,
@@ -77,8 +77,15 @@ describe('GrantAdminCommand (SPEC-002 DL-002-05)', () => {
     );
   });
 
-  it("revokes an account holding only the legacy role 'admin'", async () => {
+  it("BR-002-23: the legacy role 'admin' is no capability: a revoke of it alone is unchanged", async () => {
     const { command, users } = commandFor({ ...CONFIRMED, role: 'admin' });
+
+    await expect(command.run(EMAIL, 'revoke')).resolves.toBe('unchanged');
+    expect(users.revokeAdminCapabilityKeepingAnAdmin).not.toHaveBeenCalled();
+  });
+
+  it('revokes a stored flag, by the account id', async () => {
+    const { command, users } = commandFor({ ...CONFIRMED, isAdmin: true });
 
     await expect(command.run(EMAIL, 'revoke')).resolves.toBe('revoked');
     expect(users.revokeAdminCapabilityKeepingAnAdmin).toHaveBeenCalledWith(ID.toHexString());
