@@ -1,8 +1,8 @@
 // SPEC-004 BR-004-05, BR-004-06: the parser's normalized rows as the rows the apply takes. A row
 // with no property number cannot be identified (BR-004-05) and is left out; the caller logs how many.
 import { resolveOnCaixaSite } from '../../common/caixa-site.js';
-import { modalityFromList } from '../domain/modality.js';
-import type { ListRow } from '../domain/list-diff.js';
+import { modalityFromList } from './modality.js';
+import type { ListRow } from './list-diff.js';
 import type { NormalizedAuctionRow } from './parser.js';
 
 export interface ListRows {

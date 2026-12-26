@@ -35,6 +35,7 @@ Approved plans for board work: [`docs/plans/`](docs/plans/README.md), written an
 - Run package scripts on the host: `npm run check`, `test`, `test:integration`, `test:isolation`, `test:cov`, `test:smoke`. Databases come from Testcontainers only (DV-17); `test:integration` and `test:isolation` need Docker running, and without it stop with "Docker is required" — report it, never point tests at a local database.
 - **Never start the apps on the host** (`start:dev`, `dev`, `start`) — the developer runs them; E2E uses `npm run test:e2e` (DV-18).
 - Never read, print or edit `.env` files; never touch the developer's local database (DV-19).
+- A command the agent guard refuses is forbidden in every spelling: do what its message says ([what it refuses](docs/procedures/README.md#the-agent-guard), DV-19).
 - Logging: NestJS `Logger` only, never `console.*` (AR-45).
 - Done means `npm run check` passes in every package touched — the pre-push hook enforces it (DV-37) — and affected docs are updated in the same PR (DV-20, DV-29). Never bypass hooks with `--no-verify` (TS-30).
 - Out-of-scope findings become issues on the board, not silent PR growth (DV-23).

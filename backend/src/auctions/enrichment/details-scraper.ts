@@ -29,7 +29,7 @@ import {
   type PhaseDate,
   type RoundPrices,
 } from '../domain/detail-data.js';
-import { parseCaixaMoney } from '../importer/parser.js';
+import { parseCaixaMoney } from '../domain/parser.js';
 
 /**
  * What reading a page gave. Only `page` carries data; the other three are WHY there is none:

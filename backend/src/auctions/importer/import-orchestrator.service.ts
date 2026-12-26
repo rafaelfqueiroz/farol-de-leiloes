@@ -19,7 +19,9 @@ import {
   nextAttemptDue,
   type RunState,
 } from '../domain/import-schedule.js';
+import { toListRows } from '../domain/list-rows.js';
 import { validateList } from '../domain/list-validator.js';
+import { listFacts, normalizeRows, parseCaixaList } from '../domain/parser.js';
 import { RoundClockService } from '../enrichment/round-clock.service.js';
 import { EnrichmentPass, type CollectionResult } from '../enrichment/enrichment-pass.js';
 import { DailyUpdateBus } from '../import-runs/daily-update-bus.js';
@@ -30,8 +32,6 @@ import { LeaseLostError } from '../import-runs/lease-lost.error.js';
 import { CsvCacheService } from './csv-cache.service.js';
 import { AUCTIONS_IMPORT_JOB } from './import-job.js';
 import { ListApplier } from './list-applier.service.js';
-import { toListRows } from './list-rows.js';
-import { listFacts, normalizeRows, parseCaixaList } from './parser.js';
 
 /** How often the holder of a run extends its lease while it works. */
 export const LEASE_RENEW_MS = RUN_LEASE_MS / 3;

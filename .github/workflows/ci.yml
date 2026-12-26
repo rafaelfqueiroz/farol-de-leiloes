@@ -1,10 +1,9 @@
-# DEVELOPMENT §12. Every job below is a required status check on `main` (DV-27), under its job id
-# (`images` under its names, `backend-image` and `frontend-image`); renaming one means updating
-# the ruleset in the same change. SC-21: every action is pinned to a commit SHA with its version
-# in a comment, permissions are least privilege, and there is no `pull_request_target`. The
-# structural suite (test/structural/workflows.spec.ts) enforces it.
-# `e2e` (#3) is a required check once the owner adds it to the `main` ruleset; until then it runs
-# on every PR and push but does not gate the merge.
+# DEVELOPMENT §12. Every job below is a required status check on `main` (DV-27), under its job id,
+# except `e2e` and `images` (checks `backend-image` and `frontend-image`): these run on every PR
+# and push but do not gate the merge until the owner adds them to the `main` ruleset. Renaming a
+# required one means updating the ruleset in the same change. SC-21: every action is pinned to a
+# commit SHA with its version in a comment, permissions are least privilege, and there is no
+# `pull_request_target`. The structural suite (test/structural/workflows.spec.ts) enforces it.
 name: CI
 
 on:
