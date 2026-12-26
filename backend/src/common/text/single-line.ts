@@ -10,3 +10,8 @@ const UNSAFE_IN_ONE_LINE = /[\p{Cc}\u2028\u2029\u200E\u200F\u061C\u202A-\u202E\u
 export function singleLine(text: string): string {
   return text.replace(UNSAFE_IN_ONE_LINE, ' ').replace(/\s+/g, ' ').trim();
 }
+
+/** Whether `text` holds none of the characters `singleLine` replaces: for a field refused, not rewritten. */
+export function isOneLine(text: string): boolean {
+  return text.search(UNSAFE_IN_ONE_LINE) === -1;
+}

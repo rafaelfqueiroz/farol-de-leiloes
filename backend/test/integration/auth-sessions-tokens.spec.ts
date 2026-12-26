@@ -186,6 +186,27 @@ describe('SPEC-001 sessions, tokens and sign-in (integration)', () => {
         .expect(201);
     });
 
+    it.each([
+      ['over 120 characters', 'a'.repeat(121)],
+      ['with a line break', 'Ana\nSouza'],
+      ['with a tab', 'Ana\tSouza'],
+    ])('BR-001-25: refuses a name %s and creates no account', async (_label, name) => {
+      const email = freshEmail('name');
+      const before = mailbox.verificationEmails.length;
+
+      const response = await request(server())
+        .post('/api/auth/register')
+        .send({ email, password: PASSWORD, name, acceptTerms: true })
+        .expect(400);
+
+      expect(response.body).toEqual({
+        code: 'VALIDATION_FAILED',
+        context: { fields: ['name'] },
+      });
+      expect(await users.countDocuments({ email })).toBe(0);
+      expect(mailbox.verificationEmails).toHaveLength(before);
+    });
+
     it('BR-001-03: a new account is an unconfirmed searcher with no plan, and the token holds sub and jti only', async () => {
       const email = freshEmail('searcher');
       const { accessToken, user } = await signUp(email);

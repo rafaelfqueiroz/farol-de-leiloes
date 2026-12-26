@@ -1,6 +1,6 @@
 // SPEC-009 BR-009-05: a one-line field has no line break, control or bidi character. Hand-computed (TS-04).
 import { describe, expect, it } from 'vitest';
-import { singleLine } from './single-line.js';
+import { isOneLine, singleLine } from './single-line.js';
 
 describe('singleLine', () => {
   it('turns every kind of line break into one space', () => {
@@ -23,5 +23,21 @@ describe('singleLine', () => {
     expect(singleLine('Não consigo entrar 😀')).toBe('Não consigo entrar 😀');
     expect(singleLine('')).toBe('');
     expect(singleLine('\n\u202E\u0007\n')).toBe('');
+  });
+});
+
+describe('isOneLine', () => {
+  it.each(['\n', '\r', '\t', '\u0000', '\u007F', '\u0085', '\u2028', '\u2029', '\u202E', '\u2066'])(
+    'is false for text holding %j',
+    (character) => {
+      // twice in a row: the answer does not depend on the call before
+      expect(isOneLine(`a${character}b`)).toBe(false);
+      expect(isOneLine(`a${character}b`)).toBe(false);
+    },
+  );
+
+  it('is true for plain text, spaces included, and for an empty text', () => {
+    expect(isOneLine('Ana  Souza 😀')).toBe(true);
+    expect(isOneLine('')).toBe(true);
   });
 });
