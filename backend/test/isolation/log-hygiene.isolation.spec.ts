@@ -111,6 +111,7 @@ const MARKERS = {
 const MEMBER_CONTACT = {
   email: 'mkr-member-contact-qx7@example.test',
   name: MARKERS.memberContactName,
+  emailVerified: true,
 };
 
 describe('BR-002-28 / SC-15: no client or personal data in logs or error answers', () => {
@@ -539,7 +540,7 @@ describe('BR-002-28 / SC-15: no client or personal data in logs or error answers
     expect(app.harness.mailbox.supportConfirmations).toHaveLength(2);
     // SPEC-012: the failed renewal reached the member contact, and the job ran.
     expect(app.harness.mailbox.paymentFailedEmails).toEqual([
-      { email: MEMBER_CONTACT.email, name: MEMBER_CONTACT.name },
+      { email: MEMBER_CONTACT.email, name: MEMBER_CONTACT.name, addressConfirmed: true },
     ]);
     expect(logged).toContain('Payment failed email sent to 1 of 1 members');
     expect(logged).toContain('Subscriptions reconciled');

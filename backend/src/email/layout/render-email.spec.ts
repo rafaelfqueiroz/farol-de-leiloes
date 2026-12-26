@@ -250,6 +250,7 @@ describe('what a value can do', () => {
     heading: HOSTILE,
     blocks: [
       { type: 'paragraph', text: HOSTILE },
+      { type: 'paragraph', text: '{nome}', strong: { nome: HOSTILE } },
       { type: 'fields', fields: [{ label: HOSTILE, value: HOSTILE }] },
       { type: 'box', intro: HOSTILE, text: HOSTILE },
       { type: 'button', label: HOSTILE, url: LINK, textForm: 'labelled' },
@@ -264,8 +265,9 @@ describe('what a value can do', () => {
     expect(tagged(html, 'img')).toEqual([]);
     expect(html).not.toContain('<img');
     expect(html).not.toContain('onerror=alert(1)>');
-    // title, h1, paragraph, label, value, intro, box, button, copy intro, deadline, footer.
-    expect(html.split('&lt;img').length - 1).toBe(11);
+    // title, h1, paragraph, bold value, label, value, intro, box, button, copy intro, deadline,
+    // footer.
+    expect(html.split('&lt;img').length - 1).toBe(12);
   });
 
   it('is one line everywhere, so it forges no line of the message', () => {
@@ -298,5 +300,144 @@ describe('what a value can do', () => {
         blocks: [{ type: 'copy-link', intro: 'x', url: 'https://evil.example', only: 'html' }],
       }),
     ).toThrow();
+  });
+});
+
+// The forms boards E3 and E6 to E8 draw.
+describe('a value in bold inside a sentence', () => {
+  const sentence = (value: string) =>
+    render({
+      blocks: [{ type: 'paragraph', text: 'Antes {valor}, depois.', strong: { valor: value } }],
+    });
+
+  it('is bold in the html and plain in the text', () => {
+    const { html, text } = sentence('Fulana');
+    expect(html).toContain('>Antes <strong>Fulana</strong>, depois.</p>');
+    expect(text).toContain('\n\nAntes Fulana, depois.\n\n');
+  });
+
+  it('is escaped, held to one line and never read as a placeholder', () => {
+    const { html, text } = sentence('<b>x</b>\r\nBcc: {valor}');
+    expect(html).toContain(
+      '>Antes <strong>&lt;b&gt;x&lt;/b&gt; Bcc: {valor}</strong>, depois.</p>',
+    );
+    expect(text).toContain('\n\nAntes <b>x</b> Bcc: {valor}, depois.\n\n');
+  });
+
+  it('leaves a placeholder that has no value as written', () => {
+    const { html, text } = render({ blocks: [{ type: 'paragraph', text: 'Antes {outro}.' }] });
+    expect(html).toContain('>Antes {outro}.</p>');
+    expect(text).toContain('Antes {outro}.');
+  });
+});
+
+describe('a block attached to the one before it', () => {
+  it('goes on the next line in the text, and stays a block of its own in the html', () => {
+    const { html, text } = render({
+      blocks: [
+        { type: 'paragraph', text: 'Primeira' },
+        {
+          type: 'fields',
+          fields: [{ label: 'So texto:', value: 'um' }],
+          only: 'text',
+          attached: true,
+        },
+        { type: 'fields', fields: [{ label: 'Ambos:', value: 'dois' }], attached: true },
+      ],
+      footer: [],
+    });
+    expect(text).toBe('Titulo de teste\n\nPrimeira\nSo texto: um\nAmbos: dois\n');
+    expect(bodyText(html)).not.toContain('So texto:');
+    expect(html).toContain('<strong>Ambos:</strong> dois</p>');
+  });
+});
+
+describe('a bold label above a box', () => {
+  it('is bold in the html, 8 px above the box, and the line above it in the text', () => {
+    const { html, text } = render({
+      blocks: [{ type: 'box', intro: 'Rotulo:', strongIntro: true, text: 'Dentro' }],
+      footer: [],
+    });
+    expect(html).toContain('><strong>Rotulo:</strong></p>\n<table');
+    expect(html).toContain('border-collapse:separate;margin:8px 0 0;width:100%');
+    expect(text).toBe('Titulo de teste\n\nRotulo:\nDentro\n');
+  });
+});
+
+describe('a paragraph after the link to copy', () => {
+  it('has 16 px above it, and any other has 12 px', () => {
+    const { html } = render({
+      blocks: [
+        { type: 'copy-link', intro: 'Copie:', url: LINK },
+        { type: 'paragraph', text: 'Depois do link' },
+        { type: 'paragraph', text: 'Depois do paragrafo' },
+      ],
+    });
+    const above = (words: string) =>
+      styleOf(tagged(html, 'p').find((element) => textOf(element) === words) as HtmlElement).get(
+        'margin',
+      );
+    expect(above('Depois do link')).toBe('16px 0 0');
+    expect(above('Depois do paragrafo')).toBe('12px 0 0');
+  });
+});
+
+// A name, a subject or a protocol with no space in it must not widen the message.
+describe('a word longer than the column', () => {
+  it('breaks, in every paragraph that can hold a value', () => {
+    const long = 'a'.repeat(200);
+    const { html } = render({
+      blocks: [
+        { type: 'paragraph', text: '{nome}', strong: { nome: long } },
+        { type: 'fields', fields: [{ label: 'Rotulo:', value: long }] },
+      ],
+    });
+    const paragraphs = tagged(html, 'p');
+    expect(paragraphs.length).toBeGreaterThanOrEqual(2);
+    for (const paragraph of paragraphs) {
+      expect(styleOf(paragraph).get('word-break')).toBe('break-word');
+    }
+  });
+});
+
+// The plain-text version quotes the person's message the way mail programs quote text.
+describe('a quoted box', () => {
+  const rendered = (text: string, quoted: boolean) =>
+    renderEmail(
+      {
+        subject: 'Assunto ficticio',
+        heading: 'Titulo ficticio',
+        blocks: [{ type: 'box', intro: 'Mensagem:', text, keepLineBreaks: true, quoted }],
+        footer: ['Rodape ficticio'],
+      },
+      'https://farol.example.test',
+    );
+  const textOf = (text: string) => rendered(text, true).text;
+
+  it('starts every line of its text with "> " in the text part, empty lines included', () => {
+    expect(textOf('um\n\ntres')).toBe(
+      'Titulo ficticio\n\nMensagem:\n> um\n> \n> tres\n\nRodape ficticio\n',
+    );
+  });
+
+  it.each([
+    ['line feed', '\n', '\n'],
+    ['carriage return and line feed', '\r\n', '\n'],
+    ['carriage return', '\r', '\n'],
+    ['line separator', '\u2028', '\u2028'],
+    ['paragraph separator', '\u2029', '\u2029'],
+    ['next line', '\u0085', '\u0085'],
+    ['vertical tab', '\v', '\v'],
+    ['form feed', '\f', '\f'],
+  ])('marks the line after a %s, which stays in the text', (_name, typed, kept) => {
+    expect(textOf(`um${typed}dois`)).toContain(`\n> um${kept}> dois\n`);
+    expect(textOf(`um${typed}${typed}tres`)).toContain(`\n> um${kept}> ${kept}> tres\n`);
+  });
+
+  it('leaves the html as it is without the quote', () => {
+    const message = 'um\r\ndois\u2028tres\u0085quatro\vcinco\fseis\n\nsete';
+
+    expect(rendered(message, true).html).toBe(rendered(message, false).html);
+    expect(rendered(message, false).text).not.toContain('> ');
   });
 });

@@ -14,6 +14,8 @@ import { Logger } from '@nestjs/common';
 export interface MemberContact {
   readonly email: string;
   readonly name: string;
+  /** Whether the address is confirmed: the e-mail uses the name only then. */
+  readonly emailVerified: boolean;
 }
 
 export interface OfficeMembersSource {

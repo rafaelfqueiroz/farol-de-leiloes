@@ -494,7 +494,12 @@ export class AuthService implements BeforeApplicationShutdown {
       const userId = idOf(user);
       await this.withLimitedLink(userId, LIMITED_LINKS.recovery, (token) =>
         this.recorded(userId, user.email, 'PASSWORD_RECOVERY', () =>
-          this.emailService.sendPasswordResetEmail(user.email, token, user.name),
+          this.emailService.sendPasswordResetEmail(
+            user.email,
+            token,
+            user.name,
+            user.emailVerified === true,
+          ),
         ),
       );
     });
