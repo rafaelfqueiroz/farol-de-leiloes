@@ -24,7 +24,7 @@ A plan belongs to an office, not to a person (BR-012-06), and personas come from
 
 | # | Question | Options (recommended first) | Blocks | Answer |
 |---|---|---|---|---|
-| Q1 | The account menu (the avatar at the top right) shows a plan label under the name and e-mail, such as "Plano Gratuito". It comes from the old fields, which nothing updates any more, so it can never show a real plan. What replaces it? [Mockups of the three options](https://claude.ai/artifact/JA4f6fBVP4WVsVmTa5UpzC) (the owner's private page). | **A. Nothing.** The label goes; name and e-mail stay. Plans belong to offices, and "Assinatura", right below, already opens the office's plan or the plans page. **B. A label only for people in an office:** "Plano do escritório" for a member of an office whose plan is in effect, nothing for everyone else. Nobody sees it until offices open (#11). **C. Always a label:** "Plano do escritório" for those members, "Plano Gratuito" for everyone else, which includes a member whose office's plan has ended and an investor who is a client of an office. | T1 | |
+| Q1 | The account menu (the avatar at the top right) shows a plan label under the name and e-mail, such as "Plano Gratuito". It comes from the old fields, which nothing updates any more, so it can never show a real plan. What replaces it? [Mockups of the three options](https://claude.ai/artifact/JA4f6fBVP4WVsVmTa5UpzC) (the owner's private page). | **A. Nothing.** The label goes; name and e-mail stay. Plans belong to offices, and "Assinatura", right below, already opens the office's plan or the plans page. **B. A label only for people in an office:** "Plano do escritório" for a member of an office whose plan is in effect, nothing for everyone else. Nobody sees it until offices open (#11). **C. Always a label:** "Plano do escritório" for those members, "Plano Gratuito" for everyone else, which includes a member whose office's plan has ended and an investor who is a client of an office. | T1 | **A**, no label. Owner, 2026-12-26 |
 
 ## 3. Implementation details
 
@@ -86,7 +86,7 @@ T1 only:
 - `AuthContext` loses `role` and `hasSubscription`.
 - The navigation's `requires: { plan: 'free' }` becomes a plain "any signed-in account". What each person sees does not change.
 - `RequireRole.tsx`, its test and its texts (`requireRole` in `frontend/messages/pt-BR.json:422`) are deleted. The landing page's texts, the top-level `plan` block (`pt-BR.json:1395`), stay.
-- The label becomes what Q1 says. Its own text, `patterns.appShell.plan` (`pt-BR.json:90`), is deleted with option A and rewritten with B or C. With B or C the label stays the small outlined chip of today, in `primary` for "Plano do escritório" and `default` for "Plano Gratuito". `personas` already tells whether the account is in an office with a plan in effect (`backend/src/access/domain/personas.ts:68-70`), so no option needs new data. No new page and no new layout: the mockup of Q1 is enough (DS-30).
+- The label goes (Q1), with `planOf`, `PLAN_COLOR` and its text, `patterns.appShell.plan` (`pt-BR.json:90`). The menu's header keeps the name and the e-mail. Nothing else in it changes, so no frame is needed (DS-30).
 
 **Frontend and backend go in the same PR.** A browser tab still open with the previous version falls back to "free" when the fields are absent (`AuthContext.tsx:366`, `:369`): it shows "Plano Gratuito" until it is reloaded, and nothing breaks.
 
@@ -104,7 +104,7 @@ T1 only:
 - Integration: a sign-up by password and one by Google store none of the four fields (read with the driver). The sign-in answers and `/api/auth/me` do not contain `role` or `subscriptionStatus`.
 - Integration: a revoke changes only `isAdmin`. The specs of the old branch are replaced (`backend/test/integration/grant-admin.spec.ts:101-125`, `:175`).
 - Integration: an account that still has the four values exports them, and its purge removes the same three as today.
-- Component: the account menu shows what Q1 decides, and the navigation shows the same items as before for a visitor, an account, an office member and an admin.
+- Component: the account menu shows the name and the e-mail and no plan label, and the navigation shows the same items as before for a visitor, an account, an office member and an admin.
 - Specs that assert the fields themselves change here too:
   - BR-001-17 (the account is read on every request) stays proven, on `isAdmin`: `access-context.spec.ts:119-134` already does it and gets the rule in its name, so `backend/test/integration/auth-sessions-tokens.spec.ts:513-524` goes. In `backend/src/auth/strategies/jwt.strategy.spec.ts`, any such case that `isAdmin` does not cover yet moves to it.
   - The hostile write of `role: 'admin'` in `operator-injection.spec.ts:443-450` stays and still has to be refused (SC-10): the stored document has no `role`.
@@ -124,7 +124,7 @@ T1 only:
 
 | Done | Task | Issue | What it delivers | Rules | Depends on | Level | PR |
 |---|---|---|---|---|---|---|---|
-| [ ] | T1 | #169 | The product neither uses nor writes the four fields: frontend, API answers, admin revoke, schema defaults and indexes, seed, tests. The account menu's label as Q1 decides. Docs: `ARCHITECTURE.md` (the admin capability in §4, AR-51), `DESIGN.md` §6 (the guard, who sees an item, the avatar menu), `SECURITY.md` §9, `backend/README.md`, and the comment on `RequireRole` in the signed-in pages' `layout.tsx` | AR-28, AR-51, BR-002-14, BR-012-06, BR-012-14, DL-002-03 | Q1 | Standard | |
+| [ ] | T1 | #169 | The product neither uses nor writes the four fields: frontend, API answers, admin revoke, schema defaults and indexes, seed, tests. The account menu has no plan label (Q1). Docs: `ARCHITECTURE.md` (the admin capability in §4, AR-51), `DESIGN.md` §6 (the guard, who sees an item, the avatar menu), `SECURITY.md` §9, `backend/README.md`, and the comment on `RequireRole` in the signed-in pages' `layout.tsx` | AR-28, AR-51, BR-002-14, BR-012-06, BR-012-14, DL-002-03 | Q1 | Standard | |
 | [ ] | T2 | #169 | The contract migration, and the fields gone from the schema, the export and the purge. Docs: `ARCHITECTURE.md` (what §4, §13 and the erased-fields note say of these fields), `SECURITY.md` (SC-09, SC-22 and §9), `backend/README.md`, the contract releases in `deploy-and-rollback.md`, with the exception of section 5, step 7 in `backup-and-restore.md`. Closes the issue: this plan Done, its row in `m3.md` ticked | AR-28, AR-29, BR-010-08, BR-010-15, SC-25 | T1 live in production; the owner's check and backup (section 5) | Standard | |
 
 **Models on Claude Code:** the cheapest that meets each level. The owner approves this table with the plan (DV-40).
@@ -141,7 +141,7 @@ T1 only:
 
 | Task, or the owner's issue | Migration | Can it be undone? | Backup first? | Owner's steps | New settings and their default |
 |---|---|---|---|---|---|
-| T1 | None | Yes, redeploy the previous release: it reads an absent `role` as `free` | No | Answer Q1 | None |
+| T1 | None | Yes, redeploy the previous release: it reads an absent `role` as `free` | No | None | None |
 | T2 | `users-legacy-billing-contract`, a contract migration | No. The values come back only from the backup, and the deploy job does not roll back past it (DV-33). If the release fails for another reason, fix forward, or redeploy by hand the release that ran just before T2: every release from T1 on runs on the migrated data (3.3). The runbook forbids that in general (`docs/runbooks/deploy-and-rollback.md:197`), so T2's entry there states this exception, and that nothing older than T1 may be redeployed | Yes: a `mongodump`, as in [backup-and-restore.md](../runbooks/backup-and-restore.md) | Before merging T2, in this order: the check below, then the backup | None |
 
 **The owner's check before T2.** An agent cannot read production. If an account still has a Stripe id from the old per-person billing, erasing it removes our only link to that customer at Stripe. In Atlas, count the documents of `users` that match this filter:
@@ -155,7 +155,7 @@ T1 only:
 
 **How we know it works in production**
 
-- **After T1:** the health check passes, and the owner signs in, sees the menu as Q1 decided and the same navigation as before.
+- **After T1:** the health check passes, and the owner signs in, sees the account menu without the plan label and the same navigation as before.
 - **After T2:** the migration's log line shows its counts, and the health check passes. The number of accounts changed is at most the number of accounts, and may be lower: accounts created after T1 have none of the fields.
 
 ## 6. Rule coverage
@@ -177,6 +177,7 @@ T1 only:
 | 2026-12-26 | Two PRs: the code first, then the contract migration in the next release | Three, with the frontend on its own: an open tab already copes with the absent fields, so it adds a deploy and no safety. One: the running release would write the values back during the deploy | This session; approved with this plan |
 | 2026-12-26 | The export and the purge keep the fields until the migration erases them | Remove them in T1: the values would still be stored, but not shown or erased | This session; approved with this plan |
 | 2026-12-26 | `RequireRole` is deleted | Rewrite it on personas: no page uses it | This session; approved with this plan |
+| 2026-12-26 | Q1: the account menu shows no plan label | A label only for members of an office; always a label | Owner |
 
 ## 8. Others
 
