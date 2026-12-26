@@ -39,6 +39,9 @@ export const PROTECTED = [
   'whatsappPromptAnsweredAt',
   // SPEC-010 DL-001-02: set only by the Google takeover of an unconfirmed account (UsersService).
   'consentResetAt',
+  // SPEC-001 DL-001-02: the take-over's mark and the fence's conflict marker (UsersService).
+  'takeoverCleanupDue',
+  'sessionWriteCount',
   // SPEC-010 BR-010-14, BR-010-15: closure and the purge's claim and tombstone instants, written by
   // UsersService.closeAccount and the purge job only (no request body reaches them).
   'closedAt',
@@ -88,6 +91,8 @@ export const HOSTILE_VALUES: Record<string, unknown> = {
   adminActionCount: 99,
   whatsappPromptAnsweredAt: '2000-01-01T00:00:00.000Z',
   consentResetAt: '2000-01-01T00:00:00.000Z',
+  takeoverCleanupDue: true,
+  sessionWriteCount: 99,
   closedAt: '2000-01-01T00:00:00.000Z',
   purgedAt: '2000-01-01T00:00:00.000Z',
   purgeClaimToken: 'hostile-claim',

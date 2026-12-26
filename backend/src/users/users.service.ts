@@ -291,13 +291,15 @@ export class UsersService {
    *   and the credential version goes up by one, which ends every session issued for the old
    *   credential, even one a sign-in that already checked the password opens afterwards. The same
    *   update moves `consentResetAt` to `now` and clears `whatsappPromptAnsweredAt`: what the
-   *   registrant accepted or consented to is not the owner's (SPEC-010). The account also takes the
+   *   registrant accepted or consented to is not the owner's (SPEC-010). It also sets
+   *   `takeoverCleanupDue`, for what the take-over removes in other modules
+   *   (AccountTakeoverCleanup). The account also takes the
    *   name Google gave (`identity.name`, already fitted to the name rule) and loses its phone; a
    *   confirmed one keeps both.
    *
    * The unique index on `googleId` makes a second account unable to take the same identity even
    * under a race (DUPLICATE_KEY is a conflict). Ending the sessions and links of a taken-over
-   * account is the caller's job (`linked_unconfirmed`).
+   * account, and finishing its clean-up, are the caller's job (`linked_unconfirmed`).
    */
   async linkGoogleIdentity(
     userId: string,
@@ -406,6 +408,9 @@ export class UsersService {
               whatsappPromptAnsweredAt: {
                 $cond: [confirmed, '$whatsappPromptAnsweredAt', '$$REMOVE'],
               },
+              // DL-001-02: the data exports and notification preferences follow in other
+              // collections; this mark, written with the link, holds until they have.
+              takeoverCleanupDue: { $cond: [confirmed, '$takeoverCleanupDue', true] },
             },
           },
         ],
@@ -413,6 +418,71 @@ export class UsersService {
       )
       .lean()
       .exec();
+  }
+
+  /**
+   * DL-001-02: what a take-over removes in other modules (AccountTakeoverCleanup), in ONE
+   * transaction with the removal of the account's mark. The mark goes first, and `remove` runs only
+   * when this call took it: of any number of calls, one removes and the others do nothing. When
+   * `remove` throws, nothing is removed and the mark stays. It may run again, writing on `session`
+   * only.
+   */
+  async completeTakeoverCleanup(
+    userId: string,
+    remove: (session: ClientSession) => Promise<void>,
+  ): Promise<void> {
+    await this.userRepository.db.transaction(async (session) => {
+      const taken = await this.userRepository
+        .updateOne(
+          { _id: { $eq: userId }, takeoverCleanupDue: { $eq: true } },
+          { $unset: { takeoverCleanupDue: '' } },
+          { timestamps: false, session },
+        )
+        .exec();
+      if (taken.matchedCount > 0) await remove(session);
+    });
+  }
+
+  /**
+   * DL-001-02: the fence of a write another module makes for a session: it must be called inside the
+   * transaction of that write. While the account is active and still has the credential version the
+   * session was opened with, it writes the account (a conflict marker, leaving `updatedAt` alone),
+   * so a credential change either commits first, and this matches nothing, or waits for the
+   * transaction. Otherwise UNAUTHENTICATED, which aborts the transaction.
+   */
+  async holdCredentialVersion(
+    userId: string,
+    expectedCredentialVersion: number,
+    session: ClientSession,
+  ): Promise<void> {
+    const result = await this.userRepository
+      .updateOne(
+        {
+          _id: { $eq: userId },
+          status: activeStatusFilter(),
+          ...credentialVersionIs(expectedCredentialVersion),
+        },
+        { $inc: { sessionWriteCount: 1 } },
+        { timestamps: false, session },
+      )
+      .exec();
+    if (result.matchedCount === 0) throw new DomainError('UNAUTHENTICATED');
+  }
+
+  /**
+   * DL-001-02: `work` in a transaction held at the credential version of a session (see
+   * `holdCredentialVersion`): it commits only while the account still has that version. It may run
+   * again, writing on `session` only.
+   */
+  writeAtCredentialVersion<T>(
+    userId: string,
+    expectedCredentialVersion: number,
+    work: (session: ClientSession) => Promise<T>,
+  ): Promise<T> {
+    return this.userRepository.db.transaction(async (session) => {
+      await this.holdCredentialVersion(userId, expectedCredentialVersion, session);
+      return work(session);
+    });
   }
 
   /**

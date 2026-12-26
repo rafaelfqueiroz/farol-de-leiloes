@@ -56,6 +56,7 @@ describe('AuthService hydrated account profiles (integration)', () => {
       {} as AuthDeps[7],
       {} as AuthDeps[8],
       {} as AuthDeps[9],
+      { finish: async () => {} } as unknown as AuthDeps[10],
     );
 
     const { user: profile } = await service.startSession(user);
