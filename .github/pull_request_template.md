@@ -24,5 +24,5 @@ Frame link (new or changed pages): <!-- approved page frame, DS-30; delete other
 - [ ] User-facing text through next-intl, theme tokens only (DS-20, DS-01)
 - [ ] Endpoints documented with OpenAPI decorators (AR-33)
 - [ ] Docs and `.env.example` updated (DV-29, AR-44)
-- [ ] Review passes run and reports posted (`docs/procedures/pr-review.md`, DV-38; none for docs only, which agent instruction files, wrappers and procedures are not; security only for dependencies only)
+- [ ] Review passes run and reports posted (`docs/procedures/pr-review.md`, DV-38; none for docs only, which guidelines, agent instruction files, wrappers and procedures are not; security only for dependencies only)
 - [ ] Touches auth, authorization, scoped repositories, payments, uploads, AI, the scraper or a public endpoint → security review done, and the manual read confirmed by the owner where SC-33 asks for one (SC-33)

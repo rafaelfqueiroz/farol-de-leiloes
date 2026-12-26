@@ -111,9 +111,10 @@ describe('the PR review still names its safeguards (DV-38, SC-33)', () => {
   it.each([
     [PR_REVIEW, 'exempt'],
     ['docs/guidelines/DEVELOPMENT.md', '| **DV-38** |'],
-  ])('%s still names the instruction files where it exempts documentation', (file, marker) => {
+  ])('%s still names what is never exempt where it exempts documentation', (file, marker) => {
     const statement = lineWith(read(file), marker);
-    expect(findMissingWords(file, statement, [...INSTRUCTION_FILES, 'any depth'])).toEqual([]);
+    const words = [...INSTRUCTION_FILES, 'any depth', '`docs/procedures/`', '`docs/guidelines/`'];
+    expect(findMissingWords(file, statement, words)).toEqual([]);
   });
 
   it.each([
