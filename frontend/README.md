@@ -67,8 +67,8 @@ E2E tests: `npm run test:e2e` runs Playwright (`e2e/`, `playwright.config.ts`) a
 CSP to every response (SC-17). Serve production through HTTPS; browsers honor HSTS over HTTPS.
 HSTS does not include subdomains or preload: subdomains have not been audited for HTTPS support.
 
-The addresses that belong to a link sent in a message are answered with `Referrer-Policy: no-referrer`
-and `X-Robots-Tag: noindex, nofollow` (SC-15): `/avisos/cancelar`, `/api/unsubscribe/:path*`,
+The addresses of the links in a message that carry a token are answered with
+`Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex, nofollow` (SC-15): `/avisos/cancelar`, `/api/unsubscribe/:path*`,
 `/reset-password/:token` and `/verify-email/:token`. `/reset-password` and `/verify-email` carry no
 token and keep the site-wide headers. The referrer policy belongs to the document, so it holds until
 the next full page load, also after the app moves to another screen. The app's `fetch` calls, in the
