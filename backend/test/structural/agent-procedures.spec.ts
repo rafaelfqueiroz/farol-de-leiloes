@@ -409,7 +409,8 @@ describe('the local main is still fast-forwarded after a merge, and never forced
     // This is the line every agent loads, so it keeps the limit itself and not only the word "never".
     const words = [
       'fast-forward the local `main`',
-      'nothing else',
+      // "Nothing else" is about that checkout: after a merge the deploy is still followed.
+      'changing nothing else in that checkout',
       'never discard local work',
       'report what blocks it',
       `docs/procedures/${LINK}`,
