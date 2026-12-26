@@ -203,6 +203,20 @@ describe('UsersService.linkGoogleIdentity (BR-001-10, BR-001-11, BR-001-16)', ()
     });
   });
 
+  it('DL-001-02: the same update clears the phone, only for an unconfirmed account', async () => {
+    const { Model, service } = link({ emailVerified: false });
+
+    await service.linkGoogleIdentity('u1', GOOGLE, NOW);
+
+    const [, pipeline] = Model.findOneAndUpdate.mock.calls[0] as [
+      unknown,
+      [{ $set: Record<string, unknown> }],
+    ];
+    expect(pipeline[0].$set['phone']).toEqual({
+      $cond: [{ $eq: ['$emailVerified', true] }, '$phone', '$$REMOVE'],
+    });
+  });
+
   it('a confirmed account is linked and the password stays (linked_confirmed)', async () => {
     const { service } = link(
       { emailVerified: true },

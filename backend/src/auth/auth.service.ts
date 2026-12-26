@@ -578,7 +578,11 @@ export class AuthService implements BeforeApplicationShutdown {
     await this.sessions.revokeAllForUser(record.userId);
   }
 
-  async updateProfile(userId: string, updateData: UpdateProfileDto): Promise<UserProfile> {
+  async updateProfile(
+    userId: string,
+    updateData: UpdateProfileDto,
+    credentialVersion: number,
+  ): Promise<UserProfile> {
     // BR-001-26 / D-63: the email cannot be changed. The profile form still sends it back with the
     // name, so the current address is accepted as a no-op and any other is refused as a whole,
     // before anything is written (BR-001-29).
@@ -592,10 +596,12 @@ export class AuthService implements BeforeApplicationShutdown {
       }
     }
     // BR-001-25 / BR-001-31: only name and phone are handed on.
-    const user = await this.usersService.updateProfile(userId, {
-      name: updateData.name,
-      phone: updateData.phone,
-    });
+    // DL-001-02: written only while the account still has the session's credential version.
+    const user = await this.usersService.updateProfile(
+      userId,
+      { name: updateData.name, phone: updateData.phone },
+      credentialVersion,
+    );
     return this.toUserProfile(user);
   }
 

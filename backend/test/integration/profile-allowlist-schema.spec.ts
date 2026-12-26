@@ -83,10 +83,10 @@ describe('profile allowlist over the user schema (integration)', () => {
         UsersService['updateProfile']
       >[1];
 
-      await service.updateProfile(id, hostile);
+      await service.updateProfile(id, hostile, 0);
       expect(await raw(id)).toEqual(before); // nothing was written at all
 
-      await service.updateProfile(id, { ...hostile, name: 'Ana Renomeada' });
+      await service.updateProfile(id, { ...hostile, name: 'Ana Renomeada' }, 0);
       const after = await raw(id);
       expect(changedKeys(before, after)).toEqual(['name']);
       expect(after['name']).toBe('Ana Renomeada');
@@ -97,13 +97,13 @@ describe('profile allowlist over the user schema (integration)', () => {
     const { id } = await seed();
     const before = await raw(id);
 
-    await service.updateProfile(id, { name: 'Ana Nova', phone: '+5584999991234' });
+    await service.updateProfile(id, { name: 'Ana Nova', phone: '+5584999991234' }, 0);
 
     const after = await raw(id);
     expect(changedKeys(before, after).sort()).toEqual([...PROFILE_EDITABLE].sort());
     expect(after).toMatchObject({ name: 'Ana Nova', phone: '+5584999991234' });
 
-    await service.updateProfile(id, { phone: null });
+    await service.updateProfile(id, { phone: null }, 0);
     expect(await raw(id)).not.toHaveProperty('phone');
   });
 
@@ -138,6 +138,7 @@ describe('profile allowlist over the user schema (integration)', () => {
       await service.updateProfile(
         id,
         body as unknown as Parameters<UsersService['updateProfile']>[1],
+        0,
       );
       await service.update(id, body as unknown as Parameters<UsersService['update']>[1]);
 

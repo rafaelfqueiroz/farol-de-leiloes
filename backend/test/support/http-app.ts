@@ -30,6 +30,7 @@ export const TEST_USER: AuthenticatedUser = {
   name: 'Ana Teste',
   emailVerified: true,
   providers: ['local'],
+  credentialVersion: 0,
   role: 'standard',
   subscriptionStatus: 'active',
   isAdmin: false,

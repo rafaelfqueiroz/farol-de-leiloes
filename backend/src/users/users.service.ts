@@ -61,6 +61,14 @@ function activeStatusFilter() {
 }
 
 /**
+ * DL-001-02: matches only while the account has `version`, the one the caller's decision was based
+ * on. An account without the field is at 0 (the same rule as `credentialVersionOf`).
+ */
+function credentialVersionIs(version: number) {
+  return { credentialVersion: serverOperators({ $in: version === 0 ? [0, null] : [version] }) };
+}
+
+/**
  * SPEC-009 BR-009-19: THE condition "is an active admin": the capability flag, a confirmed email (the
  * bar of `AdminGuard`, SC-09: an admin it refuses cannot be the one who remains) and an active status.
  * `recordAdminAction` and `ensureAnotherActiveAdmin` both write under it, so the rule exists once.
@@ -284,8 +292,8 @@ export class UsersService {
    *   credential, even one a sign-in that already checked the password opens afterwards. The same
    *   update moves `consentResetAt` to `now` and clears `whatsappPromptAnsweredAt`: what the
    *   registrant accepted or consented to is not the owner's (SPEC-010). The account also takes the
-   *   name Google gave (`identity.name`, already fitted to the name rule); a confirmed one keeps its
-   *   own.
+   *   name Google gave (`identity.name`, already fitted to the name rule) and loses its phone; a
+   *   confirmed one keeps both.
    *
    * The unique index on `googleId` makes a second account unable to take the same identity even
    * under a race (DUPLICATE_KEY is a conflict). Ending the sessions and links of a taken-over
@@ -376,6 +384,8 @@ export class UsersService {
               // DL-001-02: an unconfirmed account takes the name Google gave; `$literal`, so it is
               // written as a value and never read as an expression.
               name: { $cond: [confirmed, '$name', { $literal: name }] },
+              // DL-001-02: and it loses the phone, which is not the owner's either.
+              phone: { $cond: [confirmed, '$phone', '$$REMOVE'] },
               // DL-001-02: unconfirmed takes over the credentials, so the version moves in this
               // same update; a session opened for the old one never matches again, whatever
               // revocation write fails or races afterwards (see credentialVersionAfterLink).
@@ -462,15 +472,7 @@ export class UsersService {
       // credentials are never rewritten, by a recovery link spent after the closure or by any other
       // flow; a missing status is active.
       status: activeStatusFilter(),
-      // DL-001-02: the version the caller's decision was based on. An account without the field
-      // is at 0 (the same rule as `credentialVersionOf`).
-      ...(fence
-        ? {
-            credentialVersion: serverOperators({
-              $in: expectedCredentialVersion === 0 ? [0, null] : [expectedCredentialVersion],
-            }),
-          }
-        : {}),
+      ...(fence ? credentialVersionIs(expectedCredentialVersion) : {}),
       // A change needs a password to change.
       ...(addLocalProvider ? {} : { providers: { $eq: 'local' } }),
     };
@@ -532,10 +534,15 @@ export class UsersService {
    * the input object is never spread, so any other property it carries (role, status, providers,
    * emailVerified...) goes nowhere. `phone: null` removes the phone. The email is read-only
    * (BR-001-26, D-63).
+   *
+   * DL-001-02: the write applies only while the account still has `expectedCredentialVersion`, the
+   * one the request's session was opened with; otherwise (or with no active account) nothing is
+   * written and the answer is UNAUTHENTICATED.
    */
   async updateProfile(
     userId: string,
     profile: { name?: string; phone?: string | null },
+    expectedCredentialVersion: number,
   ): Promise<UserDocument> {
     const set: Record<string, string> = {};
     const unset: Record<string, ''> = {};
@@ -544,30 +551,33 @@ export class UsersService {
     const phone: unknown = profile.phone;
     if (typeof phone === 'string') set.phone = phone;
     else if (phone === null) unset.phone = '';
-    return this.applyChanges(userId, { $set: set, $unset: unset });
+    return this.applyChanges(userId, { $set: set, $unset: unset }, expectedCredentialVersion);
   }
 
   /** Writes the non-empty parts of an update; with nothing to write it just reads the account. */
   private async applyChanges(
     id: string,
     changes: { $set: Record<string, unknown>; $unset?: Record<string, ''> },
+    expectedCredentialVersion: number,
   ): Promise<UserDocument> {
     const update: Record<string, Record<string, unknown>> = {};
     if (Object.keys(changes.$set).length > 0) update.$set = changes.$set;
     if (changes.$unset && Object.keys(changes.$unset).length > 0) update.$unset = changes.$unset;
 
+    const filter: QueryFilter<UserDocument> = {
+      _id: { $eq: id },
+      status: activeStatusFilter(),
+      ...credentialVersionIs(expectedCredentialVersion),
+    };
     const query =
       Object.keys(update).length > 0
-        ? this.userRepository.findOneAndUpdate(
-            { _id: { $eq: id }, status: activeStatusFilter() },
-            update,
-            { returnDocument: 'after' },
-          )
-        : this.userRepository.findOne({ _id: { $eq: id }, status: activeStatusFilter() });
+        ? this.userRepository.findOneAndUpdate(filter, update, { returnDocument: 'after' })
+        : this.userRepository.findOne(filter);
     const user = await query.select('-password').exec();
 
     if (!user) {
-      throw new DomainError('USER_NOT_FOUND');
+      // As in writePassword: the decision the session made is stale.
+      throw new DomainError('UNAUTHENTICATED');
     }
 
     return user;

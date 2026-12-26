@@ -62,3 +62,28 @@ describe('NotificationEligibilityService.checkByJob', () => {
     await expect(service.checkByJob(ID, 'NOPE')).rejects.toThrow('Unknown notification event type');
   });
 });
+
+describe('NotificationEligibilityService.turnedOnAtByJob', () => {
+  const at = new Date('2099-01-16T15:00:00.000Z');
+
+  it('BR-008-24: answers when the notice was last turned on again, or null', async () => {
+    const { service, repository } = build({}, [
+      {
+        eventType: 'FOLLOWED_PROPERTY_CHANGE',
+        channel: 'EMAIL',
+        enabled: true,
+        history: [{ enabled: true, at }],
+      },
+    ]);
+    await expect(service.turnedOnAtByJob(ID, 'FOLLOWED_PROPERTY_CHANGE')).resolves.toEqual(at);
+    await expect(service.turnedOnAtByJob(ID, 'SAVED_FILTER_NEW_PROPERTIES')).resolves.toBeNull();
+    expect(repository.findAllOfAccountByJob).toHaveBeenCalledWith(ID);
+  });
+
+  it('refuses an event type that is not in the table (a programming error)', async () => {
+    const { service } = build(null);
+    await expect(service.turnedOnAtByJob(ID, 'NOPE')).rejects.toThrow(
+      'Unknown notification event type',
+    );
+  });
+});

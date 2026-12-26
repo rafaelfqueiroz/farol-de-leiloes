@@ -86,6 +86,28 @@ export interface StoredPreference {
   readonly enabled: boolean;
 }
 
+/** A stored preference with the record of its changes (absent on a row older than the record). */
+export interface RecordedPreference extends StoredPreference {
+  readonly history?: readonly { readonly enabled: boolean; readonly at: Date }[];
+}
+
+/**
+ * BR-008-24: when `channel` of `event` was last turned on again; null when it was never turned off.
+ * Only a change of the value is recorded, so an "on" in the history always ends an "off".
+ */
+export function turnedOnAt(
+  event: NotificationEvent,
+  channel: NotificationChannel,
+  stored: readonly RecordedPreference[],
+): Date | null {
+  const row = stored.find((found) => found.eventType === event.type && found.channel === channel);
+  const turnedOn = (row?.history ?? []).filter((change) => change.enabled);
+  return turnedOn.reduce<Date | null>(
+    (latest, { at }) => (latest && latest >= at ? latest : at),
+    null,
+  );
+}
+
 export interface ResolvedPreference {
   readonly eventType: string;
   readonly delivery: Delivery;

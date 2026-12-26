@@ -321,7 +321,7 @@ describe('recovery e-mails per account (BR-001-21, BR-001-22)', () => {
         await users.findByEmail(email),
         await users.findByGoogleId(`g-${id}`),
         await users.validatePassword(email, PASSWORD),
-        await users.updateProfile(id, { name: 'Ana Nova' }),
+        await users.updateProfile(id, { name: 'Ana Nova' }, 0),
         await users.update(id, { name: 'Ana Outra' }),
         ...(await users.findAll()),
         await users.findAccountRecord(id),

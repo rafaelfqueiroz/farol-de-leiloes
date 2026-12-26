@@ -16,6 +16,7 @@ const user = {
   name: 'Ana',
   emailVerified: true,
   providers: ['local'],
+  credentialVersion: 0,
   role: 'free',
   subscriptionStatus: null,
   whatsappPromptPending: true,
