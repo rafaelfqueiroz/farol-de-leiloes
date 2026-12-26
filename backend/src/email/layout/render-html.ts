@@ -5,7 +5,7 @@
 // (#196): nothing here writes a value as markup.
 import { escapeHtml, escapeHtmlWithLineBreaks } from '../../common/html/escape-html.js';
 import { BRAND_TEXT } from '../email-text.js';
-import type { Block, EmailContent } from './blocks.js';
+import type { Block, EmailContent, Field, FooterLink } from './blocks.js';
 import { EMAIL_COLOURS, type EmailColour } from './colours.js';
 
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
@@ -20,6 +20,7 @@ const DARK_STYLES = [
   `.e-box{background-color:${dark('surface-muted')};color:${dark('ink')}}`,
   `.e-ink{color:${dark('ink')}}`,
   `.e-muted{color:${dark('ink-muted')}}`,
+  `.e-link{color:${dark('primary')}}`,
   `.e-brand{color:${dark('primary')};border-color:${dark('accent')}}`,
   `.e-error{color:${dark('error')}}`,
   `.e-warning{color:${dark('warning')}}`,
@@ -52,6 +53,8 @@ const DEADLINE: TextStyle = {
   className: 'e-warning',
 };
 const FOOTER: TextStyle = { ...HINT, size: 13 };
+const CARD_NAME: TextStyle = { ...BODY, size: 18, height: 26, weight: 600 };
+const CARD_DETAIL: TextStyle = { ...BODY, size: 15, height: 22 };
 
 /** A paragraph `above` px under what precedes it; `inner` is markup this file wrote. */
 function paragraph(inner: string, above: number, style: TextStyle = BODY): string {
@@ -78,6 +81,11 @@ function box(inner: string, above: number): string {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;margin:${above}px 0 0;width:100%"><tr><td class="e-box" bgcolor="${light('surface-muted')}" style="background:${light('surface-muted')};border-radius:6px;padding:12px 16px;font-size:14px;line-height:22px;color:${light('ink')};word-break:break-word">${inner}</td></tr></table>`;
 }
 
+/** A "label: value" line, the label in bold. */
+function field({ label, value }: Field, above: number, style?: TextStyle): string {
+  return paragraph(`<strong>${escapeHtml(label)}</strong> ${escapeHtml(value)}`, above, style);
+}
+
 /** 44 px high: 12 px above and below a 20 px line. */
 function button(label: string, url: string): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:separate;margin:24px 0 0"><tr><td class="e-button" bgcolor="${light('primary')}" style="background:${light('primary')};border-radius:6px"><a class="e-button-text" href="${escapeHtml(url)}" style="display:inline-block;padding:12px 20px;font-size:16px;line-height:20px;font-weight:600;color:${light('on-primary')};text-decoration:none">${escapeHtml(label)}</a></td></tr></table>`;
@@ -92,13 +100,19 @@ function blockHtml(block: Block, previous: Block | undefined): string {
         previous?.type === 'copy-link' ? 16 : 12,
       );
     case 'fields':
-      return block.fields
-        .map(({ label, value }) =>
-          paragraph(`<strong>${escapeHtml(label)}</strong> ${escapeHtml(value)}`, 12),
-        )
-        .join('\n');
+      return block.fields.map((each) => field(each, 12)).join('\n');
+    case 'property-card':
+      return box(
+        [
+          paragraph(escapeHtml(block.name), 0, CARD_NAME),
+          ...block.details.map((detail) => field(detail, 4, CARD_DETAIL)),
+        ].join(''),
+        16,
+      );
     case 'box': {
-      const inner = escapeHtmlWithLineBreaks(block.text);
+      const text = escapeHtmlWithLineBreaks(block.text);
+      const inner =
+        block.label === undefined ? text : `<strong>${escapeHtml(block.label)}</strong><br>${text}`;
       if (block.intro === undefined) return box(inner, 12);
       const intro = escapeHtml(block.intro);
       const label = block.strongIntro ? `<strong>${intro}</strong>` : intro;
@@ -121,10 +135,16 @@ function brand(): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 20px"><tr><td class="e-brand" style="border-top:3px solid ${light('accent')};padding:8px 0 0;font-size:16px;line-height:24px;font-weight:700;color:${light('primary')}">${escapeHtml(BRAND_TEXT.strong)} <span class="e-muted" style="font-weight:500;color:${light('ink-muted')}">${escapeHtml(BRAND_TEXT.rest)}</span></td></tr></table>`;
 }
 
-function footerHtml(lines: readonly string[]): string {
+/** A sentence of the footer, or the phrase that is the link to a page of the site. */
+function footerLine(line: string | FooterLink): string {
+  if (typeof line === 'string') return escapeHtml(line);
+  return `<a class="e-link" href="${escapeHtml(line.url)}" style="color:${light('primary')};text-decoration:underline;font-weight:600">${escapeHtml(line.label)}</a>`;
+}
+
+function footerHtml(lines: EmailContent['footer']): string {
   if (lines.length === 0) return '';
   const paragraphs = lines
-    .map((line, index) => paragraph(escapeHtml(line), index === 0 ? 0 : 8, FOOTER))
+    .map((line, index) => paragraph(footerLine(line), index === 0 ? 0 : 8, FOOTER))
     .join('\n');
   return `<div class="e-rule" style="margin:32px 0 0;padding:16px 0 0;border-top:1px solid ${light('line')}">\n${paragraphs}\n</div>`;
 }
