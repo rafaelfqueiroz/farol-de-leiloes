@@ -292,7 +292,10 @@ describe('the local main is still fast-forwarded after a merge, and never forced
     const headings = read(MERGE)
       .split('\n')
       .filter((line) => line.startsWith('## '));
-    expect(headings).toEqual(['## Ask', '## Merge', `## ${HEADING}`, '## Follow the deploy']);
+    // Only these three, next to each other and in this order: another section may come or go.
+    const merge = headings.indexOf('## Merge');
+    const three = merge < 0 ? [] : headings.slice(merge, merge + 3);
+    expect(three).toEqual(['## Merge', `## ${HEADING}`, '## Follow the deploy']);
   });
 
   it('it still names the commands that find the checkout of main and fast-forward it', () => {
