@@ -132,6 +132,33 @@ export function wrapperInstructions(file: string, content: string): string {
   return pattern.exec(content)?.[1]?.trim() ?? '';
 }
 
+/** A one-line setting of a wrapper, from its front matter or its TOML keys. Empty when it is not set. */
+export function wrapperSetting(file: string, content: string, key: string): string {
+  const isToml = file.endsWith('.toml');
+  const settings = isToml
+    ? content.replace(/"""[\s\S]*?"""/g, '""')
+    : (/^---\n([\s\S]*?)\n---\n/.exec(content)?.[1] ?? '');
+  const line = settings.split('\n').find((text) => text.startsWith(`${key}${isToml ? ' =' : ':'}`));
+  const value = line?.slice(line.indexOf(isToml ? '=' : ':') + 1).trim() ?? '';
+  return value.replace(/^"(.*)"$/, '$1');
+}
+
+const EDITING_TOOLS = ['Edit', 'Write', 'NotebookEdit', '*'];
+
+/**
+ * The `tools` line of a Claude Code sub-agent is what takes the editing tools away from a reviewer:
+ * without it, the sub-agent inherits every tool of its session (DV-38).
+ */
+export function findEditingTools(file: string, content: string): string[] {
+  const tools = wrapperSetting(file, content, 'tools');
+  if (!tools) return [`${file}: no tools line, so the reviewer gets every tool (DV-38)`];
+  return tools
+    .split(',')
+    .map((tool) => tool.trim())
+    .filter((tool) => EDITING_TOOLS.includes(tool))
+    .map((tool) => `${file}: remove ${tool} from its tools: a reviewer only reads (DV-38)`);
+}
+
 /**
  * Codex ignores `sandbox_mode` in a custom agent file: a sub-agent keeps its parent session's sandbox.
  * The key there would only look like protection (DV-38). Naming it in the instructions is fine.

@@ -11,6 +11,7 @@ import {
   countRuleDefinitions,
   findBrokenLinks,
   findBudgetProblems,
+  findEditingTools,
   findImportProblems,
   findMissingWords,
   findModelNames,
@@ -25,6 +26,7 @@ import {
   WRAPPER_BUDGET,
   WRAPPER_FOLDERS,
   wrapperInstructions,
+  wrapperSetting,
 } from './agent-procedures-check.js';
 
 const root = join(import.meta.dirname, '..', '..', '..');
@@ -99,6 +101,7 @@ describe('AGENTS.md is the one instruction file for every harness (DV-40)', () =
   });
 });
 
+const REVIEWERS = AGENT_PROCEDURES.filter(({ name }) => name.endsWith('-reviewer'));
 const PR_REVIEW = 'docs/procedures/pr-review.md';
 const CODEX_PR_REVIEW = '.agents/skills/pr-review/SKILL.md';
 
@@ -176,19 +179,18 @@ describe('the safeguards of the PR review stay in its text (DV-38, SC-33)', () =
     expect(own).toBeGreaterThan(main);
   });
 
-  it.each(
-    AGENT_PROCEDURES.filter(({ name }) => name.endsWith('-reviewer')).flatMap(({ wrappers }) =>
-      Object.values(wrappers),
-    ),
-  )('%s follows the revision of the brief the caller names', (file) => {
-    const [pointer = ''] = wrapperInstructions(file, read(file)).split('\n');
-    const words = [
-      'the revision the caller names',
-      'the working tree',
-      'If you cannot read it, stop',
-    ];
-    expect(findMissingWords(file, pointer, words)).toEqual([]);
-  });
+  it.each(REVIEWERS.flatMap(({ wrappers }) => Object.values(wrappers)))(
+    '%s follows the revision of the brief the caller names',
+    (file) => {
+      const [pointer = ''] = wrapperInstructions(file, read(file)).split('\n');
+      const words = [
+        'the revision the caller names',
+        'the working tree',
+        'If you cannot read it, stop',
+      ];
+      expect(findMissingWords(file, pointer, words)).toEqual([]);
+    },
+  );
 
   it.each(['.claude/skills/pr-review/SKILL.md', CODEX_PR_REVIEW])(
     "%s itself refuses to run from a fork's checkout, whose procedure may be changed",
@@ -213,6 +215,36 @@ describe('the safeguards of the PR review stay in its text (DV-38, SC-33)', () =
       ...findMissingWords(guideline, rule, ['asks the owner which model meets Deep']),
       ...findMissingWords(PR_REVIEW, level, ['name the model', 'ask the owner']),
     ]).toEqual([]);
+  });
+});
+
+describe('the reviewer wrappers keep what limits a reviewer (DV-38, SC-33)', () => {
+  it.each(REVIEWERS.map(({ wrappers }) => wrappers.claudeCode))(
+    '%s gives the reviewer a list of tools, with none that edits',
+    (file) => {
+      expect(findEditingTools(file, read(file))).toEqual([]);
+    },
+  );
+
+  it.each(
+    REVIEWERS.flatMap(({ name, wrappers }) =>
+      Object.values(wrappers).map((file): [string, string] => [file, name]),
+    ),
+  )('%s is named %s, as the wrappers that spawn it say', (file, name) => {
+    expect(wrapperSetting(file, read(file), 'name')).toBe(name);
+    const caller = name === 'plan-reviewer' ? 'orchestrate' : 'pr-review';
+    const callers = AGENT_PROCEDURES.filter((procedure) => procedure.name === caller);
+    const texts = callers.flatMap(({ wrappers }) => Object.values(wrappers)).map(read);
+    expect(texts).toHaveLength(2);
+    for (const text of texts) expect(text).toContain(`\`${name}\``);
+  });
+
+  // The shared docs name no model, but this wrapper is Claude Code's own file, where the level gets one.
+  // DV-40 makes a security review always Deep, and the owner decided on 2026-12-25 that on Claude Code
+  // it runs on the strongest model. Changing this line needs a new decision of the owner.
+  it('the security reviewer of Claude Code runs on the strongest model (DV-40)', () => {
+    const file = '.claude/agents/security-reviewer.md';
+    expect(wrapperSetting(file, read(file), 'model')).toBe('opus');
   });
 });
 
@@ -247,6 +279,40 @@ describe('findPointerProblems', () => {
   it('does not take a pointer in the front matter or in a TOML comment for an instruction', () => {
     expect(findPointerProblems('w.md', `---\n${POINTER}\n---\n`, SHARED)).toHaveLength(1);
     expect(findPointerProblems('w.toml', `# ${POINTER}\nname = "x"\n`, SHARED)).toHaveLength(1);
+  });
+});
+
+describe('wrapperSetting', () => {
+  it('reads the front matter and the TOML keys, never the instructions', () => {
+    expect(wrapperSetting('w.md', markdownWrapper('model: z'), 'model')).toBe('y');
+    expect(wrapperSetting('w.toml', tomlWrapper('name = "z"'), 'name')).toBe('x');
+    expect(wrapperSetting('w.md', markdownWrapper('tools: Edit'), 'tools')).toBe('');
+    expect(wrapperSetting('w.toml', tomlWrapper('model = "z"'), 'model')).toBe('');
+  });
+});
+
+describe('findEditingTools', () => {
+  const withTools = (line: string): string => `---\nname: x\n${line}---\n\n${POINTER}\n`;
+
+  it('accepts a list with no editing tool', () => {
+    expect(findEditingTools('w.md', withTools('tools: Read, Grep, Glob, Bash\n'))).toEqual([]);
+  });
+
+  it.each(['Edit', 'Write', 'NotebookEdit', '*'])('rejects %s', (tool) => {
+    expect(findEditingTools('w.md', withTools(`tools: Read, ${tool}\n`))).toEqual([
+      `w.md: remove ${tool} from its tools: a reviewer only reads (DV-38)`,
+    ]);
+  });
+
+  it('rejects a wrapper with no tools line, which gets every tool', () => {
+    const real = read('.claude/agents/security-reviewer.md');
+    const withoutTools = real.replace(/^tools:.*\n/m, '');
+    expect(withoutTools).not.toBe(real);
+    for (const content of [withoutTools, withTools('')]) {
+      const [problem, ...others] = findEditingTools('w.md', content);
+      expect(problem).toContain('no tools line');
+      expect(others).toEqual([]);
+    }
   });
 });
 
