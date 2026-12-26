@@ -35,7 +35,9 @@ yarn-error.log*
 # Local env files
 .env
 .env*.local
+.env.development
 .env.production
+.env.test
 
 # TypeScript
 *.tsbuildinfo
@@ -52,5 +54,9 @@ Thumbs.db
 
 .mcp.json
 
-# Claude Code personal settings, per machine
+# Claude Code personal settings and instructions, per machine
 .claude/settings.local.json
+CLAUDE.local.md
+
+# Claude Code worktrees: checkouts of other branches
+.claude/worktrees/
