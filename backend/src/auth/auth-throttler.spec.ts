@@ -1,5 +1,5 @@
-// SC-04: the coarse per-origin limit on sign-up, recovery request, reset, confirmation resend and
-// set-password.
+// SC-04: the coarse per-origin limit on sign-up, recovery request, reset, confirmation resend,
+// change-password and set-password.
 // The limit counts before validation (guards run first), so malformed bodies are enough to reach it.
 import { ConfigModule } from '@nestjs/config';
 import type { INestApplication } from '@nestjs/common';
@@ -53,6 +53,7 @@ describe('auth route throttling (SC-04)', () => {
     '/api/auth/register',
     '/api/auth/reset-password-request',
     '/api/auth/reset-password',
+    '/api/auth/change-password',
     '/api/auth/set-password',
   ])('answers 429 TOO_MANY_REQUESTS to the 21st request from one origin on %s', async (path) => {
     const server = await boot('development');

@@ -285,6 +285,11 @@ describe('RegisterPage', () => {
     await fill({ name: '\u200B\u3164' });
 
     expect(await screen.findByRole('alert')).toHaveTextContent(messages.errors.VALIDATION_FAILED);
+    // DS-21: the refused field is marked and described by that message
+    expect(screen.getByLabelText(/^nome/i)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText(/^nome/i)).toHaveAccessibleDescription(
+      messages.errors.VALIDATION_FAILED,
+    );
     expect(env.register).not.toHaveBeenCalled();
   });
 
