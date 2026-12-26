@@ -194,6 +194,7 @@ describe('Google linking decision table (BR-001-10, BR-001-11, BR-001-16, DL-001
       emailVerified: true,
       password: 'the-password',
       providers: ['local', 'google'],
+      name: 'Ana',
     });
   });
 
@@ -208,6 +209,8 @@ describe('Google linking decision table (BR-001-10, BR-001-11, BR-001-16, DL-001
     const recovery = await ctx.tokens.issue(id, 'account_recovery');
 
     await ctx.service.beginGoogleSignIn(identity());
+
+    expect(existing.name).toBe('Ana Teste');
 
     expect(existing.emailVerified).toBe(true);
     expect(existing.password).toBeUndefined();

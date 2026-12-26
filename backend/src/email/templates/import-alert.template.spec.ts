@@ -46,6 +46,7 @@ const HTML = `<!DOCTYPE html>
 .e-box{background-color:#1B2B40!important;color:#E6EDF5!important}
 .e-ink{color:#E6EDF5!important}
 .e-muted{color:#A9B6C7!important}
+.e-link{color:#8DB4E8!important}
 .e-brand{color:#8DB4E8!important;border-color:#F2BE3D!important}
 .e-error{color:#F28B82!important}
 .e-warning{color:#F5B76B!important}

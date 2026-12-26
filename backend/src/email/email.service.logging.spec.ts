@@ -17,15 +17,14 @@ const TOKEN = 'token-ficticio-123';
 const TITLE = 'titulo-ficticio';
 const TEXT = 'descricao-ficticia-privada';
 const PERSONAL = [EMAIL, SUPPORT, NAME, TOKEN, TITLE, TEXT, 'Natal'];
-const reminder = {
+const reminder: Parameters<EmailService['sendReminderEmail']>[1] = {
   userName: NAME,
-  auctionTitle: 'Casa ficticia',
-  auctionCode: 'A-1',
-  auctionCity: 'Natal',
-  auctionState: 'RN',
+  addressConfirmed: true,
+  property: { code: 'A-1', title: 'Casa ficticia', address: { city: 'Natal', state: 'RN' } },
+  round: null,
   description: TEXT,
   sendAt: new Date('2026-01-26T13:00:00.000Z'),
-} as unknown as Parameters<EmailService['sendReminderEmail']>[1];
+};
 
 const alert = {
   date: '23/11/2026',

@@ -3,6 +3,20 @@
 /** A block in one part only; unmarked, it is in both. */
 export type Part = 'html' | 'text';
 
+export interface Field {
+  readonly label: string;
+  readonly value: string;
+}
+
+/**
+ * A page of the site named in the footer: in the html the phrase is the link, in the text the
+ * address follows it.
+ */
+export interface FooterLink {
+  readonly label: string;
+  readonly url: string;
+}
+
 export type Block = {
   readonly only?: Part;
   /** In the text part, on the next line of the block before it, with no blank line between. */
@@ -16,13 +30,21 @@ export type Block = {
     }
   | {
       readonly type: 'fields';
-      readonly fields: readonly { readonly label: string; readonly value: string }[];
+      readonly fields: readonly Field[];
+    }
+  | {
+      /** One grey box about a property: its name, larger, over its "label: value" lines. */
+      readonly type: 'property-card';
+      readonly name: string;
+      readonly details: readonly Field[];
     }
   | {
       readonly type: 'box';
       readonly intro?: string;
       /** The intro as a bold label above the box. */
       readonly strongIntro?: boolean;
+      /** A bold label inside the box, over its text; in the text part it starts the text's line. */
+      readonly label?: string;
       readonly text: string;
       readonly keepLineBreaks?: boolean;
       /**
@@ -46,5 +68,5 @@ export interface EmailContent {
   readonly heading: string;
   readonly tone?: 'alert';
   readonly blocks: readonly Block[];
-  readonly footer: readonly string[];
+  readonly footer: readonly (string | FooterLink)[];
 }

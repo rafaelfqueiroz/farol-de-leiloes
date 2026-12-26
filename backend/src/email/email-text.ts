@@ -45,6 +45,31 @@ export const DIGEST_TEXT = {
 /** The brand at the top of every HTML e-mail, as text in two weights (choice 17 of the boards). */
 export const BRAND_TEXT = { strong: 'Farol', rest: 'dos Leilões' } as const;
 
+/** The words of a property's short name, as the site writes it (board E4, choice 15). */
+export const PROPERTY_NAME_TEXT = {
+  typeIn: '{type} em {place}',
+  propertyIn: 'Imóvel em {place}',
+  propertyCode: 'Imóvel {code}',
+} as const;
+
+// SPEC-007 BR-007-21: the reminder of a date of a property (boards E2 and E10).
+export const REMINDER_TEXT = {
+  subject: 'Lembrete: leilão {code} - Farol dos Leilões',
+  heading: 'Lembrete de leilão',
+  intro: 'Este é um lembrete sobre um leilão que você marcou para acompanhar:',
+  code: 'Código:',
+  // The name of the round, as the property records it, then its date.
+  round: '{round}:',
+  // In place of the round, for a reminder set for a time and no round.
+  fixedTime: 'Lembrete para:',
+  date: '{date} (horário de Brasília)',
+  note: 'Sua anotação:',
+  button: 'Ver detalhes do leilão',
+  footer: 'Você recebeu este e-mail porque configurou um lembrete no Farol dos Leilões.',
+  preferences: 'Ajustar preferências',
+  unsubscribe: 'Não quero mais receber lembretes por e-mail',
+} as const;
+
 // The wording of the account, support and payment e-mails (board E10).
 
 /** Without a name to greet, the sentence stands alone. */

@@ -9,6 +9,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Types, type Model } from 'mongoose';
 import { AuctionEntity } from '../../src/auctions/schemas/auction.schema.js';
 import { AuctionsModule } from '../../src/auctions/auctions.module.js';
+import { UnsubscribeLinks } from '../../src/notifications/unsubscribe-links.js';
 import { RemindersModule } from '../../src/reminders/reminders.module.js';
 import { RemindersScheduler } from '../../src/reminders/reminders.scheduler.js';
 import { ReminderEntity } from '../../src/reminders/schemas/reminder.schema.js';
@@ -70,6 +71,7 @@ isolationSpecFor('ReminderEntity', () => {
   beforeAll(async () => {
     app = await createIsolationApp(db, [AuctionsModule, RemindersModule], {
       REMINDERS_ENABLED: 'true', // the scheduler runs only when this spec calls it: no cron here
+      UNSUBSCRIBE_SECRET: 'isolation-link-signing-value-for-tests-01',
     });
     // BR-007-16: the partial unique index is part of what the spec relies on.
     await app.harness.moduleRef.get<Model<unknown>>(getModelToken(ReminderEntity.name)).init();
@@ -188,6 +190,19 @@ isolationSpecFor('ReminderEntity', () => {
 
       await app.harness.moduleRef.get(RemindersScheduler).processReminders();
 
+      // BR-008-12: the link in each e-mail stops the reminders of its own account.
+      const links = app.harness.moduleRef.get(UnsubscribeLinks);
+      expect(
+        app.harness.mailbox.reminderEmails
+          .map(({ email, payload }) => ({
+            email,
+            opens: links.read(payload.unsubscribe?.pageUrl.split('#')[1] ?? ''),
+          }))
+          .sort((x, y) => x.email.localeCompare(y.email)),
+      ).toEqual([
+        { email: a.email, opens: { accountId: a.id, kind: 'reminder' } },
+        { email: b.email, opens: { accountId: b.id, kind: 'reminder' } },
+      ]);
       const delivered = app.harness.mailbox.reminderEmails.map((sent) => ({
         email: sent.email,
         description: sent.payload.description,

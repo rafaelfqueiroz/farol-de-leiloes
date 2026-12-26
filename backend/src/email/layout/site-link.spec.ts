@@ -1,5 +1,6 @@
-// SPEC-008 part L: the url of a `button` or `copy-link` block goes through this check and must be on
-// the site's address (SC-15: no address in errors). Nothing else in a message is checked.
+// SPEC-008 part L: the urls of `button` and `copy-link` blocks and of footer links go through this
+// check and must be on the site's address (SC-15: no address in errors). Nothing else in a message
+// is checked.
 import { describe, expect, it } from 'vitest';
 import { siteLink } from './site-link.js';
 
