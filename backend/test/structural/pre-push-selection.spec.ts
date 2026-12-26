@@ -55,9 +55,21 @@ describe('pre-push package selection (DV-37)', () => {
   });
 
   it.each([
+    'tools/agent-guard/decide.mjs',
+    '.claude/settings.json',
+    '.codex/hooks.json',
+    '.codex/rules/project.rules',
+    '.agents/skills/pr-review/SKILL.md',
+  ])('checks the backend, whose structural tests read it, when %s changes', (file) => {
+    expect(select([file])).toEqual(['backend']);
+  });
+
+  it.each([
     ['docs only', ['docs/guidelines/DEVELOPMENT.md', 'docs/adr/README.md']],
     ['.github only', ['.github/pull_request_template.md', '.github/workflows/ci.yml']],
     ['docs and .github', ['docs/runbooks/README.md', '.github/workflows/ci.yml']],
+    ['an ADR', ['docs/adr/x.md']],
+    ['other files for agents', ['.claude/agents/code-reviewer.md', 'tools/other/x.mjs']],
     ['other root files', ['CLAUDE.md', 'SECURITY.md', '.gitignore']],
     ['nothing', []],
   ])('checks neither package for %s', (_name, files) => {
