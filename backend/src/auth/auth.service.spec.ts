@@ -1708,7 +1708,7 @@ describe('AuthService with fake collaborators', () => {
       const { service, users } = build();
       users.seed(localAccount({ providers: ['google'], password: undefined }));
 
-      await service.setPassword(ID, 'current-session', 'new-password');
+      await service.setPassword(ID, 'current-session', 'new-password', 0);
 
       expect(users.accounts.get(ID)).toMatchObject({
         password: 'new-password',
@@ -1725,7 +1725,7 @@ describe('AuthService with fake collaborators', () => {
       await service.startSession(seeded);
       const [current, other] = sessionRepo.stored;
 
-      await service.setPassword(ID, current?.id ?? '', 'new-password');
+      await service.setPassword(ID, current?.id ?? '', 'new-password', 0);
 
       expect(current?.revokedAt).toBeUndefined();
       expect(other?.revokedAt).toBeInstanceOf(Date);
@@ -1738,7 +1738,7 @@ describe('AuthService with fake collaborators', () => {
       const { service, users } = build();
       if (seeded) users.seed(seeded);
 
-      await expectDomainError(service.setPassword(ID, 'current-session', 'new-password'), code);
+      await expectDomainError(service.setPassword(ID, 'current-session', 'new-password', 0), code);
     });
   });
 
@@ -1842,7 +1842,7 @@ describe('AuthService with fake collaborators', () => {
       expect(first.accessToken).toBe(`token-for-${ID}`);
       const [current, other] = sessionRepo.stored;
 
-      await service.setPassword(ID, current?.id ?? '', 'new-password');
+      await service.setPassword(ID, current?.id ?? '', 'new-password', 0);
 
       expect(users.accounts.get(ID)?.credentialVersion).toBe(1);
       expect(current).toMatchObject({ credentialVersion: 1 });
@@ -1862,9 +1862,22 @@ describe('AuthService with fake collaborators', () => {
         return snapshot;
       });
 
-      await expectDomainError(service.setPassword(ID, 's', 'mine'), 'UNAUTHENTICATED');
+      await expectDomainError(service.setPassword(ID, 's', 'mine', 0), 'UNAUTHENTICATED');
 
       expect(users.accounts.get(ID)?.password).toBe('recovered-password');
+    });
+
+    it("set-password is written only at the credential version of the request's session", async () => {
+      const { service, users } = build();
+      users.seed(
+        localAccount({ providers: ['google'], password: undefined, credentialVersion: 1 }),
+      );
+
+      await expectDomainError(service.setPassword(ID, 's', 'mine', 0), 'UNAUTHENTICATED');
+      expect(users.accounts.get(ID)?.password).toBeUndefined();
+
+      await service.setPassword(ID, 's', 'mine', 1);
+      expect(users.accounts.get(ID)).toMatchObject({ password: 'mine', credentialVersion: 2 });
     });
 
     it('a Google-style account without the local provider cannot sign in by password', async () => {

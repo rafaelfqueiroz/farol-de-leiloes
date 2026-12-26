@@ -238,6 +238,49 @@ describe('SPEC-001 credential writes are fenced (integration)', () => {
       await login(who.email, RECOVERED).expect(200);
       await login(who.email, SET_BY_SESSION).expect(401);
     });
+
+    it("DL-001-02: set-password is written only at the credential version of the request's session", async () => {
+      const who = identity();
+      const registered = await attackerRegisters(who.email);
+      const real = authService.setPassword.bind(authService);
+      let arrive: () => void = () => undefined;
+      let release: () => void = () => undefined;
+      const arrived = new Promise<void>((resolve) => (arrive = resolve));
+      const held = new Promise<void>((resolve) => (release = resolve));
+      // The request is past JwtStrategy (the session was valid) and waits before the handler reads.
+      vi.spyOn(authService, 'setPassword').mockImplementation(async (...args) => {
+        arrive();
+        await held;
+        return real(...args);
+      });
+      const late = setPassword(registered.accessToken, SET_BY_SESSION).then((response) => response);
+      await arrived;
+
+      await googleSignIn(who);
+      release();
+      const response = await late;
+
+      expect(response.status).toBe(401);
+      expect(response.body).toEqual({ code: 'UNAUTHENTICATED', context: {} });
+      const account = await stored(who.email);
+      expect(account?.['providers']).toEqual(['google']);
+      expect(account).not.toHaveProperty('password');
+      await login(who.email, SET_BY_SESSION).expect(401);
+    });
+
+    it('DL-001-02: control: a session opened after a take-over sets a password, at the new version', async () => {
+      const who = identity();
+      await attackerRegisters(who.email);
+      const owner = await googleSignIn(who);
+
+      await setPassword(owner.accessToken, RECOVERED).expect(200);
+
+      expect(await stored(who.email)).toMatchObject({
+        providers: ['google', 'local'],
+        credentialVersion: 2,
+      });
+      await login(who.email, RECOVERED).expect(200);
+    });
   });
 
   describe('password sign-in needs a local credential (BR-001-14, BR-001-24, DL-001-02)', () => {
