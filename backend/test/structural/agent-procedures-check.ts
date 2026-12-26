@@ -174,6 +174,30 @@ export function findBrokenLinks(
   return problems;
 }
 
+/** The text below a `## ` heading, up to the next one. Empty when the heading is gone. */
+export function sectionOf(content: string, heading: string): string {
+  const [, ...rest] = `\n${content}`.split(`\n## ${heading}\n`);
+  return rest.join('').split('\n## ')[0] ?? '';
+}
+
+/**
+ * The first line that contains the marker, or nothing. A paragraph, a list item and a table row are
+ * each one line in this repository's Markdown, so this is the whole statement.
+ */
+export function lineWith(content: string, marker: string): string {
+  return content.split('\n').find((line) => line.includes(marker)) ?? '';
+}
+
+/** The words a statement has to keep, so that an edit cannot quietly drop a safeguard. */
+export function findMissingWords(place: string, text: string, words: string[]): string[] {
+  return words
+    .filter((word) => !text.includes(word))
+    .map((word) => `${place}: it no longer says "${word}"`);
+}
+
+/** The files the harnesses load as instructions, at any depth: never exempt from review (DV-38). */
+export const INSTRUCTION_FILES = ['`AGENTS.md`', '`AGENTS.override.md`', '`CLAUDE.md`'];
+
 const MODEL_NAME = /\b(?:opus|sonnet|haiku|fable|gpt-[\w.-]*\w)\b/gi;
 
 /** Coding-model and vendor tier names. The product's own AI provider is not one of them. */

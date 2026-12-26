@@ -20,7 +20,7 @@ The range is `origin/<baseRefName>...<head>`. For a stacked PR the base is the p
 
 **Which passes (DV-38).** Decide from `git diff --name-only --no-renames origin/<baseRefName>...<head>` (both sides of a rename count, so code moved into a `.md` is still seen):
 
-- Only Markdown outside the agent harness folders (`.claude/`, `.codex/`, `.agents/`) and `docs/procedures/`: exempt from both. Tell the user and stop, unless they asked for a review of it anyway.
+- Only Markdown outside the agent harness folders (`.claude/`, `.codex/`, `.agents/`) and `docs/procedures/`, and no file named `AGENTS.md`, `AGENTS.override.md` or `CLAUDE.md` at any depth, since harnesses load those as instructions: exempt from both. Tell the user and stop, unless they asked for a review of it anyway.
 - Only dependency manifests and lockfiles, and the diff of each `package.json` changes nothing but dependency versions: the security pass only.
 - Anything else: both.
 

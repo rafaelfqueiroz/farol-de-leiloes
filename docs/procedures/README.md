@@ -23,7 +23,7 @@ The procedures start the reviewers. To run one by itself, ask for it by name.
 
 - **A wrapper never restates or changes a step.** It starts with the path of its shared file, then says only what is specific to its harness. To change a step, change the file here, and every harness follows.
 - **The shared files name no coding model and no harness feature that a step depends on.** Work has a level (DV-40), and a step that needs something a harness may not have says what to do without it.
-- **A change here, or to a wrapper, changes how agents behave.** It is reviewed like code, even though it is Markdown (DV-38).
+- **A change here, to a wrapper or to an instruction file (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`) changes how agents behave.** It is reviewed like code, even though it is Markdown (DV-38).
 
 `backend/test/structural/agent-procedures.spec.ts` checks what a script can: every wrapper exists, starts with its shared file and stays short; the wrapper folders hold nothing else; every link in this folder works; no coding model is named here.
 

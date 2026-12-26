@@ -12,11 +12,15 @@ import {
   findBrokenLinks,
   findBudgetProblems,
   findImportProblems,
+  findMissingWords,
   findModelNames,
   findPointerProblems,
   findSizeProblems,
   findUnlistedWrappers,
+  INSTRUCTION_FILES,
+  lineWith,
   NO_MODEL_NAMES_IN,
+  sectionOf,
   WRAPPER_BUDGET,
   WRAPPER_FOLDERS,
   wrapperInstructions,
@@ -91,6 +95,18 @@ describe('AGENTS.md is the one instruction file for every harness (DV-40)', () =
 
   it('leaves the task levels to one rule, DV-40 in DEVELOPMENT.md', () => {
     expect(countRuleDefinitions(read('docs/guidelines/DEVELOPMENT.md'), 'DV-40')).toBe(1);
+  });
+});
+
+const PR_REVIEW = 'docs/procedures/pr-review.md';
+
+describe('the safeguards of the PR review stay in its text (DV-38, SC-33)', () => {
+  it.each([
+    [PR_REVIEW, 'exempt from both'],
+    ['docs/guidelines/DEVELOPMENT.md', '| **DV-38** |'],
+  ])('%s keeps the instruction files out of the documentation exemption', (file, marker) => {
+    const statement = lineWith(read(file), marker);
+    expect(findMissingWords(file, statement, [...INSTRUCTION_FILES, 'at any depth'])).toEqual([]);
   });
 });
 
@@ -227,6 +243,32 @@ describe('findBrokenLinks', () => {
   it('leaves web links, anchors and code blocks alone', () => {
     const content = '[a](https://example.com/x) [b](#here)\n```markdown\n[c](nowhere.md)\n```\n';
     expect(findBrokenLinks('docs/procedures/x.md', content, known)).toEqual([]);
+  });
+});
+
+describe('sectionOf', () => {
+  it('returns the text of one section, and nothing when its heading is gone', () => {
+    const content = '# Title\n\n## Ask\nOne.\n### More\nTwo.\n## Merge\nThree.\n';
+    expect(sectionOf(content, 'Ask')).toBe('One.\n### More\nTwo.');
+    expect(sectionOf(content, 'Merge')).toBe('Three.\n');
+    expect(sectionOf(content, 'As')).toBe('');
+  });
+});
+
+describe('lineWith', () => {
+  it('returns the whole line, and nothing when the marker is gone', () => {
+    expect(lineWith('One.\n- Two: exempt.\nThree.', 'exempt')).toBe('- Two: exempt.');
+    expect(lineWith('One.', 'exempt')).toBe('');
+  });
+});
+
+describe('findMissingWords', () => {
+  it('names each word that is gone, and all of them when the statement is', () => {
+    expect(findMissingWords('x.md', 'one two', ['one', 'two'])).toEqual([]);
+    expect(findMissingWords('x.md', 'one', ['one', 'two'])).toEqual([
+      'x.md: it no longer says "two"',
+    ]);
+    expect(findMissingWords('x.md', '', ['one', 'two'])).toHaveLength(2);
   });
 });
 
