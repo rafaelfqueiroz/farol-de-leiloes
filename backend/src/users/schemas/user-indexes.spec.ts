@@ -27,9 +27,9 @@ describe('the users index of migration 0009 mirrors the schema (no drift)', () =
   });
 });
 
-// AR-28: still declared, so that the export shows and the purge erases the values stored before
-// plans moved to the office (BR-012-06), and nothing else: no default writes them, no rule
-// constrains them, no index is built.
+// AR-28: still declared for the values stored before plans moved to the office (BR-012-06): the
+// export shows the four and the purge erases all but `role`. Nothing else: no default writes them,
+// no rule constrains them, no index is built.
 describe('the old per-person plan fields of the user schema (AR-28)', () => {
   it.each(['role', 'subscriptionStatus', 'stripeCustomerId', 'stripeSubscriptionId'])(
     '%s is optional, with no default, list of values or index',

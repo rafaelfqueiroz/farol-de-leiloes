@@ -153,10 +153,11 @@ export class UserEntity extends Document implements UserAccount {
   @Prop({ type: Boolean, required: false, default: false })
   isAdmin?: boolean;
 
-  // The old per-person plan (BR-012-06: a plan is an office's), still stored on older accounts: only
-  // the export shows these and the purge erases them (BR-010-08, BR-010-15). `role` grants nothing
-  // (BR-002-23). Declared until the contract migration removes the values (AR-28), because Mongoose
-  // silently drops the unset of a path its schema does not know.
+  // The old per-person plan (BR-012-06: a plan is an office's), still stored on older accounts. Only
+  // the export shows these (BR-010-08), and the purge erases the status and both Stripe ids, not
+  // `role`, which grants nothing (BR-010-15, BR-002-23). Declared until the contract migration
+  // removes the values (AR-28), because Mongoose silently drops the unset of a path its schema does
+  // not know.
   @Prop({ type: String, required: false })
   role?: string;
 
