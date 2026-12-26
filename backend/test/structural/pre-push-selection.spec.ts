@@ -8,6 +8,7 @@ import { spawnSync } from 'child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { cleanGitEnv } from '../support/clean-git-env.js';
 
 const root = join(import.meta.dirname, '..', '..', '..');
 
@@ -42,7 +43,6 @@ describe('pre-push package selection (DV-37)', () => {
 
   it.each([
     '.node-version',
-    'docker-compose.yml',
     'package.json',
     'package-lock.json',
     '.husky/pre-push',
@@ -54,9 +54,23 @@ describe('pre-push package selection (DV-37)', () => {
   });
 
   it.each([
+    'tools/agent-guard/decide.mjs',
+    '.claude/settings.json',
+    '.codex/hooks.json',
+    '.codex/rules/project.rules',
+    '.agents/skills/pr-review/SKILL.md',
+    '.claude/skills/pr-review/SKILL.md',
+    '.claude/agents/code-reviewer.md',
+  ])('checks the backend, whose structural tests read it, when %s changes', (file) => {
+    expect(select([file])).toEqual(['backend']);
+  });
+
+  it.each([
     ['docs only', ['docs/guidelines/DEVELOPMENT.md', 'docs/adr/README.md']],
     ['.github only', ['.github/pull_request_template.md', '.github/workflows/ci.yml']],
     ['docs and .github', ['docs/runbooks/README.md', '.github/workflows/ci.yml']],
+    ['an ADR', ['docs/adr/x.md']],
+    ['other files for agents', ['.claude/other/x.md', 'tools/other/x.mjs']],
     ['other root files', ['CLAUDE.md', 'SECURITY.md', '.gitignore']],
     ['nothing', []],
   ])('checks neither package for %s', (_name, files) => {
@@ -74,15 +88,8 @@ describe('pre-push package selection (DV-37)', () => {
 
 const ZEROS = '0'.repeat(40);
 
-/** Environment without the git variables a surrounding hook may have set. */
-function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, ...extra };
-  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX']) delete env[key];
-  return env;
-}
-
 function git(cwd: string, ...args: string[]): string {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf8', env: cleanEnv() });
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8', env: cleanGitEnv() });
   if (result.status !== 0) {
     throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
   }
@@ -158,7 +165,7 @@ function runHook(repo: Repo, lines: string[], dryRun = true): HookRun {
     cwd: repo.dir,
     input: lines.join('\n') + '\n',
     encoding: 'utf8',
-    env: cleanEnv(dryRun ? { PRE_PUSH_DRY_RUN: '1' } : {}),
+    env: cleanGitEnv(dryRun ? { PRE_PUSH_DRY_RUN: '1' } : {}),
   });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }

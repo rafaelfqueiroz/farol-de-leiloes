@@ -11,8 +11,70 @@
       "Edit(.env*.local)",
       "Edit(.env.development)",
       "Edit(.env.production)",
-      "Edit(.env.test)"
+      "Edit(.env.test)",
+      "Bash(npm start *)",
+      "Bash(npm run start *)",
+      "Bash(npm run start:dev *)",
+      "Bash(npm run start:debug *)",
+      "Bash(npm run start:prod *)",
+      "Bash(npm run dev *)",
+      "Bash(npx next dev)",
+      "Bash(npx next start)",
+      "Bash(npx nest start)",
+      "Bash(git commit --no-verify *)",
+      "Bash(git push --no-verify *)",
+      "Bash(git merge --no-verify *)",
+      "Bash(gh pr merge --admin *)",
+      "Bash(gh pr merge * --admin)",
+      "Bash(git push origin main)",
+      "Bash(git push -u origin main)",
+      "Bash(git push origin HEAD:main)",
+      "Bash(git push --all *)",
+      "Bash(git push --mirror *)",
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(git push --force-with-lease *)",
+      "Bash(mongosh *)",
+      "Bash(mongo *)",
+      "Bash(mongodump *)",
+      "Bash(mongorestore *)",
+      "Bash(mongoexport *)",
+      "Bash(mongoimport *)",
+      "Bash(npm run migrate *)",
+      "Bash(npm run grant-admin *)",
+      "Bash(npm run plans:upsert *)",
+      "Bash(npm run legal:record-validation *)",
+      "Bash(cat .env)",
+      "Bash(cat backend/.env)",
+      "Bash(cat frontend/.env)",
+      "Bash(source .env)",
+      "mcp__mongodb-mcp-server",
+      "mcp__mongodb"
     ],
     "ask": ["Bash(gh issue comment:*)", "Bash(gh pr comment:*)", "Bash(gh pr review:*)", "Bash(gh pr merge:*)"]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Monitor",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"${CLAUDE_PROJECT_DIR}/tools/agent-guard/hook.sh\"; [ -f \"$f\" ] || { echo \"The agent guard could not start: $f is missing. Restore tools/agent-guard/. This is not a refusal of the command itself (DV-19).\" >&2; exit 2; }; sh \"$f\" || exit 2",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"${CLAUDE_PROJECT_DIR}/tools/agent-guard/hook.sh\"; [ -f \"$f\" ] || { echo \"The agent guard could not start: $f is missing. Restore tools/agent-guard/. This is not a refusal of the command itself (DV-19).\" >&2; exit 2; }; sh \"$f\" || exit 2",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
   }
 }

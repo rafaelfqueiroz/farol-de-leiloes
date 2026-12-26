@@ -1,0 +1,104 @@
+# DV-19: the plain forms of what the rules forbid to agents. The hook in .codex/hooks.json judges the
+# other spellings with tools/agent-guard/decide.mjs, which refuses these forms too, but allows a dry run
+# or `--help` of one; a prefix here still forbids it.
+
+# Starting the apps on the host (DV-18)
+prefix_rule(
+    pattern = ["npm", "run", ["start", "start:dev", "start:debug", "start:prod", "dev"]],
+    decision = "forbidden",
+    justification = "DV-18: the developer runs the apps. For an end-to-end run use `npm run test:e2e` in frontend/.",
+    match = ["npm run start:dev", "npm run dev"],
+    not_match = ["npm run test:e2e", "npm run check"],
+)
+prefix_rule(
+    pattern = ["npm", "start"],
+    decision = "forbidden",
+    justification = "DV-18: the developer runs the apps. For an end-to-end run use `npm run test:e2e` in frontend/.",
+    match = ["npm start"],
+    not_match = ["npm test"],
+)
+prefix_rule(
+    pattern = ["npx", ["next", "nest"], ["dev", "start"]],
+    decision = "forbidden",
+    justification = "DV-18: the developer runs the apps. For an end-to-end run use `npm run test:e2e` in frontend/.",
+    match = ["npx next dev", "npx next start", "npx nest start"],
+    not_match = ["npx next build"],
+)
+
+# Bypassing the git hooks (TS-30)
+prefix_rule(
+    pattern = ["git", ["commit", "push", "merge"], "--no-verify"],
+    decision = "forbidden",
+    justification = "TS-30: fix what the hook reports, then run the command without the bypass.",
+    match = ["git commit --no-verify", "git push --no-verify", "git merge --no-verify origin/main"],
+    not_match = ["git commit -m x", "git push origin chore/x"],
+)
+prefix_rule(
+    pattern = ["git", "commit", "-n"],
+    decision = "forbidden",
+    justification = "TS-30: fix what the hook reports, then run the command without the bypass.",
+    match = ["git commit -n -m x"],
+    not_match = ["git push -n"],
+)
+
+# Merging with the admin bypass (DV-27); any other merge still asks the owner first (DV-19)
+prefix_rule(
+    pattern = ["gh", "pr", "merge", "--admin"],
+    decision = "forbidden",
+    justification = "DV-27: the owner merges. Wait for the required checks and ask the owner.",
+    match = ["gh pr merge --admin 1"],
+    not_match = ["gh pr merge 1 --squash"],
+)
+
+# Pushing to main (DV-27)
+prefix_rule(
+    pattern = ["git", "push", "origin", ["main", "HEAD:main", ":main", "refs/heads/main"]],
+    decision = "forbidden",
+    justification = "DV-27: push your own branch by name and open a pull request.",
+    match = ["git push origin main", "git push origin HEAD:main"],
+    not_match = ["git push origin chore/x", "git fetch origin main"],
+)
+prefix_rule(
+    pattern = ["git", "push", ["--all", "--mirror"]],
+    decision = "forbidden",
+    justification = "DV-27: push your own branch by name and open a pull request.",
+    match = ["git push --all", "git push --mirror origin"],
+    not_match = ["git push --tags"],
+)
+
+# Force-pushing, to any branch (DV-19)
+prefix_rule(
+    pattern = ["git", "push", ["--force", "-f", "--force-with-lease", "--force-if-includes"]],
+    decision = "forbidden",
+    justification = "DV-19: add a new commit instead of rewriting a pushed one; if the history has to change, ask the owner.",
+    match = ["git push --force", "git push -f origin chore/x", "git push --force-with-lease"],
+    not_match = ["git push", "git push -u origin chore/x"],
+)
+
+# The developer's local database (DV-19, DV-17)
+prefix_rule(
+    pattern = [["mongosh", "mongo", "mongodump", "mongorestore", "mongoexport", "mongoimport"]],
+    decision = "forbidden",
+    justification = "DV-19: databases come from Testcontainers; use `npm run test:integration` or `npm run test:isolation`.",
+    match = ["mongosh auctions", "mongodump"],
+    not_match = ["rg mongosh"],
+)
+prefix_rule(
+    pattern = ["npm", "run", ["migrate", "grant-admin", "plans:upsert", "legal:record-validation"]],
+    decision = "forbidden",
+    justification = "DV-19: it writes to the database the env file names; migrations run in Testcontainers through `npm run test:integration`.",
+    match = ["npm run migrate", "npm run grant-admin", "npm run plans:upsert", "npm run legal:record-validation"],
+    not_match = ["npm run test:integration", "npm run build"],
+)
+
+# Reading env files through the shell (DV-19)
+prefix_rule(
+    pattern = [
+        ["cat", "less", "more", "head", "tail", "source", "."],
+        [".env", "./.env", "backend/.env", "frontend/.env"],
+    ],
+    decision = "forbidden",
+    justification = "DV-19: agents never read env files. Read `.env.example` for the names, or ask the owner.",
+    match = ["cat .env", "source backend/.env"],
+    not_match = ["cat backend/.env.example"],
+)

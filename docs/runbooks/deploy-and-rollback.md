@@ -6,7 +6,7 @@
 
 ## Known gaps
 
-- **The deploy job is off until `DEPLOY_ENABLED` is set** ([Turn on the deploy job](#turn-on-the-deploy-job)). Nothing deploys until then: the env files exist only once a job has written them, so even the first deploy is a run of the job. The by-hand steps below are for emergencies and use the env files the last job wrote.
+- **The deploy job is on, and only while `DEPLOY_ENABLED` is `true`** ([Turn on the deploy job](#turn-on-the-deploy-job)). On a fresh server the env files exist only once a job has written them, so even the first deploy is a run of the job. The by-hand steps below are for emergencies and use the env files the last job wrote.
 - **Configuration values are single-line,** without a single quote (`'`) or a backslash (`\`). The job writes them single-quoted, which Docker Compose reads literally, and refuses anything else, naming the variable ([ADR-004](../adr/004-production-configuration-from-github.md)).
 - **GitHub holds every production secret,** and anyone who can change a workflow on `main` can read them (today only the owner, ADR-004). Secrets cannot be read back from GitHub; the only readable copy is on the server.
 - **The job rolls back only what it deployed.** It can redeploy the previous SHA, not restore data: a failed contract migration still needs [backup-and-restore.md](backup-and-restore.md). There is no button to roll back to an older SHA either; do that by hand ([Roll back](#roll-back-dv-33)).

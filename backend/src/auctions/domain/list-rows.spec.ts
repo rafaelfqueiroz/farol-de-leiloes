@@ -1,6 +1,6 @@
 // SPEC-004 BR-004-05, SC-24, SC-19: the parser's rows as the rows the apply takes.
 import { describe, expect, it } from 'vitest';
-import { PhaseModality } from '../domain/modality.js';
+import { PhaseModality } from './modality.js';
 import { toListRows } from './list-rows.js';
 import type { NormalizedAuctionRow } from './parser.js';
 
@@ -25,6 +25,13 @@ describe('toListRows', () => {
       ['3', PhaseModality.ONLINE_SALES],
     ]);
     expect(result).toMatchObject({ withoutCode: 1, unknownModality: 1, offSiteLinks: 0 });
+  });
+
+  it('keeps a row with no modality at all, and counts it as unknown', () => {
+    const result = toListRows([row({ modality: undefined })]);
+
+    expect(result.rows.map((r) => [r.code, r.modality])).toEqual([['1', null]]);
+    expect(result.unknownModality).toBe(1);
   });
 
   it("keeps a link on Caixa's own site, and absolutises a relative one", () => {

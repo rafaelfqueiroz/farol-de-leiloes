@@ -11,7 +11,7 @@ export function caixaFixturePath(name: string): string {
   return join(CAIXA_FIXTURES, name);
 }
 
-/** Contents of a captured Caixa fixture, decoded as UTF-8. */
-export function readCaixaFixture(name: string): string {
-  return readFileSync(caixaFixturePath(name), 'utf8');
+/** Contents of a captured Caixa fixture, decoded as UTF-8 unless told otherwise. */
+export function readCaixaFixture(name: string, encoding: BufferEncoding = 'utf8'): string {
+  return readFileSync(caixaFixturePath(name), encoding);
 }
