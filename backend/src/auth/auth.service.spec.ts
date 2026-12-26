@@ -1867,6 +1867,18 @@ describe('AuthService with fake collaborators', () => {
       expect(users.accounts.get(ID)?.password).toBe('recovered-password');
     });
 
+    it.each(['pending', 'deactivated', 'closed'] as const)(
+      'no password is written on a %s account',
+      async (status) => {
+        const { service, users } = build();
+        users.seed(localAccount({ providers: ['google'], password: undefined, status }));
+
+        await expectDomainError(service.setPassword(ID, 's', 'mine', 0), 'UNAUTHENTICATED');
+
+        expect(users.accounts.get(ID)?.password).toBeUndefined();
+      },
+    );
+
     it("set-password is written only at the credential version of the request's session", async () => {
       const { service, users } = build();
       users.seed(
