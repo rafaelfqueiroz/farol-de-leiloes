@@ -423,8 +423,8 @@ export class UsersService {
    * session opened for the old credential is refused from this instant. Without
    * `expectedCredentialVersion` (recovery, which holds a spent one-time token) the write is
    * unconditional. With it (set-password) the write applies only while the account still has that
-   * version, the one read when the caller checked that no password existed; otherwise nothing is
-   * written and the answer is UNAUTHENTICATED.
+   * version, the one the request's session was opened with; otherwise nothing is written and the
+   * answer is UNAUTHENTICATED.
    */
   async setPassword(
     userId: string,

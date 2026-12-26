@@ -247,7 +247,7 @@ describe('SPEC-001 credential writes are fenced (integration)', () => {
       let release: () => void = () => undefined;
       const arrived = new Promise<void>((resolve) => (arrive = resolve));
       const held = new Promise<void>((resolve) => (release = resolve));
-      // The request is past JwtStrategy (the session was valid) and waits before the handler reads.
+      // holds the call until the other change is complete
       vi.spyOn(authService, 'setPassword').mockImplementation(async (...args) => {
         arrive();
         await held;

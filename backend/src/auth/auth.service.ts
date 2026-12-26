@@ -665,7 +665,7 @@ export class AuthService implements BeforeApplicationShutdown {
       throw new DomainError('PASSWORD_ALREADY_SET');
     }
     // DL-001-02: written only while the account still has the credential version of the request's
-    // session, so a credential change since then (a recovery, a take-over) is not written over.
+    // session.
     const updated = await this.usersService.setPassword(userId, newPassword, credentialVersion);
     await this.endOtherSessions(userId, sessionId, updated);
   }
