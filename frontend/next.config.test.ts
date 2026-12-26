@@ -21,20 +21,23 @@ describe('SC-17 Next response headers', () => {
   });
 });
 
-describe('SPEC-008 unsubscribe addresses', () => {
+// SC-15: the addresses of a link that carries a token
+describe('SPEC-008 unsubscribe, SPEC-001 recovery and confirmation addresses', () => {
   // later entries win for the same header, so these override the site-wide referrer policy
-  it.each(['/avisos/cancelar', '/api/unsubscribe/:path*'])(
-    'sends no referrer and asks not to be indexed on %s',
-    async (source) => {
-      const routes = await config.headers?.();
-      const rule = routes?.slice(1).find((route) => route.source === source);
+  it.each([
+    '/avisos/cancelar',
+    '/api/unsubscribe/:path*',
+    '/reset-password/:token',
+    '/verify-email/:token',
+  ])('sends no referrer and asks not to be indexed on %s', async (source) => {
+    const routes = await config.headers?.();
+    const rule = routes?.slice(1).find((route) => route.source === source);
 
-      expect(rule?.headers).toEqual([
-        { key: 'Referrer-Policy', value: 'no-referrer' },
-        { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
-      ]);
-    },
-  );
+    expect(rule?.headers).toEqual([
+      { key: 'Referrer-Policy', value: 'no-referrer' },
+      { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+    ]);
+  });
 });
 
 describe('SPEC-005 retired favourites address', () => {
