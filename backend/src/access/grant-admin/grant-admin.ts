@@ -21,7 +21,7 @@ export type AdminCapabilityChange = 'grant' | 'revoke';
 export type GrantAdminOutcome =
   /** The capability was given. */
   | 'granted'
-  /** The capability was taken away (and a legacy `role: 'admin'` reset to 'free'). */
+  /** The capability was taken away. */
   | 'revoked'
   /** The account already was (or was not) an admin; nothing was written. */
   | 'unchanged'
@@ -50,11 +50,6 @@ export type { RevokeResult };
 export interface AdminAccount {
   readonly id: string;
   readonly isAdmin: boolean;
-  /**
-   * The legacy plan value `role: 'admin'` (SPEC-002 BR-002-23). It grants nothing, but migration
-   * 0004 copies it to `isAdmin`, so a revoke resets it: a re-run of 0004 cannot re-grant.
-   */
-  readonly legacyAdminRole: boolean;
   readonly emailVerified: boolean;
   /** BR-001-16: a missing status counts as active (AR-28). */
   readonly active: boolean;
@@ -66,7 +61,7 @@ export interface GrantAdminPorts {
   /**
    * Writes the change, atomically conditional on the state the decision was made on: a grant only
    * matches an account that is not an admin yet, has a confirmed email and is active; a revoke
-   * clears the flag and resets a legacy `role: 'admin'`. Returns whether the write matched.
+   * clears the flag. Returns whether the write matched.
    */
   setAdminCapability(accountId: string, isAdmin: boolean): Promise<boolean>;
   /**
@@ -95,7 +90,7 @@ export async function changeAdminCapability(
     // BR-002-21: checked before granting only. Taking it away needs no relationship check, but
     // never leaves the platform without an active admin (#194).
     if (await ports.hasClientRelationships(account.id)) return 'refused_client_relationships';
-  } else if (!account.isAdmin && !account.legacyAdminRole) {
+  } else if (!account.isAdmin) {
     return 'unchanged';
   }
 

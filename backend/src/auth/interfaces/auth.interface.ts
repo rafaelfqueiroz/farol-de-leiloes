@@ -1,13 +1,9 @@
-import type { SubscriptionStatus } from '../../users/subscription-status.js';
-
 export interface UserProfile {
   _id: string;
   email: string;
   name: string;
   providers: string[];
   emailVerified: boolean;
-  role: string;
-  subscriptionStatus: SubscriptionStatus | null;
   /** SPEC-002 DL-002-05: operator capability, so the interface knows at sign-in (AR-51). */
   isAdmin: boolean;
   phone?: string;
@@ -17,7 +13,7 @@ export interface UserProfile {
 
 /**
  * The claims AuthService signs into the access token: the account and the session, nothing else
- * (BR-001-17). Role, plan and status are read from the database on every request.
+ * (BR-001-17). Everything about the account is read from the database on every request.
  */
 export interface JwtPayload {
   sub: string;
@@ -36,9 +32,6 @@ export interface AuthenticatedUser {
   providers: string[];
   /** DL-001-02: the credential version the session was opened with, for fenced writes. */
   credentialVersion: number;
-  /** The plan tier until SPEC-012; `'admin'` here is no plan at all (BR-002-23). */
-  role: string;
-  subscriptionStatus: SubscriptionStatus | null;
   /** SPEC-002 DL-002-05: operator capability, `users.isAdmin`, read on every request (BR-002-15). */
   isAdmin: boolean;
   /** SPEC-010 BR-010-27: the account has not answered the one-time WhatsApp consent request yet. */

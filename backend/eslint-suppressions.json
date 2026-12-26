@@ -127,7 +127,7 @@
   },
   "src/auth/dto/auth-response.dto.ts": {
     "farol/module-public-surface": {
-      "count": 3
+      "count": 2
     }
   },
   "src/auth/dto/google-code.dto.ts": {
@@ -151,11 +151,6 @@
     }
   },
   "src/auth/google/google-identity.ts": {
-    "farol/module-public-surface": {
-      "count": 1
-    }
-  },
-  "src/auth/interfaces/auth.interface.ts": {
     "farol/module-public-surface": {
       "count": 1
     }

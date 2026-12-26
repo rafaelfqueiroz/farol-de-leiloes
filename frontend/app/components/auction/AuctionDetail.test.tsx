@@ -13,7 +13,6 @@ vi.mock('@/app/contexts/AuthContext', () => ({
   useAuth: () => ({
     user: env.user,
     loading: false,
-    role: 'free',
     isAuthenticated: env.user !== null,
   }),
 }));

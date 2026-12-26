@@ -84,8 +84,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         ? endedByDeactivation()
         : new DomainError('UNAUTHENTICATED');
     }
-    // BR-001-17 / DL-001-01: the session proves who, nothing else. Role and plan are read from
-    // the database on each request, never from the token; SPEC-002 / SPEC-012 replace them.
+    // BR-001-17 / DL-001-01: the session proves who, nothing else. The account is read from the
+    // database on each request, never from the token.
     return {
       userId: payload.sub,
       sessionId: payload.jti,
@@ -94,10 +94,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       emailVerified: user.emailVerified ?? false,
       providers: user.providers,
       credentialVersion: sessionVersion,
-      role: user.role ?? 'free',
-      subscriptionStatus: user.subscriptionStatus ?? null,
       // SPEC-002 BR-002-15 / BR-002-23: the admin capability is the stored flag, read now; a
-      // missing one is false (AR-28). `role === 'admin'` grants nothing any more.
+      // missing one is false (AR-28).
       isAdmin: user.isAdmin === true,
       // SPEC-010 BR-010-27: absent means the account was never asked (it predates the channel).
       whatsappPromptPending: !user.whatsappPromptAnsweredAt,

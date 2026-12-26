@@ -10,7 +10,6 @@ import { accessContextFactory } from '../../../test/fakes/fake-access-sources.js
 
 afterEach(() => vi.restoreAllMocks());
 
-// Issue #75: the frontend derives hasSubscription from subscriptionStatus on /auth/me.
 describe('JwtStrategy.validate', () => {
   function build(
     user: unknown,
@@ -34,36 +33,21 @@ describe('JwtStrategy.validate', () => {
     return strategy;
   }
   const payload = { sub: 'u1', jti: 'session-1' };
-  const base = { emailVerified: true, providers: ['local'], role: 'standard' };
+  const base = { emailVerified: true, providers: ['local'] };
 
-  it('carries the stored subscriptionStatus onto the authenticated user', async () => {
-    const strategy = build({ ...base, subscriptionStatus: 'active' });
-    await expect(strategy.validate(payload)).resolves.toMatchObject({
-      subscriptionStatus: 'active',
-    });
-  });
-
-  it.each([
-    ['absent', undefined],
-    ['null', null],
-  ])('yields a null subscriptionStatus when it is %s', async (_label, stored) => {
-    const strategy = build({ ...base, subscriptionStatus: stored });
-    await expect(strategy.validate(payload)).resolves.toMatchObject({ subscriptionStatus: null });
-  });
-
-  it('BR-001-17: role and plan come from the database, the token carries neither', async () => {
+  it('BR-001-17: the account is read from the database, the token carries none of it', async () => {
     const user = await build({
       ...base,
       email: 'ana.teste@example.test',
       name: 'Ana Teste',
-      subscriptionStatus: 'active',
+      isAdmin: true,
     }).validate(payload);
     expect(user).toMatchObject({
       userId: 'u1',
       sessionId: 'session-1',
       email: 'ana.teste@example.test',
       name: 'Ana Teste',
-      role: 'standard',
+      isAdmin: true,
     });
   });
 
@@ -195,12 +179,6 @@ describe('JwtStrategy.validate', () => {
     expect(logger.loggedText()).not.toContain('user-id-ficticio');
   });
 
-  it('exposes subscriptionStatus in the /auth/me response', async () => {
-    const user = await build({ ...base, subscriptionStatus: 'past_due' }).validate(payload);
-    const access = await accessContextFactory().forAccount(user);
-    expect(new CurrentUserResponseDto(user, access).subscriptionStatus).toBe('past_due');
-  });
-
   it.each([
     ['never answered (absent)', undefined, true],
     ['never answered (null)', null, true],
@@ -268,16 +246,29 @@ describe('JwtStrategy.validate', () => {
 
   it("SPEC-002 BR-002-23: the legacy role 'admin' is not the admin capability", async () => {
     await expect(build({ ...base, role: 'admin' }).validate(payload)).resolves.toMatchObject({
-      role: 'admin',
       isAdmin: false,
     });
+  });
+
+  it('BR-002-14: neither a stored role nor a subscription state reaches the request or /auth/me', async () => {
+    const user = await build({
+      ...base,
+      role: 'premium',
+      subscriptionStatus: 'active',
+    }).validate(payload);
+    const access = await accessContextFactory().forAccount(user);
+
+    for (const answer of [user, new CurrentUserResponseDto(user, access)]) {
+      expect(answer).not.toHaveProperty('role');
+      expect(answer).not.toHaveProperty('subscriptionStatus');
+    }
   });
 
   describe('AR-46: the hashed user joins the request log context', () => {
     const SECRET = 'test-log-hash-secret-not-a-real-one-000';
 
     it('sets the HMAC of the user id, never the id', async () => {
-      const strategy = build({ ...base, subscriptionStatus: null }, SECRET);
+      const strategy = build({ ...base }, SECRET);
       const fields = await runWithLogContext({ correlationId: 'req-12345678' }, async () => {
         await strategy.validate(payload);
         return logContextFields();
@@ -289,7 +280,7 @@ describe('JwtStrategy.validate', () => {
     });
 
     it('logs no user at all without LOG_HASH_SECRET', async () => {
-      const strategy = build({ ...base, subscriptionStatus: null });
+      const strategy = build({ ...base });
       const fields = await runWithLogContext({ correlationId: 'req-12345678' }, async () => {
         await strategy.validate(payload);
         return logContextFields();

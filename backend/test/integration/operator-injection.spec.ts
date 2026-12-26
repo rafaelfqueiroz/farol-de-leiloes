@@ -350,7 +350,6 @@ describe('SC-10: Mongo operator injection (integration)', () => {
         name: 'Reminder Test Account',
         email: 'reminder@example.test',
         emailVerified: true,
-        role: 'free',
         providers: ['local'],
       });
       await auctionModel.collection.insertOne(
@@ -447,7 +446,11 @@ describe('SC-10: Mongo operator injection (integration)', () => {
 
       expect(updated.name).toBe('Ana Souza');
       expect(updated.email).toBe('ana.teste@example.test');
-      expect(updated.role).toBe('free');
+      // SC-10: the operator was applied to nothing: the stored document has no `role` at all.
+      const stored = await moduleRef
+        .get<Model<UserEntity>>(getModelToken(UserEntity.name))
+        .collection.findOne({ email: 'ana.teste@example.test' });
+      expect(stored).not.toHaveProperty('role');
       expect(updated.status).toBe('active');
     });
 
@@ -470,7 +473,7 @@ describe('SC-10: Mongo operator injection (integration)', () => {
 
       await expect(
         users.validatePassword('ana.teste@example.test', 'outra-senha-de-teste'),
-      ).resolves.toMatchObject({ subscriptionStatus: null });
+      ).resolves.toMatchObject({ name: 'Ana Souza' });
     });
 
     it('update answers USER_NOT_FOUND for an id that matches no one', async () => {
@@ -500,7 +503,6 @@ describe('SC-10: Mongo operator injection (integration)', () => {
         ...VICTIM,
         name: 'Xor Victim',
         emailVerified: true,
-        role: 'free',
         providers: ['local'],
       });
     });

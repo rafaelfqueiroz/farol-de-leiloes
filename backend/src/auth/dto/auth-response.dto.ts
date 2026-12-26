@@ -7,7 +7,6 @@ import {
   GoogleExchangeResult,
   UserProfile,
 } from '../interfaces/auth.interface.js';
-import { SUBSCRIPTION_STATUSES } from '../../users/subscription-status.js';
 import type { AccessContext } from '../../access/access-context.js';
 import { MessageResponseDto } from '../../common/dto/message-response.dto.js';
 import { type Persona, PERSONAS } from '../../access/domain/personas.js';
@@ -15,7 +14,6 @@ import type { LegalDocumentRef } from '../../privacy/domain/legal-versions.js';
 import { LegalDocumentRefDto } from '../../privacy/dto/legal-document-ref.dto.js';
 
 export const PROVIDERS = ['local', 'google'] as const;
-export const ROLES = ['admin', 'free', 'standard', 'premium'] as const;
 
 export class UserProfileResponseDto {
   @ApiProperty({ type: String })
@@ -32,12 +30,6 @@ export class UserProfileResponseDto {
 
   @ApiProperty({ type: Boolean })
   emailVerified: boolean;
-
-  @ApiProperty({ enum: ROLES, enumName: 'Role' })
-  role: string;
-
-  @ApiProperty({ enum: SUBSCRIPTION_STATUSES, enumName: 'SubscriptionStatus', nullable: true })
-  subscriptionStatus: string | null;
 
   @ApiProperty({
     type: Boolean,
@@ -60,8 +52,6 @@ export class UserProfileResponseDto {
     this.name = profile.name;
     this.providers = profile.providers;
     this.emailVerified = profile.emailVerified;
-    this.role = profile.role;
-    this.subscriptionStatus = profile.subscriptionStatus;
     this.isAdmin = profile.isAdmin;
     this.phone = profile.phone;
     this.createdAt = profile.createdAt;
@@ -139,18 +129,6 @@ export class CurrentUserResponseDto {
   providers: string[];
 
   @ApiProperty({
-    enum: ROLES,
-    enumName: 'Role',
-    description:
-      "The plan tier until SPEC-012. 'admin' is a legacy value that is no plan (BR-002-23); " +
-      'the admin capability is isAdmin',
-  })
-  role: string;
-
-  @ApiProperty({ enum: SUBSCRIPTION_STATUSES, enumName: 'SubscriptionStatus', nullable: true })
-  subscriptionStatus: string | null;
-
-  @ApiProperty({
     type: Boolean,
     description: 'Platform-operation capability (SPEC-002 DL-002-05); no client data, no plan',
   })
@@ -197,8 +175,6 @@ export class CurrentUserResponseDto {
     this.name = user.name;
     this.emailVerified = user.emailVerified;
     this.providers = user.providers;
-    this.role = user.role;
-    this.subscriptionStatus = user.subscriptionStatus;
     this.isAdmin = access.isAdmin;
     this.personas = [...access.personas];
     this.termsAcceptanceRequired = pendingDocuments.length > 0;

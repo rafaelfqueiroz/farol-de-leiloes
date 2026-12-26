@@ -93,8 +93,6 @@ const productionGuards = (
         findById: vi.fn().mockResolvedValue({
           emailVerified: true,
           providers: ['local'],
-          role: 'free',
-          subscriptionStatus: null,
         }),
       },
     },

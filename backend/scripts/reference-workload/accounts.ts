@@ -9,20 +9,17 @@ export interface SeedAccount {
   email: string;
   password: string;
   name: string;
-  /** The plan tier; `'admin'` is the legacy value production still holds and grants no plan. */
-  role: 'admin' | 'premium' | 'free';
   /** SPEC-002 DL-002-05: the admin capability (what the grant-admin script sets). */
   isAdmin: boolean;
   emailVerified: boolean;
 }
 
 export const SEED_ACCOUNTS = {
-  /** A verified investor on the top plan, so every signed-in screen renders its full content. */
+  /** A verified investor, the account the signed-in pages are checked with. */
   investor: {
     email: 'investidor.e2e@farol.test',
     password: 'Farol-E2E-investidor-2026',
     name: 'Investidora Teste E2E',
-    role: 'premium',
     isAdmin: false,
     emailVerified: true,
   },
@@ -31,7 +28,6 @@ export const SEED_ACCOUNTS = {
     email: 'admin.e2e@farol.test',
     password: 'Farol-E2E-admin-2026',
     name: 'Admin Teste E2E',
-    role: 'admin',
     isAdmin: true,
     emailVerified: true,
   },
@@ -43,7 +39,6 @@ export const SEED_ACCOUNTS = {
     email: 'lembretes-desktop.e2e@farol.test',
     password: 'Farol-E2E-lembretes-2026',
     name: 'Lembretes Teste E2E',
-    role: 'free',
     isAdmin: false,
     emailVerified: true,
   },
@@ -51,7 +46,6 @@ export const SEED_ACCOUNTS = {
     email: 'lembretes-celular.e2e@farol.test',
     password: 'Farol-E2E-lembretes-2026',
     name: 'Lembretes Teste E2E',
-    role: 'free',
     isAdmin: false,
     emailVerified: true,
   },
@@ -63,7 +57,6 @@ export const SEED_ACCOUNTS = {
     email: 'cancelar-desktop.e2e@farol.test',
     password: 'Farol-E2E-cancelar-2026',
     name: 'Cancelamento Teste E2E',
-    role: 'free',
     isAdmin: false,
     emailVerified: true,
   },
@@ -71,7 +64,6 @@ export const SEED_ACCOUNTS = {
     email: 'cancelar-celular.e2e@farol.test',
     password: 'Farol-E2E-cancelar-2026',
     name: 'Cancelamento Teste E2E',
-    role: 'free',
     isAdmin: false,
     emailVerified: true,
   },
@@ -80,7 +72,6 @@ export const SEED_ACCOUNTS = {
     email: 'nao-verificado.e2e@farol.test',
     password: 'Farol-E2E-nao-verificado-2026',
     name: 'Cadastro Pendente E2E',
-    role: 'free',
     isAdmin: false,
     emailVerified: false,
   },

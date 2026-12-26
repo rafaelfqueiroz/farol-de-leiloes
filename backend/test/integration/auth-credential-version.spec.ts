@@ -359,7 +359,6 @@ describe('SPEC-001 credential version (integration)', () => {
         providers: ['local'],
         emailVerified: true,
         status: 'active',
-        role: 'free',
         createdAt: now,
         updatedAt: now,
         ...(accountVersion === undefined ? {} : { credentialVersion: accountVersion }),

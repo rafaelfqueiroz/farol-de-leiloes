@@ -1218,7 +1218,7 @@ describe('SPEC-009 account administration through the API (BR-009-13..BR-009-21)
         reminder: await reminders.findById(future).lean().exec(),
         profile: await users
           .findById(target.id)
-          .select('name email phone providers emailVerified isAdmin role subscriptionStatus')
+          .select('name email phone providers emailVerified isAdmin')
           .lean()
           .exec(),
       });

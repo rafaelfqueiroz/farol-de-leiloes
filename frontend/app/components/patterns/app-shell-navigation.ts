@@ -27,7 +27,6 @@ import SupportAgent from '@mui/icons-material/SupportAgent';
 import SupportAgentOutlined from '@mui/icons-material/SupportAgentOutlined';
 import WorkspacePremium from '@mui/icons-material/WorkspacePremium';
 import WorkspacePremiumOutlined from '@mui/icons-material/WorkspacePremiumOutlined';
-import { hasMinimumPlan, type PlanTier } from '@/app/components/RequireRole';
 import type messages from '@/messages/pt-BR.json';
 
 // DESIGN.md §6: the navigation model (groups, items, permission, count source) is this one file,
@@ -56,11 +55,11 @@ export interface NavItem {
   /** DS-25: filled only for the current item. */
   CurrentIcon: SvgIconComponent;
   /**
-   * Who sees the item: a plan tier and above, the admin capability alone (SPEC-002 BR-002-23: an
+   * Who sees the item: any signed-in account, the admin capability alone (SPEC-002 BR-002-23: an
    * admin is no plan, and a plan is no admin), or a persona (`advisor`: a member of an office,
    * SPEC-002 BR-002-14). UX only; the server checks (AR-51).
    */
-  requires: { plan: PlanTier } | { admin: true } | { persona: 'advisor' };
+  requires: { account: true } | { admin: true } | { persona: 'advisor' };
   /**
    * Where the item goes for an office member instead of `href` (SPEC-012 owner decision 2:
    * "Assinatura" opens the office's plan for its members and the catalogue for everyone else).
@@ -91,7 +90,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         href: '/search',
         Icon: SearchOutlined,
         CurrentIcon: Search,
-        requires: { plan: 'free' },
+        requires: { account: true },
         // a signed-in visitor of a property page is still "in" the search
         match: { paths: ['/search', '/auction'] },
       },
@@ -102,7 +101,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         Icon: FavoriteBorderOutlined,
         CurrentIcon: Favorite,
         // any signed-in account: favourites have no plan tier (AR-51, #222)
-        requires: { plan: 'free' },
+        requires: { account: true },
         count: 'favorites',
         match: { paths: ['/favorites'] },
       },
@@ -114,7 +113,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         href: '/saved-filters',
         Icon: BookmarkBorderOutlined,
         CurrentIcon: Bookmark,
-        requires: { plan: 'free' },
+        requires: { account: true },
         match: { paths: ['/saved-filters'] },
       },
     ],
@@ -130,7 +129,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         Icon: NotificationsOutlined,
         CurrentIcon: Notifications,
         // SPEC-007 #251: reminders have no plan tier, like favourites (AR-51)
-        requires: { plan: 'free' },
+        requires: { account: true },
         count: 'upcomingReminders',
         match: { paths: ['/reminders'] },
       },
@@ -162,7 +161,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         href: '/profile',
         Icon: PersonOutlined,
         CurrentIcon: Person,
-        requires: { plan: 'free' },
+        requires: { account: true },
         match: { paths: ['/profile'] },
       },
       {
@@ -172,7 +171,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         advisorHref: '/office/plan',
         Icon: WorkspacePremiumOutlined,
         CurrentIcon: WorkspacePremium,
-        requires: { plan: 'free' },
+        requires: { account: true },
         match: { paths: ['/plans'] },
       },
       {
@@ -184,7 +183,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         href: '/profile/notifications',
         Icon: NotificationsActiveOutlined,
         CurrentIcon: NotificationsActive,
-        requires: { plan: 'free' },
+        requires: { account: true },
         match: { paths: ['/profile/notifications'] },
       },
       {
@@ -195,7 +194,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         href: '/profile/privacidade',
         Icon: PrivacyTipOutlined,
         CurrentIcon: PrivacyTip,
-        requires: { plan: 'free' },
+        requires: { account: true },
         match: { paths: ['/profile/privacidade'] },
       },
       {
@@ -204,7 +203,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         href: '/support',
         Icon: SupportAgentOutlined,
         CurrentIcon: SupportAgent,
-        requires: { plan: 'free' },
+        requires: { account: true },
         match: { paths: ['/support'] },
       },
     ],
@@ -256,15 +255,14 @@ export const NAV_GROUPS: readonly NavGroup[] = [
   },
 ];
 
-/** What /api/auth/me says the account may see: its plan tier, the admin capability and its personas. */
+/** What /api/auth/me says a signed-in account may see: the admin capability and its personas. */
 export interface NavCapabilities {
-  role: string;
   isAdmin: boolean;
   personas?: readonly string[];
 }
 
-function canSee(item: NavItem, { role, isAdmin, personas = [] }: NavCapabilities): boolean {
-  if ('plan' in item.requires) return hasMinimumPlan(role, item.requires.plan);
+function canSee(item: NavItem, { isAdmin, personas = [] }: NavCapabilities): boolean {
+  if ('account' in item.requires) return true;
   if ('persona' in item.requires) return personas.includes(item.requires.persona);
   return isAdmin;
 }

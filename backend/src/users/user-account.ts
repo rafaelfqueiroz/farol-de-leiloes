@@ -1,5 +1,3 @@
-import type { SubscriptionStatus } from './subscription-status.js';
-
 /**
  * `pending` (SPEC-010 BR-010-01): an account created by a sign-up that has not finished writing its
  * consent records. It is created `pending`, becomes `active` in ONE conditional update after the
@@ -50,13 +48,11 @@ export interface UserAccount {
    * missing version counts as 0. Server-written only, never from a request (BR-001-30).
    */
   credentialVersion?: number;
-  role?: string;
   /**
    * SPEC-002 DL-002-05 / BR-002-21: operator capability. Set only by the grant-admin script, never
    * by a request; a missing flag is false (AR-28).
    */
   isAdmin?: boolean;
-  subscriptionStatus?: SubscriptionStatus | null;
   /**
    * SPEC-010 BR-010-27: when the account first answered the one-time WhatsApp consent request;
    * absent means it has not been asked yet. Server-written only (BR-001-30).

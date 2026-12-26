@@ -16,7 +16,6 @@ const meBody = (userId: string) => ({
   email: `${userId}@b.com`,
   name: userId,
   providers: ['local'],
-  role: 'free',
   emailVerified: false,
 });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });

@@ -16,7 +16,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/app/contexts/AuthContext', () => ({
-  useAuth: () => ({ role: 'free', isAuthenticated: env.signedIn }),
+  useAuth: () => ({ isAuthenticated: env.signedIn }),
 }));
 vi.mock('@/app/contexts/RemindersContext', () => ({
   useReminders: () => ({ createReminder: env.createReminder, updateReminder: vi.fn() }),
