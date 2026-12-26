@@ -2,9 +2,9 @@
 
 **Status:** Proposed
 **Date:** 2026-11-11
-**Related:** SPEC-004 (BR-004-18, BR-004-20, DL-004-11, D-50), SC-24, SC-30, CLAUDE.md rule 5, [ADR-002](002-hosting-and-environments.md), #4, #40
+**Related:** SPEC-004 (BR-004-18, BR-004-20, DL-004-11, D-50), SC-24, SC-30, `AGENTS.md` rule 5, [ADR-002](002-hosting-and-environments.md), #4, #40
 
-> **Warning.** The proposed decision conflicts with SC-24, CLAUDE.md rule 5 and D-50 as they are written today: it routes Caixa traffic through a shared VPN and runs a browser that Radware does not flag as automated. Accepting this ADR means changing those rules in the same PR, and it should wait for legal advice (see Consequences).
+> **Warning.** The proposed decision conflicts with SC-24, `AGENTS.md` rule 5 and D-50 as they are written today: it routes Caixa traffic through a shared VPN and runs a browser that Radware does not flag as automated. Accepting this ADR means changing those rules in the same PR, and it should wait for legal advice (see Consequences).
 
 ## Context
 
@@ -31,7 +31,7 @@ Three more facts shape the design:
 
 ## Options
 
-The ⚠ mark means the option conflicts with SC-24, CLAUDE.md rule 5 or D-50 as written, and sits in a legal gray area that needs a lawyer's view: Brazilian Penal Code art. 154-A as amended by Lei 14.155/2021, and Caixa's terms of use.
+The ⚠ mark means the option conflicts with SC-24, `AGENTS.md` rule 5 or D-50 as written, and sits in a legal gray area that needs a lawyer's view: Brazilian Penal Code art. 154-A as amended by Lei 14.155/2021, and Caixa's terms of use.
 
 1. **Honest only, as SC-24 reads today.** Headless Chromium with an honest identity, a daily budget, and stop on the first challenge. Radware challenges headless Chromium on the first detail page, so this collects **no detail pages**, and Azion still blocks the VPS for everything. It forecloses the product's detail data, and needs a host Caixa serves just to get the list.
 2. **Move the Caixa jobs to another host** (Google Cloud and others). It solves Azion, because Google Cloud was served, but not Radware, which challenged Google Cloud the same way. It adds a second platform to run and pay for, and gains nothing on detail pages.
@@ -79,7 +79,7 @@ Also: a week of daily runs at the production budget, to see whether Radware's to
 In the same PR that marks this Accepted:
 
 - **SC-24 (SECURITY.md):** allow WARP egress and visible Chromium within these guardrails; keep the bans on CAPTCHA solving, proxy rotation and user agent spoofing.
-- **CLAUDE.md rule 5:** match the new SC-24.
+- **`AGENTS.md` rule 5:** match the new SC-24.
 - **SPEC-004 D-50 and DL-004-11 (wiki):** a new Decision Log entry superseding the "honest request identity, no workaround" wording for detail pages.
 - **SECURITY.md subprocessors (SC-30):** Cloudflare WARP carries the requests to Caixa. Those requests hold only public listing data, no personal data.
 - **ADR-002:** a note that Caixa traffic leaves through WARP, linking here.
