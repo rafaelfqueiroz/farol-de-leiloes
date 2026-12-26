@@ -142,6 +142,25 @@ describe('BR-002-11 / TS-17: the data rights belong to the signed-in account', (
     expect(await resends(`?userId=${b.id}`)).toEqual(expected);
   });
 
+  it('DL-001-02 / TS-16: the Google link of an unconfirmed account cancels its own export and no other’s', async () => {
+    const c = await app.signUp('c');
+    await app.as(c).post('/api/privacy/exports').expect(202);
+    await app.users.updateOne({ _id: c.id }, { $set: { emailVerified: false } });
+
+    await app.googleCodeFor(c.email, 'google-c-isolation');
+
+    const statusesOf = async (id: string) =>
+      (
+        await app
+          .collection('dataExports')
+          .find({ userId: oid(id) })
+          .toArray()
+      ).map((row) => row['status']);
+    expect(await statusesOf(c.id)).toEqual(['cancelled']);
+    expect(await statusesOf(b.id)).toEqual(['ready']);
+    await app.as(b).get(`/api/privacy/exports/${bExportId}/download`).expect(200);
+  });
+
   it('BR-002-11: A closing with B’s id in the query closes A only; B is untouched and still signed in', async () => {
     await close(a, { password: PASSWORD, confirm: true }, `?userId=${b.id}&id=${b.id}`).expect(200);
 

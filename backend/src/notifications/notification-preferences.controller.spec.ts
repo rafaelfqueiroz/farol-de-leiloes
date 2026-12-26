@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import request from 'supertest';
-import { createHttpApp } from '../../test/support/http-app.js';
+import { createHttpApp, TEST_USER } from '../../test/support/http-app.js';
 import { testEnv } from '../../test/support/test-env.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { NotificationPreferencesController } from './notification-preferences.controller.js';
@@ -33,23 +33,30 @@ const EXPECTED = [
   },
 ];
 
+/** DL-001-02: the credential version of the signed-in session. */
+const CREDENTIAL_VERSION = 4;
+
 describe('NotificationPreferencesController over HTTP', () => {
   const service = { list: vi.fn(), update: vi.fn() };
   let app: INestApplication;
   const server = () => app.getHttpServer() as Parameters<typeof request>[0];
 
   beforeAll(async () => {
-    app = await createHttpApp({
-      imports: [
-        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, validate: () => testEnv() }),
-        NotificationsThrottlerModule,
-      ],
-      controllers: [NotificationPreferencesController],
-      providers: [
-        NotificationsAccountThrottlerGuard,
-        { provide: NotificationPreferencesService, useValue: service },
-      ],
-    });
+    const signedIn = { user: { ...TEST_USER, credentialVersion: CREDENTIAL_VERSION } };
+    app = await createHttpApp(
+      {
+        imports: [
+          ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, validate: () => testEnv() }),
+          NotificationsThrottlerModule,
+        ],
+        controllers: [NotificationPreferencesController],
+        providers: [
+          NotificationsAccountThrottlerGuard,
+          { provide: NotificationPreferencesService, useValue: service },
+        ],
+      },
+      signedIn,
+    );
   });
   afterAll(async () => app.close());
   beforeEach(() => {
@@ -71,7 +78,11 @@ describe('NotificationPreferencesController over HTTP', () => {
       .send(body)
       .expect(200);
     expect(res.body).toEqual({ preferences: EXPECTED, cancelledReminders: 3 });
-    expect(service.update).toHaveBeenCalledWith(expect.anything(), body.preferences);
+    expect(service.update).toHaveBeenCalledWith(
+      expect.anything(),
+      body.preferences,
+      CREDENTIAL_VERSION,
+    );
   });
 
   it.each([

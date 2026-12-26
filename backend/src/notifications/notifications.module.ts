@@ -9,6 +9,7 @@ import { NotificationPreferencesController } from './notification-preferences.co
 import { NotificationPreferencesPersonalData } from './notification-preferences.personal-data.js';
 import { NotificationPreferencesRepository } from './notification-preferences.repository.js';
 import { NotificationPreferencesService } from './notification-preferences.service.js';
+import { NotificationPreferencesTakeover } from './notification-preferences.takeover.js';
 import { PreferenceOffEffects } from './preference-off-effects.js';
 import {
   NotificationsAccountThrottlerGuard,
@@ -41,6 +42,7 @@ import { WhatsAppService } from './whatsapp.service.js';
     NotificationPreferencesService,
     NotificationEligibilityService,
     NotificationPreferencesPersonalData,
+    NotificationPreferencesTakeover, // DL-001-02: a take-over resets the preferences
     PreferenceOffEffects,
     UnsubscribeLinks,
     UnsubscribeService,

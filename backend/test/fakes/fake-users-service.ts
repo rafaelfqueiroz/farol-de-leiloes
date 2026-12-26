@@ -170,7 +170,10 @@ export class FakeUsersService implements UsersPort {
     // one-time WhatsApp answer, as the real pipeline update does.
     const reset = consentResetAfterLink(account.consentResetAt, decision, now);
     if (reset) account.consentResetAt = reset;
-    if (decision === 'linked_unconfirmed') delete account.whatsappPromptAnsweredAt;
+    if (decision === 'linked_unconfirmed') {
+      delete account.whatsappPromptAnsweredAt;
+      account.takeoverCleanupDue = true;
+    }
     account.googleId = googleId;
     account.emailVerified = true;
     if (decision === 'linked_unconfirmed') {
@@ -181,6 +184,10 @@ export class FakeUsersService implements UsersPort {
     }
     if (!account.providers.includes('google')) account.providers.push('google');
     return { result: decision, account };
+  }
+
+  async completeTakeoverCleanup(userId: string): Promise<void> {
+    delete this.accounts.get(userId)?.takeoverCleanupDue;
   }
 
   async findById(id: string): Promise<FakeAccount | null> {

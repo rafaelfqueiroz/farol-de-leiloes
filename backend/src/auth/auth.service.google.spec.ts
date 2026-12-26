@@ -26,6 +26,7 @@ import { wirePrivacy } from '../../test/support/privacy-services.js';
 import { NotificationLogService } from '../reminders/notification-log.service.js';
 import type { NotificationLogsRepository } from '../reminders/notification-logs.repository.js';
 import { FakeNotificationLogsRepository } from '../../test/fakes/fake-notification-logs.js';
+import { AccountTakeoverCleanup } from '../users/account-takeover-cleanup.js';
 
 const CREATED = new Date('2026-01-01T12:00:00.000Z');
 
@@ -38,6 +39,9 @@ function build() {
     .fn()
     .mockImplementation((payload: { sub: string; jti: string }) => `jwt:${payload.sub}`);
   const privacy = wirePrivacy(clock, users as unknown as UsersService);
+  const takeover = new AccountTakeoverCleanup(users as unknown as UsersService);
+  const effect = { run: vi.fn().mockResolvedValue(undefined) };
+  takeover.register(effect);
   const service = new AuthService(
     users as unknown as UsersService,
     { sign } as unknown as JwtService,
@@ -54,9 +58,10 @@ function build() {
     new NotificationLogService(
       new FakeNotificationLogsRepository() as unknown as NotificationLogsRepository,
     ),
+    takeover,
   );
   const tokens = new AccountTokenService(tokenRepo as unknown as AccountTokenRepository, clock);
-  return { service, users, clock, tokenRepo, sessionRepo, tokens, privacy };
+  return { service, users, clock, tokenRepo, sessionRepo, tokens, privacy, effect };
 }
 
 const identity = (overrides: Partial<GoogleIdentity> = {}): GoogleIdentity => ({
@@ -688,5 +693,43 @@ describe('AuthService.cancelGoogleSignup (SPEC-010 BR-010-01)', () => {
 
   it('answers alike for an unknown code', async () => {
     await expect(ctx.service.cancelGoogleSignup('unknown-code')).resolves.toBeUndefined();
+  });
+});
+
+describe('the clean-up of a take-over (DL-001-02)', () => {
+  const ID = '64b000000000000000000001';
+  const signInWithGoogle = async () =>
+    ctx.service.exchangeGoogleCode(await ctx.service.beginGoogleSignIn(identity()));
+
+  it('runs at the link of an unconfirmed account', async () => {
+    ctx.users.seed(account({ emailVerified: false }));
+
+    await ctx.service.beginGoogleSignIn(identity());
+
+    expect(ctx.effect.run).toHaveBeenCalledWith(ID);
+    expect(ctx.users.accounts.get(ID)?.takeoverCleanupDue).toBeUndefined();
+  });
+
+  it('BR-001-10: does not run for a confirmed account that adds Google', async () => {
+    ctx.users.seed(account());
+
+    await signInWithGoogle();
+
+    expect(ctx.effect.run).not.toHaveBeenCalled();
+  });
+
+  it('issues no session until it has run', async () => {
+    ctx.users.seed(account({ emailVerified: false }));
+    ctx.effect.run.mockRejectedValueOnce(new Error('write failed'));
+    await expect(ctx.service.beginGoogleSignIn(identity())).rejects.toThrow('write failed');
+    ctx.effect.run.mockRejectedValueOnce(new Error('write failed'));
+
+    await expect(signInWithGoogle()).rejects.toThrow('write failed');
+
+    expect(ctx.sessionRepo.stored).toEqual([]);
+    await expect(signInWithGoogle()).resolves.toMatchObject({ status: 'signed_in' });
+    expect(ctx.sessionRepo.stored).toHaveLength(1);
+    expect(ctx.effect.run).toHaveBeenCalledTimes(3);
+    expect(ctx.users.accounts.get(ID)?.takeoverCleanupDue).toBeUndefined();
   });
 });

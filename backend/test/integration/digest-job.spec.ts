@@ -513,9 +513,11 @@ describe('the daily digest job (integration)', () => {
     });
     app.clock.set(new Date('2099-01-16T08:00:00.000Z')); // 05:00 in Brasília
 
-    await preferences.update(await anAccessContext(ana.id), [
-      { eventType: 'SAVED_FILTER_NEW_PROPERTIES', channel: 'EMAIL', enabled: false },
-    ]);
+    await preferences.update(
+      await anAccessContext(ana.id),
+      [{ eventType: 'SAVED_FILTER_NEW_PROPERTIES', channel: 'EMAIL', enabled: false }],
+      0,
+    );
     await dayTwo();
     await app.tickAt(morningOf(16));
 

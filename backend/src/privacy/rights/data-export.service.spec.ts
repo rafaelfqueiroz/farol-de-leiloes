@@ -1,16 +1,17 @@
 // SPEC-010 BR-010-11: requesting and downloading an export, over a hand-written repository and a
 // fake storage (TS-03, TS-07). The real races and the 404 equality on MongoDB are in
 // test/integration/privacy-export.spec.ts.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DomainError } from '../../common/errors/domain-error.js';
 import { DAY, FakeClock } from '../../../test/fakes/fake-clock.js';
 import { FakeStorage } from '../../../test/fakes/fake-storage.js';
 import type { ExportStatus } from '../domain/data-export.js';
 import { DataExportService } from './data-export.service.js';
-import type { DataExportRecord } from './data-exports.repository.js';
+import type { DataExportRecord, DataExportsRepository } from './data-exports.repository.js';
 
 const USER = '64b000000000000000000001';
 const READY_AT = new Date('2026-03-10T15:00:00.000Z');
+const SESSION = { id: 'session' };
 
 function record(status: ExportStatus, overrides: Partial<DataExportRecord> = {}): DataExportRecord {
   return {
@@ -26,25 +27,53 @@ function build(found: DataExportRecord | null) {
   const clock = new FakeClock(READY_AT);
   const storage = new FakeStorage();
   const exportsRepo = {
-    insertQueued: async () => null as DataExportRecord | null,
+    insertQueued: vi.fn<DataExportsRepository['insertQueued']>().mockResolvedValue(null),
     findLiveOf: async () => null as DataExportRecord | null,
     findOwned: async (userId: string) => (userId === USER ? found : null),
     pageOf: async () => ({ items: found ? [found] : [], total: found ? 1 : 0 }),
   };
-  const service = new DataExportService(exportsRepo as never, storage as never, clock);
-  return { service, clock, storage, exportsRepo };
+  // as the real one: the work runs on the transaction that holds the account
+  const users = {
+    writeAtCredentialVersion: vi.fn(
+      async (_userId: string, _version: number, work: (session: unknown) => Promise<unknown>) =>
+        work(SESSION),
+    ),
+  };
+  const service = new DataExportService(
+    exportsRepo as never,
+    storage as never,
+    clock,
+    users as never,
+  );
+  return { service, clock, storage, exportsRepo, users };
 }
 
 describe('request', () => {
   it('answers the export it queued, without the file key or the owner', async () => {
     const { service, exportsRepo } = build(null);
-    exportsRepo.insertQueued = async () => record('queued', { fileKey: 'private/exports/x.json' });
+    exportsRepo.insertQueued.mockResolvedValue(
+      record('queued', { fileKey: 'private/exports/x.json' }),
+    );
 
-    expect(await service.request(USER)).toEqual({
+    expect(await service.request(USER, 0)).toEqual({
       id: '64b0000000000000000000e1',
       status: 'queued',
       requestedAt: READY_AT,
     });
+  });
+
+  it("DL-001-02: inserts in a transaction held at the session's credential version", async () => {
+    const { service, exportsRepo, users } = build(null);
+    const inserted = vi.fn().mockResolvedValue(undefined);
+    exportsRepo.insertQueued.mockImplementation(async (_userId, _at, inTransaction) => {
+      await inTransaction(inserted);
+      return record('queued');
+    });
+
+    await service.request(USER, 3);
+
+    expect(users.writeAtCredentialVersion).toHaveBeenCalledWith(USER, 3, inserted);
+    expect(inserted).toHaveBeenCalledWith(SESSION);
   });
 
   it('answers the live one when the insert is refused (one live export per account)', async () => {
@@ -52,27 +81,31 @@ describe('request', () => {
     exportsRepo.findLiveOf = async () =>
       record('ready', { readyAt: READY_AT, expiresAt: new Date(READY_AT.getTime() + 7 * DAY) });
 
-    expect(await service.request(USER)).toMatchObject({ status: 'ready', readyAt: READY_AT });
+    expect(await service.request(USER, 0)).toMatchObject({ status: 'ready', readyAt: READY_AT });
   });
 
   it('tries the insert again when the live one finished between the two calls', async () => {
     const { service, exportsRepo } = build(null);
     let inserts = 0;
-    exportsRepo.insertQueued = async () => (++inserts === 2 ? record('queued') : null);
+    exportsRepo.insertQueued.mockImplementation(async () =>
+      ++inserts === 2 ? record('queued') : null,
+    );
 
-    expect((await service.request(USER)).status).toBe('queued');
+    expect((await service.request(USER, 0)).status).toBe('queued');
     expect(inserts).toBe(2);
   });
 
   it('gives up with an error after three lost races', async () => {
-    await expect(build(null).service.request(USER)).rejects.toThrow('could not be queued');
+    await expect(build(null).service.request(USER, 0)).rejects.toThrow('could not be queued');
   });
 
   it('shows a failed export’s code', async () => {
     const { service, exportsRepo } = build(null);
-    exportsRepo.insertQueued = async () => record('failed', { errorCode: 'EXPORT_BUILD_FAILED' });
+    exportsRepo.insertQueued.mockResolvedValue(
+      record('failed', { errorCode: 'EXPORT_BUILD_FAILED' }),
+    );
 
-    expect(await service.request(USER)).toMatchObject({ errorCode: 'EXPORT_BUILD_FAILED' });
+    expect(await service.request(USER, 0)).toMatchObject({ errorCode: 'EXPORT_BUILD_FAILED' });
   });
 });
 

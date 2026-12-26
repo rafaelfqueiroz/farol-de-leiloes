@@ -4,7 +4,7 @@
 // expects, so a race (a closure against the worker, two workers, two requests) ends in one valid state.
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { type Model, Types } from 'mongoose';
+import { type ClientSession, type Model, Types } from 'mongoose';
 import { isObjectIdString } from '../../access/owner-filter.js';
 import { serverOperators } from '../../common/mongo/query-safety.js';
 import { type PageRequest, skipOf } from '../../common/pagination/paginated.js';
@@ -70,16 +70,27 @@ export class DataExportsRepository {
   /**
    * Inserts a queued, live export for the account. Null when the account already has a live one:
    * the partial unique index decides, so twenty requests at once end with one row (BR-010-11).
+   * The insert runs on the transaction the caller opens with `inTransaction` (ADR-006), and may run
+   * again with it: what the caller checks there first holds for the row.
    */
-  async insertQueued(userId: string, requestedAt: Date): Promise<DataExportRecord | null> {
+  async insertQueued(
+    userId: string,
+    requestedAt: Date,
+    inTransaction: (insert: (session: ClientSession) => Promise<void>) => Promise<void>,
+  ): Promise<DataExportRecord | null> {
+    const row = {
+      userId: new Types.ObjectId(userId),
+      requestedAt,
+      status: 'queued' as const,
+      live: true,
+    };
     try {
-      const created = await this.model.create({
-        userId: new Types.ObjectId(userId),
-        requestedAt,
-        status: 'queued',
-        live: true,
+      let inserted: DataExportRecord | null = null;
+      await inTransaction(async (session) => {
+        const [created] = await this.model.create([row], { session });
+        if (created) inserted = toRecord(created.toObject() as unknown as StoredExport);
       });
-      return toRecord(created.toObject() as unknown as StoredExport);
+      return inserted;
     } catch (error) {
       if ((error as { code?: number }).code === DUPLICATE_KEY) return null;
       throw error;

@@ -118,6 +118,7 @@ describe('BR-008-33: account e-mails in the notification log', () => {
     const off = await preferences.update(
       ctx,
       optional.map(({ eventType }) => ({ eventType, channel: 'EMAIL', enabled: false })),
+      0, // the credential version of a new account
     );
     const stillOn = off.preferences.filter((row) => row.channels.some(({ enabled }) => enabled));
     expect(stillOn).toEqual(off.preferences.filter((row) => row.locked));

@@ -268,6 +268,94 @@ describe('UsersService.updateProfile', () => {
   });
 });
 
+// SPEC-001 DL-001-02: the fence of another module's write, and the end of a take-over's clean-up.
+describe('UsersService.holdCredentialVersion', () => {
+  const session = {} as never;
+  function withMatched(matchedCount: number) {
+    const updateOne = vi
+      .fn()
+      .mockReturnValue({ exec: vi.fn().mockResolvedValue({ matchedCount }) });
+    const service = new UsersService({ updateOne } as unknown as ServiceDeps[0]);
+    return { service, updateOne };
+  }
+
+  it('writes the account inside the transaction, only at that version', async () => {
+    const { service, updateOne } = withMatched(1);
+
+    await expect(service.holdCredentialVersion('u1', 2, session)).resolves.toBeUndefined();
+
+    expect(updateOne).toHaveBeenCalledWith(
+      {
+        _id: { $eq: 'u1' },
+        status: serverOperators({ $in: ['active', null] }),
+        credentialVersion: serverOperators({ $in: [2] }),
+      },
+      { $inc: { sessionWriteCount: 1 } },
+      { timestamps: false, session },
+    );
+  });
+
+  it('answers UNAUTHENTICATED when the credential version has moved', async () => {
+    const { service } = withMatched(0);
+
+    await expect(service.holdCredentialVersion('u1', 0, session)).rejects.toEqual(
+      new DomainError('UNAUTHENTICATED'),
+    );
+  });
+});
+
+describe('UsersService.writeAtCredentialVersion', () => {
+  const session = { id: 'session' };
+  function withMatched(matchedCount: number) {
+    const updateOne = vi
+      .fn()
+      .mockReturnValue({ exec: vi.fn().mockResolvedValue({ matchedCount }) });
+    const transaction = vi.fn((work: (held: unknown) => Promise<unknown>) => work(session));
+    const service = new UsersService({
+      updateOne,
+      db: { transaction },
+    } as unknown as ServiceDeps[0]);
+    return { service, updateOne };
+  }
+
+  it('holds the version first, then runs the work on the same transaction and answers it', async () => {
+    const { service, updateOne } = withMatched(1);
+    const work = vi.fn().mockResolvedValue('written');
+
+    await expect(service.writeAtCredentialVersion('u1', 1, work)).resolves.toBe('written');
+
+    expect(work).toHaveBeenCalledWith(session);
+    expect(updateOne.mock.invocationCallOrder[0]).toBeLessThan(
+      work.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it('does not run the work when the credential version has moved', async () => {
+    const { service } = withMatched(0);
+    const work = vi.fn();
+
+    await expect(service.writeAtCredentialVersion('u1', 1, work)).rejects.toEqual(
+      new DomainError('UNAUTHENTICATED'),
+    );
+    expect(work).not.toHaveBeenCalled();
+  });
+});
+
+describe('UsersService.completeTakeoverCleanup', () => {
+  it('removes the mark and nothing else', async () => {
+    const updateOne = vi.fn().mockReturnValue({ exec: vi.fn().mockResolvedValue({}) });
+    const service = new UsersService({ updateOne } as unknown as ServiceDeps[0]);
+
+    await service.completeTakeoverCleanup('u1');
+
+    expect(updateOne).toHaveBeenCalledWith(
+      { _id: { $eq: 'u1' } },
+      { $unset: { takeoverCleanupDue: '' } },
+      { timestamps: false },
+    );
+  });
+});
+
 // SPEC-002 DL-002-05: the one write of the admin capability, for the grant-admin script.
 describe('UsersService.setAdminCapability', () => {
   function withUpdates(...matchedCounts: number[]) {

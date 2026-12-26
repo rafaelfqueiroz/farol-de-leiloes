@@ -460,7 +460,9 @@ describe('SPEC-010 closing the account (BR-010-13, BR-010-14)', () => {
       const ana = await account();
       await closeWithPassword(ana).expect(200);
       // The request passed the session guard just before the closure and inserts after it.
-      await app.get(DataExportsRepository).insertQueued(ana.id, app.harness.clock.now());
+      await app
+        .get(DataExportsRepository)
+        .insertQueued(ana.id, app.harness.clock.now(), (insert) => insert(undefined as never)); // outside any transaction: the request's check is not what this test is about
 
       const outcome = await app.exportJob.runBuild();
 
