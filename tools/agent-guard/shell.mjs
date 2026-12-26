@@ -48,6 +48,8 @@ class Parser {
       } else if (';|&)'.includes(char)) {
         flush();
         this.at += 1;
+      } else if (this.text.startsWith('((', this.at) && this.arithmetic(out)) {
+        // Nothing to add: the substitutions in it are already in `out`.
       } else if (char === '(') {
         flush();
         this.at += 1;
@@ -209,12 +211,40 @@ class Parser {
     throw new Unterminated();
   }
 
-  /** `$(…)`, `$((…))`, `${…}` or a plain `$`. */
-  dollar(out) {
+  /**
+   * Skips `((…))` at the current position: `<<` and `;` mean something else in it, and only its
+   * substitutions run. Returns false, as the shell decides, for a subshell that begins with
+   * another one, `((a); b)`.
+   */
+  arithmetic(out) {
     const start = this.at;
     this.at += 2;
-    if (this.text.startsWith('$((', start)) {
+    try {
       this.skipNested('(', ')');
+    } catch {
+      this.at = start;
+      return false;
+    }
+    if (this.text[this.at] !== ')') {
+      this.at = start;
+      return false;
+    }
+    new Parser(this.text.slice(start + 2, this.at - 1)).expansions(out);
+    this.at += 1;
+    return true;
+  }
+
+  /** `$(…)`, `$((…))`, its old form `$[…]`, `${…}` or a plain `$`. */
+  dollar(out) {
+    const start = this.at;
+    if (this.text.startsWith('$((', start)) {
+      this.at += 1;
+      if (this.arithmetic(out)) return UNKNOWN;
+    }
+    this.at = start + 2;
+    if (this.text.startsWith('$[', start)) {
+      this.skipNested('[', ']');
+      new Parser(this.text.slice(start + 2, this.at - 1)).expansions(out);
       return UNKNOWN;
     }
     if (this.text.startsWith('$(', start)) {
