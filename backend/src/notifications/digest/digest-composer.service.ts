@@ -16,7 +16,13 @@ import {
   type AlertFilterForJob,
   SavedFiltersJobReader,
 } from '../../saved-filters/saved-filters-job-reader.service.js';
-import { composeDigest, type Digest, type DigestAlertFilter } from '../domain/digest.js';
+import {
+  composeDigest,
+  type Digest,
+  type DigestAlertFilter,
+  type DigestEnabled,
+  type DigestFilterState,
+} from '../domain/digest.js';
 import {
   followedCodes,
   nextMemory,
@@ -51,6 +57,8 @@ export interface Composition {
   /** Null when there is nothing to send. */
   message: DigestMessage | null;
   memories: FilterMemoryWrite[];
+  /** What to remember when the message could not be sent and its window is kept (BR-008-24). */
+  memoriesIfNotSent: FilterMemoryWrite[];
 }
 
 interface Follows {
@@ -127,7 +135,8 @@ export class DigestComposer {
       return {
         eligible: false,
         message: null,
-        memories: await this.memoriesOf(read, digest, window),
+        memories: await this.memoriesOf(read, digest.nextFilterStates, window),
+        memoriesIfNotSent: [],
       };
     }
 
@@ -150,21 +159,40 @@ export class DigestComposer {
     const follows = recordedWhereMissed(read, memory, notBefore, changes);
     const properties = await this.factsOfGone(follows, changes);
     // BR-008-06, BR-008-11: asked last, as close to the send as the composition allows.
+    const enabled = await this.enabledFor(accountId);
+    // BR-008-24: asked after what is on (NotificationEligibilityService.turnedOnAtByJob).
+    const [newOnAt, changesOnAt] = await Promise.all([
+      this.eligibility.turnedOnAtByJob(accountId, 'SAVED_FILTER_NEW_PROPERTIES'),
+      this.eligibility.turnedOnAtByJob(accountId, 'FOLLOWED_PROPERTY_CHANGE'),
+    ]);
+    const digest = this.decide(follows, cutoffAt, run, {
+      enabled,
+      changes,
+      properties,
+      notBefore,
+      turnedOnAt: { savedFilterNewProperties: newOnAt, followedPropertyChanges: changesOnAt },
+    });
+    return {
+      eligible: enabled.savedFilterNewProperties || enabled.followedPropertyChanges,
+      message:
+        digest.sections.length > 0 ? await this.write(accountId, follows, digest, run) : null,
+      memories: await this.memoriesOf(follows, digest.nextFilterStates, window),
+      memoriesIfNotSent: await this.memoriesOf(follows, digest.filterStatesIfNotSent, window),
+    };
+  }
+
+  /** AR-12: JOB ONLY. Whether the account may receive either part of a digest now (BR-008-11). */
+  async canReceive(accountId: string): Promise<boolean> {
+    const enabled = await this.enabledFor(accountId);
+    return enabled.savedFilterNewProperties || enabled.followedPropertyChanges;
+  }
+
+  private async enabledFor(accountId: string): Promise<DigestEnabled> {
     const [news, followed] = await Promise.all([
       this.eligibility.checkByJob(accountId, 'SAVED_FILTER_NEW_PROPERTIES'),
       this.eligibility.checkByJob(accountId, 'FOLLOWED_PROPERTY_CHANGE'),
     ]);
-    const enabled = {
-      savedFilterNewProperties: news.send,
-      followedPropertyChanges: followed.send,
-    };
-    const digest = this.decide(follows, cutoffAt, run, { enabled, changes, properties, notBefore });
-    return {
-      eligible: news.send || followed.send,
-      message:
-        digest.sections.length > 0 ? await this.write(accountId, follows, digest, run) : null,
-      memories: await this.memoriesOf(follows, digest, window),
-    };
+    return { savedFilterNewProperties: news.send, followedPropertyChanges: followed.send };
   }
 
   private async followsOf(accountId: string): Promise<Follows> {
@@ -235,18 +263,16 @@ export class DigestComposer {
     return new Map(found.map((property) => [property.code, property]));
   }
 
-  /** The filters whose lists change (BR-008-16, BR-008-17). */
+  /** Of the filters of `states`, those whose lists change (BR-008-16, BR-008-17). */
   private async memoriesOf(
     follows: Follows,
-    digest: Digest,
+    states: readonly DigestFilterState[],
     window: DigestWindow,
   ): Promise<FilterMemoryWrite[]> {
-    if (digest.nextFilterStates.length === 0) return [];
-    const forgotten = await window.forgottenAmong(
-      digest.nextFilterStates.flatMap((state) => state.known),
-    );
+    if (states.length === 0) return [];
+    const forgotten = await window.forgottenAmong(states.flatMap((state) => state.known));
     const storedBy = new Map(follows.filters.map(({ stored }) => [stored.filterId, stored]));
-    return digest.nextFilterStates.flatMap((state): FilterMemoryWrite[] => {
+    return states.flatMap((state): FilterMemoryWrite[] => {
       const stored = storedBy.get(state.filterId);
       if (!stored) return [];
       const memory = nextMemory(state, forgotten);

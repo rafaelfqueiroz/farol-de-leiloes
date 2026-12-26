@@ -146,21 +146,27 @@ export class DigestDeliveriesRepository extends AccountScopedRepository<DigestDe
 
   /**
    * AR-12: JOB ONLY. The digest of this window is done (sent, empty, not to be sent, or recorded by
-   * a first run). `day` is null after a first run, which sends nothing that day.
+   * a first run). `day` is null after a first run, which sends nothing that day. `memoryBehind`: the
+   * filters' memories were not written with it, because nothing could be composed.
    */
   completeByJob(
     accountId: string,
     token: string,
-    done: { outcome: DigestDeliveryOutcome; cutoffAt: Date; day: string | null },
+    done: {
+      outcome: DigestDeliveryOutcome;
+      cutoffAt: Date;
+      day: string | null;
+      memoryBehind?: true;
+    },
     session: ClientSession,
   ): Promise<boolean> {
     const set = {
+      memoryBehind: false,
       ...done,
       ...RELEASED,
       state: 'DONE',
       failedDays: 0,
       nextAttemptAt: null,
-      memoryBehind: false,
     };
     return this.settle(accountId, token, { $set: set }, session);
   }
@@ -171,11 +177,17 @@ export class DigestDeliveriesRepository extends AccountScopedRepository<DigestDe
     token: string,
     nextAttemptAt: Date,
     countsAttempt: boolean,
+    session?: ClientSession,
   ): Promise<boolean> {
-    return this.settle(accountId, token, {
-      $set: { ...RELEASED, state: 'RETRY', nextAttemptAt },
-      ...(countsAttempt ? {} : { $inc: { attempts: -1 } }),
-    });
+    return this.settle(
+      accountId,
+      token,
+      {
+        $set: { ...RELEASED, state: 'RETRY', nextAttemptAt },
+        ...(countsAttempt ? {} : { $inc: { attempts: -1 } }),
+      },
+      session,
+    );
   }
 
   /**

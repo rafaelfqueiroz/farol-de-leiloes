@@ -748,3 +748,124 @@ describe('composeDigest: first matches of a resumed account', () => {
     expect(next.sections).toEqual([filterSection('F1', fresh('B', 'F1'))]);
   });
 });
+
+// BR-008-24, AC-44: a kind turned off and on again since the last settled digest. The window starts at
+// PREVIOUS (12h); the kind is on again from 14h.
+describe('composeDigest: a kind turned on again inside the window', () => {
+  const NEW_ON_AT_14 = {
+    savedFilterNewProperties: at(10, 14),
+    followedPropertyChanges: null,
+  };
+  const CHANGES_ON_AT_14 = {
+    savedFilterNewProperties: null,
+    followedPropertyChanges: at(10, 14),
+  };
+  const F1_KNOWS = (...codes: string[]) => [{ filterId: 'F1', known: codes, following: codes }];
+
+  it('BR-008-24: new properties: what was listed before is recorded, never told', () => {
+    const result = compose({
+      turnedOnAt: NEW_ON_AT_14,
+      filters: [filter('F1', { matching: ['A', 'B', 'C'] })],
+      changes: [listed('A', at(10, 13)), listed('B', at(10, 14)), listed('C', at(10, 15))],
+    });
+    expect(result.sections).toEqual([filterSection('F1', fresh('C', 'F1', at(10, 15)))]);
+    expect(result.nextFilterStates).toEqual(F1_KNOWS('A', 'B', 'C'));
+  });
+
+  it('BR-008-24: new properties: a change that brought one in before is not told', () => {
+    const result = compose({
+      turnedOnAt: NEW_ON_AT_14,
+      filters: [filter('F1', { matching: ['A'] })],
+      changes: [drop('A', at(10, 13))],
+    });
+    expect(result.sections).toEqual([]);
+    expect(result.nextFilterStates).toEqual(F1_KNOWS('A'));
+  });
+
+  it('BR-008-24: new properties on again leaves the followed changes their whole window', () => {
+    const result = compose({
+      turnedOnAt: NEW_ON_AT_14,
+      favorites: [favorite('A')],
+      filters: [following('F1', 'B')],
+      changes: [drop('A'), drop('B')],
+    });
+    expect(result.sections).toEqual([
+      followed(changed('A', [FAVORITE], DROPPED), changed('B', [filterReason('F1')], DROPPED)),
+    ]);
+  });
+
+  it('BR-008-24: followed changes: only those since, for a favorite and for a filter', () => {
+    const LATER = {
+      type: 'PRICE_DROPPED',
+      field: PRICE,
+      oldValue: '90.00',
+      newValue: '80.00',
+      at: at(10, 15),
+    };
+    const result = compose({
+      turnedOnAt: CHANGES_ON_AT_14,
+      favorites: [favorite('A'), favorite('C')],
+      filters: [following('F1', 'B')],
+      changes: ['A', 'B']
+        .flatMap((code) => [drop(code), drop(code, at(10, 15), '90.00', '80.00')])
+        .concat(drop('C')),
+    });
+    expect(result.sections).toEqual([
+      followed(changed('A', [FAVORITE], LATER), changed('B', [filterReason('F1')], LATER)),
+    ]);
+  });
+
+  it('BR-008-24: followed changes on again leaves the new properties their whole window', () => {
+    const result = compose({
+      turnedOnAt: CHANGES_ON_AT_14,
+      filters: [filter('F1', { matching: ['A', 'B'] })],
+      changes: [listed('A'), drop('B')],
+    });
+    expect(result.sections).toEqual([
+      filterSection(
+        'F1',
+        fresh('A', 'F1', at(10, 13)),
+        changed('B', [filterReason('F1')], DROPPED),
+      ),
+    ]);
+  });
+
+  it('BR-008-24: turned on before the previous digest changes nothing', () => {
+    const result = compose({
+      turnedOnAt: { savedFilterNewProperties: at(9), followedPropertyChanges: at(9) },
+      favorites: [favorite('A')],
+      changes: [drop('A')],
+    });
+    expect(result.sections).toEqual([followed(changed('A', [FAVORITE], DROPPED))]);
+  });
+});
+
+// BR-008-24: nothing dates a first match by newly collected data or a price rise. If the digest that
+// saw it while new properties were off is not sent, it must be recorded then.
+describe('composeDigest: what to keep when the digest is not sent', () => {
+  const input = (enabled: DigestInput['enabled']) =>
+    compose({
+      enabled,
+      favorites: [favorite('FAV')],
+      filters: [
+        filter('F1', {
+          known: ['OLD', 'LEFT'],
+          following: ['OLD'],
+          matching: ['OLD', 'DATA', 'LISTED', 'CHG'],
+        }),
+        following('F2', 'OLD'),
+      ],
+      changes: [drop('FAV'), listed('LISTED'), drop('CHG')],
+    }).filterStatesIfNotSent;
+
+  it('with new properties off, the first matches nothing dates, followed from now on', () => {
+    // The dated ones stay out: the next digest tells them apart by their dates.
+    expect(input(NEW_OFF)).toEqual([
+      { filterId: 'F1', known: ['OLD', 'LEFT', 'DATA'], following: ['OLD', 'DATA'] },
+    ]);
+  });
+
+  it.each([[BOTH_ON], [CHANGES_OFF]])('with new properties on (%o), nothing', (enabled) => {
+    expect(input(enabled)).toEqual([]);
+  });
+});

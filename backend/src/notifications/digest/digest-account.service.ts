@@ -129,7 +129,10 @@ export class DigestAccountService {
     const claimed: Claimed = { accountId, token, run, row };
 
     // A claim over and over without an end (the process dies each time) is given up.
-    if (row.attempts > DIGEST_MAX_ATTEMPTS) return this.giveUp(claimed, undefined);
+    if (row.attempts > DIGEST_MAX_ATTEMPTS) {
+      if (await this.settledAsPaused(claimed, undefined)) return 'NOT_ELIGIBLE';
+      return this.giveUp(claimed, undefined);
+    }
 
     let composed: Composition | undefined;
     let recipient: string | undefined;
@@ -150,7 +153,7 @@ export class DigestAccountService {
       recipient = current.email;
       receipt = await this.email.sendDigestEmail(recipient, composed.message);
     } catch (error) {
-      return this.failed(claimed, error, composed?.memories, recipient);
+      return this.failed(claimed, error, composed, recipient);
     }
 
     let saved: DigestAccountResult = 'UNSAVED';
@@ -190,39 +193,64 @@ export class DigestAccountService {
     }
   }
 
+  /** `composed`: undefined when nothing was; the filters' memories are then behind the window. */
   private async done(
     { accountId, token, run }: Claimed,
-    composed: Composition,
+    composed: Composition | undefined,
     outcome: DigestDeliveryOutcome,
   ): Promise<DigestDeliveryOutcome> {
     // A first run sends nothing, so the day stays free for that day's digest (BR-008-23).
     const day = run.kind === 'PRIME' ? null : run.day;
-    await this.commit(composed.memories, accountId, (session) =>
-      this.deliveries.completeByJob(
-        accountId,
-        token,
-        { outcome, cutoffAt: run.upTo, day },
-        session,
-      ),
+    const settled = {
+      outcome,
+      cutoffAt: run.upTo,
+      day,
+      ...(composed ? {} : { memoryBehind: true as const }),
+    };
+    await this.commit(composed?.memories ?? [], accountId, (session) =>
+      this.deliveries.completeByJob(accountId, token, settled, session),
     );
     return outcome;
   }
 
-  /** `memories`: what was composed; undefined when nothing was. */
+  /**
+   * BR-008-24: an attempt that failed keeps its window for the next one, but nothing is kept for a
+   * pause. An account that may receive no part of a digest now is settled at once, as it is when the
+   * digest can be composed. False when it may, or when that could not be settled: the attempt then
+   * counts as any other failure. (With one kind off and the other on, the window is kept, and
+   * `turnedOnAt` of domain/digest.ts holds the kind that was off.)
+   */
+  private async settledAsPaused(
+    claimed: Claimed,
+    composed: Composition | undefined,
+  ): Promise<boolean> {
+    // What a first run could not record is never told (domain/digest-policy.ts).
+    if (claimed.run.kind === 'PRIME') return false;
+    try {
+      if (await this.composer.canReceive(claimed.accountId)) return false;
+      await this.done(claimed, composed, 'NOT_ELIGIBLE');
+      return true;
+    } catch (error) {
+      this.logger.warn(`Digest failure of a paused account not settled: ${jobErrorCode(error)}`);
+      return false;
+    }
+  }
+
   private async giveUp(
     { accountId, token, run, row }: Claimed,
-    memories: readonly FilterMemoryWrite[] | undefined,
+    composed: Composition | undefined,
   ): Promise<'FAILED'> {
     // A first run that could not record an account counts no failed day against it.
     const priming = run.kind === 'PRIME';
     const skip = !priming && skipsToPresent(row.failedDays);
-    await this.commit(skip ? (memories ?? []) : [], accountId, (session) =>
+    const memories = skip ? composed?.memories : composed?.memoriesIfNotSent;
+    await this.commit(memories ?? [], accountId, (session) =>
       this.deliveries.failByJob(
         accountId,
         token,
         {
           failedDays: priming ? 0 : row.failedDays + 1,
-          ...(skip ? { skipTo: run.upTo, memoryBehind: !memories } : {}),
+          ...(skip ? { skipTo: run.upTo, memoryBehind: !composed } : {}),
           day: priming ? null : run.day,
         },
         session,
@@ -235,7 +263,7 @@ export class DigestAccountService {
   private async failed(
     claimed: Claimed,
     error: unknown,
-    memories: readonly FilterMemoryWrite[] | undefined,
+    composed: Composition | undefined,
     recipient: string | undefined,
   ): Promise<DigestAccountResult> {
     const { accountId, token, row } = claimed;
@@ -250,10 +278,19 @@ export class DigestAccountService {
         error,
       });
     }
+    if (await this.settledAsPaused(claimed, composed)) return 'NOT_ELIGIBLE';
     const now = this.clock.now();
     const next = afterDigestFailure(kind, row.attempts, now, brasiliaToday(this.clock));
-    if (next.state === 'FAILED') return this.giveUp(claimed, memories);
-    await this.deliveries.retryByJob(accountId, token, next.nextAttemptAt, next.countsAttempt);
+    if (next.state === 'FAILED') return this.giveUp(claimed, composed);
+    const { nextAttemptAt, countsAttempt } = next;
+    const memories = composed?.memoriesIfNotSent ?? [];
+    if (memories.length === 0) {
+      await this.deliveries.retryByJob(accountId, token, nextAttemptAt, countsAttempt);
+    } else {
+      await this.commit(memories, accountId, (session) =>
+        this.deliveries.retryByJob(accountId, token, nextAttemptAt, countsAttempt, session),
+      );
+    }
     return kind === 'QUOTA' ? 'QUOTA' : 'RETRY';
   }
 }
