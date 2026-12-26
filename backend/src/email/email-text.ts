@@ -36,10 +36,13 @@ export const DIGEST_TEXT = {
   reasons: 'Você acompanha porque: {reasons}',
   favoriteReason: 'está nos seus favoritos',
   filterReason: 'filtro "{name}"',
-  more: 'Mostrando {shown} de {total}. Ver todos: {link}',
+  // Words apart from their link: the html shows the phrase itself as the link, the text part writes
+  // the address after it and a colon.
+  showing: 'Mostrando {shown} de {total}.',
+  seeAll: 'Ver todos',
   footer: 'Você recebe este e-mail porque tem favoritos ou filtros salvos com alerta ligado.',
-  preferences: 'Ajustar preferências: {link}',
-  unsubscribe: 'Não quero mais receber este resumo: {link}',
+  preferences: 'Ajustar preferências',
+  unsubscribe: 'Não quero mais receber este resumo',
 } as const;
 
 /** The brand at the top of every HTML e-mail, as text in two weights (choice 17 of the boards). */

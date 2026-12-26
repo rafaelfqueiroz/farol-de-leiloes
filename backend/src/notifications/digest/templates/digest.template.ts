@@ -1,30 +1,41 @@
-// SPEC-008 BR-008-12, BR-008-16, BR-008-18, BR-008-19, BR-008-27, BR-008-34 (#8): the plain-text
-// daily digest of one account, out of the sections composeDigest answered. Pure; every word comes
-// from the server's text file. The filter name (the user's) and the property's title and place
-// (Caixa's) are put on ONE line each, so neither can forge a line of the message.
+// SPEC-008 BR-008-12, BR-008-16, BR-008-18, BR-008-19, BR-008-27, BR-008-34 (#8): the daily digest
+// of one account, out of the sections composeDigest answered, on the shared layout (part L, board
+// E1): HTML and plain text from one list of blocks. Pure; every word comes from the server's text
+// file. The filter name (the user's) and the property's type, place and title (Caixa's) are data:
+// the layout holds each line to ONE line, so none can forge a line of the message, and escapes it.
+// It greets nobody by name, and as an optional e-mail it has no line about replying (board E1).
 import { formatBrasiliaDateTime } from '../../../common/clock/brasilia-time.js';
 import { formatReais } from '../../../common/money/money.js';
 import { singleLine } from '../../../common/text/single-line.js';
 import { DIGEST_TEXT } from '../../../email/email-text.js';
 import { fill } from '../../../email/fill-text.js';
+import type { Block } from '../../../email/layout/blocks.js';
+import { type RenderedEmail, renderEmail } from '../../../email/layout/render-email.js';
+import { propertyName } from '../../../email/property-name.js';
 import { PREFERENCES_PATH } from '../../../email/site-paths.js';
+import {
+  type SearchedFilter,
+  savedFilterSearchPath,
+} from '../../../saved-filters/domain/saved-filter-search-url.js';
 import type { DigestItem, DigestReason, DigestSection } from '../../domain/digest.js';
 import type { DigestChange } from '../../domain/net-changes.js';
 
-/**
- * (d): where "see all" leads from a cut section, decided for now (owner, 2026-12-25). No page lists
- * only the new items; the final target is decided with the e-mail layouts.
- */
-export const DIGEST_SEE_ALL_PATHS = {
-  FILTER: '/saved-filters',
-  FOLLOWED_CHANGES: '/favorites',
-} as const satisfies Record<DigestSection['kind'], string>;
+/** Where the rest of the followed changes is (board E4c). */
+const FOLLOWED_PATH = '/favorites';
 
-/** What the message shows of a property. */
+/** What the message reads of a property, as the Caixa published it. */
 export interface DigestMessageProperty {
   title: string | null;
+  propertyType: string | null;
+  neighborhood: string | null;
   city: string | null;
   state: string | null;
+}
+
+/** A saved filter with alerts: its name, and what its "Ver todos" searches for. */
+export interface DigestMessageFilter {
+  name: string;
+  criteria: SearchedFilter;
 }
 
 export interface DigestMessageInput {
@@ -32,7 +43,7 @@ export interface DigestMessageInput {
   dataDate: string;
   sections: readonly DigestSection[];
   /** By filter id. */
-  filterNames: ReadonlyMap<string, string>;
+  filters: ReadonlyMap<string, DigestMessageFilter>;
   /** By property code; a code with no entry is named by its number. */
   properties: ReadonlyMap<string, DigestMessageProperty>;
   /** FRONTEND_URL. */
@@ -41,9 +52,7 @@ export interface DigestMessageInput {
   unsubscribe: { headerUrl: string; pageUrl: string };
 }
 
-export interface DigestMessage {
-  subject: string;
-  text: string;
+export interface DigestMessage extends RenderedEmail {
   /** The one-click address, for the List-Unsubscribe header (RFC 8058). */
   unsubscribeUrl: string;
 }
@@ -102,57 +111,84 @@ function changeLines(change: DigestChange): string[] {
   }
 }
 
+/** A value of Caixa's as one line, so a blank one counts as absent in the short name. */
+const oneLine = (value: string | null | undefined): string => singleLine(value ?? '');
+
+/** The property's short name, as the site writes it (board E4, choice 15). */
+function nameOf(code: string, property: DigestMessageProperty | undefined): string {
+  return propertyName({
+    code,
+    title: oneLine(property?.title),
+    propertyType: oneLine(property?.propertyType),
+    address: {
+      neighborhood: oneLine(property?.neighborhood),
+      city: oneLine(property?.city),
+      state: oneLine(property?.state),
+    },
+  });
+}
+
 export function renderDigest(input: DigestMessageInput): DigestMessage {
-  const { sections, filterNames, properties, siteUrl } = input;
+  const { sections, filters, properties, siteUrl } = input;
   const date = input.dataDate.split('-').reverse().join('/');
-  const filterName = (filterId: string) => singleLine(filterNames.get(filterId) ?? '');
+  const filterName = (filterId: string) => singleLine(filters.get(filterId)?.name ?? '');
 
   const reason = (way: DigestReason) =>
     way.kind === 'FAVORITE'
       ? DIGEST_TEXT.favoriteReason
       : fill(DIGEST_TEXT.filterReason, { name: filterName(way.filterId) });
 
-  const item = ({ code, kind, changes, reasons }: DigestItem) => {
-    const property = properties.get(code);
-    const title = singleLine(property?.title ?? '') || code;
-    const place = singleLine([property?.city, property?.state].filter(Boolean).join('/'));
-    const named = place ? `${title}, ${place}` : title;
-    return [
-      // A new one is labelled where it is named; a changed one says what changed under its name.
-      kind === 'NEW' ? `- ${DIGEST_TEXT.newItem}: ${named}` : `- ${named}`,
-      ...(kind === 'NEW' ? [] : changes.flatMap(changeLines)).map((line) => `  ${line}`),
-      `  ${fill(DIGEST_TEXT.reasons, { reasons: reasons.map(reason).join('; ') })}`,
-      `  ${siteUrl}/auction/${encodeURIComponent(code)}`,
-    ].join('\n');
-  };
+  const item = ({ code, kind, changes, reasons }: DigestItem): Block => ({
+    type: 'property-item',
+    // A new one is labelled where it is named; a changed one says what changed under its name.
+    ...(kind === 'NEW' ? { badge: DIGEST_TEXT.newItem } : {}),
+    name: nameOf(code, properties.get(code)),
+    url: `${siteUrl}/auction/${encodeURIComponent(code)}`,
+    changes: kind === 'NEW' ? [] : changes.flatMap(changeLines),
+    reason: fill(DIGEST_TEXT.reasons, { reasons: reasons.map(reason).join('; ') }),
+  });
 
-  const section = (part: DigestSection) => {
-    const heading =
-      part.kind === 'FILTER'
-        ? fill(DIGEST_TEXT.filterSection, { name: filterName(part.filterId) })
-        : DIGEST_TEXT.followedSection;
-    const more =
-      part.total > part.items.length
-        ? [
-            fill(DIGEST_TEXT.more, {
+  /** Board E4c: a filter's rest is the search with its criteria; the changes', the favorites. */
+  const restOf = (part: DigestSection) =>
+    part.kind === 'FILTER'
+      ? savedFilterSearchPath(filters.get(part.filterId)?.criteria ?? {})
+      : FOLLOWED_PATH;
+
+  const section = (part: DigestSection): Block[] => [
+    {
+      type: 'section',
+      title:
+        part.kind === 'FILTER'
+          ? fill(DIGEST_TEXT.filterSection, { name: filterName(part.filterId) })
+          : DIGEST_TEXT.followedSection,
+    },
+    ...part.items.map(item),
+    ...(part.total > part.items.length
+      ? [
+          {
+            type: 'showing',
+            text: fill(DIGEST_TEXT.showing, {
               shown: String(part.items.length),
               total: String(part.total),
-              link: `${siteUrl}${DIGEST_SEE_ALL_PATHS[part.kind]}`,
             }),
-          ]
-        : [];
-    return [heading, ...part.items.map(item), ...more].join('\n\n');
-  };
+            link: { label: DIGEST_TEXT.seeAll, url: `${siteUrl}${restOf(part)}` },
+          } as const,
+        ]
+      : []),
+  ];
 
-  const footer = [
-    DIGEST_TEXT.footer,
-    fill(DIGEST_TEXT.preferences, { link: `${siteUrl}${PREFERENCES_PATH}` }),
-    fill(DIGEST_TEXT.unsubscribe, { link: input.unsubscribe.pageUrl }),
-  ].join('\n');
-
-  return {
-    subject: fill(DIGEST_TEXT.subject, { date }),
-    text: [fill(DIGEST_TEXT.heading, { date }), ...sections.map(section), footer].join('\n\n'),
-    unsubscribeUrl: input.unsubscribe.headerUrl,
-  };
+  const message = renderEmail(
+    {
+      subject: fill(DIGEST_TEXT.subject, { date }),
+      heading: fill(DIGEST_TEXT.heading, { date }),
+      blocks: sections.flatMap(section),
+      footer: [
+        DIGEST_TEXT.footer,
+        { label: DIGEST_TEXT.preferences, url: `${siteUrl}${PREFERENCES_PATH}` },
+        { label: DIGEST_TEXT.unsubscribe, url: input.unsubscribe.pageUrl },
+      ],
+    },
+    siteUrl,
+  );
+  return { ...message, unsubscribeUrl: input.unsubscribe.headerUrl };
 }

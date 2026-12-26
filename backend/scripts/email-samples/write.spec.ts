@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { writeEmailSamples } from './write.js';
 
 const FILES = [
+  'digest-minimal.eml',
+  'digest.eml',
   'import-alert-blocked-collection.eml',
   'import-alert-failed.eml',
   'import-alert-no-new-list.eml',
@@ -64,6 +66,25 @@ describe('writeEmailSamples', () => {
 
   // Each holds lines of the text part that only its e-mail writes.
   it.each([
+    [
+      'digest.eml',
+      [
+        'Novidades no filtro "Casas em Natal"',
+        '- Novo: Casa em Lagoa Nova, Natal/RN',
+        'Mostrando 10 de 25. Ver todos: https://farol.example.test/search?state=RN&city=Natal&propertyType=Casa',
+        'Mudanças nos imóveis que você acompanha',
+        '  Modalidade ou etapa mudou: de Leilão SFI para Venda Direta Online',
+        'Não quero mais receber este resumo: https://farol.example.test/avisos/cancelar#exemplo-ficticio',
+      ],
+    ],
+    [
+      'digest-minimal.eml',
+      [
+        'Seu resumo de imóveis de 15/01/2027',
+        '- Novo: Casa em Lagoa Nova, Natal/RN',
+        'Não quero mais receber este resumo: https://farol.example.test/avisos/cancelar#exemplo-ficticio',
+      ],
+    ],
     [
       'verification.eml',
       ['Verifique seu e-mail', 'https://farol.example.test/verify-email/exemplo-ficticio'],
@@ -137,6 +158,16 @@ describe('writeEmailSamples', () => {
     },
   );
 
+  it('the minimal digest holds one property and nothing cut', async () => {
+    await writeEmailSamples({ out: dir });
+
+    const eml = unquoted(await read('digest-minimal.eml'));
+    expect(eml.split('\r\n').filter((line) => line.startsWith('- '))).toHaveLength(1);
+    expect(eml).not.toContain('Mostrando');
+    expect(eml).not.toContain('Mudanças');
+    expect(eml).not.toContain('responda');
+  });
+
   it('writes whole messages: HTML and text in UTF-8, CRLF lines, fictitious addresses, no reply-to header', async () => {
     await writeEmailSamples({ out: dir });
 
@@ -154,13 +185,13 @@ describe('writeEmailSamples', () => {
   });
 
   // So a sent sample shows whether the sender's DKIM signature covers them.
-  it('writes the one-click unsubscribe headers on the reminder, the optional e-mail, and on no other', async () => {
+  it('writes the one-click unsubscribe headers on the optional e-mails and on no other', async () => {
     await writeEmailSamples({ out: dir });
 
     for (const name of FILES) {
       // Headers are folded; unfolded, each is one line.
       const headers = (await read(name)).split('\r\n\r\n')[0]?.replaceAll(/\r\n[ \t]+/g, ' ');
-      if (name === 'reminder.eml') {
+      if (name === 'reminder.eml' || name.startsWith('digest')) {
         expect(headers).toMatch(
           /^List-Unsubscribe: <https:\/\/farol\.example\.test\/api\/unsubscribe\/exemplo-ficticio>\r?$/m,
         );

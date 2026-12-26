@@ -27,7 +27,7 @@ const memory = {
   baselineAt: NOW,
   memory: { knownCodes: ['A'], unfollowedCodes: [] },
 };
-const message = { subject: 's', text: 't', unsubscribeUrl: 'u' };
+const message = { subject: 's', html: 'h', text: 't', unsubscribeUrl: 'u' };
 const toSend: Composition = { eligible: true, message, memories: [memory] };
 const user = { email: 'fulana.ficticia@example.test', status: 'active', emailVerified: true };
 

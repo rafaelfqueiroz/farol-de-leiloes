@@ -27,6 +27,7 @@ describe('the colours of the e-mails', () => {
       'line',
       'on-primary',
       'primary',
+      'primary-soft',
       'surface',
       'surface-muted',
       'warning',

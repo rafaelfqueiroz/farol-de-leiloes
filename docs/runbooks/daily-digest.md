@@ -8,16 +8,16 @@
 
 `DIGEST_ENABLED` stays unset (off) until **all** of these are true. Only the owner switches it on.
 
-1. Both of these, about the e-mail layout (SPEC-008 part L). The layouts and the digest's Portuguese wording (`backend/src/email/email-text.ts`) were approved by the owner on 2026-12-25.
-   - The digest is on the shared layout. It is not yet.
-   - The check in real Gmail and Apple Mail accounts, light and dark, and of the unsubscribe headers' signature, has passed ([email-sending.md](email-sending.md#samples-and-the-check-in-real-mail-programs)).
+1. The check of the digest in real Gmail and Apple Mail accounts has passed (SPEC-008 part L; [email-sending.md](email-sending.md#samples-and-the-check-in-real-mail-programs)). The owner sends the samples `digest.eml` (full) and `digest-minimal.eml` through the real sender and checks:
+   - light and dark, phone and computer, in Gmail and in Apple Mail: readable, links right, nothing cut, the footer with its two links at the end;
+   - in the received message's source, DKIM passes for our domain and the signature's `h=` list holds both `List-Unsubscribe` and `List-Unsubscribe-Post` (it counts only when sent through Amazon SES).
 2. The privacy policy that is published says the digest is sent and names the e-mail provider (SC-30, [legal-validation.md](legal-validation.md)).
 3. The e-mail quota check below passes: Amazon SES has production access, its quota fits the digests with room left for confirmation and password-recovery e-mails, and `MAIL_MAX_PER_SECOND` is set below the account's rate.
 4. The daily Caixa import is running and completing ([caixa-import.md](caixa-import.md)): a digest is sent only after a completed update.
 5. `UNSUBSCRIBE_SECRET` is set ([deploy-and-rollback.md](deploy-and-rollback.md)). The API refuses to start with the digest on and no secret.
 6. The cost of the reads has been measured on the reference workload: one catalogue query per saved filter with alerts, per day.
 
-Where "see all" leads is decided for now (owner, 2026-12-25): `/saved-filters` for a filter section, `/favorites` for the followed changes (`DIGEST_SEE_ALL_PATHS`, `backend/src/notifications/digest/templates/digest.template.ts`). The final target is decided with the e-mail layouts.
+The layout and the Portuguese wording (`backend/src/email/email-text.ts`) were approved by the owner on 2026-12-25 (boards E1 and E10). "Ver todos" of a saved filter's section opens the search with the filter's criteria; of the followed changes, `/favorites` (ARCHITECTURE, "Daily digest").
 
 ## Check the e-mail quota
 
@@ -113,4 +113,10 @@ Set `DIGEST_ENABLED=false` and deploy. A message already handed to the sender ca
 ## Known gaps
 
 - No alert of its own: a day with no digest shows only in the collections above.
-- The layout of the e-mail is not done (part L).
+- **A very large digest is cut by Gmail** (over about 102 KB of HTML), and what is cut is the end, with the preferences and unsubscribe links; the one-click header is not affected. Measured in `backend/src/notifications/digest/templates/digest.size.spec.ts`, with today's limits (10 saved filters, 10 items a section):
+  - every section full with everyday values: about 90 KB, which fits with little room;
+  - the same with 100-character filter names and property values: about 147 KB, which does not fit;
+  - the theoretical worst (every name and list value at its longest, with the costliest characters): about 1.2 MB.
+
+  Do not raise `DIGEST_SECTION_LIMIT` or `SAVED_FILTERS_MAX_PER_USER`: both make it larger. Open for the owner.
+- "Ver todos" opens a wider search than the filter when the stored filter holds a discount that is not 10, 20, up to 90, or a city with no state (accepted on board E4c). The pages' own fields do not produce either.

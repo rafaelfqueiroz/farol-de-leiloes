@@ -1,10 +1,10 @@
 // SPEC-008 part L, BR-008-34: one message, two renderers. Everything done to a value is done here,
 // once, so the HTML and the plain-text part cannot differ in it: a one-line value is held to one line
-// (a name, a title or a subject forges no line of a message) and the url of a `button` or
-// `copy-link` block, and of a footer link, must be a page of our own site. Escaping belongs to the HTML renderer. Pure
+// (a name, a title or a subject forges no line of a message) and every url of a block or of a
+// footer link must be a page of our own site. Escaping belongs to the HTML renderer. Pure
 // (AR-05 spirit): no framework, no I/O.
 import { singleLine } from '../../common/text/single-line.js';
-import type { Block, EmailContent, Field, FooterLink } from './blocks.js';
+import type { Block, EmailContent, Field, PageLink } from './blocks.js';
 import { renderHtml } from './render-html.js';
 import { renderText } from './render-text.js';
 import { siteLink } from './site-link.js';
@@ -18,10 +18,13 @@ export interface RenderedEmail {
 const oneLineFields = (fields: readonly Field[]): Field[] =>
   fields.map(({ label, value }) => ({ label: singleLine(label), value: singleLine(value) }));
 
-const prepareFooter = (line: string | FooterLink, siteUrl: string): string | FooterLink =>
-  typeof line === 'string'
-    ? singleLine(line)
-    : { label: singleLine(line.label), url: siteLink(line.url, siteUrl) };
+const pageLink = ({ label, url }: PageLink, siteUrl: string): PageLink => ({
+  label: singleLine(label),
+  url: siteLink(url, siteUrl),
+});
+
+const prepareFooter = (line: string | PageLink, siteUrl: string): string | PageLink =>
+  typeof line === 'string' ? singleLine(line) : pageLink(line, siteUrl);
 
 function prepare(block: Block, siteUrl: string): Block {
   switch (block.type) {
@@ -57,6 +60,19 @@ function prepare(block: Block, siteUrl: string): Block {
       return { ...block, label: singleLine(block.label), url: siteLink(block.url, siteUrl) };
     case 'copy-link':
       return { ...block, intro: singleLine(block.intro), url: siteLink(block.url, siteUrl) };
+    case 'section':
+      return { ...block, title: singleLine(block.title) };
+    case 'property-item':
+      return {
+        ...block,
+        ...(block.badge === undefined ? {} : { badge: singleLine(block.badge) }),
+        name: singleLine(block.name),
+        url: siteLink(block.url, siteUrl),
+        changes: block.changes.map(singleLine),
+        reason: singleLine(block.reason),
+      };
+    case 'showing':
+      return { ...block, text: singleLine(block.text), link: pageLink(block.link, siteUrl) };
   }
 }
 
