@@ -752,6 +752,17 @@ const ALLOWED: Record<string, string[]> = {
     'git switch main && git pull',
     'git checkout -b fix/y main && git push -u origin HEAD',
   ],
+  // DV-41: the step "Update the local `main`" of docs/procedures/orchestrate-merge-and-deploy.md.
+  'the commands that fast-forward the local main after a merge': [
+    'git fetch origin --prune',
+    'git worktree list --porcelain',
+    'git rev-parse main',
+    'git merge --ff-only origin/main',
+    'git -C /some/checkout merge --ff-only origin/main',
+    'git fetch origin main:main',
+    'git log --oneline origin/main..main',
+    "git diff --name-only abc123..def456 -- '*package-lock.json'",
+  ],
   'force where nothing is pushed over': [
     'gh pr comment 1 --body "use --force-with-lease…--force…"',
     'git worktree remove --force /tmp/x',
