@@ -5,7 +5,7 @@
 // To add a refusal, first add its commands to backend/test/structural/agent-guard.spec.ts.
 import { posix } from 'node:path';
 import { changesMain } from './github-api.mjs';
-import { foldersOf, isEnvFolder, readsEnvFiles } from './search.mjs';
+import { foldersOf, isEnvFolder, listsFiles, printsEnvLines } from './search.mjs';
 import { parseArguments, parseShell } from './shell.mjs';
 
 const refuse = (rule, reason) => ({ allow: false, rule, reason });
@@ -49,9 +49,10 @@ const ENV_FILE = refuse(
 );
 const ENV_SEARCH = refuse(
   'DV-19',
-  'this search reads every file of a folder that holds env files, and would print their lines. ' +
-    'Use `git grep` or a plain `rg`, which skip ignored files, search a subfolder, or put an ' +
-    "`--include` such as `--include='*.ts'` before any `--exclude`.",
+  'this search covers a folder that holds env files, leaves at least one of them in, and would print ' +
+    'its matching lines. Use `git grep` or a plain `rg`, which skip ignored files, search a subfolder ' +
+    'such as `backend/src`, or filter the files: with grep, an `--include` such as ' +
+    "`--include='*.ts'` before any `--exclude`; with rg, `-t ts`.",
 );
 
 const KEYWORDS = '{ } ! if then elif else fi while until do done coproc'.split(' ');
@@ -322,6 +323,8 @@ class Guard {
     if (name === 'jq') return this.jq(args);
     if (name === 'yq') return this.yq(args);
     if (Object.hasOwn(PATTERN_PROGRAMS, name)) {
+      const { options } = this.patternArguments(args, PATTERN_PROGRAMS[name]);
+      if (listsFiles(name, options)) return null;
       const refusal = this.files(args, PATTERN_PROGRAMS[name]);
       return refusal ?? (RECURSIVE_SEARCHES.includes(name) ? this.search(name, args, scope) : null);
     }
@@ -405,7 +408,7 @@ class Guard {
   /** A search of a whole folder. Without a path it searches the current one. */
   search(name, args, scope) {
     const { options, files } = this.patternArguments(args, PATTERN_PROGRAMS[name]);
-    if (!readsEnvFiles(name, options)) return null;
+    if (!printsEnvLines(name, options)) return null;
     const operands = files.length || scope.hasMoreArguments ? files : ['.'];
     const readsOne = operands
       .flatMap(foldersOf)

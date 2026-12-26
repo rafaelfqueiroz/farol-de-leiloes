@@ -1,4 +1,4 @@
-// DV-19: which recursive searches read env files. git ignores those files and their names start with a
+// DV-19: which recursive searches print lines of env files. git ignores those files and their names start with a
 // dot, so `git grep` and a plain `rg` skip them; `grep -r` reads every file it finds.
 
 /** The packages: folders of the root that hold env files, as the root itself does. */
@@ -71,7 +71,6 @@ function grepReadsEnvFiles(options) {
 /** rg reads an env file only when told to read both the hidden files and the ignored ones. */
 function rgReadsEnvFiles(options) {
   const count = (...names) => options.filter(({ name }) => names.includes(name)).length;
-  if (count('--files')) return false; // It prints names, not lines.
   const unrestricted = count('-u', '--unrestricted');
   const readsIgnored = unrestricted > 0 || count('--no-ignore', '--no-ignore-vcs') > 0;
   const readsHidden = unrestricted > 1 || count('--hidden', '-.') > 0;
@@ -87,10 +86,35 @@ function rgReadsEnvFiles(options) {
     // One with a folder leaves out only the files of that folder.
     return left.includes('/') ? [] : [{ glob: left, keeps: false }];
   });
-  // With a glob that keeps files, rg reads only the ones it matches.
-  return letsEnvFileIn(filters, !filters.some(({ keeps }) => keeps));
+  // With a type, rg reads only the files of that type, and no built-in one covers env files. A glob
+  // that keeps files does the same, and wins over the type.
+  const keepsType = count('-t', '--type') > 0 && !count('--type-add');
+  return letsEnvFileIn(filters, !keepsType && !filters.some(({ keeps }) => keeps));
 }
 
-/** Whether a search with these options, in a folder that holds env files, would read one. */
-export const readsEnvFiles = (program, options) =>
-  program === 'rg' ? rgReadsEnvFiles(options) : grepReadsEnvFiles(options);
+const GREP_NAMES_OR_COUNTS =
+  '-l --files-with-matches -L --files-without-match -c --count -q --quiet --silent'.split(' ');
+/** The last one decides, and `--json` prints the lines; in rg, `-L` follows links. */
+const RG_OUTPUTS =
+  '-l --files-with-matches --files-without-match -c --count --count-matches --files --json'.split(
+    ' ',
+  );
+
+/** Whether the search prints names, counts or nothing instead of the lines it finds. */
+function printsNoLine(program, options) {
+  const has = (names) => options.some(({ name }) => names.includes(name));
+  if (program !== 'rg') return has(GREP_NAMES_OR_COUNTS);
+  const output = options.findLast(({ name }) => RG_OUTPUTS.includes(name))?.name ?? '--json';
+  return has(['-q', '--quiet']) || output !== '--json';
+}
+
+/** `rg --files` searches nothing: it lists the names of the files it would read. */
+export const listsFiles = (program, options) =>
+  program === 'rg' &&
+  options.some(({ name }) => name === '--files') &&
+  printsNoLine(program, options);
+
+/** Whether a search with these options, in a folder that holds env files, would print their lines. */
+export const printsEnvLines = (program, options) =>
+  !printsNoLine(program, options) &&
+  (program === 'rg' ? rgReadsEnvFiles(options) : grepReadsEnvFiles(options));
