@@ -34,11 +34,14 @@ const eslint = new ESLint({
   },
 });
 
-/** The AR-09 reports of `source`, as if it were the text of `file`, as `file → specifier`. */
+/**
+ * The AR-09 reports of `source`, as if it were the text of `file`, as `file → specifier`. ESLint
+ * keeps a report silenced by an inline `eslint-disable` apart, in `suppressedMessages`.
+ */
 async function foreignImports(file: string, source: string): Promise<string[]> {
   const [result] = await eslint.lintText(source, { filePath: join(BACKEND, file) });
   if (!result || result.fatalErrorCount > 0) throw new Error(`${file} did not lint`);
-  return result.messages
+  return [...result.messages, ...result.suppressedMessages]
     .filter(({ message }) => message.includes('AR-09'))
     .map(({ message }) => {
       // Both rules quote the specifier first.
@@ -147,6 +150,17 @@ describe('AR-09: the baseline is pinned by target', () => {
       expect(await problemsOf(importing(target, target))).toEqual([
         expect.stringContaining('is not known debt'),
       ]);
+    });
+
+    it('reports an added import silenced by an inline directive, which lint accepts', async () => {
+      const source =
+        importing('../../auctions/changes/property-change.repository.js') +
+        '// eslint-disable-next-line no-restricted-imports -- probe\n' +
+        importing('../../users/schemas/user.schema.js');
+      const problems = await problemsOf(source);
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain('users/schemas/user.schema');
+      expect(problems[0]).toContain('is not known debt');
     });
 
     it('reports a paid-off import until its line is deleted', async () => {
