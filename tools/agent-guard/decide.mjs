@@ -1,0 +1,504 @@
+// DV-19: the one decision both coding-agent harnesses ask for before they run a command. It refuses
+// what the rules forbid to agents, and nothing else: each simple command is judged by its program and
+// its arguments, never by searching the text, so a commit message may name a forbidden command.
+// It is a safety net, not a security boundary. When in doubt it allows; the rules still bind.
+// To add a refusal, first add its commands to backend/test/structural/agent-guard.spec.ts.
+import { posix } from 'node:path';
+import { parseArguments, parseShell } from './shell.mjs';
+
+const refuse = (rule, reason) => ({ allow: false, rule, reason });
+
+const APPS = refuse(
+  'DV-18',
+  'agents never start the apps on the host; the developer runs them. ' +
+    'For an end-to-end run use `npm run test:e2e` in frontend/.',
+);
+const HOOKS = refuse(
+  'TS-30',
+  'agents never bypass the git hooks. Fix what the hook reports, then run the command without the bypass.',
+);
+const ADMIN_MERGE = refuse(
+  'DV-27',
+  'agents never use the admin bypass; the owner merges. Wait for the required checks and ask the owner.',
+);
+const PUSH_TO_MAIN = refuse(
+  'DV-27',
+  'nothing is pushed to main. Push your own branch by name and open a pull request.',
+);
+const FORCE_PUSH = refuse(
+  'DV-27',
+  'agents never force-push, to any branch. Add a new commit instead of rewriting a pushed one; ' +
+    'if the history has to change, ask the owner.',
+);
+const LOCAL_DATABASE = refuse(
+  'DV-19',
+  "agents never touch the developer's local database. Databases come from Testcontainers (DV-17): " +
+    'use `npm run test:integration` or `npm run test:isolation`.',
+);
+const ENV_FILE = refuse(
+  'DV-19',
+  'agents never read, print or edit env files. Read `.env.example` for the names, or ask the owner.',
+);
+
+const KEYWORDS = '{ } ! if then elif else fi while until do done coproc'.split(' ');
+const ASSIGNMENT = /^([A-Za-z_]\w*)\+?=([\s\S]*)$/;
+const MAX_DEPTH = 20;
+
+const START_SCRIPTS = ['start', 'start:dev', 'start:debug', 'start:prod', 'dev'];
+/** The compiled or source entry point of the API: what its start scripts run. */
+const API_ENTRY_POINT = /(?:^|\/)(?:dist|src)\/main(?:\.[jt]s)?$/;
+const MONGO_CLIENTS = 'mongosh mongo mongodump mongorestore mongoexport mongoimport'.split(' ');
+const LOCAL_MONGO_HOST = String.raw`mongodb(?:\+srv)?:\/\/(?:[^\/\s]*[@,])?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|host\.docker\.internal)(?![\w.-])`;
+/** The whole argument, or the value in `NAME=` and `--name=`; not a sentence that mentions one. */
+const LOCAL_MONGO_ARGUMENT = new RegExp(`^(?:[\\w.-]+=)?${LOCAL_MONGO_HOST}`, 'i');
+const LOCAL_MONGO_ANYWHERE = new RegExp(LOCAL_MONGO_HOST, 'i');
+const MONGO_DRIVER = /mongoose|MongoClient|pymongo/;
+/** Programs whose arguments are text to write or to look for, never a database to connect to. */
+const TEXT_PROGRAMS = 'echo printf grep egrep fgrep rg sed awk gawk git gh'.split(' ');
+
+const wrapper = (...valued) => ({ valued, skip: 0 });
+/** Programs that run the command in their arguments, with the options of theirs that take a value. */
+const WRAPPERS = {
+  env: wrapper('-u', '--unset', '-C', '--chdir', '-S', '--split-string'),
+  'cross-env': wrapper(),
+  command: wrapper(),
+  builtin: wrapper(),
+  exec: wrapper('-a'),
+  nohup: wrapper(),
+  setsid: wrapper(),
+  time: wrapper('-f', '-o'),
+  nice: wrapper('-n', '--adjustment'),
+  stdbuf: wrapper('-i', '-o', '-e'),
+  caffeinate: wrapper('-t', '-w'),
+  sudo: wrapper('-u', '-g', '-h', '-p', '-C', '--user', '--group'),
+  xargs: wrapper(
+    '-I',
+    '-n',
+    '-P',
+    '-L',
+    '-d',
+    '-s',
+    '-E',
+    '--max-args',
+    '--max-procs',
+    '--delimiter',
+  ),
+  timeout: { ...wrapper('-s', '--signal', '-k', '--kill-after'), skip: 1 },
+  gtimeout: { ...wrapper('-s', '--signal', '-k', '--kill-after'), skip: 1 },
+};
+const SHELLS = 'sh bash zsh dash ksh'.split(' ');
+const PACKAGE_RUNNERS = ['npx', 'pnpx', 'bunx'];
+const NODE_RUNNERS = 'node tsx ts-node ts-node-dev nodemon'.split(' ');
+const PYTHONS = ['python', 'python3'];
+const CONTAINER_TOOLS = ['docker', 'podman', 'nerdctl'];
+
+const GREP_VALUES =
+  '-e -f -m -A -B -C -d -D --regexp --file --max-count --after-context --before-context --context ' +
+  '--include --exclude --exclude-dir';
+const RG_VALUES =
+  '-e -f -m -A -B -C -g -t -T -j -M -r -E --regexp --file --max-count --after-context ' +
+  '--before-context --context --glob --iglob --type --type-not --replace --encoding --threads';
+const search = (values) => ({
+  valued: values.split(' '),
+  script: ['-e', '-f', '--regexp', '--file'],
+});
+/**
+ * Programs that read, copy or edit the files in their arguments. `script` marks those whose first
+ * operand is a pattern or a program instead of a file, unless one of these options already gave it.
+ */
+const FILE_PROGRAMS = {
+  ...Object.fromEntries(
+    'cat less more head tail bat cp mv source . xxd strings base64 diff open code vi vim nano'
+      .split(' ')
+      .map((name) => [name, {}]),
+  ),
+  grep: search(GREP_VALUES),
+  egrep: search(GREP_VALUES),
+  fgrep: search(GREP_VALUES),
+  rg: search(RG_VALUES),
+  sed: {
+    valued: ['-e', '-f', '--expression', '--file'],
+    script: ['-e', '-f', '--expression', '--file'],
+  },
+  awk: { valued: ['-F', '-v', '-f'], script: ['-f'] },
+  gawk: { valued: ['-F', '-v', '-f'], script: ['-f'] },
+};
+const FILE_FILTERS = ['--include', '-g', '--glob', '--iglob'];
+
+/** `.env` and `.env.<something>`, or a glob that starts like them; `.env.example` holds no secret. */
+function isEnvFile(path) {
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  return /^\.env(?:$|[.*?[{])/.test(name) && name !== '.env.example';
+}
+
+/** The folder `to`, seen from `from`. The caller knows where `~` is. */
+const enter = (from, to) => (/^[/~]/.test(to) ? to : posix.join(from, to));
+const programName = (word) => word.slice(word.lastIndexOf('/') + 1);
+const has = (options, ...names) => options.some(({ name }) => names.includes(name));
+const valueOf = (options, ...names) => options.find(({ name }) => names.includes(name))?.value;
+
+/** Judges commands in order, and follows what they change: the folder, the branch, the variables. */
+class Guard {
+  constructor(branchOf) {
+    this.branchOf = branchOf;
+  }
+
+  shell(text, scope) {
+    return scope.depth > MAX_DEPTH ? null : this.list(parseShell(text), scope);
+  }
+
+  list(commands, scope) {
+    for (const command of commands) {
+      const refusal = command.group
+        ? this.list(command.group, { ...scope })
+        : this.command(command, scope);
+      if (refusal) return refusal;
+    }
+    return null;
+  }
+
+  /** `scope` is changed by `cd`, `export` and `git switch`, for the commands that follow. */
+  command({ words, reads, writes, stdin }, scope) {
+    if ([...reads, ...writes].some(isEnvFile)) return ENV_FILE;
+    let start = 0;
+    while (KEYWORDS.includes(words[start])) start += 1;
+    const variables = { ...scope.variables };
+    for (; start < words.length; start += 1) {
+      const [, name, value] = ASSIGNMENT.exec(words[start]) ?? [];
+      if (!name) break;
+      if (LOCAL_MONGO_ARGUMENT.test(value)) return LOCAL_DATABASE;
+      variables[name] = value;
+    }
+    if (start === words.length) return null;
+    const [word, ...args] = words.slice(start);
+    return this.program(programName(word), args, stdin, scope, variables);
+  }
+
+  program(name, args, stdin, scope, variables) {
+    // What another program is given to run: it sees the variables, and cannot change the scope.
+    const inner = { ...scope, variables, depth: scope.depth + 1 };
+    const run = (words) =>
+      inner.depth > MAX_DEPTH ? null : this.command({ words, reads: [], writes: [], stdin }, inner);
+
+    if (MONGO_CLIENTS.includes(name)) return LOCAL_DATABASE;
+    if (!TEXT_PROGRAMS.includes(name) && args.some((arg) => LOCAL_MONGO_ARGUMENT.test(arg))) {
+      return LOCAL_DATABASE;
+    }
+    if (Object.hasOwn(FILE_PROGRAMS, name)) return this.files(args, FILE_PROGRAMS[name]);
+    if (Object.hasOwn(WRAPPERS, name)) return this.wrapped(name, args, inner, run);
+    if (SHELLS.includes(name)) return this.shellProgram(args, stdin, inner);
+    if (PACKAGE_RUNNERS.includes(name)) return this.packageRunner(args, inner, run);
+    if (NODE_RUNNERS.includes(name)) return this.node(args, stdin, run);
+    if (CONTAINER_TOOLS.includes(name)) return this.container(args, run);
+    if (PYTHONS.includes(name)) {
+      const { options, operands } = parseArguments(args, {
+        valued: ['-c', '-m'],
+        stopAtOperand: true,
+      });
+      return this.code(valueOf(options, '-c') ?? (operands.length ? '' : stdin));
+    }
+
+    switch (name) {
+      case 'git':
+        return this.git(args, scope, variables);
+      case 'gh':
+        return this.gh(args);
+      case 'npm':
+        return this.npm(args, inner, run);
+      case 'yarn':
+      case 'pnpm':
+      case 'bun':
+        return this.otherPackageManager(args, run);
+      case 'next':
+        return this.next(args);
+      case 'nest':
+        return ['start', 's'].includes(args[0]) && !args.includes('--help') ? APPS : null;
+      case 'find':
+        return this.find(args, run);
+      case 'eval':
+        return this.shell(args.join(' '), inner);
+      case 'cd':
+      case 'pushd':
+        // A folder only the shell knows leaves the last known one.
+        if (args[0] && !/^[$-]/.test(args[0])) {
+          scope.folder = enter(scope.folder, args[0]);
+          scope.branch = undefined;
+        }
+        return null;
+      case 'export':
+        for (const arg of args) {
+          const [, key, value] = ASSIGNMENT.exec(arg) ?? [];
+          if (key) scope.variables = { ...scope.variables, [key]: value };
+        }
+        return null;
+      default:
+        return null;
+    }
+  }
+
+  files(args, { valued = [], script }) {
+    const { options, operands } = parseArguments(args, { valued });
+    let files = operands;
+    if (script && !has(options, ...script)) {
+      // `sed -i ''` (macOS) puts an empty suffix before the script.
+      files = operands.slice(operands[0] === '' ? 2 : 1);
+    }
+    const filters = options.filter(({ name }) => FILE_FILTERS.includes(name));
+    return [...files, ...filters.map(({ value }) => value ?? '')].some(isEnvFile) ? ENV_FILE : null;
+  }
+
+  wrapped(name, args, inner, run) {
+    const { valued, skip } = WRAPPERS[name];
+    const { options, operands } = parseArguments(args, {
+      valued,
+      stopAtOperand: true,
+    });
+    // `command -v x` asks where x is.
+    if (name === 'command' && has(options, '-v', '-V')) return null;
+    const split = name === 'env' ? valueOf(options, '-S', '--split-string') : undefined;
+    if (split !== undefined) return this.shell([split, ...operands].join(' '), inner);
+    return run(operands.slice(skip));
+  }
+
+  shellProgram(args, stdin, inner) {
+    let runsText = false;
+    for (let index = 0; index < args.length; index += 1) {
+      const arg = args[index];
+      if (!/^[-+]./.test(arg)) return runsText ? this.shell(arg, inner) : null;
+      if (arg.startsWith('--')) {
+        if (arg === '--rcfile' || arg === '--init-file') index += 1;
+      } else {
+        runsText ||= arg.includes('c');
+        if (/o/i.test(arg)) index += 1;
+      }
+    }
+    return this.shell(stdin, inner);
+  }
+
+  packageRunner(args, inner, run) {
+    const valued = ['-p', '--package', '-c', '--call', '-w', '--workspace', '--prefix', '--cache'];
+    const { options, operands } = parseArguments(args, {
+      valued,
+      stopAtOperand: true,
+    });
+    const text = valueOf(options, '-c', '--call');
+    if (text !== undefined) return this.shell(text, inner);
+    const [name = '', ...rest] = operands;
+    return run([name.replace(/(.)@[^/]*$/, '$1'), ...rest]);
+  }
+
+  npm(args, inner, run) {
+    const valued =
+      '-C --prefix -w --workspace --loglevel --cache --userconfig --registry --script-shell --package -c --call';
+    const { options, operands } = parseArguments(args, {
+      valued: valued.split(' '),
+    });
+    const [subcommand, script] = operands;
+    if (['start', 'restart'].includes(subcommand)) return APPS;
+    if (['run', 'run-script', 'rum', 'urn'].includes(subcommand)) {
+      return START_SCRIPTS.includes(script) ? APPS : null;
+    }
+    if (['exec', 'x'].includes(subcommand)) {
+      const text = valueOf(options, '-c', '--call');
+      if (text !== undefined) return this.shell(text, inner);
+      return script
+        ? this.packageRunner(
+            args.slice(args.indexOf(script, args.indexOf(subcommand) + 1)),
+            inner,
+            run,
+          )
+        : null;
+    }
+    return null;
+  }
+
+  otherPackageManager(args, run) {
+    const valued = ['--cwd', '-C', '--dir', '-F', '--filter'];
+    let { operands } = parseArguments(args, { valued, stopAtOperand: true });
+    if (operands[0] === 'workspace') operands = operands.slice(2);
+    if (['run', 'run-script', 'exec', 'dlx', 'x'].includes(operands[0])) {
+      ({ operands } = parseArguments(operands.slice(1), {
+        valued,
+        stopAtOperand: true,
+      }));
+    }
+    return START_SCRIPTS.includes(operands[0]) ? APPS : run(operands);
+  }
+
+  next(args) {
+    if (args.some((arg) => ['--help', '-h', '--version', '-v'].includes(arg))) return null;
+    // Without a subcommand, next starts the development server.
+    const [subcommand = 'dev'] = parseArguments(args, {
+      valued: ['-p', '--port', '-H', '--hostname'],
+    }).operands;
+    return ['dev', 'start'].includes(subcommand) ? APPS : null;
+  }
+
+  node(args, stdin, run) {
+    const valued =
+      '-e --eval -p --print -r --require --import --loader --experimental-loader -C --conditions ' +
+      '--env-file --env-file-if-exists --run --watch-path --title';
+    const parsed = parseArguments(args, {
+      valued: valued.split(' '),
+      stopAtOperand: true,
+    });
+    const { options } = parsed;
+    if (has(options, '-c', '--check')) return null;
+    if (START_SCRIPTS.includes(valueOf(options, '--run'))) return APPS;
+    const code = valueOf(options, '-e', '--eval', '-p', '--print');
+    if (code !== undefined) return this.code(code);
+    const [script = '', ...rest] =
+      parsed.operands[0] === 'watch' ? parsed.operands.slice(1) : parsed.operands;
+    if (!script || script === '-') return this.code(stdin);
+    if (API_ENTRY_POINT.test(script)) return APPS;
+    // `node node_modules/next/dist/bin/next dev`: the same program, started by its file.
+    const name = programName(script).replace(/\.[cm]?js$/, '');
+    return ['next', 'nest'].includes(name) ? run([name, ...rest]) : null;
+  }
+
+  /** Inline code connects to a database when it names both a driver and a local address. */
+  code(text) {
+    return LOCAL_MONGO_ANYWHERE.test(text) && MONGO_DRIVER.test(text) ? LOCAL_DATABASE : null;
+  }
+
+  /** Inside a container only the database clients matter: its files and its processes are its own. */
+  container(args, run) {
+    const valued =
+      '-H --host --context -l --log-level -f --file -p --project-name --profile --project-directory ' +
+      '-e --env --env-file -u --user -w --workdir --index --detach-keys';
+    const parse = (rest) =>
+      parseArguments(rest, { valued: valued.split(' '), stopAtOperand: true }).operands;
+    let operands = parse(args);
+    if (['compose', 'container'].includes(operands[0])) operands = parse(operands.slice(1));
+    if (operands[0] !== 'exec') return null;
+    const refusal = run(parse(operands.slice(1)).slice(1));
+    return refusal === LOCAL_DATABASE ? refusal : null;
+  }
+
+  find(args, run) {
+    const names = args.filter((_, index) => ['-name', '-iname', '-path'].includes(args[index - 1]));
+    for (const [index, arg] of args.entries()) {
+      if (!['-exec', '-execdir', '-ok', '-okdir'].includes(arg)) continue;
+      const rest = args.slice(index + 1);
+      const end = rest.findIndex((word) => word === ';' || word === '+');
+      const words = rest.slice(0, end < 0 ? rest.length : end);
+      const refusal = run(
+        words.flatMap((word) => (word === '{}' && names.length ? names : [word])),
+      );
+      if (refusal) return refusal;
+    }
+    return null;
+  }
+
+  git(args, scope, variables) {
+    const valued =
+      '-C -c --git-dir --work-tree --namespace --super-prefix --config-env --attr-source';
+    const { options, operands } = parseArguments(args, {
+      valued: valued.split(' '),
+      stopAtOperand: true,
+    });
+    const [subcommand, ...rest] = operands;
+    const settings = options.filter(({ name }) => name === '-c' || name === '--config-env');
+    if (settings.some(({ value }) => /^core\.hookspath(?:=|$)/i.test(value ?? ''))) return HOOKS;
+    if (variables.HUSKY === '0') return HOOKS;
+
+    const folders = options.filter(({ name }) => name === '-C').map(({ value }) => value ?? '');
+    const folder = folders.reduce(enter, scope.folder);
+    if (subcommand === 'commit') return this.commit(rest);
+    if (subcommand === 'merge') return this.merge(rest);
+    if (subcommand === 'push') {
+      const known = folder === scope.folder ? scope.branch : undefined;
+      return this.push(rest, () => known ?? this.branchOf(folder));
+    }
+    if (subcommand === 'switch' || subcommand === 'checkout') {
+      const branch = this.switchedTo(rest);
+      if (branch !== undefined && folder === scope.folder) scope.branch = branch;
+    }
+    return null;
+  }
+
+  commit(args) {
+    const valued =
+      '-m -F -C -c -t --message --file --author --date --template --reuse-message --reedit-message ' +
+      '--fixup --squash --cleanup --trailer --pathspec-from-file';
+    const { options } = parseArguments(args, {
+      valued: valued.split(' '),
+      attached: ['-S', '-u'],
+    });
+    return this.skipsHooks(options) || has(options, '-n') ? HOOKS : null;
+  }
+
+  merge(args) {
+    const valued =
+      '-m -F -s -X --message --file --strategy --strategy-option --cleanup --into-name';
+    const { options } = parseArguments(args, {
+      valued: valued.split(' '),
+      attached: ['-S'],
+    });
+    return this.skipsHooks(options) ? HOOKS : null;
+  }
+
+  /** Git also accepts the unambiguous beginnings of a long option. */
+  skipsHooks(options) {
+    return options.some(({ name }) => name.startsWith('--no-veri'));
+  }
+
+  push(args, currentBranch) {
+    const valued = ['-o', '--push-option', '--receive-pack', '--exec', '--repo'];
+    const { options, operands } = parseArguments(args, { valued });
+    if (this.skipsHooks(options)) return HOOKS;
+    if (has(options, '-n', '--dry-run')) return null;
+
+    const refspecs = operands.slice(1);
+    const isForced = options.some(({ name }) => name === '-f' || name.startsWith('--force'));
+    if (isForced || refspecs.some((refspec) => refspec.startsWith('+'))) return FORCE_PUSH;
+
+    if (has(options, '--all', '--branches', '--mirror')) return PUSH_TO_MAIN;
+    if (!refspecs.length) {
+      return !has(options, '--tags') && currentBranch() === 'main' ? PUSH_TO_MAIN : null;
+    }
+    const reachesMain = refspecs.some((refspec) => {
+      // `:` alone pushes every branch both sides have.
+      if (refspec === ':') return true;
+      const target = refspec.slice(refspec.indexOf(':') + 1).replace(/^(?:refs\/)?heads\//, '');
+      if (['HEAD', '@'].includes(target)) return currentBranch() === 'main';
+      return target === 'main' || target === '*' || target === 'refs/*';
+    });
+    return reachesMain ? PUSH_TO_MAIN : null;
+  }
+
+  /** The branch a `switch` or a `checkout` leaves checked out, or undefined when it changes none. */
+  switchedTo(args) {
+    const creates = ['-c', '-C', '-b', '-B', '--create', '--force-create', '--orphan'];
+    const { options, operands } = parseArguments(args, { valued: creates });
+    const created = valueOf(options, ...creates);
+    if (created !== undefined) return created;
+    return operands.length === 1 && !args.includes('--') ? operands[0] : undefined;
+  }
+
+  gh(args) {
+    const valued =
+      '-R --repo -b --body -F --body-file -t --subject -A --author-email --match-head-commit';
+    const { options, operands } = parseArguments(args, {
+      valued: valued.split(' '),
+    });
+    if (operands[0] !== 'pr' || operands[1] !== 'merge') return null;
+    const isAdmin = options.some(({ name, value }) => name === '--admin' && value !== 'false');
+    return isAdmin ? ADMIN_MERGE : null;
+  }
+}
+
+/** The MCP server of a tool name, or the whole name when it does not have that shape. */
+const serverOf = (toolName) => /^mcp__(.+?)__/.exec(toolName)?.[1] ?? toolName;
+
+/** See decide.d.mts for the types. */
+export function decide({ toolName = '', command = '', currentBranch = '' }) {
+  if (/mongodb/i.test(serverOf(toolName))) return LOCAL_DATABASE;
+  const branchOf = typeof currentBranch === 'function' ? currentBranch : () => currentBranch;
+  const guard = new Guard(branchOf);
+  const scope = { folder: '.', branch: undefined, variables: {}, depth: 0 };
+  const refusal = Array.isArray(command)
+    ? guard.command({ words: command, reads: [], writes: [], stdin: '' }, scope)
+    : guard.shell(command, scope);
+  return refusal ?? { allow: true };
+}

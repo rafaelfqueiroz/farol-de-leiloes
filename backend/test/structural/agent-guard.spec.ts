@@ -1,0 +1,502 @@
+// DV-19: the agent guard (tools/agent-guard/) refuses the commands the rules forbid to agents, in
+// every coding-agent harness. The decision is a pure function, tested here with hand-written tables
+// (TS-04); the hook around it is run as the harnesses run it, with sample input. No command in this
+// file is ever executed: each one is only text given to the guard.
+import { spawnSync } from 'child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { decide } from '../../../tools/agent-guard/decide.mjs';
+
+const lines = (...text: string[]): string => text.join('\n');
+const bash = (command: string | string[], currentBranch = 'chore/x') =>
+  decide({ toolName: 'Bash', command, currentBranch });
+
+const REFUSED: Record<string, { rule: string; hint: string; commands: string[] }> = {
+  'starting the apps on the host': {
+    rule: 'DV-18',
+    hint: 'npm run test:e2e',
+    commands: [
+      'npm run dev',
+      'npm start',
+      'npm restart',
+      'npm run start:debug',
+      'npm run-script start:prod',
+      'npm --prefix backend run start:dev',
+      'npm run --prefix=backend start:dev',
+      'npm -w frontend run dev',
+      'npm run dev -w frontend -- -p 4000',
+      'cd backend && npm run start:dev',
+      '(cd backend; npm run "start:dev") &',
+      'yarn dev',
+      'yarn --cwd frontend run dev',
+      'yarn workspace frontend dev',
+      'pnpm dev',
+      'pnpm -C frontend run dev',
+      'pnpm --filter frontend start',
+      'bun run dev',
+      'node --run start:dev',
+      'nest start --watch',
+      'next dev -p 3001',
+      'next start',
+      'npx next dev',
+      'npx --yes next@latest dev',
+      'npx next',
+      'npm exec -- next dev',
+      "npx -c 'next dev'",
+      './node_modules/.bin/next dev',
+      'node node_modules/next/dist/bin/next dev',
+      'node --import ./dist/instrument.js dist/main.js',
+      'npx tsx watch src/main.ts',
+      'PORT=4000 npm run dev',
+      'env PORT=4000 nohup npm run dev > /dev/null 2>&1 &',
+      "bash -lc 'cd frontend && npm run dev'",
+      'timeout -k 5 30 npm start',
+      'time -p npm start',
+      'if true; then npm run dev; fi',
+      'echo "$(npm run dev)"',
+      'echo `npm run dev`',
+      'eval "npm run dev"',
+      lines("bash <<'EOF'", 'npm run dev', 'EOF'),
+      'npm \\\n  run dev',
+    ],
+  },
+  'bypassing the git hooks': {
+    rule: 'TS-30',
+    hint: 'Fix what the hook reports',
+    commands: [
+      'git commit --no-verify -m "x"',
+      'git commit -m "x" --no-verify',
+      'git commit -n -m "x"',
+      'git commit -anm "x"',
+      'git commit --no-verif -m x',
+      'git push --no-verify',
+      'git push origin chore/x --no-verify',
+      'git merge --no-verify origin/main',
+      'HUSKY=0 git commit -m "x"',
+      'env HUSKY=0 git push',
+      'export HUSKY=0 && git commit -m x',
+      "HUSKY=0 sh -c 'git commit -m x'",
+      'git -c core.hooksPath=/dev/null commit -m "x"',
+      'git -c CORE.HOOKSPATH= push',
+      'git --config-env=core.hooksPath=NONE commit -m x',
+      'cd backend && git -C .. commit --no-verify -m x',
+      "sh -c 'git commit --no-verify -m x'",
+      lines('git commit --no-verify -F - <<EOF', 'feat: x', 'EOF'),
+    ],
+  },
+  'an admin merge': {
+    rule: 'DV-27',
+    hint: 'the owner merges',
+    commands: [
+      'gh pr merge 1 --admin',
+      'gh pr merge --admin 1 --squash',
+      'gh pr merge 1 --squash --admin --delete-branch',
+      'gh pr -R o/r merge 1 --admin',
+      'gh pr merge 1 --admin=true',
+      'cd backend && gh pr merge --admin',
+      "bash -c 'gh pr merge 1 --admin'",
+      'GH_TOKEN=$T gh pr merge 1 --admin',
+    ],
+  },
+  'a push to main': {
+    rule: 'DV-27',
+    hint: 'open a pull request',
+    commands: [
+      'git push origin main',
+      'git push -u origin main',
+      'git push origin HEAD:main',
+      'git push origin x:refs/heads/main',
+      'git push origin refs/heads/main',
+      'git push origin :main',
+      'git push origin --delete main',
+      'git push --all',
+      'git push --branches origin',
+      'git push origin --mirror',
+      "git push origin 'refs/heads/*:refs/heads/*'",
+      'git push origin :',
+      'git push origin chore/x main',
+      'git -C . push origin main',
+      'git --no-pager push origin main',
+      'git fetch && git push origin main',
+      "zsh -c 'git push origin main'",
+      'git switch main && git push',
+      'git checkout main; git push origin HEAD',
+      'git push -o ci.skip origin main',
+    ],
+  },
+  'a force-push': {
+    rule: 'DV-27',
+    hint: 'Add a new commit',
+    commands: [
+      'git push --force',
+      'git push -f',
+      'git push origin chore/x --force',
+      'git push origin chore/x -f',
+      'git push -uf origin chore/x',
+      'git push --force-with-lease',
+      'git push --force-with-lease=chore/x:abc123 origin chore/x',
+      'git push --force-if-includes',
+      'git push origin +chore/x',
+      'git push origin +HEAD:chore/x',
+      'git -C . push --force',
+      "sh -c 'git push --force'",
+      'GIT_TRACE=1 git push --force',
+      'cd backend && git push -f',
+      'git commit -m "x" && git push --force',
+      '/usr/bin/git push --force',
+    ],
+  },
+  "the developer's local database": {
+    rule: 'DV-19',
+    hint: 'npm run test:integration',
+    commands: [
+      'mongosh',
+      'mongosh auctions --eval "db.users.find()"',
+      'mongo auctions',
+      'mongodump --db auctions',
+      'mongorestore dump/',
+      'mongoexport -c users',
+      'mongoimport users.json',
+      '/opt/homebrew/bin/mongosh',
+      'npx mongosh',
+      'echo "show dbs" | mongosh',
+      'docker exec -it farol-mongo mongosh --eval "rs.status()"',
+      'docker compose -f x.yml exec mongo mongosh',
+      'MONGODB_URI=mongodb://localhost:27017/auctions npm test',
+      'export MONGODB_URI=mongodb://127.0.0.1/auctions',
+      'env MONGODB_URI="mongodb://[::1]:27017/x" npm run migrate',
+      'node script.js mongodb://user:pass@localhost:27017/x',
+      'node script.js --uri=mongodb://host.docker.internal/x',
+      'docker run -e MONGODB_URI=mongodb://host.docker.internal:27017/x image',
+      `node -e "require('mongoose').connect('mongodb://localhost/x')"`,
+      "sh -c 'mongosh auctions'",
+    ],
+  },
+  'reading an env file': {
+    rule: 'DV-19',
+    hint: '.env.example',
+    commands: [
+      'cat .env',
+      'cat backend/.env',
+      'less backend/.env.local',
+      'head -n 5 backend/.env.test',
+      'cat backend/.env*',
+      'grep MONGODB_URI backend/.env',
+      'grep -e MONGODB_URI backend/.env',
+      'rg KEY frontend/.env.production',
+      'rg KEY -g .env',
+      "sed -n '1,5p' .env",
+      "sed -i '' 's/a/b/' .env",
+      "awk -F= '{print $1}' .env",
+      'cp backend/.env /tmp/x',
+      'cp backend/.env.example backend/.env',
+      'source .env',
+      'set -a; . ./.env; set +a',
+      'base64 < .env',
+      'while read -r line; do echo "$line"; done < backend/.env',
+      'echo KEY=1 >> backend/.env',
+      'cd backend && cat .env',
+      "bash -c 'cat .env'",
+      'diff backend/.env backend/.env.example',
+      'code backend/.env',
+      'echo .env | xargs cat .env',
+      "find . -name '.env*' -exec cat {} \\;",
+      'echo "$(cat backend/.env)"',
+    ],
+  },
+};
+
+const ALLOWED: Record<string, string[]> = {
+  'other package scripts': [
+    'npm run test:e2e',
+    'npm run test:smoke',
+    'npm run test:perf',
+    'npm run check',
+    'npm run build',
+    'npm --prefix backend run build',
+    'npm test -- start',
+    'npm run test -- dev',
+    'npm install start',
+    'npm ci',
+    'HUSKY=0 npm ci',
+    'yarn test',
+    'pnpm run build',
+    'npx next build',
+    'npx next --version',
+    'npx next dev --help',
+    'npx nest generate service x',
+    'npx vitest run dev',
+    'node perf/run.mjs',
+    'node --check dist/main.js',
+    'grep -rn "start:dev" docs/',
+    'cat backend/src/main.ts',
+    'git log --grep "npm run dev"',
+    'echo "run npm run dev"',
+    'commands=(npm run dev)',
+    '# npm run dev',
+  ],
+  'git with its hooks': [
+    'git commit -m "docs: never use --no-verify"',
+    'git commit -m --no-verify',
+    'git commit -m "x" -- -n',
+    'git commit -mn',
+    'git commit -uno -m x',
+    'git push -n',
+    'git merge -n origin/main',
+    'git merge origin/main',
+    'git log -n 5',
+    'git -c user.name=x commit -m x',
+    'git config --get core.hooksPath',
+    'HUSKY=1 git commit -m x',
+    'grep -rn -- --no-verify docs/',
+    lines("git commit -F - <<'EOF'", "docs: don't use --no-verify", '', 'git push --force', 'EOF'),
+    lines(
+      `git commit -m "$(cat <<'EOF'`,
+      "docs: it's (still) refused :)",
+      'npm run dev && git push --force',
+      'EOF',
+      ')"',
+    ),
+  ],
+  'gh without an admin merge': [
+    'gh pr merge 1 --squash',
+    'gh pr merge 1 --admin=false',
+    'gh pr merge 1 --squash --body "--admin is refused"',
+    'gh pr merge 1 --body --admin',
+    'gh pr comment 1 --body "never gh pr merge --admin"',
+    'gh pr view 1 --json title',
+    'gh search prs --admin',
+    'echo gh pr merge --admin',
+  ],
+  'pushes to another branch, and other uses of main': [
+    'git push',
+    'git push origin',
+    'git push origin chore/x',
+    'git push -u origin chore/x',
+    'git push origin HEAD',
+    'git push origin main:chore/x',
+    'git push origin feature/main',
+    'git push origin main-fix',
+    'git push origin --delete chore/x',
+    'git push --tags',
+    'git push -n origin main',
+    'git log main..HEAD',
+    'git fetch origin main',
+    'git diff origin/main...HEAD',
+    'git switch main && git pull',
+    'git checkout -b fix/y main && git push -u origin HEAD',
+  ],
+  'force where nothing is pushed over': [
+    'gh pr comment 1 --body "use --force-with-lease…--force…"',
+    'git worktree remove --force /tmp/x',
+    'git fetch --force',
+    'git branch -f x HEAD~1',
+    'git clean -fd',
+    'rm -rf dist',
+    'npm install --force',
+    'git push -o "--force" origin chore/x',
+    'printf "%s" "git push --force" > notes.md',
+    lines('cat > notes.md <<EOF', "don't git push --force", 'mongosh; cat .env', 'EOF'),
+  ],
+  'text about databases, and other databases': [
+    'git commit -m "the guard refuses mongodb://localhost"',
+    'git commit -m "mongodb://localhost is refused"',
+    'rg mongosh',
+    'grep -rn mongodb://localhost docs/',
+    'echo mongodb://localhost',
+    'which mongosh',
+    'command -v mongosh',
+    'npm run test:integration',
+    'npm run test:isolation',
+    'docker ps',
+    'docker exec web cat /app/version',
+    'docker exec web cat /app/.env',
+    'node script.js mongodb://localhost.example.com/x',
+    'node script.js mongodb://db.example.com/localhost',
+    'npm view mongodb',
+    'node -e "console.log(\'mongodb://localhost\')"',
+  ],
+  'env files that are not read': [
+    'cat backend/.env.example',
+    'cp backend/.env.example /tmp/x',
+    'git check-ignore -v .env.test',
+    "git ls-files | grep -E '\\.env'",
+    'grep .env docs/README.md',
+    'grep -rn ".env" docs/',
+    "rg -g '!.env' KEY",
+    'grep -rn --exclude .env KEY .',
+    "sed 's/x/.env/' README.md",
+    "sed -i '' 's#x#a/.env.test#' README.md",
+    "awk '/.env/' README.md",
+    'ls -la backend/.env',
+    'test -f backend/.env',
+    "find . -name '.env*'",
+    "find . -name '.env*' -exec ls {} \\;",
+    'cat backend/src/config/env.schema.ts',
+    'cat .environment',
+    'echo .env >> .gitignore',
+  ],
+  'a command that cannot be parsed': [
+    'echo "npm run dev',
+    'npm run dev "',
+    'echo $(npm run dev',
+    '',
+  ],
+};
+
+describe('the agent guard (DV-19)', () => {
+  describe.each(Object.entries(REFUSED))('refuses %s', (_, { rule, hint, commands }) => {
+    it.each(commands)('%s', (command) => {
+      const decision = bash(command);
+      expect(decision).toMatchObject({ allow: false, rule });
+      expect(decision).toHaveProperty('reason', expect.stringContaining(hint));
+    });
+  });
+
+  describe.each(Object.entries(ALLOWED))('allows %s', (_, commands) => {
+    it.each(commands)('%s', (command) => {
+      expect(bash(command)).toEqual({ allow: true });
+    });
+  });
+
+  it('refuses the command found before the part that cannot be parsed', () => {
+    expect(bash('git push --force; echo "x')).toMatchObject({ allow: false, rule: 'DV-27' });
+  });
+
+  it.each([
+    'git push',
+    'git push origin',
+    'git push -u origin HEAD',
+    'git push origin @',
+    'git push origin "$(git branch --show-current)"',
+    'cd backend && git push',
+    'git checkout -- README.md && git push',
+  ])('on main, refuses %s', (command) => {
+    expect(bash(command, 'main')).toMatchObject({ allow: false, rule: 'DV-27' });
+    expect(bash(command, 'chore/x')).toEqual({ allow: true });
+    expect(bash(command, '')).toEqual({ allow: true });
+  });
+
+  it.each([
+    'git push origin chore/x',
+    'git push --tags',
+    'git push -n',
+    'git switch -c x && git push',
+    'git checkout -b x && git push -u origin HEAD',
+    'git switch chore/x && git push',
+  ])('on main, allows %s', (command) => {
+    expect(bash(command, 'main')).toEqual({ allow: true });
+  });
+
+  it('asks for the branch of the folder the push runs in', () => {
+    const branchOf = (folder: string): string => (folder === 'other/repo' ? 'main' : 'chore/x');
+    const push = (command: string) =>
+      decide({ toolName: 'Bash', command, currentBranch: branchOf }).allow;
+    expect(push('git push')).toBe(true);
+    expect(push('git -C other/repo push')).toBe(false);
+    expect(push('cd other && cd repo && git push')).toBe(false);
+    expect(push('cd /x && cd ~/y && git push')).toBe(true);
+    expect(push('(cd other/repo && git status); git push')).toBe(true);
+  });
+
+  it('reads an argument list as it is, without splitting it again', () => {
+    expect(bash(['bash', '-lc', 'cd backend && npm run start:dev']).allow).toBe(false);
+    expect(bash(['git', 'push', '--force']).allow).toBe(false);
+    expect(bash(['git', 'commit', '-m', 'x && git push --force']).allow).toBe(true);
+  });
+
+  it.each(['mcp__mongodb-mcp-server__find', 'mcp__mongodb__aggregate', 'mcp__My_MongoDB__count'])(
+    'refuses the MCP tool %s',
+    (toolName) => {
+      expect(decide({ toolName })).toMatchObject({ allow: false, rule: 'DV-19' });
+    },
+  );
+
+  it.each(['mcp__docs__search_mongodb', 'mcp__github__create_issue', 'Read', ''])(
+    'allows the tool %j',
+    (toolName) => {
+      expect(decide({ toolName })).toEqual({ allow: true });
+    },
+  );
+});
+
+describe('the hook both harnesses run (DV-19)', () => {
+  const hook = join(import.meta.dirname, '..', '..', '..', 'tools', 'agent-guard', 'hook.mjs');
+  let repository = '';
+
+  beforeAll(() => {
+    // A repository on main, made of the one file git needs to name the current branch.
+    repository = mkdtempSync(join(tmpdir(), 'agent-guard-'));
+    for (const folder of ['objects', 'refs']) {
+      mkdirSync(join(repository, '.git', folder), { recursive: true });
+    }
+    writeFileSync(join(repository, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  });
+  afterAll(() => rmSync(repository, { recursive: true, force: true }));
+
+  const run = (input: unknown) => {
+    const text = typeof input === 'string' ? input : JSON.stringify(input);
+    const { status, stderr, stdout } = spawnSync(process.execPath, [hook], {
+      input: text,
+      encoding: 'utf8',
+    });
+    return { status, stderr, stdout };
+  };
+  const passed = { status: 0, stderr: '', stdout: '' };
+
+  const shapes: [string, (command: string) => unknown][] = [
+    [
+      'Claude Code, a string',
+      (command) => ({
+        hook_event_name: 'PreToolUse',
+        tool_name: 'Bash',
+        tool_input: { command, description: 'x' },
+      }),
+    ],
+    [
+      'Codex, a string',
+      (command) => ({ turn_id: '1', tool_name: 'Bash', tool_input: { command } }),
+    ],
+    [
+      'Codex, an argument list',
+      (command) => ({ tool_name: 'shell', tool_input: { command: ['bash', '-lc', command] } }),
+    ],
+    ['Codex, the cmd key', (cmd) => ({ tool_name: 'exec_command', tool_input: { cmd } })],
+    [
+      'arguments as JSON text',
+      (command) => ({ tool_name: 'Bash', tool_input: JSON.stringify({ command }) }),
+    ],
+  ];
+
+  it.each(shapes)('%s: exit code 2 and the reason, or silence', (_, input) => {
+    const refused = run(input('npm run start:dev'));
+    expect(refused.status).toBe(2);
+    expect(refused.stderr).toContain('DV-18');
+    expect(refused.stderr).toContain('npm run test:e2e');
+    expect(run(input('npm run check'))).toEqual(passed);
+  });
+
+  it('finds the current branch of the folder of the call', () => {
+    const push = (command: string) =>
+      run({ tool_name: 'Bash', cwd: repository, tool_input: { command } });
+    expect(push('git push').status).toBe(2);
+    expect(push('git push origin chore/x')).toEqual(passed);
+    expect(push('git switch -c x && git push')).toEqual(passed);
+  });
+
+  it('refuses a MongoDB MCP tool, and lets the others through', () => {
+    expect(run({ tool_name: 'mcp__mongodb__find', tool_input: {} }).status).toBe(2);
+    expect(run({ tool_name: 'mcp__github__get_issue', tool_input: { id: 1 } })).toEqual(passed);
+  });
+
+  it.each(['', 'not json', 'null'])(
+    'on input it cannot read (%j) it says so and blocks nothing',
+    (text) => {
+      const { status, stderr } = run(text);
+      expect(status).toBe(1);
+      expect(stderr).toContain('agent guard');
+    },
+  );
+});

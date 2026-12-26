@@ -1,0 +1,19 @@
+// Types for the plain-ESM agent guard, so the structural spec can import it under `strict`.
+export interface GuardInput {
+  /** The harness's name for the tool, such as "Bash" or "mcp__<server>__<tool>". */
+  toolName?: string;
+  /** Shell text, or an argument list that no shell splits again. */
+  command?: string | string[];
+  /** The checked-out branch, or how to find it for a folder relative to where the command starts. */
+  currentBranch?: string | ((folder: string) => string);
+}
+export type GuardDecision =
+  | { allow: true }
+  | {
+      allow: false;
+      /** The id of the rule that forbids it, such as "DV-18". */
+      rule: string;
+      /** What is refused, and what to do instead. */
+      reason: string;
+    };
+export function decide(input: GuardInput): GuardDecision;
