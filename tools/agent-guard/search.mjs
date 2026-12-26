@@ -14,13 +14,22 @@ const ENV_NAMES = [
 
 export const isEnvFolder = (path) => ENV_FOLDERS.includes(path?.replace(/\/+$/, ''));
 
-/** A file name glob as a regular expression: `*`, `?`, `[…]`, and `{a,b}`, which rg or the shell reads. */
+const escapeRegExp = (text) => text.replace(/[\\^$.*+?|()[\]{}]/g, '\\$&');
+
+/**
+ * A file name glob as a regular expression: `*`, `?`, `[…]`, `\x`, and `{a,b}`, which rg or the shell
+ * reads. The first character in brackets is one of theirs, even a `]`.
+ */
 const toPattern = (glob) =>
-  glob.replace(/\[[!^]?\]?[^\]]*\]|\{[^{}]*\}|[\s\S]/g, (part) => {
+  glob.replace(/\\[\s\S]|\[[!^]?[\s\S][^\]]*\]|\{[^{}]*\}|[\s\S]/g, (part) => {
     if (part === '*') return '.*';
     if (part === '?') return '.';
-    if (part.length === 1) return part.replace(/[\\^$.|+()[\]{}]/, '\\$&');
-    if (part.startsWith('[')) return part.replace(/\\/g, '\\\\').replace(/^\[!/, '[^');
+    if (part.length === 1) return escapeRegExp(part);
+    if (part.startsWith('\\')) return escapeRegExp(part[1]);
+    if (part.startsWith('[')) {
+      const [, negation, characters] = /^\[([!^]?)([\s\S]+)\]$/.exec(part);
+      return `[${negation && '^'}${characters.replace(/[\\\]^]/g, '\\$&')}]`;
+    }
     return `(?:${part.slice(1, -1).split(',').map(toPattern).join('|')})`;
   });
 
