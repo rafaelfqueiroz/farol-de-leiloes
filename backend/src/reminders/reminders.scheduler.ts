@@ -19,6 +19,7 @@ import { Clock } from '../common/clock/clock.js';
 import type { DueCursor } from './reminders.repository.js';
 import { ReminderCancelReason } from './domain/reminder-state.js';
 import { NotificationEligibilityService } from '../notifications/notification-eligibility.service.js';
+import { UnsubscribeLinks } from '../notifications/unsubscribe-links.js';
 import schedulerConfig, { SchedulerConfig } from '../config/scheduler.config.js';
 import { logSafeError } from '../common/errors/log-safe-error.js';
 import { jobErrorCode } from '../common/services/job-error-code.js';
@@ -49,6 +50,7 @@ export class RemindersScheduler implements OnModuleInit {
     @Inject(schedulerConfig.KEY) private readonly config: SchedulerConfig,
     private readonly eligibility: NotificationEligibilityService,
     private readonly clock: Clock, // AR-24
+    private readonly unsubscribeLinks: UnsubscribeLinks,
   ) {}
 
   async onModuleInit() {
@@ -324,6 +326,8 @@ export class RemindersScheduler implements OnModuleInit {
       const dateAt = movedDateAt ?? reminder.dateAt ?? null;
       const round =
         reminder.roundLabel != null && dateAt ? { label: reminder.roundLabel, dateAt } : null;
+      // BR-008-12: a link of the reminder's own account, for reminder e-mails; none without a key.
+      const unsubscribe = this.unsubscribeLinks.linksFor(String(reminder.userId), 'reminder');
       const payload: ReminderEmailInput = {
         userName: user.name,
         addressConfirmed: user.emailVerified === true,
@@ -343,6 +347,7 @@ export class RemindersScheduler implements OnModuleInit {
         round,
         description: reminder.description ?? null,
         sendAt: reminder.sendAt,
+        ...(unsubscribe ? { unsubscribe } : {}),
       };
 
       const receipt = await this.emailService.sendReminderEmail(user.email, payload);

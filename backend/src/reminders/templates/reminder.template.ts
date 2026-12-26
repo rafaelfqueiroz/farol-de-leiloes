@@ -27,6 +27,8 @@ export interface ReminderEmailPayload {
   sendAt: Date;
   /** The notification preferences on the site. */
   preferencesUrl: string;
+  /** The page that turns reminder e-mails off; absent when the server builds no such link. */
+  unsubscribeUrl?: string;
   supportAddress: string;
 }
 
@@ -34,7 +36,7 @@ const dateOf = (instant: Date): string =>
   fill(TEXT.date, { date: formatBrasiliaDateTime(instant) });
 
 export function getReminderEmail(payload: ReminderEmailPayload): EmailContent {
-  const { property, round, description } = payload;
+  const { property, round, description, unsubscribeUrl } = payload;
   // BR-007-21: the round and its date, not the send time; a fixed-time reminder has only its time.
   const when = round
     ? { label: fill(TEXT.round, { round: round.label }), value: dateOf(round.dateAt) }
@@ -58,6 +60,8 @@ export function getReminderEmail(payload: ReminderEmailPayload): EmailContent {
     footer: [
       TEXT.footer,
       { label: TEXT.preferences, url: payload.preferencesUrl },
+      // BR-008-12: the link that stops this kind of e-mail and no other.
+      ...(unsubscribeUrl === undefined ? [] : [{ label: TEXT.unsubscribe, url: unsubscribeUrl }]),
       fill(SUPPORT_CONTACT_TEXT, { address: payload.supportAddress }),
     ],
   };

@@ -32,6 +32,7 @@ describe('RemindersScheduler.processReminder', () => {
       { reminders: { enabled: true, maxAttempts: 3 } } as SchedulerDeps[4],
       { checkByJob: vi.fn().mockResolvedValue({ send: true }) } as unknown as SchedulerDeps[5],
       new FakeClock(),
+      { linksFor: vi.fn() } as unknown as SchedulerDeps[7],
     );
     return { scheduler, remindersService, usersService, emailService };
   }

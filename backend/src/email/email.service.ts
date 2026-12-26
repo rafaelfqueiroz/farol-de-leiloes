@@ -35,8 +35,11 @@ export interface SupportNoticeMail extends SupportNoticeInput {
 /** What a reminder e-mail is made of; the service adds the site's addresses. */
 export type ReminderEmailInput = Omit<
   ReminderEmailPayload,
-  'propertyUrl' | 'preferencesUrl' | 'supportAddress'
->;
+  'propertyUrl' | 'preferencesUrl' | 'unsubscribeUrl' | 'supportAddress'
+> & {
+  /** The account's link that stops reminder e-mails; absent when the server builds none. */
+  readonly unsubscribe?: { readonly headerUrl: string; readonly pageUrl: string };
+};
 
 @Injectable()
 export class EmailService {
@@ -163,18 +166,22 @@ export class EmailService {
     }
 
     const frontendUrl = this.configService.get('FRONTEND_URL', { infer: true });
+    const { unsubscribe, ...reminder } = input;
     const receipt = await this.mailer.send({
       type: 'reminder',
       to: email,
       ...this.render(
         getReminderEmail({
-          ...input,
+          ...reminder,
+          unsubscribeUrl: unsubscribe?.pageUrl,
           // BR-007-21: the link is the property's page on the site.
           propertyUrl: `${frontendUrl}/auction/${encodeURIComponent(input.property.code)}`,
           preferencesUrl: `${frontendUrl}${PREFERENCES_PATH}`,
           supportAddress: this.supportAddress(),
         }),
       ),
+      // BR-008-12: List-Unsubscribe, one-click. Never logged (SC-15).
+      ...(unsubscribe ? { unsubscribeUrl: unsubscribe.headerUrl } : {}),
     });
 
     this.logger.log('Reminder email sent');

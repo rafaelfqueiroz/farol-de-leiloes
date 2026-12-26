@@ -12,6 +12,8 @@ const SITE = 'https://farol.example.test';
 const CODE = '0000000000001';
 const PROPERTY_URL = `${SITE}/auction/${CODE}`;
 const PREFERENCES_URL = `${SITE}/profile/notifications`;
+const UNSUBSCRIBE_URL = `${SITE}/avisos/cancelar#exemplo`;
+const UNSUBSCRIBE = 'Não quero mais receber lembretes por e-mail';
 const SUPPORT_LINE =
   'Este é um e-mail automático, por favor não responda. Para falar com o suporte, escreva para suporte@farol.example.test.';
 const WHY = 'Você recebeu este e-mail porque configurou um lembrete no Farol dos Leilões.';
@@ -28,6 +30,7 @@ const payload = (overrides: Partial<ReminderEmailPayload> = {}): ReminderEmailPa
   round: { label: '2º Leilão', dateAt: new Date('2027-02-10T13:00:00.000Z') },
   propertyUrl: PROPERTY_URL,
   preferencesUrl: PREFERENCES_URL,
+  unsubscribeUrl: UNSUBSCRIBE_URL,
   supportAddress: 'suporte@farol.example.test',
   description: 'Visitar o imóvel antes.',
   sendAt: new Date('2027-02-09T13:00:00.000Z'), // 10h00 in Brasília
@@ -69,6 +72,7 @@ describe('getReminderEmail (board E2)', () => {
       '2º Leilão: 10/02/2027 10:00 (horário de Brasília)',
       WHY,
       'Ajustar preferências',
+      UNSUBSCRIBE,
       SUPPORT_LINE,
     ]);
     expect(boxes(html)).toEqual([
@@ -78,6 +82,7 @@ describe('getReminderEmail (board E2)', () => {
     expect(links(html)).toEqual([
       ['Ver detalhes do leilão', PROPERTY_URL],
       ['Ajustar preferências', PREFERENCES_URL],
+      [UNSUBSCRIBE, UNSUBSCRIBE_URL],
     ]);
     expect(html).toContain('Olá, <strong>Ana</strong>.');
     expect(html).toContain('<strong>2º Leilão:</strong> 10/02/2027');
@@ -103,6 +108,7 @@ describe('getReminderEmail (board E2)', () => {
         '',
         WHY,
         `Ajustar preferências: ${PREFERENCES_URL}`,
+        `${UNSUBSCRIBE}: ${UNSUBSCRIBE_URL}`,
         SUPPORT_LINE,
         '',
       ].join('\n'),
@@ -155,6 +161,17 @@ describe('getReminderEmail (board E2)', () => {
     }
   });
 
+  it('has no line to stop the reminders when there is no link for it', () => {
+    const { html, text } = render({ unsubscribeUrl: undefined });
+
+    expect(`${html}${text}`).not.toContain(UNSUBSCRIBE);
+    expect(links(html)).toEqual([
+      ['Ver detalhes do leilão', PROPERTY_URL],
+      ['Ajustar preferências', PREFERENCES_URL],
+    ]);
+    expect(text).toContain(`Ajustar preferências: ${PREFERENCES_URL}\n${SUPPORT_LINE}\n`);
+  });
+
   it('greets without the name an address that is not confirmed', () => {
     const { html, text } = render({ userName: 'Fulana', addressConfirmed: false });
 
@@ -191,6 +208,7 @@ describe('getReminderEmail (board E2)', () => {
     for (const foreign of [
       { propertyUrl: 'https://phishing.example.test/auction/1' },
       { preferencesUrl: 'javascript:alert(1)' },
+      { unsubscribeUrl: 'https://phishing.example.test/avisos/cancelar#t' },
     ]) {
       expect(() => render(foreign)).toThrow('not a page of the site');
     }

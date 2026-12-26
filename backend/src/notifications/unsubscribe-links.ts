@@ -1,6 +1,7 @@
 // SPEC-008 BR-008-12 (#8): the unsubscribe links by the server's settings. Without
 // UNSUBSCRIBE_SECRET no link is built and none is read. The daily digest carries one
-// (digest/digest-composer.service.ts); the reminder e-mail gets its own with the e-mail layouts.
+// (digest/digest-composer.service.ts), and so does the reminder e-mail
+// (reminders/reminders.scheduler.ts).
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';

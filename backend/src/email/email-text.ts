@@ -67,6 +67,7 @@ export const REMINDER_TEXT = {
   button: 'Ver detalhes do leilão',
   footer: 'Você recebeu este e-mail porque configurou um lembrete no Farol dos Leilões.',
   preferences: 'Ajustar preferências',
+  unsubscribe: 'Não quero mais receber lembretes por e-mail',
 } as const;
 
 // The wording of the account, support and payment e-mails (board E10).

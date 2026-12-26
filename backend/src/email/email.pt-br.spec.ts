@@ -55,9 +55,14 @@ const reminder: ReminderEmailInput = {
   round: { label: '2º Leilão', dateAt: new Date('2027-02-10T13:00:00Z') },
   description: 'Anotacao ficticia',
   sendAt: new Date('2027-02-09T13:00:00Z'),
+  unsubscribe: {
+    headerUrl: 'http://localhost:3001/api/unsubscribe/exemplo',
+    pageUrl: 'http://localhost:3001/avisos/cancelar#exemplo',
+  },
 };
 const PROPERTY = `${SITE}/auction/A-1`;
 const PREFERENCES = `${SITE}/profile/notifications`;
+const UNSUBSCRIBE = `${SITE}/avisos/cancelar#exemplo`;
 
 /** What EmailService hands to the sender. */
 async function sent(send: (service: EmailService) => Promise<unknown>): Promise<MailMessage> {
@@ -176,9 +181,11 @@ const COPY: Copy[] = [
       'Você recebeu este e-mail porque configurou um lembrete no Farol dos Leilões.',
       'Ajustar preferências', // the paragraph
       'Ajustar preferências', // and its link
+      'Não quero mais receber lembretes por e-mail',
+      'Não quero mais receber lembretes por e-mail',
       SUPPORT_LINE,
     ],
-    links: [PROPERTY, PREFERENCES],
+    links: [PROPERTY, PREFERENCES, UNSUBSCRIBE],
     text: [
       'Lembrete de leilão',
       '',
@@ -196,6 +203,7 @@ const COPY: Copy[] = [
       '',
       'Você recebeu este e-mail porque configurou um lembrete no Farol dos Leilões.',
       `Ajustar preferências: ${PREFERENCES}`,
+      `Não quero mais receber lembretes por e-mail: ${UNSUBSCRIBE}`,
       SUPPORT_LINE,
       '',
     ],
