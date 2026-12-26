@@ -1,4 +1,4 @@
-// DV-38, DV-39, DV-40: one text per agent procedure, in docs/procedures/, whatever the harness. The
+// DV-38 to DV-41: one text per agent procedure, in docs/procedures/, whatever the harness. The
 // wrappers of Claude Code and Codex once held full copies, which drifted apart; this keeps each one a
 // pointer to the shared file.
 import { describe, expect, it } from 'vitest';
@@ -277,6 +277,139 @@ describe('approved models still belong to levels, and working tasks to sub-agent
     const rule = lineWith(read(guideline), '| **DV-40** |');
     const words = ["each task's level", 'for each level', 'sub-agent'];
     expect(findMissingWords(guideline, rule, words)).toEqual([]);
+  });
+});
+
+describe('the local main is still fast-forwarded after a merge, and never forced (DV-41)', () => {
+  const MERGE = 'docs/procedures/orchestrate-merge-and-deploy.md';
+  const GUIDELINE = 'docs/guidelines/DEVELOPMENT.md';
+  const HEADING = 'Update the local `main`';
+  // The anchor GitHub gives that heading. The link check does not read anchors, so this one is pinned.
+  const LINK = 'orchestrate-merge-and-deploy.md#update-the-local-main';
+  const update = (): string => sectionOf(read(MERGE), HEADING);
+
+  it('the merge procedure still has the step, between the merge and the deploy', () => {
+    const headings = read(MERGE)
+      .split('\n')
+      .filter((line) => line.startsWith('## '));
+    // Only these three, next to each other and in this order: another section may come or go.
+    const merge = headings.indexOf('## Merge');
+    const three = merge < 0 ? [] : headings.slice(merge, merge + 3);
+    expect(three).toEqual(['## Merge', `## ${HEADING}`, '## Follow the deploy']);
+  });
+
+  it('it still names the commands that find the checkout of main and fast-forward it', () => {
+    // The command of step 3, whole: the check, `&&` and the merge with both flags. In halves, a
+    // section with the flags on an unchecked merge and the check on a merge without them would pass.
+    // A merge moves the branch the folder has checked out, whatever its name: a folder that was
+    // switched after it was found would have another branch moved. With git's defaults a
+    // fast-forward overwrites ignored files without a word, and with `merge.autoStash` it stashes
+    // local changes: neither is "never discards local work" (DV-41).
+    const merge =
+      '[ "$(git -C "<folder>" branch --show-current)" = main ] && ' +
+      'git -C "<folder>" merge --ff-only --no-overwrite-ignore --no-autostash origin/main';
+    const words = [
+      'git fetch origin --prune',
+      'git worktree list --porcelain',
+      merge,
+      'git fetch origin main:main',
+    ];
+    expect(findMissingWords(MERGE, update(), words)).toEqual([]);
+  });
+
+  it('it still says what a failed check means, and to keep both flags', () => {
+    const failed = lineWith(update(), 'no longer on `main`');
+    const words = ['nothing is merged', 'go back to step 2', 'Keep both flags'];
+    expect(findMissingWords(MERGE, failed, words)).toEqual([]);
+  });
+
+  it('it still says that the update is never forced, and that the owner is told what blocks it', () => {
+    const never = lineWith(update(), '**Never make it pass another way.**');
+    const forbidden = ['No stash', '`checkout`', '`restore`', '`reset` in that folder', '`clean`'];
+    // The ways to move `main` over commits of its own, which git does not refuse (DV-41).
+    const moved = [
+      'no `reset` of `main`',
+      '`branch -f`',
+      '`switch -C`',
+      '`checkout -B`',
+      '`update-ref`',
+      'no forced fetch',
+    ];
+    const forced = ['`+main:main`', '`--force`', '`--update-head-ok`'];
+    const kept = ['untracked or ignored files', 'no merge commit', 'no rebase of `main`'];
+    const blocked = ['ignored files would be overwritten', 'moving or removing files'];
+    const refused = ['stop', 'tell the owner', 'leave the checkout as it is', 'do none of them'];
+    const words = [...forbidden, ...moved, ...forced, ...kept, ...blocked, ...refused];
+    expect(findMissingWords(MERGE, never, words)).toEqual([]);
+  });
+
+  it('where the session cannot write, the owner still gets the fetch before the command', () => {
+    // Without the fetch, `origin/main` is where it was before the merge: the command of step 3
+    // answers "Already up to date" and `main` stays behind (DV-41).
+    const never = lineWith(update(), 'cannot write');
+    const fallback = never.slice(never.indexOf('Where the session cannot write'));
+    const words = ['both commands, in order', '`git fetch origin --prune`', 'step 3'];
+    expect(findMissingWords(MERGE, fallback, words)).toEqual([]);
+  });
+
+  it('it still leaves `npm ci` in the checkout of main to the owner', () => {
+    const lockfile = lineWith(update(), 'package-lock.json');
+    const words = [
+      "git diff --name-only <old>..<new> -- '*package-lock.json'",
+      '`npm ci`',
+      'Never run it',
+    ];
+    expect(findMissingWords(MERGE, lockfile, words)).toEqual([]);
+  });
+
+  it('it still says what the step leaves alone', () => {
+    const limits = lineWith(update(), '**What it is not.**');
+    const words = ['no branch other than `main`', 'pushes nothing', 'removes no worktree'];
+    expect(findMissingWords(MERGE, limits, words)).toEqual([]);
+  });
+
+  it('the report on the deploy still says whether the local main was updated', () => {
+    const report = lineWith(sectionOf(read(MERGE), 'Follow the deploy'), 'what is live');
+    expect(findMissingWords(MERGE, report, ['local `main`', 'what blocked it'])).toEqual([]);
+  });
+
+  it('the rule is DV-41, defined once, and still names the limits and the procedure', () => {
+    const guideline = read(GUIDELINE);
+    expect(countRuleDefinitions(guideline, 'DV-41')).toBe(1);
+    const rule = lineWith(guideline, '| **DV-41** |');
+    // The row says what must hold. The commands and the lists of what is forbidden are written once,
+    // in the steps it links, and pinned there. Phrases, not single words: a row cut down to one
+    // "never" would still hold the word.
+    const words = [
+      'fast-forwards the local `main` to `origin/main`',
+      LINK,
+      'changes nothing else in that checkout',
+      'Fast-forward only',
+      'the command the steps give, its check and flags included',
+      'never discards, stashes, moves or overwrites local work',
+      'ignored files included',
+      'moves `main` no other way',
+      'it stops',
+      'tells the owner which files or commits block',
+      'leaves the checkout as it is',
+      'when a lockfile changed',
+      'only when asked',
+    ];
+    expect(findMissingWords(GUIDELINE, rule, words)).toEqual([]);
+  });
+
+  it('AGENTS.md still cites the rule, with the procedure', () => {
+    const line = lineWith(read('AGENTS.md'), 'DV-41');
+    // This is the line every agent loads, so it keeps the limit itself and not only the word "never".
+    const words = [
+      'fast-forward the local `main`',
+      // "Nothing else" is about that checkout: after a merge the deploy is still followed.
+      'changing nothing else in that checkout',
+      'never discard local work',
+      'report what blocks it',
+      `docs/procedures/${LINK}`,
+    ];
+    expect(findMissingWords('AGENTS.md', line, words)).toEqual([]);
   });
 });
 

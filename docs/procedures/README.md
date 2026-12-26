@@ -2,7 +2,7 @@
 
 How AI agents do the work in this repository that follows fixed steps: reviewing a pull request, and planning and delivering board work. Each procedure and each reviewer brief is written once, here, in words that fit any coding-agent harness. A harness adds only a thin wrapper, which points at the file here.
 
-A procedure says what has to happen and in what order. How a harness does it (which command starts it, how it spawns a reviewer, which of its settings ask the owner) is in the wrapper. The rules behind the procedures are in the [guidelines](../guidelines/README.md): DV-38 and SC-33 for reviews, DV-39 for plans, DV-40 for task levels and models.
+A procedure says what has to happen and in what order. How a harness does it (which command starts it, how it spawns a reviewer, which of its settings ask the owner) is in the wrapper. The rules behind the procedures are in the [guidelines](../guidelines/README.md): DV-38 and SC-33 for reviews, DV-39 for plans, DV-40 for task levels and models, DV-41 for the local `main` after a merge.
 
 ## Run one
 
@@ -89,6 +89,7 @@ The Codex wrappers were written from its documentation, and no procedure has bee
 - that a review works in a read-only session: `gh` needs the network, and unit tests may need to write temporary files;
 - that a plan review works in a read-only session: the reviewer must be able to read the wiki clone made for it outside the repository, and `gh` needs the network for the issue and the board;
 - that the agent guard is asked and its refusal shown: the hook was run only with sample input, and the rules file was not checked with `codex execpolicy check`;
-- that Codex applies rules and hooks inside a sub-agent: its documentation does not say so.
+- that Codex applies rules and hooks inside a sub-agent: its documentation does not say so;
+- that a session can fast-forward the local `main` after a merge (DV-41): git writes to `.git`, and to another folder when `main` is checked out there, which the session's sandbox may not allow. The step says what to do then.
 
 The Claude Code hook too was tried only by feeding it sample input, not in a live session.

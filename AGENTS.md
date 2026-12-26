@@ -40,6 +40,7 @@ Approved plans for board work: [`docs/plans/`](docs/plans/README.md), written an
 - Done means `npm run check` passes in every package touched — the pre-push hook enforces it (DV-37) — and affected docs are updated in the same PR (DV-20, DV-29). Never bypass hooks with `--no-verify` (TS-30).
 - Out-of-scope findings become issues on the board, not silent PR growth (DV-23).
 - Before asking the owner to merge, run the [PR review procedure](docs/procedures/pr-review.md): security then code review, findings fixed test-first, reports on the PR (DV-38, SC-33).
+- After a PR is merged, fast-forward the local `main`, changing nothing else in that checkout; never discard local work to do it, and report what blocks it ([the steps](docs/procedures/orchestrate-merge-and-deploy.md#update-the-local-main), DV-41).
 
 ## Context Engineering (Main Agent Discipline)
 

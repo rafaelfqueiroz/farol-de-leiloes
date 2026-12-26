@@ -33,12 +33,33 @@ Ask only when the PR is not a draft, the required checks are green, and the revi
 4. `gh pr merge <n> --squash --match-head-commit <head>`, with the head just checked. Never `--admin`, never auto-merge. Run it on its own, never inside a script that would hide it: a harness configured to ask the owner to confirm this command (see the wrapper) has to see it. Where the harness does not ask, the owner's yes in chat to this PR at this commit comes first.
 5. Stacked PRs: merge the base first, then have the session merge `main` into the next one. Never force-push.
 
+## Update the local `main`
+
+After each merge, while the deploy runs, bring the owner's local `main` up to the merged commit (DV-41). In a stack, once after the last merge of the run is enough. A merge made outside an orchestrated run is followed by this step too.
+
+1. `git fetch origin --prune`.
+2. Find where `main` is checked out: `git worktree list --porcelain`. The entry with the line `branch refs/heads/main` names the folder, which may not be the one this session runs in. Note the commit it is at (`git rev-parse main`): that is `<old>` in step 4.
+3. Fast-forward it, and only that:
+   - **`main` is checked out in a folder:** check that the folder is still on `main` and merge, in one command, with the folder in quotes. It runs from any folder, that one included:
+
+     ```bash
+     [ "$(git -C "<folder>" branch --show-current)" = main ] && git -C "<folder>" merge --ff-only --no-overwrite-ignore --no-autostash origin/main
+     ```
+
+     The merge moves whatever branch the folder has checked out, hence the check. If the command fails and git printed nothing, the folder is no longer on `main` and nothing is merged: go back to step 2. Keep both flags: without them git overwrites ignored files without saying so, and stashes local changes where `merge.autoStash` is set.
+   - **`main` is checked out nowhere:** `git fetch origin main:main`, which moves the branch only when that is a fast-forward. Git refuses to fetch into a branch that is checked out, which is why the first case exists.
+4. If a lockfile changed (`git diff --name-only <old>..<new> -- '*package-lock.json'`, where `<new>` is `main` after step 3), tell the owner which packages need `npm ci`. Never run it in the owner's checkout unasked: the apps may be running from it.
+
+**Never make it pass another way.** No stash, no `checkout`, `restore` or `reset` in that folder, no `clean`, no deleting or moving of untracked or ignored files, no merge commit, and no rebase of `main`. No other way of moving `main` either: no `reset` of `main`, no `branch -f`, no `switch -C` or `checkout -B`, no `update-ref`, and no forced fetch (`+main:main`, `--force`, `--update-head-ok`). When git refuses, because local changes, untracked files or ignored files would be overwritten, or because the local `main` has commits of its own (`git log --oneline origin/main..main`), stop, tell the owner which files or commits block it, and leave the checkout as it is. Git's own message may suggest a stash, moving or removing files, `--no-ff` or a rebase: do none of them. Where the session cannot write to that folder at all, give the owner both commands, in order: `git fetch origin --prune`, then the command of step 3 for their case. Without the fetch first, the merge in step 3 answers "Already up to date" and moves nothing.
+
+**What it is not.** It changes no branch other than `main`, pushes nothing, and removes no worktree or branch.
+
 ## Follow the deploy
 
 1. Watch the `deploy.yml` run for the merge commit to its end.
 2. For a migration, read its log line and compare the counts with what the plan expected.
 3. Check the API health and the site.
-4. Tell the owner what is live, then update the board.
+4. Tell the owner what is live, and whether the local `main` was updated or what blocked it, then update the board.
 
 If it fails, find the step that failed and whether the migration ran, before anything else.
 
