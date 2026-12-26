@@ -89,7 +89,7 @@ The Codex wrappers were written from its documentation, and no procedure has bee
 - that a review works in a read-only session: `gh` needs the network, and unit tests may need to write temporary files;
 - that a plan review works in a read-only session: the reviewer must be able to read the wiki clone made for it outside the repository, and `gh` needs the network for the issue and the board;
 - that the agent guard is asked and its refusal shown: the hook was run only with sample input, and the rules file was not checked with `codex execpolicy check`;
-- that Codex applies rules and hooks inside a sub-agent: its documentation does not say so.
+- that Codex applies rules and hooks inside a sub-agent: its documentation does not say so;
 - that a session can fast-forward the local `main` after a merge (DV-41): git writes to `.git`, and to another folder when `main` is checked out there, which the session's sandbox may not allow. The step says what to do then.
 
 The Claude Code hook too was tried only by feeding it sample input, not in a live session.
