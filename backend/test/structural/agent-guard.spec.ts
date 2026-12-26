@@ -8,6 +8,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decide } from '../../../tools/agent-guard/decide.mjs';
+import { cleanGitEnv } from '../support/clean-git-env.js';
 
 const lines = (...text: string[]): string => text.join('\n');
 const bash = (command: string | string[], currentBranch = 'chore/x') =>
@@ -436,11 +437,13 @@ describe('the hook both harnesses run (DV-19)', () => {
   });
   afterAll(() => rmSync(repository, { recursive: true, force: true }));
 
+  const env = cleanGitEnv();
   const run = (input: unknown) => {
     const text = typeof input === 'string' ? input : JSON.stringify(input);
     const { status, stderr, stdout } = spawnSync(process.execPath, [hook], {
       input: text,
       encoding: 'utf8',
+      env,
     });
     return { status, stderr, stdout };
   };
