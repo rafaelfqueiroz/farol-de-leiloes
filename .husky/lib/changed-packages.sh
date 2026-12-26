@@ -5,8 +5,9 @@
 # "<package> <reason>" line per package that must be checked:
 #   backend/*   -> backend
 #   frontend/*  -> frontend
-#   the agent guard and the harness files its tests read (tools/agent-guard/,
-#   .claude/settings.json, .codex/, .agents/) -> backend, which holds those tests
+#   the agent guard and the harness files the structural tests read (tools/agent-guard/,
+#   .claude/settings.json, .claude/agents/, .claude/skills/, .codex/, .agents/)
+#               -> backend, which holds those tests
 #   shared root files (.node-version, docker-compose.yml, root package.json and lockfile,
 #   .husky/, root lint/format config) -> both
 #   everything else (docs/, .github/, README, CLAUDE.md, ...) -> nothing
@@ -16,7 +17,8 @@ select_packages() {
   while IFS= read -r file; do
     case "$file" in
       '') ;;
-      backend/* | tools/agent-guard/* | .claude/settings.json | .codex/* | .agents/*)
+      backend/* | tools/agent-guard/* | .claude/settings.json | .claude/agents/* | \
+        .claude/skills/* | .codex/* | .agents/*)
         [ -n "$backend_reason" ] || backend_reason="$file changed"
         ;;
       frontend/*)
