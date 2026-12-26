@@ -1,5 +1,5 @@
 // SPEC-004 BR-004-04: the columns the daily Caixa list must have, and the names Caixa has used for
-// each. Pure (AR-05): the importer's parser and the list validator read the same table, so what is
+// each. Pure (AR-05): the parser and the list validator read the same table, so what is
 // "present" for validation is exactly what the parser can read.
 
 export type ListColumn =

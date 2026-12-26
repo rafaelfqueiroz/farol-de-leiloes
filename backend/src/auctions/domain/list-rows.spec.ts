@@ -1,6 +1,6 @@
 // SPEC-004 BR-004-05, SC-24, SC-19: the parser's rows as the rows the apply takes.
 import { describe, expect, it } from 'vitest';
-import { PhaseModality } from '../domain/modality.js';
+import { PhaseModality } from './modality.js';
 import { toListRows } from './list-rows.js';
 import type { NormalizedAuctionRow } from './parser.js';
 

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { listFacts, normalizeRows, parseCaixaList, parseCaixaMoney, parseCsv } from './parser.js';
-import { readFileSync } from 'fs';
-import { validateList } from '../domain/list-validator.js';
-import { caixaFixturePath, readCaixaFixture } from '../../../test/support/fixtures.js';
+import { validateList } from './list-validator.js';
+import { readCaixaFixture } from '../../../test/support/fixtures.js';
 
 describe('CSV parser', () => {
   it('parses Lista_imoveis_geral.csv and returns 4 rows', () => {
@@ -375,9 +374,7 @@ describe('malformed CSV reaches the verdict', () => {
   it.each(['Lista_imoveis_geral.csv', 'Lista_imoveis_geral.latin1.csv', 'lista-bom-reordered.csv'])(
     'keeps the captured list %s valid',
     (name) => {
-      const text = name.includes('latin1')
-        ? readFileSync(caixaFixturePath(name)).toString('latin1')
-        : readCaixaFixture(name);
+      const text = readCaixaFixture(name, name.includes('latin1') ? 'latin1' : 'utf8');
       const parsed = parseCaixaList(text);
 
       expect(parsed.syntaxErrors).toEqual([]);

@@ -10,8 +10,8 @@ import { toAuction } from '../../src/auctions/auction.mapper.js';
 import { Decimal } from '../../src/common/money/money.js';
 import { brasiliaInstant } from '../../src/auctions/domain/import-schedule.js';
 import { AuctionResponseDto } from '../../src/auctions/dto/auction-response.dto.js';
-import { toListRows } from '../../src/auctions/importer/list-rows.js';
-import { normalizeRows, parseCaixaList } from '../../src/auctions/importer/parser.js';
+import { toListRows } from '../../src/auctions/domain/list-rows.js';
+import { normalizeRows, parseCaixaList } from '../../src/auctions/domain/parser.js';
 import type { AuctionRecord } from '../../src/auctions/interfaces/auction.interface.js';
 import { detailPage } from '../support/detail-pages.js';
 import {

@@ -7,10 +7,10 @@ import {
   findColumnLabel,
   missingColumns,
   normalizeColumnKey,
-} from '../domain/list-columns.js';
-import { parseGenerationDate } from '../domain/generation-date.js';
-import { propertyTypeFromDescription } from '../domain/property-type.js';
-import type { ListFacts } from '../domain/list-validator.js';
+} from './list-columns.js';
+import { parseGenerationDate } from './generation-date.js';
+import { propertyTypeFromDescription } from './property-type.js';
+import type { ListFacts } from './list-validator.js';
 
 export interface ParsedAuctionRow {
   [key: string]: string;
