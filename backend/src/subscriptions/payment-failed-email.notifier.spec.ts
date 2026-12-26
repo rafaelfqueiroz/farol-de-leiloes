@@ -9,8 +9,16 @@ import { EmailPaymentFailedNotifier } from './payment-failed-email.notifier.js';
 import type { MemberContact, OfficeMembersSource } from './ports/office-members.source.js';
 
 const OFFICE = '64b7f0000000000000000c01';
-const ANA: MemberContact = { email: 'ana.ficticia@example.test', name: 'Ana Ficticia' };
-const BRUNO: MemberContact = { email: 'bruno.ficticio@example.test', name: 'Bruno Ficticio' };
+const ANA: MemberContact = {
+  email: 'ana.ficticia@example.test',
+  name: 'Ana Ficticia',
+  emailVerified: true,
+};
+const BRUNO: MemberContact = {
+  email: 'bruno.ficticio@example.test',
+  name: 'Bruno Ficticio',
+  emailVerified: false,
+};
 
 class FakeMembers implements OfficeMembersSource {
   readonly asked: string[] = [];
@@ -38,8 +46,8 @@ describe('EmailPaymentFailedNotifier', () => {
 
     expect(t.members.asked).toEqual([OFFICE]);
     expect(t.mailbox.paymentFailedEmails).toEqual([
-      { email: ANA.email, name: ANA.name },
-      { email: BRUNO.email, name: BRUNO.name },
+      { email: ANA.email, name: ANA.name, addressConfirmed: true },
+      { email: BRUNO.email, name: BRUNO.name, addressConfirmed: false },
     ]);
   });
 

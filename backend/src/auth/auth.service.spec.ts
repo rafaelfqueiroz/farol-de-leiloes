@@ -1005,6 +1005,23 @@ describe('AuthService with fake collaborators', () => {
       expect(token).toMatch(/^[0-9a-f]{64}$/);
     });
 
+    // The name is used once the address is confirmed: the sender is told which it is.
+    it.each([
+      [true, true],
+      [false, false],
+      [undefined, false],
+    ])(
+      'tells the sender whether the address is confirmed (%j)',
+      async (emailVerified, expected) => {
+        const ctx = build();
+        ctx.users.seed(localAccount({ emailVerified }));
+
+        await requestToken(ctx);
+
+        expect(ctx.email.recoveryEmails.map((mail) => mail.addressConfirmed)).toEqual([expected]);
+      },
+    );
+
     it('BR-001-21: resolves silently and sends nothing for an unknown address', async () => {
       const { service, email } = build();
 
