@@ -374,32 +374,23 @@ describe('the local main is still fast-forwarded after a merge, and never forced
     const guideline = read(GUIDELINE);
     expect(countRuleDefinitions(guideline, 'DV-41')).toBe(1);
     const rule = lineWith(guideline, '| **DV-41** |');
-    // Phrases, not single words: a row cut down to one "never" would still hold the word.
+    // The row says what must hold. The commands and the lists of what is forbidden are written once,
+    // in the steps it links, and pinned there. Phrases, not single words: a row cut down to one
+    // "never" would still hold the word.
     const words = [
-      'fast-forwards the local `main`',
-      'does nothing else to the checkout',
-      'never discards or moves local work',
-      'no merge commit',
-      'no rebase of `main`',
+      'fast-forwards the local `main` to `origin/main`',
+      LINK,
+      'changes nothing else in that checkout',
+      'Fast-forward only',
+      'the command the steps give, its check and flags included',
+      'never discards, stashes, moves or overwrites local work',
+      'ignored files included',
+      'moves `main` no other way',
       'it stops',
+      'tells the owner which files or commits block',
       'leaves the checkout as it is',
       'when a lockfile changed',
       'only when asked',
-      'still on `main`',
-      '`git branch --show-current`',
-      '`git merge --ff-only --no-overwrite-ignore --no-autostash`',
-      'no stash',
-      'restore or reset in that folder',
-      'untracked or ignored files',
-      'no `reset` of `main`',
-      '`branch -f`',
-      '`update-ref`',
-      'no forced fetch',
-      '`+main:main`',
-      '`--force`',
-      '`--update-head-ok`',
-      'tells the owner which',
-      LINK,
     ];
     expect(findMissingWords(GUIDELINE, rule, words)).toEqual([]);
   });
