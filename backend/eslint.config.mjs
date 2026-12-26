@@ -57,10 +57,9 @@ const domainImportRule = {
 // AR-09: another module is reached through its exported service, never its repository or schema.
 // The specifiers are ESM, so each file is matched with and without its `.js` extension.
 // Known limit: the patterns match the text of a specifier, not the file it points at. In favorites/,
-// `./auctions/x.repository.js` would be reported although the file is its own, and a file under
-// another module's `access/` subfolder could pass as one of the shared repositories below. So a
-// module's subfolder must not be named like another module (none is today). The local rules resolve
-// each path and do not have this limit.
+// `./auctions/x.repository.js` would be reported although the file is its own, so a module's
+// subfolder must not be named like another module (none is today). The local rules resolve each path
+// and do not have this limit.
 const crossModuleFiles = ['repository', 'schema', 'schemas'].flatMap((kind) => [
   `*.${kind}`,
   `*.${kind}.js`,
@@ -69,7 +68,8 @@ const crossModuleFiles = ['repository', 'schema', 'schemas'].flatMap((kind) => [
 // AR-12: the access/ repositories other modules are meant to use, each listed by name (the rest of
 // access/ stays closed): the two owner-scoped bases a module builds its own repository on, and the
 // plan-limit counters (AR-15), which OwnerCountersModule exports to whoever counts against a limit.
-// The local rule reads the same list for import() and import('…') types.
+// The local rule reads the same list for import() and import('…') types, and in production code it
+// reports a static import that only looks like one: `../auctions/access/owner-scoped.repository`.
 const sharedRepositories = [
   'access/account-scoped.repository',
   'access/owner-scoped.repository',

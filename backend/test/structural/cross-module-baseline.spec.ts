@@ -145,6 +145,18 @@ describe('AR-09: the baseline is pinned by target', () => {
       expect((await problemsOf(source))[0]).toContain('users/schemas/user.schema');
     });
 
+    it('reports a static import that only the local rule reports', async () => {
+      const problems = await problemsOf(
+        importing(
+          '../../auctions/changes/property-change.repository.js',
+          '../../auctions/access/owner-scoped.repository.js',
+        ),
+      );
+      expect(problems).toEqual([
+        expect.stringContaining("auctions/access/owner-scoped.repository.js' is not known debt"),
+      ]);
+    });
+
     it('reports an added import, a second one of the same file included', async () => {
       const target = '../../auctions/changes/property-change.repository.js';
       expect(await problemsOf(importing(target, target))).toEqual([

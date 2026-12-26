@@ -75,16 +75,16 @@ describe('AR-09: the cross-module import lint', () => {
   });
 
   // Not the behaviour we want: the patterns read the text of a specifier, so a module's subfolder
-  // must not be named like another module (ARCHITECTURE §3, AR-09). These cases pin the limit; they
-  // turn around when the static forms move to a rule that resolves the path.
-  describe('KNOWN LIMIT: a subfolder named like another module is mistaken for that module', () => {
-    it("wrongly reports the module's own repository in such a subfolder", async () => {
-      expect(await ar09Messages(importOf('./auctions/x.repository.js'))).toHaveLength(1);
-    });
+  // must not be named like another module (ARCHITECTURE §3, AR-09). This case pins the limit; it
+  // turns around when the static forms move to a rule that resolves the path.
+  it("KNOWN LIMIT: wrongly reports the module's own repository in a subfolder named like another module", async () => {
+    expect(await ar09Messages(importOf('./auctions/x.repository.js'))).toHaveLength(1);
+  });
 
-    it("wrongly allows another module's repository in an access/ subfolder", async () => {
-      const specifier = '../auctions/access/owner-scoped.repository.js';
-      expect(await ar09Messages(importOf(specifier))).toEqual([]);
-    });
+  // The exemption is text too. In production code the local rule reports this import
+  // (public-surface-lint.spec.ts); if this rule starts to, the import would be reported twice.
+  it("leaves a file named like a shared repository in another module's access/ to the local rule", async () => {
+    const specifier = '../auctions/access/owner-scoped.repository.js';
+    expect(await ar09Messages(importOf(specifier))).toEqual([]);
   });
 });

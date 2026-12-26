@@ -8,8 +8,10 @@
 //
 // The rule also carries AR-09 where `no-restricted-imports` does not look: import() and
 // import('…') types. The static forms stay with that core rule, which alone reports them: no import
-// gets AR-09 twice, or AR-53 on top of it. And it keeps the public files clean: contracts/
-// holds, imports and re-exports no repository or schema, and a Nest module file re-exports none.
+// gets AR-09 twice, or AR-53 on top of it. The exception is a file that the core rule takes for a
+// shared access/ repository by its text, and which is not one: it is reported here.
+// And the rule keeps the public files clean: contracts/ holds, imports and re-exports no repository
+// or schema, and a Nest module file re-exports none.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import ts from 'typescript';
@@ -89,6 +91,15 @@ const isRepositoryOrSchema = (target) =>
 /** The forms of import that `no-restricted-imports` does not visit. */
 const unseenByCoreRule = ['ImportExpression', 'TSImportType'];
 
+/**
+ * Whether `no-restricted-imports` skips a specifier because its text ends like a shared repository
+ * (the `!` patterns of eslint.config.mjs, which ignore case), whatever file it points at.
+ */
+const exemptByText = (specifier, sharedRepositories) => {
+  const path = `/${specifier.toLowerCase().replace(/\.js$/, '')}`;
+  return sharedRepositories.some((file) => path.endsWith(`/${file}`));
+};
+
 const reExports = ['ExportNamedDeclaration', 'ExportAllDeclaration'];
 
 /** The specifier that a file imports `name` from, or undefined when it does not import it. */
@@ -152,8 +163,8 @@ export const modulePublicSurface = {
       if (isRepositoryOrSchema(target)) {
         const closed = module !== self && !sharedRepositories.includes(target);
         if (closed) {
-          // The core rule reports the static forms; one import gets one explanation.
-          if (unseenByCoreRule.includes(node.type)) {
+          // The core rule reports the other static forms; one import gets one explanation.
+          if (unseenByCoreRule.includes(node.type) || exemptByText(specifier, sharedRepositories)) {
             context.report({ node, messageId: 'repository', data: { specifier, module } });
           }
           return;

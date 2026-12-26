@@ -198,6 +198,35 @@ describe('AR-09: a repository or schema of another module, in the forms the core
   });
 });
 
+// The core rule opens the shared access/ repositories by the text of the specifier, so it also skips
+// a file of the same name in another module's own access/ folder. The local rule reports that one.
+describe("AR-09: a file named like a shared repository, in another module's access/ folder", () => {
+  const names = [
+    'owner-scoped.repository',
+    'account-scoped.repository',
+    'owner-counter.repository',
+  ];
+  const formsOf = (specifier: string) => [
+    importOf(specifier),
+    `import type { X } from '${specifier}';\nexport type Y = X;\n`,
+  ];
+
+  it.each(names)('reports %s once, with and without its extension', async (name) => {
+    for (const specifier of [`../auctions/access/${name}.js`, `../auctions/access/${name}`]) {
+      for (const code of formsOf(specifier)) {
+        expect(await boundary(code)).toEqual([expect.stringContaining(`AR-09: '${specifier}'`)]);
+      }
+    }
+  });
+
+  it.each(names)('keeps the real access/%s open, from any depth', async (name) => {
+    for (const code of formsOf(`../access/${name}.js`)) expect(await boundary(code)).toEqual([]);
+    for (const code of formsOf(`../../access/${name}.js`)) {
+      expect(await boundary(code, 'src/favorites/nested/virtual-probe.ts')).toEqual([]);
+    }
+  });
+});
+
 describe('a specifier written as a template literal', () => {
   it('is read like a string when it has no expressions (AR-53, AR-09)', async () => {
     expect(
