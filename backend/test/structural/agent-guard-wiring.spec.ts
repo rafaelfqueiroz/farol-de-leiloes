@@ -28,7 +28,7 @@ const PLAIN_FORMS: [string, string][] = [
   ['git commit --no-verify', 'TS-30'],
   ['gh pr merge --admin', 'DV-27'],
   ['git push origin main', 'DV-27'],
-  ['git push --force', 'DV-27'],
+  ['git push --force', 'DV-19'],
   ['mongosh', 'DV-19'],
   ['cat .env', 'DV-19'],
 ];

@@ -42,7 +42,7 @@ Both harnesses ask one script before they run a shell command or an MCP tool (DV
 2. bypassing the git hooks: `--no-verify`, `git commit -n`, `HUSKY=0`, `-c core.hooksPath=…` (TS-30);
 3. `gh pr merge --admin` (DV-27);
 4. any push to `main` (DV-27);
-5. every force-push, to any branch (DV-27);
+5. every force-push, to any branch (DV-19);
 6. the MongoDB command-line clients, a local `mongodb://` address, and any MongoDB MCP server (DV-19, DV-17);
 7. reading, copying or editing an env file other than `.env.example` through the shell (DV-19).
 

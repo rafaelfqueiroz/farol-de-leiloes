@@ -26,7 +26,7 @@ const PUSH_TO_MAIN = refuse(
   'nothing is pushed to main. Push your own branch by name and open a pull request.',
 );
 const FORCE_PUSH = refuse(
-  'DV-27',
+  'DV-19',
   'agents never force-push, to any branch. Add a new commit instead of rewriting a pushed one; ' +
     'if the history has to change, ask the owner.',
 );

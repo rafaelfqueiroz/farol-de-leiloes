@@ -127,7 +127,7 @@ const REFUSED: Record<string, { rule: string; hint: string; commands: string[] }
     ],
   },
   'a force-push': {
-    rule: 'DV-27',
+    rule: 'DV-19',
     hint: 'Add a new commit',
     commands: [
       'git push --force',
@@ -362,7 +362,7 @@ describe('the agent guard (DV-19)', () => {
   });
 
   it('refuses the command found before the part that cannot be parsed', () => {
-    expect(bash('git push --force; echo "x')).toMatchObject({ allow: false, rule: 'DV-27' });
+    expect(bash('git push --force; echo "x')).toMatchObject({ allow: false, rule: 'DV-19' });
   });
 
   it.each([

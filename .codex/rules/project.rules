@@ -65,11 +65,11 @@ prefix_rule(
     not_match = ["git push --tags"],
 )
 
-# Force-pushing, to any branch (DV-27)
+# Force-pushing, to any branch (DV-19)
 prefix_rule(
     pattern = ["git", "push", ["--force", "-f", "--force-with-lease", "--force-if-includes"]],
     decision = "forbidden",
-    justification = "DV-27: add a new commit instead of rewriting a pushed one; if the history has to change, ask the owner.",
+    justification = "DV-19: add a new commit instead of rewriting a pushed one; if the history has to change, ask the owner.",
     match = ["git push --force", "git push -f origin chore/x", "git push --force-with-lease"],
     not_match = ["git push", "git push -u origin chore/x"],
 )
