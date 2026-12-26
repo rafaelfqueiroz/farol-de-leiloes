@@ -322,11 +322,14 @@ describe('the local main is still fast-forwarded after a merge, and never forced
 
   it('it still says that the update is never forced, and that the owner is told what blocks it', () => {
     const never = lineWith(update(), '**Never make it pass another way.**');
-    const forbidden = ['No stash', '`checkout`', '`restore`', '`reset`', '`clean`'];
+    const forbidden = ['No stash', '`checkout`', '`restore`', '`reset` in that folder', '`clean`'];
+    // The ways to move `main` over commits of its own, which git does not refuse (DV-41).
+    const moved = ['no `reset` of `main`', '`branch -f`', '`update-ref`', 'no forced fetch'];
+    const forced = ['`+main:main`', '`--force`', '`--update-head-ok`'];
     const kept = ['untracked or ignored files', 'no merge commit', 'no rebase of `main`'];
     const blocked = ['ignored files would be overwritten', 'moving or removing files'];
     const refused = ['stop', 'tell the owner', 'leave the checkout as it is', 'do none of them'];
-    const words = [...forbidden, ...kept, ...blocked, ...refused];
+    const words = [...forbidden, ...moved, ...forced, ...kept, ...blocked, ...refused];
     expect(findMissingWords(MERGE, never, words)).toEqual([]);
   });
 
@@ -363,7 +366,15 @@ describe('the local main is still fast-forwarded after a merge, and never forced
       '`git branch --show-current`',
       '`git merge --ff-only --no-overwrite-ignore --no-autostash`',
       'no stash',
+      'restore or reset in that folder',
       'untracked or ignored files',
+      'no `reset` of `main`',
+      '`branch -f`',
+      '`update-ref`',
+      'no forced fetch',
+      '`+main:main`',
+      '`--force`',
+      '`--update-head-ok`',
       'tells the owner which',
       LINK,
     ];
