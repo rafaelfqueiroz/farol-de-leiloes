@@ -82,8 +82,8 @@ export interface DigestInput {
   /**
    * BR-008-24: when each kind was last turned on again; null or absent: never turned off. The previous
    * digest may be older than the pause (a digest that failed keeps its window), so nothing of a kind
-   * from at or before its instant is told. Like `notBefore`, it covers only what has a date; the rest
-   * is `Digest.filterStatesIfNotSent`.
+   * from at or before its instant is told. Like `notBefore`, it covers only what has a date; see also
+   * `Digest.filterStatesIfNotSent`.
    */
   turnedOnAt?: Readonly<Record<keyof DigestEnabled, Date | null>>;
   upTo: Date;

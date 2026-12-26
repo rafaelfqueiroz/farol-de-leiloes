@@ -218,7 +218,8 @@ export class DigestAccountService {
    * pause. An account that may receive no part of a digest now is settled at once, as it is when the
    * digest can be composed. False when it may, or when that could not be settled: the attempt then
    * counts as any other failure. (With one kind off and the other on, the window is kept, and
-   * `turnedOnAt` of domain/digest.ts holds the kind that was off.)
+   * `turnedOnAt` of domain/digest.ts holds back only the dated events of the kind that was off; for
+   * what nothing dates, see the limits in docs/runbooks/daily-digest.md.)
    */
   private async settledAsPaused(
     claimed: Claimed,

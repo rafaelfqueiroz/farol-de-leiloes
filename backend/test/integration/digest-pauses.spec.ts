@@ -72,12 +72,13 @@ describe('a pause of the daily digest (integration)', () => {
 
   /**
    * Day 16's update: N16 is listed, U16 starts matching by data newly collected (no change entry
-   * dates it), and both followed properties drop from 200 to 150 thousand.
+   * dates it; `undated: false` leaves it out), and both followed properties drop from 200 to 150
+   * thousand.
    */
-  async function updateOfDay16() {
+  async function updateOfDay16({ undated = true } = {}) {
     app.clock.set(updateOf(16));
     await listed('N16', 16);
-    await app.property('U16');
+    if (undated) await app.property('U16');
     await app.priceDrop('F1', updateOf(16));
     await app.priceDrop('K1', updateOf(16));
     await app.completedImport(16);
@@ -198,6 +199,48 @@ describe('a pause of the daily digest (integration)', () => {
     expect(textOf(ana).match(/Preço caiu de R\$ 200\.000,00 para R\$ 120\.000,00/g)).toHaveLength(
       1,
     );
+  });
+
+  // The other order: the kind is on when the digest fails, so its news is kept, and is turned off and
+  // on again before the next one.
+  describe('BR-008-24: turning a notice off drops what a failed digest kept for it', () => {
+    /** Day 16's digest fails with both kinds on; then `kind` goes off and on again. */
+    async function keptThenOffAndOn(kind: string) {
+      const { ana } = await followed();
+      await updateOfDay16({ undated: false });
+      refuse();
+      await app.tickAt(morningOf(16));
+      expect(await app.deliveryOf(ana)).toMatchObject({ state: 'FAILED' });
+
+      app.clock.set(noonOf(16));
+      await turn(ana, false, kind);
+      app.clock.set(after(noonOf(16), 5));
+      await turn(ana, true, kind);
+      await updateOfDay17();
+      await app.tickAt(morningOf(17));
+      return ana;
+    }
+
+    it('new properties: only what matched since is new', async () => {
+      const ana = await keptThenOffAndOn(NEW);
+
+      expect(codesOf(ana)).toEqual(['F1', 'K1', 'N17', 'U17']);
+      // The other kind was never off: it keeps the failed day's changes.
+      expect(textOf(ana).match(/Preço caiu de R\$ 200\.000,00 para R\$ 120\.000,00/g)).toHaveLength(
+        2,
+      );
+    });
+
+    it('followed changes: only the changes since are told', async () => {
+      const ana = await keptThenOffAndOn(CHANGES);
+
+      // The other kind was never off: it keeps the failed day's new property.
+      expect(codesOf(ana)).toEqual(['F1', 'K1', 'N16', 'N17', 'U17']);
+      expect(textOf(ana)).not.toContain('200.000,00');
+      expect(textOf(ana).match(/Preço caiu de R\$ 150\.000,00 para R\$ 120\.000,00/g)).toHaveLength(
+        2,
+      );
+    });
   });
 
   describe.each([

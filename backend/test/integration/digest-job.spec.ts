@@ -524,7 +524,13 @@ describe('the daily digest job (integration)', () => {
     expect(text).not.toContain('Novidades no filtro');
     expect(await filtersOf()).toEqual(before);
     expect(before.map((filter) => filter['alertsEnabled'])).toEqual([true, true]);
-    for (const id of [filterId, other]) expect(await memoryOf(id)).toBeDefined();
+    // What matched while the kind was off is recorded all the same: it is never told later.
+    for (const id of [filterId, other]) {
+      expect(await memoryOf(id)).toMatchObject({
+        knownCodes: ['F1', 'K1', 'N1'],
+        unfollowedCodes: [],
+      });
+    }
   });
 
   it('BR-008-06: a preference turned off leaves that section out', async () => {
