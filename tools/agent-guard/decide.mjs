@@ -209,13 +209,30 @@ function packageScript(name) {
 
 const RECURSIVE_SEARCHES = ['grep', 'egrep', 'fgrep', 'rg'];
 
-/** The folder `to`, seen from `from`. The caller knows where `~` is. */
-const enter = (from, to) => (/^[/~]/.test(to) ? to : posix.join(from, to));
+/**
+ * The folder `to`, seen from `from`, or undefined when only the shell knows it: one of them comes
+ * from a variable or a substitution. The caller knows where `~` is.
+ */
+function enter(from, to) {
+  if (to.includes('$')) return undefined;
+  if (/^[/~]/.test(to)) return to;
+  return from === undefined ? undefined : posix.join(from, to);
+}
+/** `$NAME` or `${NAME}` at the start of a path, given the values assigned earlier in the command. */
+const withAssigned = (path, assigned) =>
+  path.replace(/^\$(?:(\w+)|\{(\w+)\})(?=\/|$)/, (text, plain, braced) => {
+    const name = plain ?? braced;
+    return Object.hasOwn(assigned, name) ? assigned[name] : text;
+  });
 const programName = (word) => word.slice(word.lastIndexOf('/') + 1);
 const has = (options, ...names) => options.some(({ name }) => names.includes(name));
 const valueOf = (options, ...names) => options.find(({ name }) => names.includes(name))?.value;
 
-/** Judges commands in order, and follows what they change: the folder, the branch, the variables. */
+/**
+ * Judges commands in order, and follows what they change: the folder, the branch, the variables.
+ * After a `cd` to a folder only the shell knows, the folder is undefined, and the rules that depend
+ * on it allow until a `cd` to an absolute path.
+ */
 class Guard {
   constructor(branchOf, fromRoot) {
     this.branchOf = branchOf;
@@ -241,15 +258,20 @@ class Guard {
     if ([...reads, ...writes].some(isEnvFile)) return ENV_FILE;
     let start = 0;
     while (KEYWORDS.includes(words[start])) start += 1;
-    const variables = { ...scope.variables };
+    const assigned = {};
     for (; start < words.length; start += 1) {
       const [, name, value] = ASSIGNMENT.exec(words[start]) ?? [];
       if (!name) break;
       if (LOCAL_MONGO_ARGUMENT.test(value)) return LOCAL_DATABASE;
-      variables[name] = value;
+      assigned[name] = value;
     }
-    if (start === words.length) return null;
+    if (start === words.length) {
+      // No program: the assignments are the shell's own, and stay.
+      scope.assigned = { ...scope.assigned, ...assigned };
+      return null;
+    }
     const [word, ...args] = words.slice(start);
+    const variables = { ...scope.variables, ...assigned };
     return this.program(programName(word), args, stdin, scope, variables);
   }
 
@@ -306,22 +328,27 @@ class Guard {
         return this.shell(args.join(' '), inner);
       case 'cd':
       case 'pushd':
-        // A folder only the shell knows leaves the last known one.
-        if (args[0] && !/^[$-]/.test(args[0])) {
-          scope.folder = enter(scope.folder, args[0]);
-          scope.branch = undefined;
-        }
+        scope.folder = this.enteredFolder(name, args, scope);
+        scope.branch = undefined;
         return null;
       case 'export':
         for (const arg of args) {
           const [, key, value] = ASSIGNMENT.exec(arg) ?? [];
-          if (key) scope.variables = { ...scope.variables, [key]: value };
+          if (!key) continue;
+          scope.variables = { ...scope.variables, [key]: value };
+          scope.assigned = { ...scope.assigned, [key]: value };
         }
         return null;
       default:
         // Any other program may read or write what it is given.
         return envFiles(args);
     }
+  }
+
+  /** Where `cd` or `pushd` goes. Undefined, a folder the guard does not know, for `cd -` too. */
+  enteredFolder(name, args, scope) {
+    const [target = name === 'cd' ? '~' : '-'] = parseArguments(args).operands;
+    return target === '-' ? undefined : enter(scope.folder, withAssigned(target, scope.assigned));
   }
 
   /** The options of a pattern program, and its operands without the pattern. */
@@ -347,8 +374,11 @@ class Guard {
     const { options, files } = this.patternArguments(args, PATTERN_PROGRAMS[name]);
     if (!readsEnvFiles(name, options)) return null;
     const operands = files.length || scope.hasMoreArguments ? files : ['.'];
-    const searched = operands.flatMap(foldersOf).map((folder) => this.fromRoot(enter(scope.folder, folder)));
-    return searched.some(isEnvFolder) ? ENV_SEARCH : null;
+    const readsOne = operands
+      .flatMap(foldersOf)
+      .map((folder) => enter(scope.folder, folder))
+      .some((folder) => folder !== undefined && isEnvFolder(this.fromRoot(folder)));
+    return readsOne ? ENV_SEARCH : null;
   }
 
   /** Some options of jq take two arguments: `--arg name value`, `--rawfile name file`. */
@@ -562,7 +592,8 @@ class Guard {
     if (subcommand === 'config') return this.config(rest);
     if (subcommand === 'push') {
       const known = folder === scope.folder ? scope.branch : undefined;
-      return this.push(rest, () => known ?? this.branchOf(folder));
+      const found = () => (folder === undefined ? '' : this.branchOf(folder));
+      return this.push(rest, () => known ?? found());
     }
     if (subcommand === 'switch' || subcommand === 'checkout') {
       const branch = this.switchedTo(rest);
@@ -678,7 +709,14 @@ export function decide({
   if (/mongodb/i.test(serverOf(toolName))) return LOCAL_DATABASE;
   const branchOf = typeof currentBranch === 'function' ? currentBranch : () => currentBranch;
   const guard = new Guard(branchOf, fromRoot);
-  const scope = { folder: '.', branch: undefined, variables: {}, depth: 0 };
+  // `variables` reach the programs a command runs; `assigned` is every value the shell itself knows.
+  const scope = {
+    folder: '.',
+    branch: undefined,
+    variables: {},
+    assigned: { HOME: '~' },
+    depth: 0,
+  };
   const refusal = Array.isArray(command)
     ? guard.command({ words: command, reads: [], writes: [], stdin: '' }, scope)
     : guard.shell(command, scope);

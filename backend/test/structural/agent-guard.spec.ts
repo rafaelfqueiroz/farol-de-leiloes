@@ -29,6 +29,7 @@ const REFUSED: Record<string, { rule: string; hint: string; commands: string[] }
       'npm -w frontend run dev',
       'npm run dev -w frontend -- -p 4000',
       'cd backend && npm run start:dev',
+      'cd "$W" && npm run start:dev',
       '(cd backend; npm run "start:dev") &',
       'yarn dev',
       'yarn --cwd frontend run dev',
@@ -140,6 +141,8 @@ const REFUSED: Record<string, { rule: string; hint: string; commands: string[] }
       'git fetch && git push origin main',
       "zsh -c 'git push origin main'",
       'git switch main && git push',
+      'cd "$W" && git push origin main',
+      'cd "$W" && git switch main && git push',
       'git checkout main; git push origin HEAD',
       'git push -o ci.skip origin main',
     ],
@@ -209,6 +212,7 @@ const REFUSED: Record<string, { rule: string; hint: string; commands: string[] }
       'GIT_TRACE=1 git push --force',
       'cd backend && git push -f',
       'git commit -m "x" && git push --force',
+      'cd "$W" && git push --force',
       '/usr/bin/git push --force',
       lines('(( x = 1 << 2 ))', 'git push --force'),
       lines('((x=1<<2))', 'git push --force'),
@@ -412,6 +416,10 @@ const REFUSED: Record<string, { rule: string; hint: string; commands: string[] }
       'grep -rn KEY docs {backend,docs}/',
       'cd docs && grep -rn KEY ../*',
       'rg -uu KEY *',
+      'cd -- backend && grep -rn KEY .',
+      'cd -P backend && grep -rn KEY .',
+      'D=backend; cd "$D" && grep -rn KEY .',
+      'cd docs && D=.. && cd ${D}/backend && grep -rn KEY .',
     ],
   },
   'an env file given with --env-file': {
@@ -723,6 +731,16 @@ const ALLOWED: Record<string, string[]> = {
     'grep -rn KEY *.md',
     "grep -rn --include='*.ts' KEY *",
     'rg KEY *',
+    'cd "$(mktemp -d)" && grep -rn KEY .',
+    'git clone https://example.com/x.git /tmp/w && cd "$W" && grep -rn BR-004 .',
+    'cd "$W" && cd backend && grep -rn KEY .',
+    'cd docs && cd - && grep -rn KEY .',
+    'cd -- docs && grep -rn KEY .',
+    'D=/tmp/x; cd "$D" && grep -rn KEY .',
+    'D=$(mktemp -d); cd "$D" && grep -rn KEY .',
+    'cd && grep -rn KEY .',
+    'cd "$HOME/other" && grep -rn KEY .',
+    'grep -rn KEY "$W"',
   ],
   'a command that cannot be parsed': [
     'echo "npm run dev',
@@ -772,6 +790,7 @@ describe('the agent guard (DV-19)', () => {
     'git push origin "$(git branch --show-current)"',
     'cd backend && git push',
     'git checkout -- README.md && git push',
+    'cd -- docs && git push',
   ])('on main, refuses %s', (command) => {
     expect(bash(command, 'main')).toMatchObject({ allow: false, rule: 'DV-27' });
     expect(bash(command, 'chore/x')).toEqual({ allow: true });
@@ -785,6 +804,10 @@ describe('the agent guard (DV-19)', () => {
     'git switch -c x && git push',
     'git checkout -b x && git push -u origin HEAD',
     'git switch chore/x && git push',
+    'cd "$W" && git push',
+    'cd "$(mktemp -d)" && git push origin HEAD',
+    'cd - && git push',
+    'git -C "$W" push',
   ])('on main, allows %s', (command) => {
     expect(bash(command, 'main')).toEqual({ allow: true });
   });
@@ -798,6 +821,8 @@ describe('the agent guard (DV-19)', () => {
     expect(push('cd other && cd repo && git push')).toBe(false);
     expect(push('cd /x && cd ~/y && git push')).toBe(true);
     expect(push('(cd other/repo && git status); git push')).toBe(true);
+    expect(push('cd other/repo && cd "$W" && git push')).toBe(true);
+    expect(push('D=other/repo; cd "$D" && git push')).toBe(false);
   });
 
   it('asks where the folder of a recursive search is in the repository', () => {
@@ -817,6 +842,10 @@ describe('the agent guard (DV-19)', () => {
     expect(search('grep -rn KEY /other/backend')).toBe(true);
     expect(search('cd /repo && grep -rn KEY')).toBe(false);
     expect(search('cd /other && rg -uu KEY')).toBe(true);
+    // After a folder only the shell knows, an absolute path is known again.
+    expect(search('cd "$W" && grep -rn KEY ..')).toBe(true);
+    expect(search('cd "$W" && cd /repo && grep -rn KEY')).toBe(false);
+    expect(search('cd "$W" && grep -rn KEY /repo/backend')).toBe(false);
   });
 
   it('reads an argument list as it is, without splitting it again', () => {
