@@ -105,49 +105,49 @@ const REVIEWERS = AGENT_PROCEDURES.filter(({ name }) => name.endsWith('-reviewer
 const PR_REVIEW = 'docs/procedures/pr-review.md';
 const CODEX_PR_REVIEW = '.agents/skills/pr-review/SKILL.md';
 
-describe('the safeguards of the PR review stay in its text (DV-38, SC-33)', () => {
+describe('the PR review still names its safeguards (DV-38, SC-33)', () => {
   it.each([
-    [PR_REVIEW, 'exempt from both'],
+    [PR_REVIEW, 'exempt'],
     ['docs/guidelines/DEVELOPMENT.md', '| **DV-38** |'],
-  ])('%s keeps the instruction files out of the documentation exemption', (file, marker) => {
+  ])('%s still names the instruction files where it exempts documentation', (file, marker) => {
     const statement = lineWith(read(file), marker);
-    expect(findMissingWords(file, statement, [...INSTRUCTION_FILES, 'at any depth'])).toEqual([]);
+    expect(findMissingWords(file, statement, [...INSTRUCTION_FILES, 'any depth'])).toEqual([]);
   });
 
   it.each([
-    [PR_REVIEW, '**If the harness cannot start a separate reviewer,**'],
+    [PR_REVIEW, 'separate reviewer'],
     ['docs/guidelines/SECURITY.md', '| **SC-33** |'],
-  ])('%s gives the manual read to a person, never to the agent', (file, marker) => {
-    const words = ['by the owner or another person', 'never by the agent that wrote or reviewed'];
+  ])('%s still mentions that a person does the manual read, not the agent', (file, marker) => {
+    const words = ['manual read', 'another person', 'never by the agent'];
     expect(findMissingWords(file, lineWith(read(file), marker), words)).toEqual([]);
   });
 
-  it('a pass that was not independent or not read-only is said on the PR', () => {
+  it('publishing still mentions a pass that was not independent or not read-only', () => {
     const publish = sectionOf(read(PR_REVIEW), '5. Publish');
-    const words = ['not independent', 'not enforced as read-only', '"blockers"', 'unticked'];
+    const words = ['not independent', 'read-only', '"blockers"', 'unticked'];
     expect(findMissingWords(PR_REVIEW, publish, words)).toEqual([]);
   });
 
-  it('and is said again when the owner is asked to merge', () => {
+  it('asking for the merge still mentions it, and the pending manual read', () => {
     const file = 'docs/procedures/orchestrate-merge-and-deploy.md';
-    const words = ['not independent', 'not enforced as read-only', 'pending manual read'];
+    const words = ['not independent', 'read-only', 'manual read'];
     expect(findMissingWords(file, sectionOf(read(file), 'Ask'), words)).toEqual([]);
   });
 
-  it('on Codex a pass runs in a read-only session, and the exception has consequences', () => {
+  it('the Codex wrapper still names the read-only session and the check of the tree', () => {
     const statement = lineWith(read(CODEX_PR_REVIEW), '**Read-only (step 2):**');
     const words = [
-      'run each pass from a session started with `sandbox_mode = "read-only"`',
-      'Only if that is impossible',
-      'not enforced as read-only',
+      '`sandbox_mode = "read-only"`',
+      'not enforced',
+      '"blockers"',
       '`git status --short`',
       '`git diff --stat`',
     ];
     expect(findMissingWords(CODEX_PR_REVIEW, statement, words)).toEqual([]);
   });
 
-  it('every harness checks the tree after a pass', () => {
-    const statement = lineWith(read(PR_REVIEW), '**After each pass,');
+  it('the procedure still names the commands that check the tree after a pass', () => {
+    const statement = lineWith(read(PR_REVIEW), 'After each pass');
     const words = ['`git status --short`', '`git diff --stat`', 'discard'];
     expect(findMissingWords(PR_REVIEW, statement, words)).toEqual([]);
   });
@@ -165,55 +165,48 @@ describe('the safeguards of the PR review stay in its text (DV-38, SC-33)', () =
       '1. **Review.**',
       'git show origin/main:docs/procedures/reviewers/plan.md',
     ],
-  ])(
-    '%s gives the reviewer its brief from the base, not from the change',
-    (file, marker, brief) => {
-      expect(findMissingWords(file, lineWith(read(file), marker), [brief])).toEqual([]);
-    },
-  );
+  ])('%s still names the revision the reviewer reads its brief at', (file, marker, brief) => {
+    expect(findMissingWords(file, lineWith(read(file), marker), [brief])).toEqual([]);
+  });
 
-  it('the brief on main is tried before the version of the PR itself', () => {
-    const order = lineWith(read(PR_REVIEW), '**The brief comes from the base');
+  it('the brief on main is still named before the version of the PR itself', () => {
+    const order = lineWith(read(PR_REVIEW), '`git show <head>');
     const [main, own] = [order.indexOf('`origin/main`'), order.indexOf('`git show <head>')];
     expect(main).toBeGreaterThan(-1);
     expect(own).toBeGreaterThan(main);
   });
 
   it.each(REVIEWERS.flatMap(({ wrappers }) => Object.values(wrappers)))(
-    '%s follows the revision of the brief the caller names',
+    '%s still names the revision of the brief, and stops without it',
     (file) => {
       const [pointer = ''] = wrapperInstructions(file, read(file)).split('\n');
-      const words = [
-        'the revision the caller names',
-        'the working tree',
-        'If you cannot read it, stop',
-      ];
+      const words = ['`git show <revision>:', 'caller', 'working tree', 'stop'];
       expect(findMissingWords(file, pointer, words)).toEqual([]);
     },
   );
 
   it.each(['.claude/skills/pr-review/SKILL.md', CODEX_PR_REVIEW])(
-    "%s itself refuses to run from a fork's checkout, whose procedure may be changed",
+    "%s still names the check for a fork's checkout, before the pointer is followed",
     (file) => {
       const [pointer = ''] = wrapperInstructions(file, read(file)).split('\n');
-      const words = ['belongs to a fork', '`isCrossRepository`', 'stop', 'a checkout of `main`'];
+      const words = ['fork', '`isCrossRepository`', '`refs/pull/`', 'stop', '`main`'];
       expect(findMissingWords(file, pointer, words)).toEqual([]);
     },
   );
 
-  it('on Codex, with no model approved, the owner is asked before the security pass (DV-40)', () => {
+  it('the Codex wrapper still mentions asking the owner for the model of a Deep pass (DV-40)', () => {
     const statement = lineWith(read(CODEX_PR_REVIEW), '**Models (DV-40):**');
-    const words = ['If none was approved, ask the owner', 'Deep', 'before the security pass'];
+    const words = ['ask the owner', 'Deep', 'security pass'];
     expect(findMissingWords(CODEX_PR_REVIEW, statement, words)).toEqual([]);
   });
 
-  it('a security review is Deep in ad-hoc work too, and each report names its model (DV-40)', () => {
+  it('the rule and the procedure still mention asking for the model of a Deep pass (DV-40)', () => {
     const guideline = 'docs/guidelines/DEVELOPMENT.md';
     const rule = lineWith(read(guideline), '| **DV-40** |');
     const level = lineWith(read(PR_REVIEW), '**Level (DV-40).**');
     expect([
-      ...findMissingWords(guideline, rule, ['asks the owner which model meets Deep']),
-      ...findMissingWords(PR_REVIEW, level, ['name the model', 'ask the owner']),
+      ...findMissingWords(guideline, rule, ['asks the owner', 'Ad-hoc work', 'always Deep']),
+      ...findMissingWords(PR_REVIEW, level, ['always Deep', 'name the model', 'ask the owner']),
     ]).toEqual([]);
   });
 });

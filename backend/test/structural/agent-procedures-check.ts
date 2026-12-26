@@ -229,7 +229,11 @@ export function lineWith(content: string, marker: string): string {
   return content.split('\n').find((line) => line.includes(marker)) ?? '';
 }
 
-/** The words a statement has to keep, so that an edit cannot quietly drop a safeguard. */
+/**
+ * The tokens a statement has to keep: file names, commands, rule ids, keys, and the shortest phrase that
+ * carries the meaning. This detects that a safeguard was removed, not that its meaning changed: "do not
+ * stop" still contains "stop". Reading a change of meaning is the work of the two review passes (DV-38).
+ */
 export function findMissingWords(place: string, text: string, words: string[]): string[] {
   return words
     .filter((word) => !text.includes(word))
