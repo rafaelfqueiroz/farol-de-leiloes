@@ -42,6 +42,9 @@ describe('AR-09: the cross-module import lint', () => {
     '../auctions/changes/property-change.schemas.js',
     '../auctions/schemas/auction.schema.js',
     '../users/schemas',
+    // A schemas/ folder at any depth of the module.
+    '../auctions/importer/schemas/helper.js',
+    '../auctions/importer/schemas',
     '../access/admin-access.repository.js',
   ])('reports a value import of %s', async (specifier) => {
     expect(await ar09Messages(importOf(specifier))).toHaveLength(1);

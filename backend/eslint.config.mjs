@@ -76,8 +76,9 @@ const crossModulePatterns = (self) => ({
     ...modules
       .filter((other) => other !== self)
       .flatMap((other) => [
-        `**/${other}/schemas`,
-        `**/${other}/schemas/**`,
+        // `/**/` matches no folder too: schemas/ directly under the module, or at any depth in it.
+        `**/${other}/**/schemas`,
+        `**/${other}/**/schemas/**`,
         ...crossModuleFiles.map((file) => `**/${other}/**/${file}`),
       ]),
     ...sharedRepositories.flatMap((file) => [`!**/${file}`, `!**/${file}.js`]),
