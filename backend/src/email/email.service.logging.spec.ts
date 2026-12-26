@@ -46,7 +46,7 @@ afterEach(() => vi.restoreAllMocks());
 
 async function sendAll(service: EmailService) {
   await service.sendVerificationEmail(EMAIL, TOKEN, NAME);
-  await service.sendPasswordResetEmail(EMAIL, TOKEN, NAME);
+  await service.sendPasswordResetEmail(EMAIL, TOKEN, NAME, true);
   await service.sendSupportConfirmationEmail({
     to: EMAIL,
     protocol: 'FL-2026-000001',
@@ -62,7 +62,7 @@ async function sendAll(service: EmailService) {
     message: TEXT,
   });
   await service.sendReminderEmail(EMAIL, reminder);
-  await service.sendPaymentFailedEmail(EMAIL, NAME);
+  await service.sendPaymentFailedEmail(EMAIL, NAME, true);
   await service.sendImportAlertEmail(EMAIL, alert);
 }
 
@@ -127,7 +127,7 @@ describe('EmailService logging', () => {
     await expect(service.sendVerificationEmail(EMAIL, TOKEN, NAME)).resolves.toEqual(
       mailer.receipt,
     );
-    await expect(service.sendPasswordResetEmail(EMAIL, TOKEN, NAME)).resolves.toEqual(
+    await expect(service.sendPasswordResetEmail(EMAIL, TOKEN, NAME, true)).resolves.toEqual(
       mailer.receipt,
     );
     await expect(service.sendReminderEmail(EMAIL, reminder)).resolves.toEqual(mailer.receipt);
@@ -145,8 +145,8 @@ describe('EmailService logging', () => {
   it('SPEC-012 BR-012-20: the payment-failed email links to the plan page, greets by name (escaped) and goes to the member', async () => {
     const { service, mailer } = build();
 
-    await service.sendPaymentFailedEmail(EMAIL, '<b>Fulana</b>');
-    await service.sendPaymentFailedEmail(EMAIL);
+    await service.sendPaymentFailedEmail(EMAIL, '<b>Fulana</b>', true);
+    await service.sendPaymentFailedEmail(EMAIL, undefined, true);
 
     const [named, anonymous] = mailer.sent;
     expect(named).toMatchObject({ to: EMAIL, subject: expect.stringContaining('pagamento') });

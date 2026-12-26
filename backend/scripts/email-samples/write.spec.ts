@@ -11,6 +11,7 @@ const FILES = [
   'import-alert-failed.eml',
   'import-alert-no-new-list.eml',
   'import-alert-rejected-list.eml',
+  'password-recovery-unconfirmed.eml',
   'password-recovery.eml',
   'payment-failed.eml',
   'support-confirmation.eml',
@@ -87,6 +88,17 @@ describe('writeEmailSamples', () => {
 
     const eml = unquoted(await read(name));
     for (const line of lines) expect(eml).toContain(`\r\n${line}\r\n`);
+  });
+
+  // The name is used once the address is confirmed.
+  it.each([
+    ['verification.eml', 'Olá.'],
+    ['password-recovery.eml', 'Olá, Ana.'],
+    ['password-recovery-unconfirmed.eml', 'Olá.'],
+  ])('%s greets with "%s"', async (name, line) => {
+    await writeEmailSamples({ out: dir });
+
+    expect(unquoted(await read(name))).toContain(`\r\n${line}\r\n`);
   });
 
   // The line about answering, on the three e-mails that carry it, with a mailbox that does not exist.

@@ -13,7 +13,7 @@ const support = { protocol: 'FL-2026-000001', subject: 'Assunto', message: 'Mens
 
 const AUTOMATIC: [string, (service: EmailService) => Promise<unknown>][] = [
   ['verification', (s) => s.sendVerificationEmail(ADDRESS, 'token-ficticio', 'Fulana')],
-  ['password-recovery', (s) => s.sendPasswordResetEmail(ADDRESS, 'token-ficticio', 'Fulana')],
+  ['password-recovery', (s) => s.sendPasswordResetEmail(ADDRESS, 'token-ficticio', 'Fulana', true)],
   [
     'reminder',
     (s) =>
@@ -28,7 +28,7 @@ const AUTOMATIC: [string, (service: EmailService) => Promise<unknown>][] = [
         sendAt: new Date('2026-12-15T13:00:00Z'),
       }),
   ],
-  ['payment-failed', (s) => s.sendPaymentFailedEmail(ADDRESS, 'Fulana')],
+  ['payment-failed', (s) => s.sendPaymentFailedEmail(ADDRESS, 'Fulana', true)],
   [
     'digest',
     (s) =>

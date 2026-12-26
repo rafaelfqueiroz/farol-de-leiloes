@@ -20,7 +20,7 @@ export function getVerificationEmail(
     subject: VERIFICATION.subject,
     heading: VERIFICATION.heading,
     blocks: [
-      greeting(name),
+      greeting(name, false), // the e-mail that asks for the address to be confirmed
       { type: 'paragraph', text: VERIFICATION.thanks },
       { type: 'paragraph', text: VERIFICATION.ask, only: 'html' },
       { type: 'paragraph', text: VERIFICATION.askInText, only: 'text' },
@@ -36,12 +36,13 @@ export function getPasswordResetEmail(
   name: string,
   url: string,
   supportAddress: string,
+  addressConfirmed: boolean,
 ): EmailContent {
   return {
     subject: RECOVERY.subject,
     heading: RECOVERY.heading,
     blocks: [
-      greeting(name),
+      greeting(name, addressConfirmed),
       { type: 'paragraph', text: RECOVERY.received },
       { type: 'paragraph', text: RECOVERY.ask, only: 'html' },
       { type: 'paragraph', text: RECOVERY.askInText, only: 'text' },

@@ -27,7 +27,7 @@ export class EmailPaymentFailedNotifier implements PaymentFailedNotifier {
     let failed = 0;
     for (const contact of contacts) {
       try {
-        await this.email.sendPaymentFailedEmail(contact.email, contact.name);
+        await this.email.sendPaymentFailedEmail(contact.email, contact.name, contact.emailVerified);
         sent += 1;
       } catch {
         // The error may quote the address: only the fact is kept (SC-15).

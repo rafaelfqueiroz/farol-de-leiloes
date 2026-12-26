@@ -6,7 +6,7 @@ import { renderEmail } from '../layout/render-email.js';
 import { accountName, greeting } from './account-name.js';
 import { getPaymentFailedEmail } from './payment-failed.template.js';
 import { getSupportNoticeEmail } from './support.template.js';
-import { getPasswordResetEmail, getVerificationEmail } from './verification.template.js';
+import { getPasswordResetEmail } from './verification.template.js';
 
 const SITE = 'https://farol.example.test';
 const LINK = `${SITE}/pagina-ficticia`;
@@ -30,16 +30,24 @@ describe('the account name in an e-mail', () => {
   });
 
   it.each([undefined, '', ' \n ', '\u202E'])('greets with "Olá." for the name %j', (name) => {
-    expect(greeting(name)).toEqual({ type: 'paragraph', text: 'Olá.' });
+    expect(greeting(name, true)).toEqual({ type: 'paragraph', text: 'Olá.' });
+  });
+
+  it('uses the name once the address is confirmed, and not before', () => {
+    expect(greeting('Fulana', true)).toEqual({
+      type: 'paragraph',
+      text: 'Olá, {name}.',
+      strong: { name: 'Fulana' },
+    });
+    expect(greeting('Fulana', false)).toEqual({ type: 'paragraph', text: 'Olá.' });
   });
 
   const LONG = `${'Fulana '.repeat(40)}\nFim`;
   const CUT = 'Fulana '.repeat(40).slice(0, NAME_MAX_LENGTH).trim();
 
   it.each([
-    ['verification', () => getVerificationEmail(LONG, LINK, SUPPORT), `Olá, ${CUT}.`],
-    ['password recovery', () => getPasswordResetEmail(LONG, LINK, SUPPORT), `Olá, ${CUT}.`],
-    ['payment failed', () => getPaymentFailedEmail(LONG, LINK, SUPPORT), `Olá, ${CUT}.`],
+    ['password recovery', () => getPasswordResetEmail(LONG, LINK, SUPPORT, true), `Olá, ${CUT}.`],
+    ['payment failed', () => getPaymentFailedEmail(LONG, LINK, SUPPORT, true), `Olá, ${CUT}.`],
     [
       'support notice',
       () =>

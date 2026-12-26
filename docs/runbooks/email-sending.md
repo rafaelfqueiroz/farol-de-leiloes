@@ -31,7 +31,7 @@ To check after a deploy: ask for a confirmation or password-recovery e-mail on y
 
 ## Samples, and the check in real mail programs
 
-The samples are the e-mails on the layout: the confirmation of the address, password recovery, the two support e-mails, payment failed and the four import alerts. They carry no `Reply-To` header, also the two support ones: the application adds theirs when it sends. The support address they print is fictitious.
+The samples are the e-mails on the layout: the confirmation of the address, password recovery (also as sent to an address not confirmed, which greets without the name), the two support e-mails, payment failed and the four import alerts. They carry no `Reply-To` header, also the two support ones: the application adds theirs when it sends. The support address they print is fictitious.
 
 **When:** after a change to the e-mail layout or to an e-mail on it, and **before the daily digest is switched on** ([daily-digest.md](daily-digest.md)). The owner does it: it uses real mailboxes and the SMTP credentials.
 

@@ -81,7 +81,12 @@ export class EmailService {
     return receipt;
   }
 
-  async sendPasswordResetEmail(email: string, token: string, name: string): Promise<MailReceipt> {
+  async sendPasswordResetEmail(
+    email: string,
+    token: string,
+    name: string,
+    addressConfirmed: boolean,
+  ): Promise<MailReceipt> {
     const frontendUrl = this.configService.get('FRONTEND_URL', { infer: true });
     const resetUrl = `${frontendUrl}/reset-password/${token}`;
 
@@ -93,7 +98,9 @@ export class EmailService {
     const receipt = await this.mailer.send({
       type: 'password-recovery',
       to: email,
-      ...this.render(getPasswordResetEmail(name, resetUrl, this.supportAddress())),
+      ...this.render(
+        getPasswordResetEmail(name, resetUrl, this.supportAddress(), addressConfirmed),
+      ),
     });
 
     this.logger.log('Password reset email sent');
@@ -169,7 +176,11 @@ export class EmailService {
    * SPEC-012 BR-012-20: tells a member of an office that a renewal payment failed, with the link
    * to update the payment method. SC-15: no address and no name is logged.
    */
-  async sendPaymentFailedEmail(email: string, name?: string): Promise<void> {
+  async sendPaymentFailedEmail(
+    email: string,
+    name: string | undefined,
+    addressConfirmed: boolean,
+  ): Promise<void> {
     if (!this.mailer.configured) {
       this.logSimulatedEmail('Payment failed email');
       return;
@@ -181,7 +192,12 @@ export class EmailService {
       type: 'payment-failed',
       to: email,
       ...this.render(
-        getPaymentFailedEmail(name, `${frontendUrl}/office/plan`, this.supportAddress()),
+        getPaymentFailedEmail(
+          name,
+          `${frontendUrl}/office/plan`,
+          this.supportAddress(),
+          addressConfirmed,
+        ),
       ),
     });
 

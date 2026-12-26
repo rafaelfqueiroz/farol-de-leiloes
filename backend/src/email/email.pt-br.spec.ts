@@ -80,7 +80,7 @@ const COPY: Copy[] = [
     subject: 'Verifique seu e-mail - Farol dos Leilões',
     html: [
       'Verifique seu e-mail',
-      `Olá, ${NAME}.`,
+      'Olá.',
       'Obrigado por se cadastrar no Farol dos Leilões.',
       'Para completar seu cadastro e ter acesso completo à plataforma, por favor verifique seu e-mail clicando no botão abaixo:',
       'Verificar e-mail',
@@ -94,7 +94,7 @@ const COPY: Copy[] = [
     text: [
       'Verifique seu e-mail',
       '',
-      `Olá, ${NAME}.`,
+      'Olá.',
       '',
       'Obrigado por se cadastrar no Farol dos Leilões.',
       '',
@@ -110,7 +110,7 @@ const COPY: Copy[] = [
   },
   {
     kind: 'password recovery',
-    send: (service) => service.sendPasswordResetEmail(ADDRESS, TOKEN, NAME),
+    send: (service) => service.sendPasswordResetEmail(ADDRESS, TOKEN, NAME, true),
     subject: 'Redefinir senha - Farol dos Leilões',
     html: [
       'Redefinir senha',
@@ -204,7 +204,7 @@ const COPY: Copy[] = [
   },
   {
     kind: 'payment failed',
-    send: (service) => service.sendPaymentFailedEmail(ADDRESS, NAME),
+    send: (service) => service.sendPaymentFailedEmail(ADDRESS, NAME, true),
     subject: 'Falha no pagamento do plano - Farol dos Leilões',
     html: [
       'Não conseguimos cobrar a renovação do plano',
@@ -266,7 +266,7 @@ describe.each(COPY)('the $kind email (#136, BR-003-22, boards E3 to E8)', (copy)
 describe('the greeting of a payment failure with no name (board E8)', () => {
   it.each([undefined, ''])('is "Olá." for the name %j', async (name) => {
     const { html = '', text } = await sent((service) =>
-      service.sendPaymentFailedEmail(ADDRESS, name),
+      service.sendPaymentFailedEmail(ADDRESS, name, true),
     );
 
     expect(blocks(html)[1]).toBe('Olá.');
@@ -277,8 +277,8 @@ describe('the greeting of a payment failure with no name (board E8)', () => {
 // The address of the line is the deployment's setting, a value like any other: escaped in the html.
 describe.each([
   ['verification', (s: EmailService) => s.sendVerificationEmail(ADDRESS, TOKEN, NAME)],
-  ['password recovery', (s: EmailService) => s.sendPasswordResetEmail(ADDRESS, TOKEN, NAME)],
-  ['payment failed', (s: EmailService) => s.sendPaymentFailedEmail(ADDRESS, NAME)],
+  ['password recovery', (s: EmailService) => s.sendPasswordResetEmail(ADDRESS, TOKEN, NAME, true)],
+  ['payment failed', (s: EmailService) => s.sendPaymentFailedEmail(ADDRESS, NAME, true)],
 ])('the support address of the %s email', (_kind, send) => {
   it('is SUPPORT_EMAIL, as text in both parts and never a link', async () => {
     const mailer = new FakeMailer();
@@ -290,6 +290,29 @@ describe.each([
     expect(text).toContain("Para falar com o suporte, escreva para d'equipe@example.test.\n");
     expect(html).toContain('Para falar com o suporte, escreva para d&#39;equipe@example.test.</p>');
     expect(html).not.toContain('mailto:');
+  });
+});
+
+describe.each([
+  [
+    'password recovery',
+    (s: EmailService, confirmed: boolean) =>
+      s.sendPasswordResetEmail(ADDRESS, TOKEN, NAME, confirmed),
+  ],
+  [
+    'payment failed',
+    (s: EmailService, confirmed: boolean) => s.sendPaymentFailedEmail(ADDRESS, NAME, confirmed),
+  ],
+])('the greeting of the %s email', (_kind, send) => {
+  it.each([
+    [true, `Olá, ${NAME}.`],
+    [false, 'Olá.'],
+  ])('with the address confirmed: %s, is "%s" in both parts', async (confirmed, line) => {
+    const { html = '', text = '' } = await sent((service) => send(service, confirmed));
+
+    expect(blocks(html)[1]).toBe(line);
+    expect(text.split('\n')[2]).toBe(line);
+    expect(`${html}${text}`.includes(NAME)).toBe(confirmed);
   });
 });
 
@@ -371,7 +394,7 @@ const WIRE: [string, (service: EmailService) => Promise<unknown>, string, string
   ],
   [
     'password reset',
-    (service) => service.sendPasswordResetEmail(ADDRESS, 'token-ficticio', NAME),
+    (service) => service.sendPasswordResetEmail(ADDRESS, 'token-ficticio', NAME, true),
     'Redefinir senha - Farol dos Leilões',
     ['text/plain', 'text/html'],
     'Se você não solicitou a redefinição de senha',
@@ -409,7 +432,7 @@ const WIRE: [string, (service: EmailService) => Promise<unknown>, string, string
   ],
   [
     'payment failed',
-    (service) => service.sendPaymentFailedEmail(ADDRESS, NAME),
+    (service) => service.sendPaymentFailedEmail(ADDRESS, NAME, true),
     'Falha no pagamento do plano - Farol dos Leilões',
     ['text/plain', 'text/html'],
     'Todos os membros do escritório recebem este aviso.',

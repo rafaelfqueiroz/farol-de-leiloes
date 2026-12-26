@@ -36,17 +36,26 @@ const SUPPORT = {
   message: 'Não consigo abrir a página de um imóvel.\nAparece uma tela em branco.',
 };
 
+const recovery = (addressConfirmed: boolean) =>
+  renderEmail(
+    getPasswordResetEmail(
+      NAME,
+      `${SITE}/reset-password/exemplo-ficticio`,
+      SUPPORT_ADDRESS,
+      addressConfirmed,
+    ),
+    SITE,
+  );
+
 const SAMPLES: Record<string, () => RenderedEmail> = {
   verification: () =>
     renderEmail(
       getVerificationEmail(NAME, `${SITE}/verify-email/exemplo-ficticio`, SUPPORT_ADDRESS),
       SITE,
     ),
-  'password-recovery': () =>
-    renderEmail(
-      getPasswordResetEmail(NAME, `${SITE}/reset-password/exemplo-ficticio`, SUPPORT_ADDRESS),
-      SITE,
-    ),
+  'password-recovery': () => recovery(true),
+  // The same e-mail to an address not confirmed: it greets without the name.
+  'password-recovery-unconfirmed': () => recovery(false),
   'support-confirmation': () => renderEmail(getSupportConfirmationEmail(SUPPORT), SITE),
   'support-notice': () =>
     renderEmail(
@@ -58,7 +67,7 @@ const SAMPLES: Record<string, () => RenderedEmail> = {
       SITE,
     ),
   'payment-failed': () =>
-    renderEmail(getPaymentFailedEmail(NAME, `${SITE}/office/plan`, SUPPORT_ADDRESS), SITE),
+    renderEmail(getPaymentFailedEmail(NAME, `${SITE}/office/plan`, SUPPORT_ADDRESS, true), SITE),
   'import-alert-failed': () => importAlert('FAILED', 'LIST_BLOCKED'),
   'import-alert-rejected-list': () => importAlert('REJECTED_LIST', 'TRUNCATED_LIST'),
   'import-alert-no-new-list': () => importAlert('NO_NEW_LIST', 'NO_NEW_LIST'),

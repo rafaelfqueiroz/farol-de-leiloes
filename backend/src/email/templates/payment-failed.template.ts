@@ -13,12 +13,13 @@ export function getPaymentFailedEmail(
   name: string | undefined,
   planUrl: string,
   supportAddress: string,
+  addressConfirmed: boolean,
 ): EmailContent {
   return {
     subject: TEXT.subject,
     heading: TEXT.heading,
     blocks: [
-      greeting(name),
+      greeting(name, addressConfirmed),
       { type: 'paragraph', text: TEXT.notCharged },
       { type: 'paragraph', text: TEXT.update },
       { type: 'button', label: TEXT.button, url: planUrl, textForm: 'url' },
