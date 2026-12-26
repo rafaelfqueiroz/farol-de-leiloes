@@ -104,10 +104,14 @@ function sectionHeading(title: string): string {
 // The items of a list are many, and a mail program may cut a long message: each line of an item
 // carries only the style it needs, and the row passes the rest on.
 
-/** One line of an item under its name. */
-function itemLine(line: string, size: number, height: number, style: TextStyle): string {
+/** A line of a change, its "R$" kept on the line of its amount (board E1). */
+// A function, not a string: in a replacement string `$&` would stand for the match.
+const unbroken = (markup: string): string => markup.replaceAll('R$ ', () => 'R$&nbsp;');
+
+/** One line of an item under its name; `inner` is markup this file wrote. */
+function itemLine(inner: string, size: number, height: number, style: TextStyle): string {
   const weight = style.weight === 400 ? '' : `font-weight:${style.weight};`;
-  return `<p class="${style.className}" style="margin:4px 0 0;font-size:${size}px;line-height:${height}px;${weight}color:${light(style.colour)}">${escapeHtml(line)}</p>`;
+  return `<p class="${style.className}" style="margin:4px 0 0;font-size:${size}px;line-height:${height}px;${weight}color:${light(style.colour)}">${inner}</p>`;
 }
 
 const CHANGE: TextStyle = { ...BODY, weight: 600 };
@@ -119,7 +123,7 @@ function pill(label: string): string {
 
 function itemRow({ badge, name, url, changes, reason }: Item, ruled: boolean): string {
   const rule = ruled ? `1px solid ${light('line')}` : '0';
-  return `<tr><td class="e-rule" style="padding:14px 0;border-bottom:${rule};word-break:break-word"><p style="margin:0;font-size:16px;line-height:24px">${badge === undefined ? '' : pill(badge)}${phraseLink(name, url)}</p>${changes.map((change) => itemLine(change, 15, 22, CHANGE)).join('')}${itemLine(reason, 13, 20, HINT)}</td></tr>`;
+  return `<tr><td class="e-rule" style="padding:14px 0;border-bottom:${rule};word-break:break-word"><p style="margin:0;font-size:16px;line-height:24px">${badge === undefined ? '' : pill(badge)}${phraseLink(name, url)}</p>${changes.map((change) => itemLine(unbroken(escapeHtml(change)), 15, 22, CHANGE)).join('')}${itemLine(escapeHtml(reason), 13, 20, HINT)}</td></tr>`;
 }
 
 /** The items that follow one another, as one list. */
