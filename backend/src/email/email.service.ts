@@ -72,7 +72,7 @@ export class EmailService {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the name is used once the address is confirmed
   async sendVerificationEmail(email: string, token: string, name: string): Promise<MailReceipt> {
     const frontendUrl = this.configService.get('FRONTEND_URL', { infer: true });
-    const verificationUrl = `${frontendUrl}/verify-email/${token}`;
+    const verificationUrl = `${frontendUrl}/verify-email/${encodeURIComponent(token)}`;
 
     if (!this.mailer.configured) {
       this.logSimulatedEmail('Verification email');
@@ -96,7 +96,7 @@ export class EmailService {
     addressConfirmed: boolean,
   ): Promise<MailReceipt> {
     const frontendUrl = this.configService.get('FRONTEND_URL', { infer: true });
-    const resetUrl = `${frontendUrl}/reset-password/${token}`;
+    const resetUrl = `${frontendUrl}/reset-password/${encodeURIComponent(token)}`;
 
     if (!this.mailer.configured) {
       this.logSimulatedEmail('Password reset email');

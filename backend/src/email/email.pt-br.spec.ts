@@ -534,3 +534,26 @@ describe('the reminder email property link (BR-007-21)', () => {
     expect(html).toContain(`href="${frontendUrl}/auction/A%201%2F2"`);
   });
 });
+
+// #137: a token is a value put into an address like any other. The server's tokens are hex and read
+// the same encoded; one that were not could not change which page the link opens.
+describe.each([
+  [
+    'confirmation',
+    'verify-email',
+    (s: EmailService, token: string) => s.sendVerificationEmail(ADDRESS, token, NAME),
+  ],
+  [
+    'password recovery',
+    'reset-password',
+    (s: EmailService, token: string) => s.sendPasswordResetEmail(ADDRESS, token, NAME, true),
+  ],
+])('the link of the %s email (#137)', (_kind, path, send) => {
+  it('holds the token as one encoded segment of its page, in both parts', async () => {
+    const { html = '', text } = await sent((service) => send(service, 'a/../b?c=1#d"'));
+    const url = `${SITE}/${path}/a%2F..%2Fb%3Fc%3D1%23d%22`;
+
+    expect(linksOf(html)).toEqual([url]);
+    expect(text).toContain(`\n${url}\n`);
+  });
+});
