@@ -7,9 +7,9 @@
 // every specifier is resolved to a file, and what is exported is read from the @Module() decorators.
 //
 // The rule also carries AR-09 where `no-restricted-imports` does not look: import() and
-// import('…') types. The static forms stay with that core rule, so no import gets AR-09 twice.
-// And it keeps the public files clean: contracts/ holds, imports and re-exports no repository or
-// schema, and a Nest module file re-exports none.
+// import('…') types. The static forms stay with that core rule, which alone reports them: no import
+// gets AR-09 twice, or AR-53 on top of it. And it keeps the public files clean: contracts/
+// holds, imports and re-exports no repository or schema, and a Nest module file re-exports none.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import ts from 'typescript';
@@ -145,15 +145,18 @@ export const modulePublicSurface = {
 
       if (isRepositoryOrSchema(target)) {
         const closed = module !== self && !sharedRepositories.includes(target);
-        if (closed && unseenByCoreRule.includes(node.type)) {
-          context.report({ node, messageId: 'repository', data: { specifier, module } });
+        if (closed) {
+          // The core rule reports the static forms; one import gets one explanation.
+          if (unseenByCoreRule.includes(node.type)) {
+            context.report({ node, messageId: 'repository', data: { specifier, module } });
+          }
           return;
         }
-        if (!closed && isContract) {
+        if (isContract) {
           context.report({ node, messageId: 'inContract', data: { specifier } });
           return;
         }
-        if (!closed && isNestModule && reExports.includes(node.type)) {
+        if (isNestModule && reExports.includes(node.type)) {
           context.report({ node, messageId: 'reExported', data: { specifier } });
           return;
         }

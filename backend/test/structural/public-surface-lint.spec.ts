@@ -178,8 +178,11 @@ describe('AR-09: a repository or schema of another module, in the forms the core
       'import = require()',
       "import x = require('../support/support-requests.repository.js');\nexport { x };",
     ],
+    ['a private repository', "import '../auctions/changes/property-change.repository.js';"],
+    ['a private schema', "import type {} from '../auctions/schemas/auction.schema.js';"],
+    ['a nested schemas/ folder', "export * from '../auctions/importer/schemas/helper.js';"],
   ])('leaves the static form to the core rule, reported once: %s', async (_form, code) => {
-    expect(await boundary(`${code}\n`)).toHaveLength(1);
+    expect(await boundary(`${code}\n`)).toEqual([expect.stringContaining('AR-09')]);
   });
 });
 

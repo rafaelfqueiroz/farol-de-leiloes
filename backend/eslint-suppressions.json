@@ -253,9 +253,6 @@
     }
   },
   "src/notifications/digest/digest-window.ts": {
-    "farol/module-public-surface": {
-      "count": 1
-    },
     "no-restricted-imports": {
       "count": 1
     }
