@@ -7,7 +7,7 @@ Read `docs/procedures/orchestrate.md` in full and follow it exactly. This file o
 
 - **Input:** the scope is in the user's message, as in `$orchestrate M3` (none means resume).
 - **Sessions (steps 2 to 5):** this wrapper assumes no tool that lists or starts sessions. Say so, then give the owner the filled-in brief to paste into a new session, or run the tasks in sequence, one branch at a time.
-- **Plan review (step 4):** spawn the custom agent `plan-reviewer`, a new one every time. It inherits this session's sandbox, so nothing in its file makes it read-only: run it from a session started with `sandbox_mode = "read-only"`, or tell the owner that nothing enforced it.
+- **Plan review (step 4):** spawn the custom agent `plan-reviewer`, a new one every time. It inherits this session's sandbox, so nothing in its file makes it read-only: run it from a session started with `sandbox_mode = "read-only"`, or tell the owner that nothing enforced it. A read-only session cannot clone the wiki: clone it first from this one, outside the repository, and name its path in the reviewer's prompt.
 - **PR review (step 5):** `$pr-review <PR#>`.
 - **Models (step 5, DV-40):** start each task's session on the approved model and effort. The agent files set none.
 - **Merging and comments (step 6):** this repository configures no approval for single commands in Codex. Ask the owner in chat before each `gh pr merge`, `gh pr comment` and `gh issue comment`, and wait for the yes.
