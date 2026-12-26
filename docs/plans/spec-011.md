@@ -7,7 +7,7 @@
 | **Milestone overview** | [m3.md](m3.md) |
 | **Earlier plans** | None |
 | **Status** | Approved once this file is on `main` |
-| **Checked against** | `main` at `acd4c860` and the wiki at `3720c57`, 2026-12-26 |
+| **Checked against** | `main` at `fced0789` and the wiki at `3720c57`, 2026-12-26 |
 
 Task numbers here (T1 to T17) are this plan's own. The overview's tasks are named by their issue: #169, #314, #320.
 
@@ -20,7 +20,7 @@ Once this is live, a person who pays for a first advisor plan gets an office and
   - BR-011-23 to 26, 28 to 34 and 37: M5, with SPEC-016. BR-011-27 and BR-011-36 come now (Q6).
   - The parts that need investor profiles (M4), analyses (M4) or journeys (M5). Section 6 names the part of each rule that waits.
   - What a closure does to the paid plan: #320. The admin grant's side of BR-002-21: #314.
-- **Depends on:** #1, #2, #8, #12 (Done). The PRs of #169 that remove the legacy fields from the code, for T2 (backend) and T13 (frontend). For T17 only: #269 and #268 done, #314 merged, #320 live.
+- **Depends on:** #1, #2, #8, #12 (Done). #169's own T1 ([its plan](issue-169.md)), one PR that removes the legacy fields from the code, for T2, T5 and T13. For T17 only: #269 and #268 done, #314 merged, #320 live.
 - **Candidates:** None.
 
 ## 2. Questions for the owner
@@ -276,10 +276,10 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | Done | Task | Issue | What it delivers | Rules | Depends on | Level | PR |
 |---|---|---|---|---|---|---|---|
 | [ ] | T1 | #11 | Closure-hook registry with self-registration, and `privacy/contracts/`. No change in behaviour. Updates `backend/README.md`, `docs/runbooks/account-purge.md` and ARCHITECTURE §13, which name the fixed list | BR-010-14, AR-53 | None | Standard | |
-| [ ] | T2 | #11 | Offices and memberships with their role: models, store, account marker, real membership source with the role (not bound), `requireOfficeOwner()`, lookup for #320, export and purge (the registry test asks for them with the model), `GET /api/office` and `GET /api/office/members`, members and account-offices sources (not bound). | BR-011-01, 04, 05, 07; BR-002-03, 21; BR-010-16; BR-012-20 | T1, Q2; #169's backend code PR | Deep | |
+| [ ] | T2 | #11 | Offices and memberships with their role: models, store, account marker, real membership source with the role (not bound), `requireOfficeOwner()`, lookup for #320, export and purge (the registry test asks for them with the model), `GET /api/office` and `GET /api/office/members`, members and account-offices sources (not bound). | BR-011-01, 04, 05, 07; BR-002-03, 21; BR-010-16; BR-012-20 | T1, Q2; #169's T1 | Deep | |
 | [ ] | T3 | #11 | Rename and remove, for the owner; leave, for a member | BR-011-03, 11 to 13, 38 | T2, Q14, Q15, Q24 | Deep | |
 | [ ] | T4 | #11 | Passing the ownership, with its e-mail; closure guards in both closing transactions; the offices closure hook. Updates `docs/runbooks/account-purge.md` again | The new ownership rules; BR-010-13, 14; BR-009-22 | T3, Q3, Q15, Q20, Q22; the e-mail's frame | Deep | |
-| [ ] | T5 | #11 | The plan is the owner's: the eight routes, the members' notice, `officeRole` in `GET /api/auth/me`, the failed-payment e-mail, and the payer after a change of owner. Updates ARCHITECTURE §13, ADR-005 and `backend/README.md` | BR-012-11, 19, 20, 28; BR-010-15 | T4, Q19, Q23; #169's backend code PR | Deep | |
+| [ ] | T5 | #11 | The plan is the owner's: the eight routes, the members' notice, `officeRole` in `GET /api/auth/me`, the failed-payment e-mail, and the payer after a change of owner. Updates ARCHITECTURE §13, ADR-005 and `backend/README.md` | BR-012-11, 19, 20, 28; BR-010-15 | T4, Q19, Q23; #169's T1 | Deep | |
 | [ ] | T6 | #11 | The operator's command that passes the ownership, also for an office with no owner, with a dry run, and its runbook | BR-009-16, 22 | T4, Q21, Q22 | Deep | |
 | [ ] | T7 | #11 | Invitations, sending: the rules, the owner's member invitations and their e-mail, re-send, cancel; limits; export, purge and the daily deletion | BR-011-08, 09, 14, 38; BR-008-08, 33 | T4, Q3, Q10, Q11, Q12, Q24; the e-mail's frame | Deep | |
 | [ ] | T8 | #11 | Invitations, accepting: preview, the person's list, accepting a member invitation | BR-011-04, 09, 10, 38; BR-002-21 | T7, Q8 | Deep | |
@@ -287,7 +287,7 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | [ ] | T10 | #11 | Clients, the person's side: accept, decline, the investor's offices and leaving; real client-link source (not bound); its part of the closure hook | BR-011-16 to 19, 27, 35, 36; BR-002-07, 21 | T9, Q3, Q4, Q6, Q18 | Deep | |
 | [ ] | T11 | #11 | First payment: provisioner (not bound), the office's name, one customer per office, `hasFirstCheckout`, and the turn-taking with admin and memberships. Updates ARCHITECTURE §13 and ADR-005 (the provisioner's contract, one customer per office) and ADR-006 | BR-011-02, 03; BR-002-04, 21; BR-012-06, 07 | T8, Q1, Q9 | Deep | |
 | [ ] | T12 | #11 | The automatic refund when the buyer is deactivated, and the notice to the admins. Updates `docs/runbooks/stripe-billing.md` | The new rule of Q17; BR-009-13, 15, 16; BR-012-29 | T11, Q25 | Deep | |
-| [ ] | T13 | #11 | Screens: name before checkout, `/office`, `/office/members` with passing the ownership, menu. E2E stack with the real sources, and the office, member and client part of the reference workload | BR-011-03, 08 to 14; BR-003-08 | T4, T5, T10, T12, frames; #169's frontend PR | Standard | |
+| [ ] | T13 | #11 | Screens: name before checkout, `/office`, `/office/members` with passing the ownership, menu. E2E stack with the real sources, and the office, member and client part of the reference workload | BR-011-03, 08 to 14; BR-003-08 | T4, T5, T10, T12, frames; #169's T1 | Standard | |
 | [ ] | T14 | #11 | Screens: the plan for the owner and for a member, `/plans`, banner, menu, account area and the refused closure, the refund's line in the admin's record, and the texts of 3.4 that become untrue. Updates DESIGN.md §10 | BR-012-11, 20, 28; BR-010-13 | T13, frames, Q22, Q23, Q25 | Standard | |
 | [ ] | T15 | #11 | Screen: `/convites`, for both kinds | BR-011-10, 17, 18, 27; BR-010-01 | T14, frames, Q13, Q18 | Standard | |
 | [ ] | T16 | #11 | Screens: `/office/clients` and "Escritórios que me atendem" | BR-011-20, 21, 22, 35, 36 | T15, frames, Q7 | Standard | |
@@ -303,10 +303,10 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 
 **Order:**
 
-1. T1 starts at once, but not while the #169 PR that edits `backend/src/users/users.personal-data.ts` is open: T1 changes an import there. The owner's answers come before T2, and the frames are drawn meanwhile.
-2. T2 waits for #169's backend PR, because both edit `users.service.ts` and `user.schema.ts`. Then T3 to T12, one after another. T6 needs only T4, and T11 does not need T9 or T10, so these can move if an answer takes longer.
+1. T1 starts at once, but not while #169's T2 is open: both edit `backend/src/users/users.personal-data.ts`. The owner's answers come before T2, and the frames are drawn meanwhile.
+2. T2 waits for #169's T1, because both edit `users.service.ts` and `user.schema.ts`, and takes turns with #169's T2, which edits the schema and the migrations' registry. Then T3 to T12, one after another. T6 needs only T4, and T11 does not need T9 or T10, so these can move if an answer takes longer.
 3. #320 can start after T12, because T5, T11 and T12 change the payer, the customer rule and the refund it builds on. T14 comes before #320's change to the admin's close dialog, which both edit. #314 can start after T10 and T11, when all the relationship writes and `hasFirstCheckout` are on `main`.
-4. T13 after #169's frontend PR. Then T14, T15 and T16 in sequence: all edit `frontend/messages/pt-BR.json` and `frontend/e2e/support/routes.ts`.
+4. T13 after #169's T1, which edits the account menu. Then T14, T15 and T16 in sequence: all edit `frontend/messages/pt-BR.json` and `frontend/e2e/support/routes.ts`.
 5. T17 last.
 
 ## 5. Rollout
