@@ -1,5 +1,7 @@
 # AGENTS.md — Farol dos Leilões
 
+This is the one instruction file for every coding agent, whatever the harness. Codex reads it directly; `CLAUDE.md` only imports it and adds what is specific to Claude Code.
+
 Search, analysis and acquisition management for Caixa real-estate auctions: public search, AI-assisted search, favorites and reminders, advisor offices managing investors' acquisition journeys, and subscription plans.
 
 - `backend/` — NestJS API on MongoDB (port 3000)
@@ -16,9 +18,9 @@ The rules live in [`docs/guidelines/`](docs/guidelines/README.md). Read the doc 
 | [DEVELOPMENT.md](docs/guidelines/DEVELOPMENT.md) | Always — conventions, agent rules, git/PR flow, CI, definition of done |
 | [TESTING.md](docs/guidelines/TESTING.md) | Writing or changing any behaviour (i.e. always) |
 | [SECURITY.md](docs/guidelines/SECURITY.md) | Auth, permissions, owned data, payments, uploads, AI, scraping, any personal data |
-| [DESIGN.md](docs/guidelines/DESIGN.md) | Any frontend change |
+| [DESIGN.md](docs/guidelines/DESIGN.md) | Any frontend change; a new or re-laid-out page needs an approved frame first (DS-30) |
 
-Technical decisions: [`docs/adr/`](docs/adr/README.md). Incidents: [`docs/runbooks/`](docs/runbooks/README.md).
+Approved plans for board work: [`docs/plans/`](docs/plans/README.md), written and run with the [orchestrate procedure](docs/procedures/orchestrate.md) (DV-39). Step-by-step procedures for agents: [`docs/procedures/`](docs/procedures/README.md), which says how each harness runs them; what a harness enforces by itself is in its wrapper there and in DV-19. Technical decisions: [`docs/adr/`](docs/adr/README.md). Incidents: [`docs/runbooks/`](docs/runbooks/README.md).
 
 ## Five rules that carry the most weight
 
@@ -30,17 +32,17 @@ Technical decisions: [`docs/adr/`](docs/adr/README.md). Incidents: [`docs/runboo
 
 ## Agent rules (DEVELOPMENT §6)
 
-- Run package scripts on the host: `npm run check`, `test`, `test:integration`, `test:isolation`, `test:cov`. Databases come from Testcontainers only (DV-17); `test:integration` and `test:isolation` need Docker running, and without it stop with "Docker is required" — report it, never point tests at a local database.
+- Run package scripts on the host: `npm run check`, `test`, `test:integration`, `test:isolation`, `test:cov`, `test:smoke`. Databases come from Testcontainers only (DV-17); `test:integration` and `test:isolation` need Docker running, and without it stop with "Docker is required" — report it, never point tests at a local database.
 - **Never start the apps on the host** (`start:dev`, `dev`, `start`) — the developer runs them; E2E uses `npm run test:e2e` (DV-18).
 - Never read, print or edit `.env` files; never touch the developer's local database (DV-19).
 - Logging: NestJS `Logger` only, never `console.*` (AR-45).
 - Done means `npm run check` passes in every package touched — the pre-push hook enforces it (DV-37) — and affected docs are updated in the same PR (DV-20, DV-29). Never bypass hooks with `--no-verify` (TS-30).
 - Out-of-scope findings become issues on the board, not silent PR growth (DV-23).
-- Before asking the owner to merge, run `/pr-review <PR#>`: security then code review, findings fixed test-first, reports on the PR (DV-38, SC-33).
+- Before asking the owner to merge, run the [PR review procedure](docs/procedures/pr-review.md): security then code review, findings fixed test-first, reports on the PR (DV-38, SC-33).
 
 ## Context Engineering (Main Agent Discipline)
 
-The main agent is an **orchestrator**, not a worker.
+Where the harness can delegate to sub-agents, the main agent is an **orchestrator**, not a worker. Where it cannot, the same agent does the work in sequence and keeps its context small: it summarises results and never pastes large output.
 
 **Main agent role:** Coordinate files, spawn sub-agents, process
 summaries, communicate with the user, elaborate plans.
@@ -49,11 +51,13 @@ summaries, communicate with the user, elaborate plans.
 changes, runs builds/tests, processes large command output.
 All of these get delegated to sub-agents.
 
+When a procedure step says to fix, run checks or push, that step is still done: the main agent has a sub-agent do it where it can.
+
 ### Sub-agent Communication Protocol
 
 - Every prompt ends with: "Return a structured summary with these exact fields:"
 - Never ask a sub-agent to "return everything"
-- Target 10-20 lines of actionable info per result
+- Target 10-20 lines of actionable info per result. This does not apply to a reviewer's or plan reviewer's report, which follows the format in its own brief ([`docs/procedures/reviewers/`](docs/procedures/README.md))
 - Chain sub-agents: pass only relevant fields between them
 
 #### Required Response Fields by Task Type
@@ -86,28 +90,6 @@ All of these get delegated to sub-agents.
 - `warnings`: Count of warnings (list only if < 10)
 - `suggested_fixes`: Recommended fix per error
 
-### Model Routing Table
+### Model level per task (DV-40)
 
-Assign sub-agents to the optimal model based on task complexity:
-
-| Task | Model | Rationale |
-|------|-------|-----------|
-| Architectural decisions and system design | Opus | Requires deep reasoning about trade-offs and dependencies |
-| Complex multi-file refactoring | Opus | Needs holistic understanding of codebase relationships |
-| Debugging hard-to-reproduce issues | Opus | Requires hypothesis generation and multi-step reasoning |
-| Security audits and vulnerability analysis | Opus | Needs thorough analysis of attack vectors |
-| New feature planning and design | Opus | Requires weighing multiple design approaches |
-| Standard feature implementation | Sonnet | Well-defined scope, clear patterns to follow |
-| Test writing and test coverage | Sonnet | Follows established patterns, moderate complexity |
-| API endpoint implementation | Sonnet | Follows NestJS conventions, well-scoped |
-| Frontend page/component creation | Sonnet | Follows React/Next.js patterns, moderate reasoning |
-| Code review and PR analysis | Sonnet | Needs context understanding but follows checklists |
-| Bug fixes with clear reproduction | Sonnet | Scoped problem, moderate reasoning needed |
-| Database schema changes | Sonnet | Needs understanding of relationships but follows patterns |
-| Documentation updates | Haiku | Straightforward writing from existing code |
-| Simple fixes (lint, format, typos, CSS) | Haiku | Mechanical changes, minimal reasoning |
-| Dependency updates and version bumps | Haiku | Follow changelogs, update configs |
-| Code search and exploration | Haiku | Fast file/pattern matching, low reasoning |
-| Environment and config changes | Haiku | Small, well-defined edits |
-| Renaming and find-replace operations | Haiku | Mechanical, pattern-based changes |
-| Commit message and changelog generation | Haiku | Summarization from diff, low complexity |
+Every task has a level: Light, Standard or Deep. For planned work, the plan gives each task a level and proposes a model and effort for each level, and the owner approves them with it; ad-hoc work runs on the session's model, except a security review, which is always Deep. The levels and the full rule are DV-40 in [DEVELOPMENT.md §6](docs/guidelines/DEVELOPMENT.md#rules-for-ai-coding-agents).

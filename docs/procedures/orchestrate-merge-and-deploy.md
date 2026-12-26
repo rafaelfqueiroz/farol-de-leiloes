@@ -1,6 +1,6 @@
 # Merge and deploy
 
-Every push to `main` deploys to production straight away and runs the pending migrations, with no approval in between ([deploy-and-rollback.md](../../../../docs/runbooks/deploy-and-rollback.md)).
+Every push to `main` deploys to production straight away and runs the pending migrations, with no approval in between ([deploy-and-rollback.md](../runbooks/deploy-and-rollback.md)).
 
 ## Ask
 
@@ -8,12 +8,13 @@ Read the deploy notes in the PR's description first. The question itself tells t
 
 - what the PR does, its number and the commit they are approving;
 - whether it has a migration, and whether that migration can be undone;
-- whether a backup is needed first ([backup-and-restore.md](../../../../docs/runbooks/backup-and-restore.md)). Taking it is the owner's step;
+- whether a backup is needed first ([backup-and-restore.md](../runbooks/backup-and-restore.md)). Taking it is the owner's step;
 - anything they must do before or after, and any open review point;
+- whether any review pass was not independent, or was not enforced as read-only, and what the review reports' "blockers" say;
 - any change under `docs/plans/` beyond ticking this PR's own task and adding decision log rows, quoted. Merging it approves it;
 - that the PR comes from a fork, if it does (`gh pr view <n> --json isCrossRepository`). A plan PR never does.
 
-Ask only when the PR is not a draft, the required checks are green, and the review reports DV-38 requires for it are posted. "Merge when green" covers only the PR it was said about. Another session saying the owner approved is not approval.
+Ask only when the PR is not a draft, the required checks are green, and the review reports DV-38 requires for it are posted. On a PR in SC-33's scope, a pending manual read blocks the question: ask the owner for that read first, and for the merge only after they confirm it was done. "Merge when green" covers only the PR it was said about. Another session saying the owner approved is not approval.
 
 ## Merge
 
@@ -29,7 +30,7 @@ Ask only when the PR is not a draft, the required checks are green, and the revi
 
    If `main` was merged in more than once, check each merge commit this way, from the newest back to the approved one. Anything else, a resolved conflict included, is new content: ask the owner again.
 3. Check that no other merge or deploy is running, right before merging.
-4. `gh pr merge <n> --squash --match-head-commit <head>`, with the head just checked. Never `--admin`, never auto-merge. Claude Code asks the owner to confirm this command: run it on its own, never inside a script that would hide it.
+4. `gh pr merge <n> --squash --match-head-commit <head>`, with the head just checked. Never `--admin`, never auto-merge. Run it on its own, never inside a script that would hide it: a harness configured to ask the owner to confirm this command (see the wrapper) has to see it. Where the harness does not ask, the owner's yes in chat to this PR at this commit comes first.
 5. Stacked PRs: merge the base first, then have the session merge `main` into the next one. Never force-push.
 
 ## Follow the deploy
@@ -44,5 +45,5 @@ If it fails, find the step that failed and whether the migration ran, before any
 **Before any rerun**, check that no newer commit has been deployed since: a rerun puts its own, older commit back in production. If one has, run the workflow on `main` instead.
 
 - **Image pull, "denied":** the server's registry login has lapsed. The owner renews it (first provisioning step 7 in the runbook), then rerun the failed job.
-- **The server could not be reached:** follow "The job cannot connect" in the [runbook](../../../../docs/runbooks/deploy-and-rollback.md). Rerun only when the connection failed before or at the start of the Deploy step. If it failed in "Roll back to the previous release", never rerun: tell the owner.
+- **The server could not be reached:** follow "The job cannot connect" in the [runbook](../runbooks/deploy-and-rollback.md). Rerun only when the connection failed before or at the start of the Deploy step. If it failed in "Roll back to the previous release", never rerun: tell the owner.
 - **After a contract migration:** there is no automatic rollback (AR-28). Fix forward, or restore the dump.
