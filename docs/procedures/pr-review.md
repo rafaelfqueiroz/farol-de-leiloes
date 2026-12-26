@@ -32,7 +32,9 @@ Each pass is run by a reviewer that starts from a fresh context and only reads, 
 
 **Level (DV-40).** The security pass is always Deep. The code pass is Standard, unless the plan or the owner says otherwise.
 
-**If the harness cannot start a separate reviewer,** the same agent runs the passes one after another, each in a new session or after clearing its context. It then says in the report ("blockers") and on the PR that the reviewer was not independent (DV-38), and a PR in SC-33's scope still needs the manual read that rule asks for.
+**If the harness cannot start a separate reviewer,** the same agent runs the passes one after another, each in a new session or after clearing its context. It then says in the report ("blockers") and on the PR that the reviewer was not independent (DV-38), and a PR in SC-33's scope still needs the manual read that rule asks for: by the owner or another person, never by the agent that wrote or reviewed the change.
+
+**A pass counts as enforced as read-only** when the reviewer ran under the setup the wrapper asks for. When it did not, although the harness can do it, a PR in SC-33's scope needs the same manual read.
 
 Give the reviewer only:
 
@@ -82,6 +84,7 @@ After the fixes are pushed (nothing to fix: after triage), post **one comment pe
 
 - Start with `## Security review (SC-33), before the fixes` or `## Code review (correctness and quality), before the fixes`.
 - Then map every finding to its outcome: the fix commit, the decision, the issue, or why it was rejected.
+- When a pass was not independent, or was not enforced as read-only where the harness can enforce it, say so at the top, together with anything else the report's "blockers" field holds.
 - Then the report.
 
 Remove from the posted copy everything step 3 keeps private: the finding's section and every other mention of it (verdict, counts, "Checked and fine"). Always delete the `vulnerabilities_on_main` line, even when it says none, and never write that something was withheld or reported privately: saying so points readers to it. When unsure whether a security finding already on `main` is exploitable, treat it as exploitable.
@@ -90,8 +93,8 @@ When the PR changes this procedure, a reviewer brief or one of their wrappers, s
 
 Check the body before posting: the repository is public. No personal data or secrets (SC-15, SC-32); nothing step 3 keeps private (SC-34); every `@` word inside backticks; under 65,536 characters (split if not).
 
-Update the PR description wherever behaviour changed. Tick the template's review-pass item (DV-38), and its security item when the PR is in SC-33's scope.
+Update the PR description wherever behaviour changed. Tick the template's review-pass item (DV-38), and its security item when the PR is in SC-33's scope. If a pass on such a PR was not independent or not enforced as read-only, leave the security item unticked until the owner confirms the manual read.
 
 ## 6. Report to the user
 
-For each pass: findings by severity and their outcomes, the commits, what was run and what was not, the comment links, and the decisions waiting on the owner. Do not merge.
+For each pass: findings by severity and their outcomes, the commits, what was run and what was not, the comment links, and the decisions waiting on the owner. Repeat what the reports' "blockers" say, whether any pass was not independent or not enforced as read-only, and whether a manual read is still pending: whoever asks for the merge passes this on. Do not merge.

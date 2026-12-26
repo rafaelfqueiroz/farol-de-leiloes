@@ -108,6 +108,26 @@ describe('the safeguards of the PR review stay in its text (DV-38, SC-33)', () =
     const statement = lineWith(read(file), marker);
     expect(findMissingWords(file, statement, [...INSTRUCTION_FILES, 'at any depth'])).toEqual([]);
   });
+
+  it.each([
+    [PR_REVIEW, '**If the harness cannot start a separate reviewer,**'],
+    ['docs/guidelines/SECURITY.md', '| **SC-33** |'],
+  ])('%s gives the manual read to a person, never to the agent', (file, marker) => {
+    const words = ['by the owner or another person', 'never by the agent that wrote or reviewed'];
+    expect(findMissingWords(file, lineWith(read(file), marker), words)).toEqual([]);
+  });
+
+  it('a pass that was not independent or not read-only is said on the PR', () => {
+    const publish = sectionOf(read(PR_REVIEW), '5. Publish');
+    const words = ['not independent', 'not enforced as read-only', '"blockers"', 'unticked'];
+    expect(findMissingWords(PR_REVIEW, publish, words)).toEqual([]);
+  });
+
+  it('and is said again when the owner is asked to merge', () => {
+    const file = 'docs/procedures/orchestrate-merge-and-deploy.md';
+    const words = ['not independent', 'not enforced as read-only', 'pending manual read'];
+    expect(findMissingWords(file, sectionOf(read(file), 'Ask'), words)).toEqual([]);
+  });
 });
 
 const SHARED = 'docs/procedures/reviewers/code.md';

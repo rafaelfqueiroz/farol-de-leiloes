@@ -32,7 +32,7 @@ If you are building:
 - In the same PR, tick your task in the plan with the PR number, and log your decisions. If the plan still says Approved, change it to In progress, and do the same in the milestone overview, if there is one.
 - On the last task of an issue with no spec, also do the first paragraph of step 8 in docs/procedures/orchestrate.md, in the same PR.
 - Put deploy notes in the PR description: migrations and whether each can be undone, backup, the owner's steps, new settings and their default.
-- Follow docs/procedures/pr-review.md and post the reports DV-38 requires. Then run `gh pr ready <n>`, report the PR, its commit and any open point, and stop.
+- Follow docs/procedures/pr-review.md and post the reports DV-38 requires. Then run `gh pr ready <n>`, report the PR, its commit, any open point, what the review reports' "blockers" say and any manual read still pending, and stop.
 
 If you are closing the issue:
 - Follow step 8 in docs/procedures/orchestrate.md. Report the count met, the gaps with a suggestion for each, and the comment link. Then stop until I send the owner's answer.

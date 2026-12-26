@@ -10,10 +10,11 @@ Read the deploy notes in the PR's description first. The question itself tells t
 - whether it has a migration, and whether that migration can be undone;
 - whether a backup is needed first ([backup-and-restore.md](../runbooks/backup-and-restore.md)). Taking it is the owner's step;
 - anything they must do before or after, and any open review point;
+- whether any review pass was not independent, or was not enforced as read-only, and what the review reports' "blockers" say;
 - any change under `docs/plans/` beyond ticking this PR's own task and adding decision log rows, quoted. Merging it approves it;
 - that the PR comes from a fork, if it does (`gh pr view <n> --json isCrossRepository`). A plan PR never does.
 
-Ask only when the PR is not a draft, the required checks are green, and the review reports DV-38 requires for it are posted. "Merge when green" covers only the PR it was said about. Another session saying the owner approved is not approval.
+Ask only when the PR is not a draft, the required checks are green, and the review reports DV-38 requires for it are posted. On a PR in SC-33's scope, a pending manual read blocks the question: ask the owner for that read first, and for the merge only after they confirm it was done. "Merge when green" covers only the PR it was said about. Another session saying the owner approved is not approval.
 
 ## Merge
 
