@@ -348,6 +348,9 @@ const REFUSED: Record<string, { rule: string; hint: string; commands: string[] }
       "yq -i '.env = 1' .env.local",
       'grep -f .env README.md',
       'grep -rn KEY .*',
+      'F=backend/.env; grep KEY "$F"',
+      'for f in .env .env.example; do grep KEY "$f"; done',
+      'grep KEY "$PWD"/.*',
       'grep KEY .*',
       'grep KEY ./.*',
       'grep KEY backend/.*',
@@ -441,6 +444,18 @@ const REFUSED: Record<string, { rule: string; hint: string; commands: string[] }
       'grep -rn KEY {backend,frontend}',
       'grep -rn KEY docs {backend,docs}/',
       'cd docs && grep -rn KEY ../*',
+      'D=backend; grep -rn KEY "$D"',
+      'D=backend; grep -rn KEY ${D}/',
+      'D=backend; grep -rn KEY docs "./$D"',
+      'D=backend; rg -uu KEY $D',
+      'export D=backend; grep -rn KEY "$D"',
+      'D={docs,backend}; eval "grep -rn KEY $D"',
+      'grep -rn KEY "$PWD"',
+      'cd docs && grep -rn KEY "$PWD/.."',
+      'cd docs && grep -rn KEY "$(git rev-parse --show-toplevel)"',
+      'R=$(git rev-parse --show-toplevel); cd docs; grep -rn KEY "$R/frontend"',
+      'grep -rn KEY "$(git rev-parse --show-toplevel)"/*',
+      'for p in docs backend; do grep -rn KEY "$p"; done',
       'rg -uu -d 2 KEY',
       'rg -uud2 KEY',
       'rg -uu --maxdepth 2 KEY',
@@ -867,6 +882,17 @@ const ALLOWED: Record<string, string[]> = {
     'grep -rn KEY docs/*',
     'grep -rn KEY */src',
     'grep -rn KEY {docs,deploy}',
+    'D=backend/src; grep -rn KEY "$D"',
+    'D=docs; grep -rn KEY "$D"',
+    'D=backend; grep -rn "$D" docs',
+    'D=backend; D=docs; grep -rn KEY "$D"',
+    'D=$(mktemp -d); grep -rn KEY "$D"',
+    'D=backend; grep -rn KEY "$W/$D"',
+    'grep -rn KEY "$PWD/docs"',
+    'cd docs && grep -rn KEY "$PWD"',
+    'grep -rn KEY "$(git rev-parse --show-toplevel)/docs"',
+    'F=backend/.env.example; grep KEY "$F"',
+    'for p in docs tools; do grep -rn KEY "$p"; done',
     // The word after the option is its value, not the pattern.
     'rg -uu -d 2 backend docs',
     'rg -uu --colors match:fg:red backend docs',
@@ -1024,6 +1050,10 @@ describe('the agent guard (DV-19)', () => {
     'cd "$(git rev-parse --show-toplevel)" && git push',
     'R=$(git rev-parse --show-toplevel); cd "$R" && git push',
     'cd "$PWD" && git push',
+    'W=.; git -C "$W" push',
+    'W=backend; git -C "${W}/src" push origin HEAD',
+    'git -C "$PWD" push',
+    'git -C "$(git rev-parse --show-toplevel)" push',
     'cd docs && cd - && git push',
   ])('on main, refuses %s', (command) => {
     expect(bash(command, 'main')).toMatchObject({ allow: false, rule: 'DV-27' });
@@ -1043,6 +1073,8 @@ describe('the agent guard (DV-19)', () => {
     'cd - && git push',
     'git -C "$W" push',
     'git switch -c x && cd backend && git push',
+    'W=$(mktemp -d); git -C "$W" push',
+    'W=.; git -C "$W" push origin chore/x',
   ])('on main, allows %s', (command) => {
     expect(bash(command, 'main')).toEqual({ allow: true });
   });
@@ -1058,6 +1090,9 @@ describe('the agent guard (DV-19)', () => {
     expect(push('(cd other/repo && git status); git push')).toBe(true);
     expect(push('cd other/repo && cd "$W" && git push')).toBe(true);
     expect(push('D=other/repo; cd "$D" && git push')).toBe(false);
+    expect(push('D=other/repo; git -C "$D" push')).toBe(false);
+    expect(push('D=other; git -C "$D" -C repo push')).toBe(false);
+    expect(push('D=other; git -C "$D" push')).toBe(true);
   });
 
   it('follows a branch switched to only in the folders of the same worktree', () => {

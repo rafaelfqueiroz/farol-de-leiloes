@@ -548,7 +548,7 @@ class Guard {
       const folder = enter(scope.folder, path);
       return folder !== undefined && isEnvFolder(this.fromRoot(folder));
     };
-    const paths = files.flatMap(pathsOf);
+    const paths = files.flatMap((path) => pathsOf(this.resolve(path, scope)));
     const namesOne = paths.some(
       (path) =>
         isEnvFile(path) || (matchesEnvFile(path) && holdsEnvFiles(`${posix.dirname(path)}/`)),
@@ -755,7 +755,9 @@ class Guard {
     if (settings.some(({ value }) => /^core\.hookspath(?:=|$)/i.test(value ?? ''))) return HOOKS;
     if (variables.HUSKY === '0') return HOOKS;
 
-    const folders = options.filter(({ name }) => name === '-C').map(({ value }) => value ?? '');
+    const folders = options
+      .filter(({ name }) => name === '-C')
+      .map(({ value = '' }) => this.resolve(value, scope));
     const folder = folders.reduce(enter, scope.folder);
     return this.gitSubcommand(subcommand, rest, scope, folder) ?? this.gitFiles(subcommand, rest);
   }
