@@ -296,28 +296,28 @@ describe('the local main is still fast-forwarded after a merge, and never forced
   });
 
   it('it still names the commands that find the checkout of main and fast-forward it', () => {
+    // The command of step 3, whole: the check, `&&` and the merge with both flags. In halves, a
+    // section with the flags on an unchecked merge and the check on a merge without them would pass.
+    // A merge moves the branch the folder has checked out, whatever its name: a folder that was
+    // switched after it was found would have another branch moved. With git's defaults a
+    // fast-forward overwrites ignored files without a word, and with `merge.autoStash` it stashes
+    // local changes: neither is "never discards local work" (DV-41).
+    const merge =
+      '[ "$(git -C "<folder>" branch --show-current)" = main ] && ' +
+      'git -C "<folder>" merge --ff-only --no-overwrite-ignore --no-autostash origin/main';
     const words = [
       'git fetch origin --prune',
       'git worktree list --porcelain',
-      // With git's defaults a fast-forward overwrites ignored files without a word, and with
-      // `merge.autoStash` it stashes local changes: neither is "never discards local work" (DV-41).
-      'git -C "<folder>" merge --ff-only --no-overwrite-ignore --no-autostash origin/main',
+      merge,
       'git fetch origin main:main',
     ];
     expect(findMissingWords(MERGE, update(), words)).toEqual([]);
   });
 
-  it('it still checks that the folder is on main, in the command that merges', () => {
-    // A merge moves the branch the folder has checked out, whatever its name: a folder that was
-    // switched after it was found would have another branch moved (DV-41).
-    const command =
-      '[ "$(git -C "<folder>" branch --show-current)" = main ] && git -C "<folder>" merge --ff-only';
+  it('it still says what a failed check means, and to keep both flags', () => {
     const failed = lineWith(update(), 'no longer on `main`');
     const words = ['nothing is merged', 'go back to step 2', 'Keep both flags'];
-    expect([
-      ...findMissingWords(MERGE, update(), [command]),
-      ...findMissingWords(MERGE, failed, words),
-    ]).toEqual([]);
+    expect(findMissingWords(MERGE, failed, words)).toEqual([]);
   });
 
   it('it still says that the update is never forced, and that the owner is told what blocks it', () => {
