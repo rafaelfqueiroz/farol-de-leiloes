@@ -97,7 +97,7 @@ After a person's own pause, the digest tells what happens from then on (BR-008-2
 - **Turning a notice off drops what was still waiting to be sent for it.** If a day's digest failed and the notice is then turned off and on again, the next digest holds, of that notice, only what is dated after it was turned on. The other notice keeps what was waiting.
 - **An account that may not be written to** (not active, address not confirmed, or both notices off) is not retried after a failure: its row ends `NOT_ELIGIBLE` and the next digest starts after that day.
 
-Known limits of these rules. Each is expected, not a defect:
+Known limits of these rules, not yet accepted or closed (issue #363):
 
 - A match with no date (newly collected data, or a price rise into a filter's range) can still be told as new after a pause, one that was already waiting included, when nothing was composed during the pause, or when the notice is turned on between the import and that day's digest.
 - A property that started matching during a pause and changes after it can be listed in the filter's section.
