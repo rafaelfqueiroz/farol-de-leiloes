@@ -154,6 +154,43 @@ describe('the safeguards of the PR review stay in its text (DV-38, SC-33)', () =
     expect(files).not.toEqual([]);
     expect(files.flatMap((file) => findSandboxKeys(file, read(file)))).toEqual([]);
   });
+
+  it.each([
+    [PR_REVIEW, 'Brief: ', 'git show origin/<base>:docs/procedures/reviewers/<security|code>.md'],
+    [
+      'docs/procedures/orchestrate.md',
+      '1. **Review.**',
+      'git show origin/main:docs/procedures/reviewers/plan.md',
+    ],
+  ])(
+    '%s gives the reviewer its brief from the base, not from the change',
+    (file, marker, brief) => {
+      expect(findMissingWords(file, lineWith(read(file), marker), [brief])).toEqual([]);
+    },
+  );
+
+  it.each(
+    AGENT_PROCEDURES.filter(({ name }) => name.endsWith('-reviewer')).flatMap(({ wrappers }) =>
+      Object.values(wrappers),
+    ),
+  )('%s follows the revision of the brief the caller names', (file) => {
+    const [pointer = ''] = wrapperInstructions(file, read(file)).split('\n');
+    const words = [
+      'the revision the caller names',
+      'the working tree',
+      'If you cannot read it, stop',
+    ];
+    expect(findMissingWords(file, pointer, words)).toEqual([]);
+  });
+
+  it.each(['.claude/skills/pr-review/SKILL.md', CODEX_PR_REVIEW])(
+    "%s itself refuses to run from a fork's checkout, whose procedure may be changed",
+    (file) => {
+      const [pointer = ''] = wrapperInstructions(file, read(file)).split('\n');
+      const words = ['belongs to a fork', '`isCrossRepository`', 'stop', 'a checkout of `main`'];
+      expect(findMissingWords(file, pointer, words)).toEqual([]);
+    },
+  );
 });
 
 const SHARED = 'docs/procedures/reviewers/code.md';
