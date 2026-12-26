@@ -333,6 +333,15 @@ describe('the local main is still fast-forwarded after a merge, and never forced
     expect(findMissingWords(MERGE, never, words)).toEqual([]);
   });
 
+  it('where the session cannot write, the owner still gets the fetch before the command', () => {
+    // Without the fetch, `origin/main` is where it was before the merge: the command of step 3
+    // answers "Already up to date" and `main` stays behind (DV-41).
+    const never = lineWith(update(), 'cannot write');
+    const fallback = never.slice(never.indexOf('Where the session cannot write'));
+    const words = ['both commands, in order', '`git fetch origin --prune`', 'step 3'];
+    expect(findMissingWords(MERGE, fallback, words)).toEqual([]);
+  });
+
   it('it still leaves `npm ci` in the checkout of main to the owner', () => {
     const lockfile = lineWith(update(), 'package-lock.json');
     const words = [
