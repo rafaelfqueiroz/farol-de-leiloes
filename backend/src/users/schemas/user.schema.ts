@@ -1,6 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Schema as MongooseSchema, Types } from 'mongoose';
-import { SUBSCRIPTION_STATUSES, SubscriptionStatus } from '../subscription-status.js';
 import { ACCOUNT_STATUSES, type AccountStatus, type UserAccount } from '../user-account.js';
 import { markIsolation } from '../../access/isolation-mark.js';
 import type { AccountEmailEntry } from '../domain/account-email-limit.js';
@@ -136,36 +135,27 @@ export class UserEntity extends Document implements UserAccount {
   @Prop({ type: [AccountEmailEntrySchema], required: false, default: undefined, select: false })
   confirmationEmailSentAt?: AccountEmailEntry[];
 
-  // Legacy plan tier. SPEC-012 moved plans to the office (BR-012-06) and nothing writes this any
-  // more (BR-012-14); it stays in the schema and in the auth answers (the frontend still reads
-  // it) until the contract step removes it (AR-28, follow-up issue). `'admin'` is a legacy value
-  // that grants nothing (SPEC-002 BR-002-23): the capability is `isAdmin` below, and migration
-  // 0004 copied it there.
-  @Prop({ required: true, enum: ['admin', 'free', 'standard', 'premium'], default: 'free' })
-  role!: string;
-
   // SPEC-002 DL-002-05 / BR-002-21 / BR-002-23: the platform-operation capability. Written only by
   // the grant-admin script (UsersService.setAdminCapability), never from a request (BR-001-30);
   // read fresh on every request (BR-002-15). A document without it is not an admin (AR-28).
   @Prop({ type: Boolean, required: false, default: false })
   isAdmin?: boolean;
 
-  // Legacy Stripe integration of the user-level subscription. SPEC-012 (BR-012-06, BR-012-14)
-  // moved subscriptions to the office (`subscriptions` collection) and nothing writes these three
-  // fields any more; the contract step removes them (AR-28, follow-up issue).
-  @Prop({ required: false, unique: true, sparse: true })
+  // The old per-person plan (BR-012-06: a plan is an office's), still stored on older accounts: only
+  // the export shows these and the purge erases them (BR-010-08, BR-010-15). `role` grants nothing
+  // (BR-002-23). Declared until the contract migration removes the values (AR-28), because Mongoose
+  // silently drops the unset of a path its schema does not know.
+  @Prop({ type: String, required: false })
+  role?: string;
+
+  @Prop({ type: String, required: false })
+  subscriptionStatus?: string | null;
+
+  @Prop({ type: String, required: false })
   stripeCustomerId?: string;
 
-  @Prop({ required: false })
+  @Prop({ type: String, required: false })
   stripeSubscriptionId?: string;
-
-  @Prop({
-    type: String,
-    required: false,
-    enum: [...SUBSCRIPTION_STATUSES, null],
-    default: null,
-  })
-  subscriptionStatus?: SubscriptionStatus | null;
 
   // Profile fields
   @Prop({ required: false })
@@ -181,9 +171,8 @@ markIsolation(UserSchema, {
     "The account itself: read by the authenticated account's own id (JwtStrategy, /auth/me, profile) and by operations code; never listed per owner",
 });
 
-// email, googleId and stripeCustomerId are indexed by their `unique` @Prop options; declaring them
+// email and googleId are indexed by their `unique` @Prop options; declaring them
 // again here makes Mongoose 9 warn about duplicate indexes (TESTING §2: stray output is a defect).
-UserSchema.index({ role: 1 });
 // SPEC-010 AR-27: the purge job's scan (closed accounts, oldest closure first) and its alert count.
 // Built in production by migration 0009-privacy-rights-indexes (AR-29); the unit spec holds them equal.
 UserSchema.index({ status: 1, closedAt: 1 });

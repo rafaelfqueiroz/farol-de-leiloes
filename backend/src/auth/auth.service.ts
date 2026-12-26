@@ -686,7 +686,7 @@ export class AuthService implements BeforeApplicationShutdown {
 
   /**
    * BR-001-17/18: opens a server-side session and signs a token that only points at it. The token
-   * carries `sub` and `jti`; no email, name, role or plan (those are read per request).
+   * carries `sub` and `jti`; no email, name or capability (those are read per request).
    *
    * DL-001-02: the session records the credential version of `user`, so `user` must be the
    * document that proved the credential (the one `validatePassword` checked, the account the
@@ -896,8 +896,6 @@ export class AuthService implements BeforeApplicationShutdown {
       name: user.name,
       providers: Array.from(user.providers),
       emailVerified: user.emailVerified ?? false,
-      role: user.role ?? 'free',
-      subscriptionStatus: user.subscriptionStatus ?? null,
       // SPEC-002 DL-002-05: the capability as stored; a missing flag is false (AR-28).
       isAdmin: user.isAdmin === true,
       phone: user.phone,

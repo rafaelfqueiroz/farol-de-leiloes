@@ -51,7 +51,6 @@ class FakePorts implements GrantAdminPorts {
 const plain: AdminAccount = {
   id: 'u1',
   isAdmin: false,
-  legacyAdminRole: false,
   emailVerified: true,
   active: true,
 };
@@ -157,15 +156,6 @@ describe('changeAdminCapability (SPEC-002 DL-002-05)', () => {
     await expect(changeAdminCapability(ports, { email: EMAIL, change: 'revoke' })).resolves.toBe(
       'revoked',
     );
-  });
-
-  it("revokes an account whose only trace is the legacy role 'admin' (so 0004 cannot re-grant)", async () => {
-    const ports = new FakePorts({ ...plain, legacyAdminRole: true });
-
-    await expect(changeAdminCapability(ports, { email: EMAIL, change: 'revoke' })).resolves.toBe(
-      'revoked',
-    );
-    expect(ports.writes).toEqual([{ accountId: 'u1', isAdmin: false }]);
   });
 
   it.each([

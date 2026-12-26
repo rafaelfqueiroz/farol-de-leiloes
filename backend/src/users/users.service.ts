@@ -40,8 +40,8 @@ import {
 // through the fenced, version-bumping methods (setPassword, changePassword, linkGoogleIdentity),
 // so no write of a credential can skip the credential version (DL-001-02, BR-001-31).
 // SPEC-002 BR-002-21: `isAdmin` is never here either; only setAdminCapability writes it.
-// SPEC-012 BR-012-14: `role`, `subscriptionStatus` and the Stripe ids are not here: the plan is the
-// office's and changes only through the provider-confirmed sync.
+// SPEC-012 BR-012-14: no plan or subscription field is here: a plan is the office's and changes only
+// through the provider-confirmed sync.
 const TEXT_FIELDS = ['name', 'phone'] as const;
 
 // SC-01: bcrypt, cost >= 10. The one place a password is hashed.
@@ -129,7 +129,7 @@ export class UsersService {
 
   /**
    * BR-001-03 / BR-001-31: sign-up with email and password. Only these three values come from the
-   * request; the provider, role, status and confirmation flag are fixed here, so nothing else a
+   * request; the provider, status and confirmation flag are fixed here, so nothing else a
    * caller sends can reach the account.
    */
   async createLocalAccount(
@@ -207,8 +207,8 @@ export class UsersService {
 
   /**
    * BR-001-09 / BR-001-31: the account of a person who signed in with Google and accepted the
-   * terms. Only these three values come from the caller; the provider, the confirmed email, the
-   * role (searcher only, BR-001-03) and the status are fixed here, and no password is stored.
+   * terms. Only these three values come from the caller; the provider, the confirmed email and the
+   * status are fixed here, and no password is stored (a new account is a searcher, BR-001-03).
    */
   async createGoogleAccount(
     input: { googleId: string; email: string; name: string },
@@ -777,9 +777,7 @@ export class UsersService {
    *
    * - grant: atomic and conditional on the state grant-admin decided on (TOCTOU): the account is not
    *   an admin yet, its email is confirmed and it is active (a missing status is active, AR-28).
-   * - revoke: clears the flag and resets a legacy `role: 'admin'` to 'free', so a re-run of
-   *   migration 0004 (which copies role 'admin' to the flag) cannot re-grant it. Each of the two
-   *   writes is atomic; the first matches only a legacy admin, the second any account.
+   * - revoke: clears the flag, in one write.
    */
   async setAdminCapability(
     userId: string,
@@ -803,14 +801,6 @@ export class UsersService {
         .exec();
       return granted.matchedCount > 0;
     }
-    const legacy = await this.userRepository
-      .updateOne(
-        { _id: { $eq: userId }, role: { $eq: 'admin' } },
-        { $set: { isAdmin: false, role: 'free' } },
-        inSession,
-      )
-      .exec();
-    if (legacy.matchedCount > 0) return true;
     const revoked = await this.userRepository
       .updateOne({ _id: { $eq: userId } }, { $set: { isAdmin: false } }, inSession)
       .exec();
