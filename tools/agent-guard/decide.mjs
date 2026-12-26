@@ -159,15 +159,21 @@ const NODE_RUNNERS = 'node tsx ts-node ts-node-dev nodemon'.split(' ');
 const PYTHONS = ['python', 'python3'];
 const CONTAINER_TOOLS = ['docker', 'podman', 'nerdctl'];
 
+// Every option that takes its value from the next argument, in GNU and in BSD (macOS) grep, and in
+// ripgrep 14 (`rg --help`). One left out would make its value the pattern, and the pattern the path.
 const GREP_VALUES =
   '-e -f -m -A -B -C -d -D --regexp --file --max-count --after-context --before-context --context ' +
-  '--include --exclude --exclude-dir --exclude-from --directories --devices --binary-files --label';
+  '--include --include-dir --exclude --exclude-dir --exclude-from --directories --devices ' +
+  '--binary-files --label --group-separator';
 /** Of rg only: with it there is no pattern, and every operand is a path. */
 const RG_FILES = '--files';
 const RG_VALUES =
-  '-e -f -m -A -B -C -g -t -T -j -M -r -E --regexp --file --max-count --after-context ' +
-  '--before-context --context --glob --iglob --type --type-not --replace --encoding --threads ' +
-  '--max-depth --max-columns --max-filesize --sort --sortr --color --type-add --ignore-file --engine';
+  '-e -f -m -A -B -C -d -g -t -T -j -M -r -E --regexp --file --max-count --after-context ' +
+  '--before-context --context --glob --iglob --type --type-not --type-add --type-clear --replace ' +
+  '--encoding --engine --threads --max-depth --maxdepth --max-columns --max-filesize --sort --sortr ' +
+  '--color --colors --ignore-file --pre --pre-glob --context-separator --field-context-separator ' +
+  '--field-match-separator --path-separator --hyperlink-format --hostname-bin --dfa-size-limit ' +
+  '--regex-size-limit --generate';
 const search = (values, ...noPattern) => ({
   valued: values.split(' '),
   script: ['-e', '-f', '--regexp', '--file', ...noPattern],
