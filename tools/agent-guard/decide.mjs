@@ -4,6 +4,7 @@
 // It is a safety net, not a security boundary. When in doubt it allows; the rules still bind.
 // To add a refusal, first add its commands to backend/test/structural/agent-guard.spec.ts.
 import { posix } from 'node:path';
+import { changesMain } from './github-api.mjs';
 import { isEnvFolder, readsEnvFiles } from './search.mjs';
 import { parseArguments, parseShell } from './shell.mjs';
 
@@ -21,6 +22,11 @@ const HOOKS = refuse(
 const ADMIN_MERGE = refuse(
   'DV-27',
   'agents never use the admin bypass; the owner merges. Wait for the required checks and ask the owner.',
+);
+const API_CHANGE = refuse(
+  'DV-27',
+  'agents never merge, move main or change its protection through the API: the owner merges, and ' +
+    'only the owner edits the ruleset. Open a pull request, wait for the required checks and ask the owner.',
 );
 const PUSH_TO_MAIN = refuse(
   'DV-27',
@@ -283,7 +289,7 @@ class Guard {
       case 'git':
         return this.git(args, scope, variables);
       case 'gh':
-        return this.gh(args);
+        return this.gh(args, stdin);
       case 'npm':
         return this.npm(args, inner, run) ?? envFiles(args);
       case 'yarn':
@@ -644,12 +650,15 @@ class Guard {
     return operands.length === 1 && !args.includes('--') ? operands[0] : undefined;
   }
 
-  gh(args) {
+  gh(args, stdin) {
     const valued =
       '-R --repo -b --body -F --body-file -t --subject -A --author-email --match-head-commit';
     const { options, operands } = parseArguments(args, {
       valued: valued.split(' '),
     });
+    if (operands[0] === 'api' && changesMain(args.slice(args.indexOf('api') + 1), stdin)) {
+      return API_CHANGE;
+    }
     const isMerge = operands[0] === 'pr' && operands[1] === 'merge';
     const isAdmin = options.some(({ name, value }) => name === '--admin' && value !== 'false');
     return isMerge && isAdmin ? ADMIN_MERGE : envFiles(withoutTexts(args, GH_TEXTS));
