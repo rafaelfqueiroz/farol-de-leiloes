@@ -15,9 +15,11 @@ import { DigestAccountService } from '../../src/notifications/digest/digest-acco
 import { DigestComposer } from '../../src/notifications/digest/digest-composer.service.js';
 import { DigestDeliveriesRepository } from '../../src/notifications/digest/digest-deliveries.repository.js';
 import { DigestRunsRepository } from '../../src/notifications/digest/digest-runs.repository.js';
+import { NotificationPreferencesService } from '../../src/notifications/notification-preferences.service.js';
 import { UnsubscribeLinks } from '../../src/notifications/unsubscribe-links.js';
 import { UnsubscribeService } from '../../src/notifications/unsubscribe.service.js';
 import { NotificationLogsRepository } from '../../src/reminders/notification-logs.repository.js';
+import { anAccessContext } from '../fakes/fake-access-sources.js';
 import { createDigestApp, type DigestApp, morningOf, updateOf } from '../support/digest-app.js';
 import { useTestDatabase } from '../support/test-database.js';
 
@@ -148,6 +150,34 @@ describe('the daily digest job (integration)', () => {
     // Nothing more that day, whatever the number of ticks (BR-008-23).
     await app.tickAt(after(morningOf(16), 1));
     expect(app.emailsTo(ana)).toHaveLength(1);
+  });
+
+  it('BR-008-27, BR-008-34: HTML and text, short names, and "Ver todos" searches the saved criteria', async () => {
+    const ana = await app.account();
+    await app.alertFilter(ana, [], {
+      name: 'Casas em Natal',
+      filters: { state: 'RN', city: ['NATAL'], propertyType: ['Casa'], sort: 'price_desc' },
+    });
+    await app.tickAt(morningOf(15));
+    app.clock.set(updateOf(16));
+    // One more than a section shows.
+    for (let number = 10; number <= 20; number += 1) {
+      await app.property(`N${number}`, {
+        address: { state: 'RN', city: 'NATAL', neighborhood: 'Tirol' },
+      });
+    }
+    await app.completedImport(16);
+
+    await app.tickAt(morningOf(16));
+
+    const [message] = app.emailsTo(ana);
+    const search = '/search?state=RN&city=NATAL&propertyType=Casa&sort=price_desc';
+    expect(message?.text).toContain('- Novo: Casa em Tirol, NATAL/RN\n');
+    expect(message?.text).toMatch(/\nMostrando 10 de 11\. Ver todos: http\S+\/search\?/);
+    expect(message?.text).toContain(`${search}\n`);
+    expect(message?.html).toContain('<html lang="pt-BR">');
+    expect(message?.html).toContain('>Casa em Tirol, NATAL/RN</a>');
+    expect(message?.html).toContain(`${search.replaceAll('&', '&amp;')}"`);
   });
 
   it('BR-008-25: with no completed update today, nothing is opened and nothing is sent', async () => {
@@ -351,6 +381,40 @@ describe('the daily digest job (integration)', () => {
       expect(await app.deliveryOf(ana)).toMatchObject({ state: 'DONE', failedDays: 0 });
     });
 
+    it('BR-008-40: a day with nothing to send resets the count', async () => {
+      const { ana } = await followed();
+      const update = async (number: number, { failing = false } = {}) => {
+        await app.completedImport(number);
+        if (failing) refuse();
+        await app.tickAt(morningOf(number));
+      };
+      await app.priceDrop('F1', updateOf(16));
+      for (let number = 16; number <= 21; number += 1) await update(number, { failing: true });
+      expect(await app.deliveryOf(ana)).toMatchObject({ state: 'FAILED', failedDays: 6 });
+
+      // The price is back where it was, so the kept drop is no news any more.
+      await app.collection('propertychanges').insertOne({
+        propertyCode: 'F1',
+        importRunId: new Types.ObjectId(),
+        source: 'LIST',
+        type: 'PRICE_RAISED',
+        relevant: false,
+        field: 'currentMinimumPrice',
+        oldValue: '150000.00',
+        newValue: '200000.00',
+        createdAt: updateOf(22),
+      });
+      await update(22);
+      expect(app.emailsTo(ana)).toEqual([]);
+      expect(await app.deliveryOf(ana)).toMatchObject({ outcome: 'EMPTY', failedDays: 0 });
+
+      // A failure now is the 1st in a row, not the 7th: what it held is still kept.
+      await day(23, 'N23');
+      expect(await app.deliveryOf(ana)).toMatchObject({ failedDays: 1, cutoffAt: updateOf(22) });
+      await day(24, 'N24', { failing: false });
+      expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '').sort()).toEqual(['N23', 'N24']);
+    });
+
     it('dropped while nothing could be composed: the memory catches up, telling nothing old', async () => {
       const { ana, filterId } = await followed();
       const composer = app.harness.moduleRef.get(DigestComposer);
@@ -416,6 +480,57 @@ describe('the daily digest job (integration)', () => {
     await app.tickAt(morningOf(17));
 
     expect(app.codesIn(app.emailsTo(ana)[0]?.text ?? '')).toEqual(['N2']);
+  });
+
+  it('AC-43, BR-008-09: what happened while the address was unconfirmed is not in the first digest after it is confirmed', async () => {
+    const { ana } = await followed();
+    const confirmed = (emailVerified: boolean) =>
+      app.collection('users').updateOne({ email: ana.email }, { $set: { emailVerified } });
+    await confirmed(false);
+    await dayTwo();
+    await app.tickAt(morningOf(16));
+    expect(app.emailsTo(ana)).toEqual([]);
+
+    await confirmed(true);
+    app.clock.set(updateOf(17));
+    await app.property('N2');
+    await app.priceDrop('F1', updateOf(17), '150000.00', '120000.00');
+    await app.completedImport(17);
+    await app.tickAt(morningOf(17));
+
+    const text = app.emailsTo(ana)[0]?.text ?? '';
+    expect(app.codesIn(text)).toEqual(['N2', 'F1']);
+    expect(text).toContain('Preço caiu de R$ 150.000,00 para R$ 120.000,00');
+  });
+
+  it('AC-20: new properties turned off before the digest: no such section, and each filter keeps its alerts', async () => {
+    const { ana, filterId } = await followed();
+    const other = await app.alertFilter(ana, ['F1', 'K1'], { name: 'Outro filtro' });
+    const filtersOf = () => app.rows('savedfilters', {}, { alertsEnabled: 1, alertsEnabledAt: 1 });
+    const before = await filtersOf();
+    const preferences = app.harness.moduleRef.get(NotificationPreferencesService, {
+      strict: false,
+    });
+    app.clock.set(new Date('2099-01-16T08:00:00.000Z')); // 05:00 in Brasília
+
+    await preferences.update(await anAccessContext(ana.id), [
+      { eventType: 'SAVED_FILTER_NEW_PROPERTIES', channel: 'EMAIL', enabled: false },
+    ]);
+    await dayTwo();
+    await app.tickAt(morningOf(16));
+
+    const text = app.emailsTo(ana)[0]?.text ?? '';
+    expect(app.codesIn(text)).toEqual(['F1']);
+    expect(text).not.toContain('Novidades no filtro');
+    expect(await filtersOf()).toEqual(before);
+    expect(before.map((filter) => filter['alertsEnabled'])).toEqual([true, true]);
+    // What matched while the kind was off is recorded all the same: it is never told later.
+    for (const id of [filterId, other]) {
+      expect(await memoryOf(id)).toMatchObject({
+        knownCodes: ['F1', 'K1', 'N1'],
+        unfollowedCodes: [],
+      });
+    }
   });
 
   it('BR-008-06: a preference turned off leaves that section out', async () => {

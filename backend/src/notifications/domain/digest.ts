@@ -4,7 +4,8 @@
 // nothing of e-mail: no text, no template, no provider, no filter name.
 //
 // Every follow (a favorite, a filter with alerts on) has its own window, (since, upTo], where `since`
-// is the latest of: the previous digest, the moment the follow began, and `notBefore`. The result
+// is the latest of: the previous digest, the moment the follow began, `notBefore`, and the moment
+// what it tells (new properties or followed changes) was last turned on again. The result
 // holds the next state whether or not anything is sent, so an account that may not be written to
 // (DL-008-17, BR-008-24: paused, or an event type turned off) still moves on and gets only what
 // happens from then on.
@@ -78,6 +79,13 @@ export interface DigestInput {
    * and persist the state for a paused account on every run (see `Digest.nextFilterStates`).
    */
   notBefore?: Date | null;
+  /**
+   * BR-008-24: when each kind was last turned on again; null or absent: never turned off. The previous
+   * digest may be older than the pause (a digest that failed keeps its window), so nothing of a kind
+   * from at or before its instant is told. Like `notBefore`, it covers only what has a date; see also
+   * `Digest.filterStatesIfNotSent`.
+   */
+  turnedOnAt?: Readonly<Record<keyof DigestEnabled, Date | null>>;
   upTo: Date;
   /** BR-008-27: the most items a section shows. */
   sectionLimit: number;
@@ -119,6 +127,12 @@ export interface Digest {
    * pause is recorded as known without being told (DL-008-17).
    */
   nextFilterStates: DigestFilterState[];
+  /**
+   * BR-008-24: what the job MUST persist when the message could not be sent and its window is kept.
+   * With new properties off, a first match that nothing dates can only be told apart from a later one
+   * by recording it now. Only the filters with such a match; none while new properties are on.
+   */
+  filterStatesIfNotSent: DigestFilterState[];
 }
 
 /** One way a property is followed, with what its own window has to tell. */
@@ -180,7 +194,8 @@ function capped(items: DigestItem[], sectionLimit: number) {
 export function composeDigest(input: DigestInput): Digest {
   const entries = new Map<string, DigestChangeEntry[]>();
   for (const entry of input.changes) append(entries, entry.propertyCode, entry);
-  const sinceOf = (startedAt: Date) => latest(startedAt, input.previousDigestAt, input.notBefore);
+  const sinceOf = (startedAt: Date, kind: keyof DigestEnabled) =>
+    latest(startedAt, input.previousDigestAt, input.notBefore, input.turnedOnAt?.[kind]);
   const netOf = (code: string, since: Date): NetChanges =>
     netChanges(entries.get(code) ?? [], { since, upTo: input.upTo });
 
@@ -188,7 +203,7 @@ export function composeDigest(input: DigestInput): Digest {
   const follows = new Map<string, Follow[]>();
   const returnedFavorites = new Set<string>();
   for (const { code, addedAt } of input.favorites) {
-    const since = sinceOf(addedAt);
+    const since = sinceOf(addedAt, 'followedPropertyChanges');
     const { changes } = netOf(code, since);
     if (changes.some((found) => found.type === 'RETURNED')) returnedFavorites.add(code);
     append(follows, code, { reason: { kind: 'FAVORITE' }, since, changes, firstMatch: null });
@@ -196,10 +211,14 @@ export function composeDigest(input: DigestInput): Digest {
 
   const newByFilter: { filterId: string; news: DigestItem[] }[] = [];
   const nextFilterStates: DigestFilterState[] = [];
+  const filterStatesIfNotSent: DigestFilterState[] = [];
   for (const filter of input.filters) {
     const { filterId } = filter;
     const reason: DigestReason = { kind: 'FILTER', filterId };
-    const since = sinceOf(filter.enabledAt);
+    const newSince = sinceOf(filter.enabledAt, 'savedFilterNewProperties');
+    const changedSince = sinceOf(filter.enabledAt, 'followedPropertyChanges');
+    // The window as it would be with no pause.
+    const unpausedSince = latest(filter.enabledAt, input.previousDigestAt);
     const known = new Set(filter.known);
     const matching = new Set(filter.matching);
     const news: DigestItem[] = [];
@@ -209,17 +228,24 @@ export function composeDigest(input: DigestInput): Digest {
     // Caixa (re)listed it, and for any other reason (newly collected data; DL-008-19: a price rise
     // into the range).
     const firstMatches = new Set([...matching].filter((code) => !known.has(code)));
+    const undated: string[] = [];
     for (const code of firstMatches) {
-      const net = netOf(code, since);
-      // DL-008-17: something dated at or before `notBefore` brought it in: recorded, never told.
-      const unpausedSince = latest(filter.enabledAt, input.previousDigestAt);
-      if (!isDated(net) && isDated(netOf(code, unpausedSince))) continue;
+      const net = netOf(code, newSince);
+      // DL-008-17: something dated in the pause brought it in: recorded, never told.
+      const dated = isDated(netOf(code, unpausedSince));
+      if (!dated) undated.push(code);
+      if (!isDated(net) && dated) continue;
       // A matching property is listed, so a RETURNED one has `appearedAt`: NEW (BR-008-16).
       if (net.appearedAt === null && net.changes.length > 0) {
-        append(follows, code, { reason, since, changes: net.changes, firstMatch: filterId });
+        append(follows, code, {
+          reason,
+          since: newSince,
+          changes: net.changes,
+          firstMatch: filterId,
+        });
       } else if (followedPropertyChanges && returnedFavorites.has(code)) {
         // BR-008-19: the favorite's "returned" item names this filter too, once.
-        append(follows, code, { reason, since, changes: [], firstMatch: filterId });
+        append(follows, code, { reason, since: newSince, changes: [], firstMatch: filterId });
       } else {
         news.push({
           code,
@@ -234,11 +260,11 @@ export function composeDigest(input: DigestInput): Digest {
     // BR-008-17: what matched at the previous digest, whether it still does or not.
     for (const code of new Set(filter.following)) {
       if (firstMatches.has(code)) continue;
-      const net = netOf(code, since);
+      const net = netOf(code, changedSince);
       if (net.removedAt && overWhenRemoved(input.properties.get(code), net.removedAt)) continue;
       // BR-008-18, DL-008-20: "returned" is for favorites only.
       const changes = net.changes.filter((found) => found.type !== 'RETURNED');
-      append(follows, code, { reason, since, changes, firstMatch: null });
+      append(follows, code, { reason, since: changedSince, changes, firstMatch: null });
     }
 
     // BR-008-17: `matching` is as of now, the window ends at `upTo`: a followed property that a
@@ -251,6 +277,13 @@ export function composeDigest(input: DigestInput): Digest {
       known: [...new Set([...known, ...matching])],
       following: [...new Set([...matching, ...changedLater])],
     });
+    if (!savedFilterNewProperties && undated.length > 0) {
+      filterStatesIfNotSent.push({
+        filterId,
+        known: [...known, ...undated],
+        following: [...filter.following, ...undated],
+      });
+    }
   }
 
   // BR-008-19: one item per property, naming every way it is followed. Followed only through one
@@ -289,5 +322,9 @@ export function composeDigest(input: DigestInput): Digest {
     { kind: 'FOLLOWED_CHANGES', ...capped(followedItems, input.sectionLimit) },
   ];
 
-  return { sections: sections.filter((section) => section.total > 0), nextFilterStates };
+  return {
+    sections: sections.filter((section) => section.total > 0),
+    nextFilterStates,
+    filterStatesIfNotSent,
+  };
 }

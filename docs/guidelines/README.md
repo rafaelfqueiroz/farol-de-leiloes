@@ -1,6 +1,6 @@
 # Engineering Guidelines
 
-How the [specs](https://github.com/rafaelfqueiroz/farol-de-leiloes/wiki/Specs) get built. Six documents, each answering a different question.
+How the [specs](https://github.com/rafaelfqueiroz/farol-de-leiloes/wiki/Specs) get built. Five documents, each answering a different question.
 
 The guidelines live in the repository, next to the code they govern. The **[PRD](https://github.com/rafaelfqueiroz/farol-de-leiloes/wiki)** (Portuguese) and the **[specs](https://github.com/rafaelfqueiroz/farol-de-leiloes/wiki/Specs)** (English) live in the wiki; work is tracked on the **[project board](https://github.com/users/rafaelfqueiroz/projects/4)**.
 
@@ -14,7 +14,7 @@ The guidelines live in the repository, next to the code they govern. The **[PRD]
 
 Rules are numbered `AR-nn` (architecture), `DV-nn` (development), `TS-nn` (testing), `SC-nn` (security) and `DS-nn` (design). Cite them from code comments, commits and PRs the same way spec rules (`BR-NNN-nn`) are cited (DV-14). Numbers are never reused; a rule that is withdrawn is struck through, not renumbered.
 
-Alongside: [`docs/adr/`](../adr/README.md) for technical decisions, [`docs/runbooks/`](../runbooks/README.md) for when things go wrong.
+Alongside: [`docs/adr/`](../adr/README.md) for technical decisions, [`docs/runbooks/`](../runbooks/README.md) for when things go wrong, [`docs/procedures/`](../procedures/README.md) for the steps agents follow to review a PR and to plan and deliver board work.
 
 ## The stack, in one table
 
