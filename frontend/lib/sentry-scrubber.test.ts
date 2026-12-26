@@ -202,3 +202,54 @@ describe('the token of an unsubscribe link with a percent-encoded character', ()
     expect(scrubbed.contexts?.nextjs).toEqual({ request_path: '/api/unsubscribe/[redacted]' });
   });
 });
+
+// SC-15: the recovery and confirmation links hold their token in the page's path. The token is 64
+// hexadecimal characters (account-token.service.ts).
+describe.each(['reset-password', 'verify-email'])('the token of a /%s link', (route) => {
+  const token = 'ab12cd34'.repeat(8);
+  const forms = [
+    ['plain', token],
+    ['percent-encoded', token.replaceAll('a', '%61')],
+  ];
+
+  it.each(forms)('leaves no part of an event, %s', (_form, written) => {
+    const address = `https://farol.example.test/${route}/${written}`;
+    const scrubbed = scrubEvent({
+      type: undefined,
+      request: { method: 'GET', url: address },
+      transaction: `GET /${route}/${written}`,
+      contexts: { nextjs: { request_path: `/${route}/${written}` } },
+      exception: { values: [{ type: 'Error', value: `failed on ${address}` }] },
+      breadcrumbs: [
+        { category: 'fetch', data: { url: `/${route}/${written}` } },
+        { category: 'navigation', data: { from: `/${route}/${written}`, to: address } },
+      ],
+    });
+
+    expect(JSON.stringify(scrubbed)).not.toContain(written);
+    expect(scrubbed.request?.url).toBe(`https://farol.example.test/${route}/[redacted]`);
+    expect(scrubbed.transaction).toBe(`GET /${route}/[redacted]`);
+    expect(scrubbed.breadcrumbs?.map((crumb) => crumb.data)).toEqual([
+      { url: `/${route}/[redacted]` },
+      { from: `/${route}/[redacted]`, to: `https://farol.example.test/${route}/[redacted]` },
+    ]);
+  });
+
+  it.each([
+    ['a trailing slash', '/', '/'],
+    ['a query', '?utm=1', ''],
+    ['a slash and a query', '/?utm=1', '/'],
+  ])('is taken out of an address with %s', (_shape, suffix, kept) => {
+    expect(stripQuery(`/${route}/${token}${suffix}`)).toBe(`/${route}/[redacted]${kept}`);
+  });
+
+  it('leaves the page and API addresses that hold no token', () => {
+    for (const address of [
+      `/${route}`,
+      `/api/auth/${route}`,
+      `/_next/static/chunks/app/${route}/%5Btoken%5D/page-0123456789abcdef.js`,
+    ]) {
+      expect(stripQuery(address)).toBe(address);
+    }
+  });
+});

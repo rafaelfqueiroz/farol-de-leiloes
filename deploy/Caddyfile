@@ -14,12 +14,17 @@
 # it to the backend unchanged, so TRUST_PROXY_HOPS counts the same for both paths (same runbook).
 
 # The one logger, for what Caddy logs without an access log (a request it could not serve, for one):
-# the token in an unsubscribe address is taken out of it (SPEC-008, SC-15).
+# the token of a link is taken out of every field that can hold the address (SC-15): the URI, the
+# browser's Referer and Next's Next-Url. Next-Router-State-Tree holds the token apart from the route
+# name, so it is dropped whole. Caddy takes one filter per field.
 {
 	log default {
 		format filter {
 			wrap json
-			request>uri regexp "/api/unsubscribe/[^?]+" "/api/unsubscribe/REDACTED"
+			request>uri regexp "/(api/unsubscribe|reset-password|verify-email)/[^?]+" "/$1/REDACTED"
+			request>headers>Referer regexp "/(api/unsubscribe|reset-password|verify-email)/[^?]+" "/$1/REDACTED"
+			request>headers>Next-Url regexp "/(api/unsubscribe|reset-password|verify-email)/[^?]+" "/$1/REDACTED"
+			request>headers>Next-Router-State-Tree delete
 		}
 	}
 }

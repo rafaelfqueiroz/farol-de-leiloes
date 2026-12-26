@@ -4,10 +4,12 @@
 // `beforeBreadcrumb`. When in doubt, drop.
 import type { Breadcrumb, ErrorEvent } from '@sentry/nextjs';
 
-// SPEC-008 (#8): the token of an unsubscribe link is a capability in a URL, in a path (the address a
-// mail program posts to) or in the page's fragment. The routes' own names are short words. The class
-// is the API's (redact-capability.ts): it takes a percent-encoded character of the token too.
-const LINK_TOKEN = /(\/unsubscribe\/|\/avisos\/cancelar#)[^/?#\s"']{24,}/gi;
+// SC-15: the token of a link is a capability in a URL: in a path (the recovery and confirmation
+// pages, and the address a mail program posts an unsubscribe to) or in the unsubscribe page's
+// fragment. The routes' own names are short words. The class takes a percent-encoded character of
+// the token too, as the API's does (redact-capability.ts).
+const LINK_TOKEN =
+  /(\/unsubscribe\/|\/avisos\/cancelar#|\/reset-password\/|\/verify-email\/)[^/?#\s"']{24,}/gi;
 
 /** `value` with every link token in every text of it taken out. */
 function redactLinkTokens<T>(value: T): T {
