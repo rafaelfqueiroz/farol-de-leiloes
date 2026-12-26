@@ -56,6 +56,11 @@ const domainImportRule = {
 
 // AR-09: another module is reached through its exported service, never its repository or schema.
 // The specifiers are ESM, so each file is matched with and without its `.js` extension.
+// Known limit: the patterns match the text of a specifier, not the file it points at. In favorites/,
+// `./auctions/x.repository.js` would be reported although the file is its own, and a file under
+// another module's `access/` subfolder could pass as one of the shared repositories below. So a
+// module's subfolder must not be named like another module (none is today). The local rules resolve
+// each path and do not have this limit.
 const crossModuleFiles = ['repository', 'schema', 'schemas'].flatMap((kind) => [
   `*.${kind}`,
   `*.${kind}.js`,

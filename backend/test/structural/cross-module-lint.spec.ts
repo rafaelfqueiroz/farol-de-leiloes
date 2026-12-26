@@ -73,4 +73,18 @@ describe('AR-09: the cross-module import lint', () => {
   ])('allows %s', async (specifier) => {
     expect(await ar09Messages(importOf(specifier))).toEqual([]);
   });
+
+  // Not the behaviour we want: the patterns read the text of a specifier, so a module's subfolder
+  // must not be named like another module (ARCHITECTURE §3, AR-09). These cases pin the limit; they
+  // turn around when the static forms move to a rule that resolves the path.
+  describe('KNOWN LIMIT: a subfolder named like another module is mistaken for that module', () => {
+    it("wrongly reports the module's own repository in such a subfolder", async () => {
+      expect(await ar09Messages(importOf('./auctions/x.repository.js'))).toHaveLength(1);
+    });
+
+    it("wrongly allows another module's repository in an access/ subfolder", async () => {
+      const specifier = '../auctions/access/owner-scoped.repository.js';
+      expect(await ar09Messages(importOf(specifier))).toEqual([]);
+    });
+  });
 });
