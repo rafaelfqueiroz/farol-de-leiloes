@@ -27,6 +27,13 @@ describe('toListRows', () => {
     expect(result).toMatchObject({ withoutCode: 1, unknownModality: 1, offSiteLinks: 0 });
   });
 
+  it('keeps a row with no modality at all, and counts it as unknown', () => {
+    const result = toListRows([row({ modality: undefined })]);
+
+    expect(result.rows.map((r) => [r.code, r.modality])).toEqual([['1', null]]);
+    expect(result.unknownModality).toBe(1);
+  });
+
   it("keeps a link on Caixa's own site, and absolutises a relative one", () => {
     const { rows } = toListRows([
       row({

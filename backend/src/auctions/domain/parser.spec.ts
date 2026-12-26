@@ -238,6 +238,19 @@ describe('parseCaixaList', () => {
     // arrive, it would still be an unrecognised layout and nothing would be applied.
   });
 
+  it('leaves out a row whose cells are all blank, and does not call it irregular', () => {
+    const list = parseCaixaList(
+      'N° do imóvel;UF;Cidade;Modalidade de venda\n' +
+        '1;AC;CRUZEIRO DO SUL;Venda Online\n' +
+        ';  ; ;\n' + // as many cells as the header, none filled
+        ' ;\n' + // fewer cells, none filled
+        '2;TO;PALMAS;Venda Online\n',
+    );
+
+    expect(list.rows.map((row) => row['N° do imóvel'])).toEqual(['1', '2']);
+    expect(list.irregularRows).toBe(0);
+  });
+
   it('counts 30% of a list’s rows when it is cut short', () => {
     const [metadata, header, ...body] = readCaixaFixture('Lista_imoveis_geral.csv')
       .split('\n')
@@ -397,5 +410,27 @@ describe('normalizeRows property type (BR-004-11 fallback)', () => {
     expect(
       normalizeRows([{ UF: 'AC', Cidade: 'X', 'Modalidade de venda': 'Y' }])[0]?.propertyType,
     ).toBeNull();
+  });
+});
+
+describe('normalizeRows: a cell with nothing to say is absent, never guessed (BR-004-05)', () => {
+  it('has no state and no city when UF and Cidade are blank', () => {
+    const [row] = normalizeRows([
+      { 'N° do imóvel': '1', UF: '', Cidade: '', 'Modalidade de venda': 'Venda Online' },
+    ]);
+
+    expect(row).toMatchObject({ code: '1', modality: 'Venda Online' });
+    expect(row?.state).toBeUndefined();
+    expect(row?.city).toBeUndefined();
+  });
+
+  it('has no number when the number cell is blank and the link carries no hdnimovel=', () => {
+    const link = 'https://venda-imoveis.caixa.gov.br/sistema/busca-imovel.asp?sltTipoBusca=imoveis';
+    const [row] = normalizeRows([
+      { 'N° do imóvel': '', UF: 'AC', Cidade: 'CRUZEIRO DO SUL', 'Link de acesso': link },
+    ]);
+
+    expect(row?.code).toBeUndefined();
+    expect(row?.detailsUrl).toBe(link);
   });
 });
