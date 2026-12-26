@@ -7,6 +7,9 @@ import js from '@eslint/js';
 import globals from 'globals';
 import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
+import { moduleLayerDirection } from './eslint-rules/module-layer-direction.mjs';
+import { moduleLayers } from './eslint-rules/module-layers.mjs';
+import { modulePublicSurface } from './eslint-rules/module-public-surface.mjs';
 
 const rootDir = fileURLToPath(new URL('.', import.meta.url));
 
@@ -52,19 +55,46 @@ const domainImportRule = {
 };
 
 // AR-09: another module is reached through its exported service, never its repository or schema.
+// The specifiers are ESM, so each file is matched with and without its `.js` extension.
+// Known limit: the patterns match the text of a specifier, not the file it points at. In favorites/,
+// `./auctions/x.repository.js` would be reported although the file is its own, so a module's
+// subfolder must not be named like another module (none is today). The local rules resolve each path
+// and do not have this limit.
+const crossModuleFiles = ['repository', 'schema', 'schemas'].flatMap((kind) => [
+  `*.${kind}`,
+  `*.${kind}.js`,
+]);
+
+// AR-12: the access/ repositories other modules are meant to use, each listed by name (the rest of
+// access/ stays closed): the two owner-scoped bases a module builds its own repository on, and the
+// plan-limit counters (AR-15), which OwnerCountersModule exports to whoever counts against a limit.
+// The local rule reads the same list for import() and import('…') types, and in production code it
+// reports a static import that only looks like one: `../auctions/access/owner-scoped.repository`.
+const sharedRepositories = [
+  'access/account-scoped.repository',
+  'access/owner-scoped.repository',
+  'access/owner-counter.repository',
+];
+
 const crossModulePatterns = (self) => ({
-  group: modules
-    .filter((other) => other !== self)
-    .flatMap((other) => [
-      `**/${other}/**/*.repository`,
-      `**/${other}/schemas`,
-      `**/${other}/schemas/**`,
-      `**/${other}/**/*.schema`,
-      `**/${other}/**/*.schemas`,
-    ]),
+  group: [
+    ...modules
+      .filter((other) => other !== self)
+      .flatMap((other) => [
+        // `/**/` matches no folder too: schemas/ directly under the module, or at any depth in it.
+        `**/${other}/**/schemas`,
+        `**/${other}/**/schemas/**`,
+        ...crossModuleFiles.map((file) => `**/${other}/**/${file}`),
+      ]),
+    ...sharedRepositories.flatMap((file) => [`!**/${file}`, `!**/${file}.js`]),
+  ],
   message:
     "AR-09: never import another module's repository, schema or model. Ask its exported service.",
 });
+
+// AR-53: shared code, open to every module. access/ is here for its base repositories, guards and
+// context providers; AR-09 above still closes the rest of its repositories.
+const sharedModules = ['common', 'config', 'access'];
 
 const domainOnlyProperties = [
   { object: 'process', property: 'env', message: 'AR-05: domain/ reads no environment.' },
@@ -150,6 +180,27 @@ export default defineConfig(
       'no-restricted-imports': ['error', { patterns: [crossModulePatterns(self)] }],
     },
   })),
+  // AR-53 and AR-54. The files directly in src/ are the composition root and may import any module;
+  // specs are out of scope for now.
+  {
+    files: ['src/*/**/*.ts'],
+    ignores: ['src/**/*.spec.ts'],
+    plugins: {
+      farol: {
+        rules: {
+          'module-public-surface': modulePublicSurface,
+          'module-layers': moduleLayerDirection,
+        },
+      },
+    },
+    rules: {
+      'farol/module-public-surface': [
+        'error',
+        { modules, shared: sharedModules, sharedRepositories },
+      ],
+      'farol/module-layers': ['error', { layers: moduleLayers }],
+    },
+  },
   // AR-42: process.env is read only by the config module; everything else injects typed config.
   // (The domain blocks below replace this rule's options and keep process.env in their list.)
   {

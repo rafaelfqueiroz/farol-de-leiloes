@@ -5,7 +5,10 @@
 # "<package> <reason>" line per package that must be checked:
 #   backend/*   -> backend
 #   frontend/*  -> frontend
-#   shared root files (.node-version, docker-compose.yml, root package.json and lockfile,
+#   the agent guard and the harness files the structural tests read (tools/agent-guard/,
+#   .claude/settings.json, .claude/agents/, .claude/skills/, .codex/, .agents/)
+#               -> backend, which holds those tests
+#   shared root files (.node-version, root package.json and lockfile,
 #   .husky/, root lint/format config) -> both
 #   everything else (docs/, .github/, README, CLAUDE.md, ...) -> nothing
 select_packages() {
@@ -14,13 +17,14 @@ select_packages() {
   while IFS= read -r file; do
     case "$file" in
       '') ;;
-      backend/*)
+      backend/* | tools/agent-guard/* | .claude/settings.json | .claude/agents/* | \
+        .claude/skills/* | .codex/* | .agents/*)
         [ -n "$backend_reason" ] || backend_reason="$file changed"
         ;;
       frontend/*)
         [ -n "$frontend_reason" ] || frontend_reason="$file changed"
         ;;
-      .node-version | docker-compose.yml | docker-compose.*.yml | package.json | package-lock.json | \
+      .node-version | package.json | package-lock.json | \
         .husky/* | .prettierrc* | .prettierignore | .editorconfig | eslint.config.* | \
         .eslintignore | lint-staged.config.* | .lintstagedrc*)
         [ -n "$backend_reason" ] || backend_reason="shared file $file changed"

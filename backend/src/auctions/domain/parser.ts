@@ -7,10 +7,10 @@ import {
   findColumnLabel,
   missingColumns,
   normalizeColumnKey,
-} from '../domain/list-columns.js';
-import { parseGenerationDate } from '../domain/generation-date.js';
-import { propertyTypeFromDescription } from '../domain/property-type.js';
-import type { ListFacts } from '../domain/list-validator.js';
+} from './list-columns.js';
+import { parseGenerationDate } from './generation-date.js';
+import { propertyTypeFromDescription } from './property-type.js';
+import type { ListFacts } from './list-validator.js';
 
 export interface ParsedAuctionRow {
   [key: string]: string;
@@ -104,13 +104,12 @@ export function parseCaixaList(csv: string): ParsedList {
   const parseResult = Papa.parse<string[]>(csv, {
     delimiter: ';',
     skipEmptyLines: true,
-    transformHeader: (header: string) => header.trim(),
   });
 
-  const allRows = parseResult.data ?? [];
+  const allRows = parseResult.data;
   // The error's `code` only: its message and `row` index are not content, but the cell text could
   // be (SC-15), and Papa does not put it there; the code is all the verdict needs.
-  const syntaxErrors = (parseResult.errors ?? []).map((error) => error.code);
+  const syntaxErrors = parseResult.errors.map((error) => error.code);
 
   // Find the true header row; skip title lines like "Lista de Imóveis..."
   let headerIndex = -1;
@@ -201,7 +200,7 @@ export function normalizeRows(rows: ParsedAuctionRow[]): NormalizedAuctionRow[] 
 
 function pick(row: Record<string, string>, column: ListColumn): string {
   const label = findColumnLabel(Object.keys(row), column);
-  return label ? (row[label] ?? '') : '';
+  return (label && row[label]) || '';
 }
 
 // A pt-BR amount as Caixa writes it: an optional `R$`, digits grouped in threes by dots or not

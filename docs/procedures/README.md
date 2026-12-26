@@ -34,6 +34,41 @@ The procedures start the reviewers. To run one by itself, ask for it by name.
 3. Add the harness to the table in `backend/test/structural/agent-procedures-check.ts`, and a column to the tables above.
 4. List below what you could not try.
 
+## The agent guard
+
+Both harnesses ask one script before they run a shell command or an MCP tool (DV-19). It refuses:
+
+1. starting the apps on the host: the `start*` and `dev` package scripts, and the programs behind them (DV-18);
+2. bypassing the git hooks: `--no-verify`, `git commit -n`, `HUSKY=0`, and setting or unsetting `core.hooksPath`, for one command (`-c`) or with `git config` (TS-30);
+3. `gh pr merge --admin`, and a `gh api` call that merges, writes to `main` or changes its protection: the merge endpoints, the `main` ref, a file commit to `main`, branch protection, rulesets, and the GraphQL mutations that do the same (DV-27). Reads and other writes, such as comments, issues and board fields, pass;
+4. any push to `main` (DV-27);
+5. every force-push, to any branch (DV-19);
+6. the MongoDB command-line clients, a local `mongodb://` address, any MongoDB MCP server, and the backend scripts that write to the database the env file names (`migrate`, `grant-admin`, `plans:upsert`, `legal:record-validation`) with the programs behind them (DV-19, DV-17);
+7. any command given an env file other than `.env.example`, `--env-file` included, unless the program only names it or asks about it: `ls`, `test`, `stat`, `find`, `echo`, `printf`, `git check-ignore`, `git ls-files`, `git status` (DV-19). A pattern or a message that mentions one is text, and passes;
+8. a recursive search that prints lines of the env files of a folder: `grep -r` in the repository root, `backend/` or `frontend/`, and `rg` there when it is told to read both hidden and ignored files (`-uu`, or `--hidden` with `--no-ignore`) (DV-19). A glob or a list in braces that matches one of those folders counts as that folder: `*` or `**/*` in the root, `{backend/src,frontend}`. In those folders a glob such as `.*` or `.e*` counts as an env file, in any search (rule 7). It passes when its filters leave every env file out: `--include='*.ts'` before any `--exclude`, `--exclude='.env*'`, `-g '!.env*'`, `-t ts` for `rg`. It passes too when it prints only names, counts or nothing: `-l`, `-c`, `-q`, `rg --files`. But a search for names (`-l`, `-L`, `-c`, `rg --files`) is refused when another command would open those files: when its output is piped to `xargs`, `parallel` or a `while read` loop, or when it is inside `$(…)` or backticks. Use `git grep -l … | xargs …` there. One whose output goes through `wc` passes. `--exclude=.env` alone does not cover `.env.local`.
+
+For a search, use `git grep` or a plain `rg`: env files are ignored by git and hidden, so `git grep` skips them, and so does `rg` unless it is told to read both kinds. `rg --hidden` alone still skips the ignored ones, and `rg --no-ignore` alone the hidden ones. A `grep -r` in a subfolder, such as `backend/src`, passes too.
+
+The refusal names the rule and what to do instead. Do that, and never look for another spelling. If the refusal is wrong, tell the owner.
+
+**Where it lives.** `tools/agent-guard/decide.mjs` holds the decision, `search.mjs` knows which searches print lines of env files, `github-api.mjs` which `gh api` calls change `main`, `shell.mjs` splits a command the way a shell does, `hook.mjs` connects them to a harness, and `hook.sh` finds Node and starts it. Claude Code runs the hook from `.claude/settings.json`, for the tools `Bash`, `Monitor` (background commands) and `mcp__*`; Codex from `.codex/hooks.json`. The deny rules in the first and `.codex/rules/project.rules` cover only the plain forms. They match the beginning or the shape of a command, so they may still refuse a dry run or the `--help` of such a form, such as `git push --force -n`, which the script allows.
+
+**To add a rule,** first add its commands, refused and allowed, to `backend/test/structural/agent-guard.spec.ts` and see them fail. Then change `decide.mjs`. Add the plain form to both harness files only if it can be said there without catching anything else but a dry run or `--help` of it. `agent-guard-wiring.spec.ts` asks the script about sample commands of each of those rules.
+
+**Known limits.** It is a safety net, not a security boundary. Claude Code's documentation says the same of its Bash rules, and Codex's calls hooks "a useful guardrail, not a complete enforcement boundary". It judges the text of one command, and does not see all that the shell would do with it:
+
+- **Folders.** It can tell the folder of a `cd`, a `git -C` or a path given to a search when that is a literal path, `~`, `$PWD`, `$(pwd)`, `$(git rev-parse --show-toplevel)`, a variable given one of these earlier in the command, or the variable of a `for` loop over a list of words (up to 100 turns, nested loops multiplied); and `cd -`, when it knows the folder before. In any other one (`cd "$(mktemp -d)"`, `cd "$(dirname "$0")"`, a variable from outside the command) a recursive search or a bare `git push` is allowed; every other rule still applies. After such a `cd`, a `cd` to an absolute path or the home folder makes the folder known again. It does not follow `popd`, nor the folder options of other programs (`env -C`, `npm --prefix`).
+- **Variables, globs and aliases.** It puts in the value of a variable only in those folders and paths, and reads a glob only in the last segment of a path a search is given (rule 8): `cat .*` passes. It does not expand aliases.
+- **Text and files.** It does not open a script file or the file a request body comes from, look for env files in inline code, or follow text piped into another program. The one exception is the names a search gives to `xargs`, `parallel` or a loop (rule 8); it misses the ones given to another program (`tar -T -`), saved in a file first, or printed by a search inside a `while` loop or `{ … }` whose whole output is piped.
+- **Searches.** Of the tools that walk a folder it follows only `grep` and `rg`: not `find … -exec cat`, `ag`, `ack`, `tar` or `zip`, nor `git grep --no-index`. It does not see a search that starts above the repository.
+- **Errors.** A command it cannot parse is allowed, unless a forbidden one came before the part it cannot read. A harness stops the hook after 30 seconds; what it does with the command then was not tested.
+
+**When the guard cannot run,** the call is refused. Only an "allow" from `hook.mjs` lets a command through. With no Node, a missing file in `tools/agent-guard/`, an error in the guard or a call it cannot read, the hook exits with code 2 and a message that says why the guard could not start or failed, how to fix it, and that this is not a refusal of the command itself. The command in each harness's configuration does the same when `hook.sh` is missing. A tool call with no command in it still passes. Do not work around that message: fix the cause, or tell the owner. Codex's documentation gives exit code 2 as the way a hook refuses a command; that Codex also refuses when the hook could not start was not tested.
+
+**Node, once per machine:** `hook.sh` looks for `node` on the `PATH` the harness gives it, then in the usual folders of nvm (the version in `.node-version` first), Homebrew, `/usr/local/bin`, Volta, fnm and asdf. On a machine where it finds none, agents can run no shell command until Node is installed or on the hook's `PATH`.
+
+**Codex, once per machine:** trust the project, then review and approve the hook with `/hooks`, and again after each change to its definition. The hook and the rules file load only in a trusted project, and the hook runs only once approved.
+
 ## Codex: read-only comes from the session
 
 Never add `sandbox_mode` to a file in `.codex/agents/`: Codex ignores it there, so it would only look like protection. Its [page on sub-agents](https://learn.chatgpt.com/docs/agent-configuration/subagents.md) says:
@@ -52,4 +87,8 @@ The Codex wrappers were written from its documentation, and no procedure has bee
 - that a custom agent is spawned by the name in its file, with a fresh context;
 - that a sub-agent runs on the model and `model_reasoning_effort` its spawn request names. The same page says a spawn request can name both, that a value in the agent's file would win over it, and that naming only a model resets the effort to that model's default;
 - that a review works in a read-only session: `gh` needs the network, and unit tests may need to write temporary files;
-- that a plan review works in a read-only session: the reviewer must be able to read the wiki clone made for it outside the repository, and `gh` needs the network for the issue and the board.
+- that a plan review works in a read-only session: the reviewer must be able to read the wiki clone made for it outside the repository, and `gh` needs the network for the issue and the board;
+- that the agent guard is asked and its refusal shown: the hook was run only with sample input, and the rules file was not checked with `codex execpolicy check`;
+- that Codex applies rules and hooks inside a sub-agent: its documentation does not say so.
+
+The Claude Code hook too was tried only by feeding it sample input, not in a live session.

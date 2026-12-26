@@ -261,10 +261,11 @@ export class FakeUsersService implements UsersPort {
   /** DL-001-02: bumps the credential version; fenced on `expected` when it is given. */
   async setPassword(userId: string, newPassword: string, expected?: number): Promise<FakeAccount> {
     const account = this.accounts.get(userId);
-    if (expected !== undefined && (!account || credentialVersionOf(account) !== expected)) {
+    const usable = account !== undefined && isAccountActive(account);
+    if (expected !== undefined && (!usable || credentialVersionOf(account) !== expected)) {
       throw new DomainError('UNAUTHENTICATED');
     }
-    if (!account) throw new DomainError('USER_NOT_FOUND');
+    if (!account || !usable) throw new DomainError('USER_NOT_FOUND');
     account.password = newPassword;
     account.credentialVersion = credentialVersionOf(account) + 1;
     if (!account.providers.includes('local')) account.providers.push('local');
@@ -280,6 +281,7 @@ export class FakeUsersService implements UsersPort {
     const account = this.accounts.get(userId);
     if (
       !account ||
+      !isAccountActive(account) ||
       credentialVersionOf(account) !== expected ||
       !account.providers.includes('local')
     ) {

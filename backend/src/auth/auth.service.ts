@@ -651,7 +651,12 @@ export class AuthService implements BeforeApplicationShutdown {
     await this.endOtherSessions(userId, sessionId, updated);
   }
 
-  async setPassword(userId: string, sessionId: string, newPassword: string): Promise<void> {
+  async setPassword(
+    userId: string,
+    sessionId: string,
+    newPassword: string,
+    credentialVersion: number,
+  ): Promise<void> {
     const user = await this.usersService.findById(userId);
     if (!user) {
       throw new DomainError('USER_NOT_FOUND');
@@ -659,13 +664,9 @@ export class AuthService implements BeforeApplicationShutdown {
     if (user.providers?.includes('local')) {
       throw new DomainError('PASSWORD_ALREADY_SET');
     }
-    // DL-001-02: fenced on the version read together with "no local provider", so a credential
-    // change in between (a recovery that already added a password) cannot be overwritten.
-    const updated = await this.usersService.setPassword(
-      userId,
-      newPassword,
-      credentialVersionOf(user),
-    );
+    // DL-001-02: written only while the account still has the credential version of the request's
+    // session.
+    const updated = await this.usersService.setPassword(userId, newPassword, credentialVersion);
     await this.endOtherSessions(userId, sessionId, updated);
   }
 

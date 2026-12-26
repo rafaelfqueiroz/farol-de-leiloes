@@ -191,14 +191,16 @@ The module-boundary regressions in #51 measured 65.39% lines / 61.73% branches a
 | `npm audit` (high+) | — | — | — | ✅ |
 | CodeQL | — | — | — | ✅ |
 
-The pre-push hook runs `npm run check` in each package the push changes and blocks the push if it fails (DEVELOPMENT DV-37). CI always runs everything, whichever packages changed (DEVELOPMENT §12, `.github/workflows/ci.yml` and `codeql.yml`); its jobs are the required status checks on `main` (DV-27). The `e2e` job runs on every PR and push since #3; it becomes a required check when the owner adds it to the `main` ruleset (DEVELOPMENT §12).
+The pre-push hook runs `npm run check` in each package the push changes and blocks the push if it fails (DEVELOPMENT DV-37). CI always runs everything, whichever packages changed (DEVELOPMENT §12, `.github/workflows/ci.yml` and `codeql.yml`); its jobs are the required status checks on `main` (DV-27), except `e2e`, `backend-image` and `frontend-image`: these three run on every PR and push too, and each becomes a required check when the owner adds it to the `main` ruleset (DEVELOPMENT §12).
 
 ESLint rules that carry weight (beyond the recommended sets):
 
 | Rule | Why |
 |---|---|
 | `no-restricted-imports` on `**/domain/**` | AR-05 — the pure core stays pure |
-| `no-restricted-imports` of other modules' `*.repository`/`schemas` | AR-09 |
+| `no-restricted-imports` of other modules' `*.repository`, `*.schema(s)` and `schemas/`, with or without `.js`, specs included | AR-09 — another module's data is asked of its service |
+| `farol/module-public-surface` (local rule, `backend/eslint-rules/`), specs excluded | AR-53 — another module is imported only through its public surface; AR-09 for `import()` and `import('…')` types, which `no-restricted-imports` does not visit |
+| `farol/module-layers` (local rule, `backend/eslint-rules/`), specs excluded | AR-54 — a module imports only from its own layer or a layer below it; the cycles inside a layer are a structural test |
 | `@typescript-eslint/no-explicit-any`, `no-non-null-assertion` | DV-02, DV-03 |
 | `no-console` | DV-11 |
 | `no-restricted-syntax` for argument-less `new Date()` / `Date.now()` outside `common/clock/` | AR-24 — "now" comes from the injected `Clock` |
@@ -279,7 +281,7 @@ The probe and the monthly availability report (BR-003-01, BR-003-02, BR-003-04) 
 | Integration tests on real MongoDB | ✅ |
 | **Isolation tests, every owned collection** | ✅ |
 | Coverage: 100% branch on critical modules, 80% overall | ✅ |
-| E2E journeys, desktop + 360 px, with axe | ✅ |
+| E2E journeys, desktop + 360 px, with axe | Not yet: the `e2e` job runs on every PR and does not block until the owner adds it to the ruleset (§9) |
 | Structural checks (Node pin, tokens, env example) | ✅ |
 | `npm audit` high+, CodeQL high+ | ✅ |
 | Build, both packages; the backend's compiled output loads under plain Node (dist smoke) | ✅ |
