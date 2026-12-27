@@ -5,8 +5,9 @@
 // its date is a placeholder in the far future (year 2999: the specs' fake clocks run in 2099), so this draft is not served as current, is not the
 // version a sign-up records and does not reopen the privacy-policy gate (legal-validation.md).
 // #250 also changes the purpose of `phone` in the field-to-purpose table (the platform sends nothing
-// to it today) and drops SMS from the operators. Everything else is the 0.1 outline, unchanged. A
-// published version is never edited: its hash is pinned, and a change is a new version.
+// to it today) and, on the operators line, drops SMS and lists WhatsApp only for when the channel is
+// launched. Everything else is the 0.1 outline, unchanged. A published version is never edited: its
+// hash is pinned, and a change is a new version.
 //
 // (From 0.1:) SPEC-010 BR-010-02, BR-010-06, BR-010-27. Topics only, never final legal prose (Q-21, BR-010-26). The purposes and categories follow the
 // data inventory of SECURITY.md §9, which this text is written from; a PR that adds a field
