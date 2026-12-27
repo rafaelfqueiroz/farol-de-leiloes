@@ -10,12 +10,15 @@
 # connection cut off, the command failing). The config forces IPv4: runners have no IPv6 route, and
 # a second, IPv6 attempt would hide why the IPv4 one failed. The run log is public, so ssh's own
 # message is never printed: it can carry the server's name or address (SC-16).
+#
+# When it gives up on a connection that never opened, and only then, it writes `unreachable=true` to
+# the step's outputs: the deploy workflow then runs again on a new runner (#321, deploy/retry.sh).
 set -euo pipefail
 
 : "${SSH_CONFIG:?set SSH_CONFIG to the ssh config file}"
 : "${API_URL:?set API_URL to https://<api-host>}"
 # Seconds to wait before each new attempt: one attempt more than the list is long. With the
-# config's ConnectTimeout of 20 s the whole probe takes at most about 3 minutes.
+# config's ConnectTimeout of 20 s the default takes at most about 3 minutes.
 read -r -a delays <<<"${CONNECT_DELAYS:-15 30 60}"
 readonly ATTEMPTS=$((${#delays[@]} + 1))
 
@@ -81,5 +84,8 @@ for ((attempt = 1; attempt <= ATTEMPTS; attempt++)); do
   fi
 done
 report_https
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  echo "unreachable=true" >>"$GITHUB_OUTPUT"
+fi
 echo "::error::Could not open the SSH connection to the server after $ATTEMPTS attempts; see docs/runbooks/deploy-and-rollback.md"
 exit 1

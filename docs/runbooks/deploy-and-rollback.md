@@ -2,7 +2,7 @@
 
 **Use when:** provisioning the production server for the first time, turning on the deploy job, changing a production setting or secret, deploying a release by hand in an emergency, or rolling back one that misbehaves.
 
-**Governs:** DEVELOPMENT.md DV-33 (SHA-tagged images, rollback), DV-34 (migrations before new code), DV-35 (deploy and runtime secrets in the `deploy-production` environment), DV-36, SECURITY.md SC-16 and SC-17, ARCHITECTURE.md AR-28 and AR-48, [ADR-002](../adr/002-hosting-and-environments.md), [ADR-004](../adr/004-production-configuration-from-github.md). The files are in [`deploy/`](../../deploy/): `compose.production.yml`, `Caddyfile`, `setup-server.sh`, `close-ssh-login.sh`, and `render-env.sh`, `release.sh` and `check-health.sh`, which the deploy job in [`deploy.yml`](../../.github/workflows/deploy.yml) uses; `backup-dump.sh` and `restore-check.sh` are run by hand, see [backup-and-restore.md](backup-and-restore.md).
+**Governs:** DEVELOPMENT.md DV-33 (SHA-tagged images, rollback), DV-34 (migrations before new code), DV-35 (deploy and runtime secrets in the `deploy-production` environment), DV-36, SECURITY.md SC-16 and SC-17, ARCHITECTURE.md AR-28 and AR-48, [ADR-002](../adr/002-hosting-and-environments.md), [ADR-004](../adr/004-production-configuration-from-github.md). The files are in [`deploy/`](../../deploy/): `compose.production.yml`, `Caddyfile`, `setup-server.sh`, `close-ssh-login.sh`, and `render-env.sh`, `connect.sh`, `release.sh`, `check-health.sh` and `retry.sh`, which the deploy job in [`deploy.yml`](../../.github/workflows/deploy.yml) uses; `backup-dump.sh` and `restore-check.sh` are run by hand, see [backup-and-restore.md](backup-and-restore.md).
 
 ## Known gaps
 
@@ -80,16 +80,34 @@ Once [turned on](#turn-on-the-deploy-job), every push to `main` deploys itself a
 
 ### The job cannot connect
 
-Some GitHub runners cannot open the SSH connection to the server (#302); why is not known. `deploy/connect.sh` runs only `true` over SSH before "Record the running release", again at the start of the deploy and of the rollback. It retries only a connection that never opened (port not reached, name not resolved), 4 attempts with 15, 30 and 60 s pauses, about 3 minutes at most. A refused key, a changed host key or a connection cut off is not retried, and no `release.sh` command is ever repeated.
+Some GitHub runners cannot reach the server at all, so trying again on the same one does not help (#302, #321). `deploy/connect.sh` runs only `true` over SSH before "Record the running release", again at the start of the deploy and of the rollback. It retries only a connection that never opened (port not reached, name not resolved). A refused key, a changed host key or a connection cut off is not retried, and no `release.sh` command is ever repeated.
 
-The log has one line per attempt (`SSH attempt 2 of 4 over IPv4: Connection timed out`) and, after the last one, what port 443 answered to the same runner. The connection is IPv4 only: the runners have no IPv6 route.
+The log has one line per attempt (`SSH attempt 1 of 2 over IPv4: Connection timed out`) and, after the last one, what port 443 answered to the same runner. The connection is IPv4 only: the runners have no IPv6 route.
 
-**Where the run failed:**
+**What is automatic.** Only this case: the step "Check the SSH connection" gave up on a connection that never opened, so no step that changes the server has started.
 
-1. **Before "Deploy"** (step "Check the SSH connection", or "Record the running release" if the connection dropped right after): nothing live changed on the server, and `main` is ahead of production. Re-run the failed job (`gh run rerun <run id> --failed`): it gets a new runner with another address.
-2. **In "Deploy"**, at its connection check: release.sh did not start and nothing is rolled back. Re-run the failed job.
-3. **In "Roll back to the previous release"**: a release failed and `release.sh rollback` never ran, so none of its guards did. **Do not re-run the job:** it can record the failed release as the one to go back to and overwrite the good files in `.previous/`. Look at the site, then run the same guarded command from a checkout of the repository, with the previous SHA from the log line `Running release: <sha>` and the failed run's SHA: `ssh deploy@<server> bash -s -- rollback <previous SHA> <failed SHA> < deploy/release.sh`, then `deploy/check-health.sh`. It waits for a deploy that is still running and refuses a contract release; if it refuses, do not roll back step by step, follow [Contract releases](#contract-releases-ar-28).
-4. **It keeps failing, or HTTPS had no answer either:** check that the server is up (hPanel, `/api/health`) and that port 22 answers from your own network. Write the attempt lines and the run's time into an issue.
+1. The step makes 2 attempts on its runner, 15 s apart (about a minute). The probes of the deploy and of the rollback still make 4, with 15, 30 and 60 s pauses: their runner has connected before.
+2. The job `retry` then starts a new Deploy run on `main` (`workflow_dispatch`, input `retry` 1 or 2), on new runners: at most 2 new runs, 3 runs in all ([`deploy/retry.sh`](../../deploy/retry.sh)). The failed run stays red. The new run is a separate entry in the list (`gh run list --workflow deploy.yml --limit 3`), waits for the failed one to end and builds the images again.
+3. It starts none when `main` has moved: the newer commit has its own run. A retried run checks `main` again before it touches the server (step "This retry still deploys the newest commit") and stops if `main` moved, so an older commit is never deployed over a newer one.
+
+**By hand**, by where the run failed. To deploy again, run the workflow on `main` (`gh workflow run deploy.yml --ref main`), which also starts the count of retries again. Re-running an old failed run (`gh run rerun <run id> --failed`) keeps its old commit: do it only while `main` is still at that commit.
+
+1. **"Check the SSH connection", and no new run started:** the `retry` job's log says why (3 runs used up, `main` could not be read, the new run could not be started, or `main` had moved, which needs nothing). If there is no `retry` job, the failure was not a connection that never opened (a refused key, a changed host key, the step's timeout): fix that cause. Nothing on the server changed, and `main` is ahead of production. After 3 runs, check that the server is up (hPanel, `/api/health`) and that port 22 answers from your own network, write the attempt lines and the runs' times into an issue, then deploy again.
+2. **"This retry still deploys the newest commit":** nothing was touched. If no newer Deploy run is queued or running, deploy again.
+3. **"Record the running release"** (the connection dropped right after the check): nothing live changed. It is not retried automatically, because the step may already have written to `/srv/farol/.incoming`. Deploy again.
+4. **"Deploy", at its connection check:** `release.sh` did not start and nothing is rolled back. Deploy again.
+5. **"Roll back to the previous release":** a release failed and `release.sh rollback` never ran, so none of its guards did. **Do not re-run the job, and do not run the workflow again:** it can record the failed release as the one to go back to and overwrite the good files in `.previous/`. Look at the site, then run the same guarded command from a checkout of the repository, with the previous SHA from the log line `Running release: <sha>` and the failed run's SHA: `ssh deploy@<server> bash -s -- rollback <previous SHA> <failed SHA> < deploy/release.sh`, then `deploy/check-health.sh`. It waits for a deploy that is still running and refuses a contract release; if it refuses, do not roll back step by step, follow [Contract releases](#contract-releases-ar-28).
+
+**Why it happens, as far as the run logs show (#321).** GitHub runs standard Linux runners on AWS or on Azure and chooses which; "Set up job" in the log says (`Cloud:`, `Region:`), and the workflow has no way to ask for one. Attempts of the `deploy` job, from 2026-11-14 to 2026-12-26, and how many of them could reach the server:
+
+| Attempts | On AWS | On Azure |
+|---|---|---|
+| before 2026-12-14 | 6 of 6 | 84 of 84 |
+| from 2026-12-14 | 0 of 6 | 53 of 56 |
+
+- Could not reach it on AWS: runs 49793176567, 50067738876 (attempt 2), 51144114203, 51694937014, 51867724297, 52025824785. On Azure: 49544567592, 50067738876 (attempt 1), 51865176557.
+- In the five of these since the step prints it (51144114203 on), HTTPS on 443 had no answer either, so it is not a rule about SSH alone. The firewall [`setup-server.sh`](../../deploy/setup-server.sh) sets up does not filter by source address.
+- **Not confirmed:** what drops the traffic. The numbers point at something between AWS address ranges and the server, such as a filter in the provider's network, but some Azure runners are affected too. To narrow it further, the owner can ask Hostinger whether its network filters those ranges.
 
 ### Contract releases (AR-28)
 
@@ -155,7 +173,7 @@ docker image prune -f
 
 Never use `docker image prune -a` or `docker system prune -a` here: they remove every image no container uses, the previous release's included, so a rollback would be slower and depend on GHCR being reachable.
 
-Runs never overlap: a run waits for the one in progress, and a newer push replaces a run that is still waiting. After a failed run, write down what failed and open an issue, as for a manual rollback. To redeploy a SHA, re-run its `deploy.yml` run (a re-run reads the environment's current secrets and variables); to deploy an older SHA on purpose, follow [Roll back](#roll-back-dv-33) by hand.
+Runs never overlap: a run waits for the one in progress, and a newer push replaces a run that is still waiting, a run started by the automatic retry included ([The job cannot connect](#the-job-cannot-connect)). After a failed run, write down what failed and open an issue, as for a manual rollback. To redeploy a SHA, re-run its `deploy.yml` run (a re-run reads the environment's current secrets and variables); to deploy an older SHA on purpose, follow [Roll back](#roll-back-dv-33) by hand.
 
 ### Change a setting or a secret
 
