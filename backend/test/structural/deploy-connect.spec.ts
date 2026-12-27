@@ -145,6 +145,37 @@ describe('deploy/connect.sh', () => {
     expect(connect([TIMED_OUT]).sleeps).toEqual(['15', '30', '60']);
   });
 
+  /** What the script adds to the step's outputs. */
+  const stepOutputs = (plan: string[]): string => {
+    const file = join(stubDir, 'github-output');
+    writeFileSync(file, '');
+    connect(plan, { GITHUB_OUTPUT: file });
+    return readFileSync(file, 'utf8');
+  };
+
+  // #321: the only failure a new runner can fix, so the only one the workflow is told about.
+  it('tells the workflow when it gave up on a connection that never opened', () => {
+    expect(stepOutputs([TIMED_OUT])).toBe('unreachable=true\n');
+  });
+
+  it.each([
+    ['connected at once', [OK]],
+    ['connected on a later attempt', [TIMED_OUT, OK]],
+    ['met a refused key', ['255|Permission denied (publickey).']],
+    ['met another failure after a timeout', [TIMED_OUT, '255|Host key verification failed.']],
+  ])('tells the workflow nothing when it %s', (_name, plan) => {
+    expect(stepOutputs(plan)).toBe('');
+  });
+
+  it('makes one retry on the same runner when given one delay', () => {
+    const run = connect([TIMED_OUT], { CONNECT_DELAYS: '15' });
+    expect(run.status).toBe(1);
+    expect(run.attempts).toHaveLength(2);
+    expect(run.sleeps).toEqual(['15']);
+    expect(run.output).toContain('attempt 2 of 2 over IPv4: Connection timed out');
+    expect(run.output).toContain('after 2 attempts');
+  });
+
   it('says when HTTPS had no answer either', () => {
     const run = connect([TIMED_OUT], { STUB_HTTP: '000' });
     expect(run.output).toContain('HTTPS (port 443) from this runner over IPv4: no answer');

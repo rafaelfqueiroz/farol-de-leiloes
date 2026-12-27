@@ -13,6 +13,11 @@
 # previous SHA and its files without migrations (DV-33, AR-28), after which the job still fails.
 # The first deploy is a `workflow_dispatch` run on `main`.
 #
+# Some runners cannot reach the server at all (#321). When the connection check, before any step
+# that changes the server, gives up on a connection that never opened, the `retry` job starts a new
+# `workflow_dispatch` run on `main` with the next `retry` count, at most twice (deploy/retry.sh).
+# No other failure is retried.
+#
 # The workflow-level concurrency group queues runs, so two deploys never overlap. It cannot see an
 # orphaned release.sh on the server (a step timeout or a dropped SSH session leaves it running): the
 # server-side lock of release.sh covers that (DV-29).
@@ -24,6 +29,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      retry:
+        description: 'Set by the workflow itself; leave 0 (automatic retries so far, #321)'
+        type: string
+        default: '0'
 
 permissions: {}
 
@@ -252,10 +262,21 @@ jobs:
       RELEASE_SHA: ${{ github.sha }}
       API_URL: ${{ vars.NEXT_PUBLIC_AUCTIONS_API_URL }}
       SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+    # Read by the `retry` job: why the connection check failed, and that nothing after it ran.
+    outputs:
+      unreachable: ${{ steps.connect.outputs.unreachable }}
+      deploy_step: ${{ steps.deploy.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Only in a run the `retry` job started: an older commit never replaces a newer one (#321).
+      - name: This retry still deploys the newest commit
+        if: ${{ inputs.retry && inputs.retry != '0' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash deploy/retry.sh guard
 
       - name: Release SHA is a full commit SHA
         run: |
@@ -318,8 +339,14 @@ jobs:
 
       # #302: some runners cannot open the connection. deploy/connect.sh retries that, running only
       # `true`, before anything changes on the server. Later steps run their command once.
+      # #321: one retry here, not three: a runner that cannot connect has never connected by waiting,
+      # and the `retry` job gets another one. The later probes keep the longer default: their runner
+      # has already connected once, and a rollback has no other runner to go to.
       - name: Check the SSH connection
+        id: connect
         timeout-minutes: 5
+        env:
+          CONNECT_DELAYS: '15'
         run: bash deploy/connect.sh
 
       # Runbook step 1: the running SHA, to roll back to. The server copy of release.sh is never
@@ -431,3 +458,30 @@ jobs:
       - name: Remove the SSH key and the rendered configuration
         if: ${{ always() }}
         run: rm -rf "$RUNNER_TEMP/deploy-ssh" "$RUNNER_TEMP/farol-env"
+
+  # #321: a new run on new runners, only when the deploy job failed because its connection check
+  # could not open the connection. It runs inside this run's concurrency group, so the run it starts
+  # waits for this one to end. `actions: write` is what `gh workflow run` needs; no other job has it,
+  # and this one has no environment and no secret.
+  retry:
+    needs: deploy
+    if: ${{ !cancelled() && needs.deploy.result == 'failure' && needs.deploy.outputs.unreachable == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the deploy again on a new runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ github.sha }}
+          RETRY: ${{ inputs.retry }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+          DEPLOY_STEP: ${{ needs.deploy.outputs.deploy_step }}
+          UNREACHABLE: ${{ needs.deploy.outputs.unreachable }}
+        run: bash deploy/retry.sh decide
