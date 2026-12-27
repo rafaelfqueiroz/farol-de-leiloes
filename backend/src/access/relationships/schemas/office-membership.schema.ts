@@ -64,8 +64,8 @@ export class OfficeMembershipEntity {
   periods!: MembershipPeriodEntity[];
 
   /**
-   * BR-011-39: when the last e-mail asking this person to take the office over went out, or was about
-   * to; absent when none counts. Kept when they leave, so that coming back starts no new count.
+   * BR-011-39: when the last e-mail asking this person to take the office over went out, may have,
+   * or was about to; absent when none counts. Kept when they leave, so that coming back starts no new count.
    */
   @Prop({ type: Date })
   ownerRequestEmailAt?: Date;

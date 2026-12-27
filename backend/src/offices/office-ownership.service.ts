@@ -19,6 +19,7 @@ import {
 import { Clock } from '../common/clock/clock.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { logSafeError } from '../common/errors/log-safe-error.js';
+import { wasNotAccepted } from '../email/contracts/mail-failure.js';
 import { EmailService } from '../email/email.service.js';
 import { NotificationLogService } from '../reminders/notification-log.service.js';
 import { memberNow, ownerNow } from './caller-now.js';
@@ -60,7 +61,8 @@ export class OfficeOwnershipService {
    * OFFICE_MEMBER_NOT_FOUND (BR-002-12).
    *
    * The time of the e-mail is stored with the request, before it is sent, so a crash still counts it.
-   * When it fails, the request stays, and the same colleague can be asked again at once.
+   * When it fails, the request stays. If the failure proves that the message was not accepted, the
+   * same colleague can be asked again at once; if it may have been, it counts as one that was sent.
    */
   async request(ctx: AccessContext, memberId: string): Promise<void> {
     const { officeId, readOnly } = ctx.requireOfficeOwner();
@@ -215,6 +217,7 @@ export class OfficeOwnershipService {
         success: false,
         error,
       });
+      if (!wasNotAccepted(error)) return; // BR-011-39: it may arrive, so it counts
       await this.memberships.clearOwnerRequestEmail(ctx, to.id, at).catch((failure: unknown) => {
         // It then counts for its 24 hours, as after a crash.
         this.logger.warn(`Ownership request email still counted (${logSafeError(failure)})`);

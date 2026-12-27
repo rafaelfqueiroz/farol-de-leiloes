@@ -22,6 +22,8 @@ export interface FakeSmtpServer {
   readonly received: ReceivedMail[];
   /** The reply to the end of DATA of the next messages, in order; default `250 Ok <id>`. */
   readonly dataReplies: string[];
+  /** Set to end the conversation once a whole message has come: with no reply, or by hanging up. */
+  afterData: 'silence' | 'hang-up' | undefined;
   /** Set to answer RCPT TO with this instead of accepting. */
   rcptReply: string | undefined;
   close(): Promise<void>;
@@ -33,7 +35,10 @@ export async function startFakeSmtpServer(): Promise<FakeSmtpServer> {
   const dataReplies: string[] = [];
   let accepted = 0;
 
-  const state: { rcptReply: string | undefined } = { rcptReply: undefined };
+  const state: Pick<FakeSmtpServer, 'rcptReply' | 'afterData'> = {
+    rcptReply: undefined,
+    afterData: undefined,
+  };
   const certificate = selfSignedCertificate();
 
   function converse(socket: Socket, encrypted: boolean): void {
@@ -56,6 +61,8 @@ export async function startFakeSmtpServer(): Promise<FakeSmtpServer> {
           buffer = buffer.slice(end + 5);
           received.push({ from, to, data });
           data = undefined;
+          if (state.afterData === 'hang-up') socket.destroy();
+          if (state.afterData !== undefined) return;
           accepted += 1;
           reply(dataReplies.shift() ?? `250 Ok fake-message-${accepted}`);
           continue;
@@ -111,6 +118,12 @@ export async function startFakeSmtpServer(): Promise<FakeSmtpServer> {
     },
     set rcptReply(value: string | undefined) {
       state.rcptReply = value;
+    },
+    get afterData() {
+      return state.afterData;
+    },
+    set afterData(value: FakeSmtpServer['afterData']) {
+      state.afterData = value;
     },
     async close() {
       for (const socket of sockets) socket.destroy();

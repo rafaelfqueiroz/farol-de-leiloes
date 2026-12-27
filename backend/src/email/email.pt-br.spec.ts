@@ -414,6 +414,44 @@ describe('the names in the ownership request email (SPEC-011)', () => {
     },
   );
 
+  // BR-011-03, BR-011-39: like the office's name, it is printed to another person.
+  it.each([
+    ['Ana https://conta.example/entrar', 'conta.example'],
+    ['Ana www.conta.example', 'conta.example'],
+    ['Ana conta.example', 'conta.example'],
+    ['Ana conta\u200B.example', 'conta'],
+    ['ana@conta.example', 'conta.example'],
+    ['Ana 192.0.2.10', '192.0.2.10'],
+    ['Ana (84) 90000-0000', '90000-0000'],
+    ['Ana M.Souza', 'M.Souza'], // the shape of an address: with no space after the dot
+  ])('says "O titular" in both parts for a name with a contact, %j', async (ownerName, part) => {
+    const { html = '', text = '' } = await mailOf({ ownerName });
+
+    for (const body of [blocks(html).join('\n'), text]) {
+      expect(body).not.toContain(part);
+      expect(body).toContain(
+        'O titular pediu para passar a você a titularidade do escritório Assessoria Horizonte Leste.',
+      );
+    }
+    expect(blocks(html)[0]).toBe('O titular quer passar a titularidade a você');
+    expect(text.split('\n')[0]).toBe('O titular quer passar a titularidade a você');
+  });
+
+  it.each([
+    'Ana M. Souza',
+    'Ana Souza Jr.',
+    "José d'Ávila",
+    'A.B. Souza',
+    'Dra. Ana Souza-Lima',
+    'Ana Souza 2',
+  ])('prints an ordinary name as it was typed, %j', async (ownerName) => {
+    const { html = '', text = '' } = await mailOf({ ownerName });
+
+    expect(blocks(html)[0]).toBe(`${ownerName} quer passar a titularidade a você`);
+    expect(text.split('\n')[0]).toBe(`${ownerName} quer passar a titularidade a você`);
+    expect(text.split('\n')[4]).toMatch(`${ownerName} pediu para passar a você`);
+  });
+
   it('holds a name to one line of 120 characters, and reads no markup or placeholder in it', async () => {
     const { html = '', text = '' } = await mailOf({
       ownerName: `Ana\r\nBcc: x\u202E <b>{office}</b> ${'a'.repeat(200)}`,

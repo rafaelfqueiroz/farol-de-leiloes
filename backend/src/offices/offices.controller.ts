@@ -130,8 +130,8 @@ export class OfficesController {
     description:
       'BR-011-39. For the owner only, also while the office is read-only. The colleague gets an ' +
       'e-mail and has 7 days to accept; nothing changes until then. One request at a time. Answers ' +
-      'the office with the request: `ownerRequest.emailSent` false says that the e-mail failed, and ' +
-      'then the same colleague can be asked again at once.',
+      'the office with the request: `ownerRequest.emailSent` false says that the e-mail surely ' +
+      'did not go out, and then the same colleague can be asked again at once.',
   })
   @ApiOkResponse({ type: OfficeResponseDto })
   @ApiBadRequestResponse({

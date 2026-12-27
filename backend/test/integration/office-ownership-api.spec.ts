@@ -7,6 +7,7 @@ import { getConnectionToken } from '@nestjs/mongoose';
 import { type Connection, Types } from 'mongoose';
 import request from 'supertest';
 import type { OfficePlanState } from '../../src/access/sources/office-plan.source.js';
+import { TemporaryMailError } from '../../src/email/mailer.js';
 import { createOpenApiDocument } from '../../src/openapi.js';
 import {
   answerOf,
@@ -326,6 +327,32 @@ describe('SPEC-011: passing the ownership of an office', () => {
         ownerRequest: { until: later(again, 7 * DAY) },
       });
       expect(await accept(bia)).toEqual(DONE);
+    });
+
+    it('one whose outcome is unknown may have arrived, so it counts: no second e-mail that day', async () => {
+      const at = now();
+      vi.spyOn(app.harness.mailbox, 'sendOwnershipRequestEmail').mockRejectedValueOnce(
+        new TemporaryMailError('ETIMEDOUT'),
+      );
+
+      expect(await ask(ana, ids.bia)).toMatchObject({
+        status: 200,
+        body: { ownerRequest: { memberId: ids.bia, status: 'open', emailSent: true } },
+      });
+
+      expect(await rowOf(ids.bia)).toMatchObject({ ownerRequestEmailAt: at });
+      expect(await logsOf(bia)).toMatchObject([{ success: false, recipient: bia.email }]);
+      expect(await ask(ana, ids.bia)).toEqual(refused(409, 'OFFICE_HANDOVER_REQUEST_OPEN'));
+      await cancel(ana);
+      expect(await ask(ana, ids.bia)).toEqual(
+        refused(429, 'OFFICE_HANDOVER_EMAIL_LIMITED', {
+          availableAt: later(at, DAY).toISOString(),
+        }),
+      );
+      expect(mails()).toEqual([]);
+      app.harness.clock.advance(DAY);
+      expect(await ask(ana, ids.bia)).toMatchObject({ status: 200 });
+      expect(mails()).toHaveLength(1);
     });
 
     it('a crash before the outcome is known still counts: the time is stored with the request', async () => {

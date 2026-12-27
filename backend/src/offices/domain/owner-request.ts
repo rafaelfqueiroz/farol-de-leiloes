@@ -39,7 +39,10 @@ export interface OwnerRequestView {
   readonly status: Exclude<OwnerRequestState, 'fallen'>;
   readonly askedAt: Date;
   readonly until: Date;
-  /** For the owner only: false when the e-mail failed, and the request can be made again at once. */
+  /**
+   * For the owner only: false when the e-mail surely did not go out, and the request can be made again
+   * at once. True also when that is not known.
+   */
   readonly emailSent?: boolean;
 }
 
@@ -69,7 +72,7 @@ export function whyCannotReceive(
 
 /**
  * One request at a time: whether the last one stops the owner from asking `to` now. An open one does,
- * except when its own e-mail failed and it is the same colleague who is asked again.
+ * except when its own e-mail surely did not go out and it is the same colleague who is asked again.
  */
 export function blocksAnother(
   last: OwnerRequest | null,

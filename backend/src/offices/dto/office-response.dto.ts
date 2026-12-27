@@ -40,8 +40,9 @@ export class OfficeOwnerRequestDto {
   @ApiPropertyOptional({
     type: Boolean,
     description:
-      'Only in the answer to the owner. False: its e-mail failed, so the same colleague can be ' +
-      'asked again at once',
+      'Only in the answer to the owner. False: its e-mail surely did not go out, so the same ' +
+      'colleague can be asked again at once. True: the mail server accepted it, or may have (its ' +
+      'answer was lost), so it counts for the 24 hours. It never says that it was delivered',
   })
   emailSent?: boolean;
 

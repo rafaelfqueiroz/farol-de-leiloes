@@ -1,6 +1,8 @@
 // SPEC-008 (#8), AR-10: the SMTP adapter of the Mailer port, talking real SMTP to a server on the
 // loopback interface (TS-07), over STARTTLS with the server's certificate trusted for this process
 // (SC-17). Time is a fake clock: nothing waits. Fake values only (TS-27).
+import { type AddressInfo, createServer } from 'node:net';
+import * as nodemailer from 'nodemailer';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Sleeper } from '../common/clock/sleeper.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
@@ -9,6 +11,7 @@ import { startFakeSmtpServer, type FakeSmtpServer } from '../../test/support/fak
 import { expectNoneLogged, spyOnLogger } from '../../test/support/logger-spy.js';
 import { trustCertificate } from '../../test/support/test-certificate.js';
 import { testConfigService } from '../../test/support/test-env.js';
+import { classifySmtpFailure } from './domain/smtp-outcome.js';
 import {
   type MailError,
   type MailMessage,
@@ -51,6 +54,7 @@ describe('SmtpMailer over SMTP', () => {
     server.received.length = 0;
     server.dataReplies.length = 0;
     server.rcptReply = undefined;
+    server.afterData = undefined;
     vi.restoreAllMocks();
   });
   afterAll(async () => {
@@ -200,6 +204,105 @@ describe('SmtpMailer over SMTP', () => {
     expect(sleeper.sleeps).toEqual([]);
   });
 
+  // BR-011-39: an e-mail that may have been accepted counts for a limit of e-mails; one that surely was
+  // not does not.
+  describe('says whether the failure proves that the message was not accepted', () => {
+    const failureOf = (sending: Promise<unknown>) =>
+      sending.then(
+        () => 'sent',
+        (error: unknown) => error as MailError,
+      );
+
+    it.each([
+      ['a refused recipient', () => (server.rcptReply = '550 5.1.1 unknown'), 'EENVELOPE'],
+      ['a refused message', () => server.dataReplies.push('554 refused'), 'EMESSAGE'],
+      [
+        'a rate refusal that stays',
+        () => server.dataReplies.push(RATE, RATE, RATE),
+        'MAIL_RATE_LIMITED',
+      ],
+    ])('%s does', async (_what, arrange, code) => {
+      arrange();
+
+      expect(await failureOf(mailer().send(message))).toMatchObject({ code, notAccepted: true });
+    });
+
+    it('a refused connection does', async () => {
+      const closed = await startFakeSmtpServer();
+      await closed.close();
+      const sending = mailer({ SMTP_PORT: String(closed.port) }).send(message);
+
+      expect(await failureOf(sending)).toMatchObject({ code: 'ESOCKET', notAccepted: true });
+    });
+
+    it('a message that never got its turn does', async () => {
+      const limited = mailer({ MAIL_MAX_PER_SECOND: '1' });
+      const failures = await Promise.all(
+        Array.from({ length: 7 }, () => failureOf(limited.send(message))),
+      );
+
+      expect(failures.filter((failure) => failure !== 'sent')).toMatchObject([
+        { code: 'MAIL_WAIT_EXCEEDED', notAccepted: true },
+      ]);
+    });
+
+    it('a server that takes the message and hangs up does not', async () => {
+      server.afterData = 'hang-up';
+
+      expect(await failureOf(mailer().send(message))).toMatchObject({ notAccepted: false });
+      expect(server.received).toHaveLength(1);
+    });
+
+    it('nor does a hang-up after a refusal for the rate: the last try is the one that counts', async () => {
+      server.dataReplies.push(RATE);
+      const sending = mailer();
+      sleeper.sleep = () => {
+        server.afterData = 'hang-up';
+        return Promise.resolve();
+      };
+
+      expect(await failureOf(sending.send(message))).toMatchObject({ notAccepted: false });
+      expect(server.received).toHaveLength(2);
+    });
+
+    // The adapter's own timeouts are many seconds, so these ask the library, with short ones.
+    const timeoutOf = (over: { port: number; greetingTimeout?: number; socketTimeout?: number }) =>
+      nodemailer
+        .createTransport({
+          ...smtpTransportOptions({
+            host: '127.0.0.1',
+            port: over.port,
+            secure: false,
+            user: 'u',
+            pass: 'p',
+          }),
+          ...over,
+        })
+        .sendMail({ from: 'noreply@example.test', to: ADDRESS, text: 'ola' })
+        .then(
+          () => 'sent',
+          (error: unknown) => classifySmtpFailure(error),
+        );
+
+    it('a timeout tells which: before the greeting it does, after the message it does not', async () => {
+      const mute = createServer();
+      await new Promise<void>((resolve) => mute.listen(0, '127.0.0.1', resolve));
+      const { port } = mute.address() as AddressInfo;
+      expect(await timeoutOf({ port, greetingTimeout: 100 })).toMatchObject({
+        code: 'ETIMEDOUT',
+        notAccepted: true,
+      });
+      await new Promise((resolve) => mute.close(resolve));
+
+      server.afterData = 'silence';
+      expect(await timeoutOf({ port: server.port, socketTimeout: 300 })).toMatchObject({
+        code: 'ETIMEDOUT',
+        notAccepted: false,
+      });
+      expect(server.received).toHaveLength(1);
+    });
+  });
+
   it('with a rate set, fails a send that would wait past the bound, with the temporary class', async () => {
     const limited = mailer({ MAIL_MAX_PER_SECOND: '1' });
 
@@ -340,7 +443,10 @@ describe('SmtpMailer without an SMTP account (development)', () => {
     const mailer = new SmtpMailer(configWithout, clock, new InstantSleeper(clock));
 
     expect(mailer.configured).toBe(false);
-    await expect(mailer.send(message)).rejects.toMatchObject({ code: 'MAIL_NOT_CONFIGURED' });
+    await expect(mailer.send(message)).rejects.toMatchObject({
+      code: 'MAIL_NOT_CONFIGURED',
+      notAccepted: true,
+    });
   });
 });
 

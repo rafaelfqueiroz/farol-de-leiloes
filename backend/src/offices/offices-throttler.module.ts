@@ -18,7 +18,7 @@ export const OFFICE_RENAME_RATE_LIMIT = { limit: 10, ttl: 60 * 60 * 1000 } as co
 
 /**
  * SC-04: asking a colleague to take the office over, per ACCOUNT, in a counter of its own. Lower,
- * because each one may send an e-mail: one that failed to go out does not count for the 24 hours of
+ * because each one may send an e-mail: one that surely did not go out does not count for the 24 hours of
  * BR-011-39, and this is what stops a loop of them.
  */
 export const OFFICE_OWNER_REQUEST_RATE_LIMIT = { limit: 10, ttl: 60 * 60 * 1000 } as const;

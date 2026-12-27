@@ -21,6 +21,11 @@ export interface MailFailure {
   readonly code: string;
   /** The server refused the message for the sending rate: it was not accepted. */
   readonly refusedForRate: boolean;
+  /**
+   * The failure proves that the server did not accept the message. False when it cannot be told: the
+   * message may have been accepted and the answer lost.
+   */
+  readonly notAccepted: boolean;
 }
 
 const SAFE_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
@@ -29,17 +34,52 @@ const QUOTA_REPLY = /daily message quota exceeded/i;
 /** Without a reply from the server, these say the message or the settings are wrong. */
 const PERMANENT_CODES = new Set(['EAUTH', 'EENVELOPE', 'EMESSAGE']);
 
+/** What nodemailer says of a failure; anything may be missing. */
+interface SmtpError {
+  readonly code?: unknown;
+  readonly responseCode?: unknown;
+  readonly response?: unknown;
+  /** The code of the system error behind `code`. */
+  readonly originalCode?: unknown;
+  /** Which wait an `ETIMEDOUT` ended. */
+  readonly timeoutType?: unknown;
+}
+
+/** Steps before the message is handed over: name lookup, TLS, sign-in, sender and recipient. */
+const BEFORE_MESSAGE_CODES = new Set<unknown>(['EDNS', 'ETLS', 'EAUTH', 'EENVELOPE']);
+/** The other wait, `SOCKET_TIMEOUT`, is any silence of an open connection, after the message too. */
+const BEFORE_MESSAGE_TIMEOUTS = new Set<unknown>([
+  'CONNECT_TIMEOUT',
+  'GREETING_TIMEOUT',
+  'UPGRADE_TIMEOUT',
+]);
+
+/**
+ * Whether the failure proves that the message was not accepted: the server refused it (a 4xx or 5xx
+ * reply), or it failed before the message was handed over. Everything else cannot be told.
+ */
+function provesNotAccepted(error: SmtpError): boolean {
+  const { code, responseCode, originalCode, timeoutType } = error;
+  if (typeof responseCode === 'number' && responseCode >= 400) return true;
+  return (
+    BEFORE_MESSAGE_CODES.has(code) ||
+    BEFORE_MESSAGE_TIMEOUTS.has(timeoutType) ||
+    originalCode === 'ECONNREFUSED' ||
+    // With no reply, the library itself refused the message.
+    (code === 'EMESSAGE' && responseCode === undefined)
+  );
+}
+
 export function classifySmtpFailure(error: unknown): MailFailure {
-  const { code, responseCode, response } = (error ?? {}) as {
-    code?: unknown;
-    responseCode?: unknown;
-    response?: unknown;
-  };
+  const thrown = (error ?? {}) as SmtpError;
+  const { code, responseCode, response } = thrown;
+  const notAccepted = provesNotAccepted(thrown);
   const reply = typeof response === 'string' ? response : '';
   const temporary = (safe: string, refusedForRate = false): MailFailure => ({
     kind: 'temporary',
     code: safe,
     refusedForRate,
+    notAccepted,
   });
   if (responseCode === 454 && RATE_REPLY.test(reply)) return temporary('MAIL_RATE_LIMITED', true);
   if (responseCode === 454 && QUOTA_REPLY.test(reply)) return temporary('MAIL_DAILY_QUOTA');
@@ -47,7 +87,9 @@ export function classifySmtpFailure(error: unknown): MailFailure {
   const safe = typeof code === 'string' && SAFE_CODE.test(code) ? code : 'MAIL_SEND_FAILED';
   const permanent =
     typeof responseCode === 'number' ? responseCode >= 500 : PERMANENT_CODES.has(safe);
-  return permanent ? { kind: 'permanent', code: safe, refusedForRate: false } : temporary(safe);
+  return permanent
+    ? { kind: 'permanent', code: safe, refusedForRate: false, notAccepted }
+    : temporary(safe);
 }
 
 /** How long to wait before trying again, or nothing: give up with this failure. */

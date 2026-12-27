@@ -1,5 +1,5 @@
 import type { EmailService } from '../../src/email/email.service.js';
-import type { MailReceipt } from '../../src/email/mailer.js';
+import { type MailReceipt, TemporaryMailError } from '../../src/email/mailer.js';
 
 type Args<K extends keyof EmailService> = Parameters<EmailService[K]>;
 
@@ -143,7 +143,8 @@ export class FakeEmailSender implements EmailPort {
   async sendOwnershipRequestEmail(
     ...[email, request]: Args<'sendOwnershipRequestEmail'>
   ): Promise<MailReceipt> {
-    if (this.failFor.has(email)) throw new Error('mail server unreachable');
+    // A connection that is refused: surely not accepted (BR-011-39).
+    if (this.failFor.has(email)) throw new TemporaryMailError('ESOCKET', true);
     this.ownershipRequests.push({ email, request });
     return this.receipt();
   }

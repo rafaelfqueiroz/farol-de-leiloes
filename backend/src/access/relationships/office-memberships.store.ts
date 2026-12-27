@@ -162,7 +162,7 @@ export class OfficeMembershipsStore {
     return this.memberships.markOwnerRequestEmailEvenReadOnly(ctx, id, at, session);
   }
 
-  /** BR-011-39: that e-mail failed, so it does not count. */
+  /** BR-011-39: that e-mail was surely not accepted by the mail server, so it does not count. */
   clearOwnerRequestEmail(ctx: AccessContext, id: string, at: Date): Promise<void> {
     return this.memberships.clearOwnerRequestEmailEvenReadOnly(ctx, id, at);
   }

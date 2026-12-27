@@ -42,6 +42,7 @@ describe('classifySmtpFailure', () => {
       kind,
       code: safe,
       refusedForRate,
+      notAccepted: expect.any(Boolean) as boolean,
     });
   });
 
@@ -57,6 +58,7 @@ describe('classifySmtpFailure', () => {
         kind: 'temporary',
         code: 'MAIL_SEND_FAILED',
         refusedForRate: false,
+        notAccepted: false,
       });
     }
   });
@@ -66,7 +68,46 @@ describe('classifySmtpFailure', () => {
       kind: 'temporary',
       code: 'EMESSAGE',
       refusedForRate: false,
+      notAccepted: true,
     });
+  });
+});
+
+// BR-011-39: what counts for a limit of e-mails is whether the message may have been accepted.
+describe('classifySmtpFailure: whether the failure proves the message was not accepted', () => {
+  it.each([
+    ['the sending rate', { code: 'EMESSAGE', responseCode: 454, response: RATE }],
+    ['the daily quota', { code: 'EMESSAGE', responseCode: 454, response: QUOTA }],
+    ['a 4xx reply to the message', { code: 'EMESSAGE', responseCode: 451, command: 'DATA' }],
+    ['a 5xx reply to the message', { code: 'EMESSAGE', responseCode: 554, command: 'DATA' }],
+    ['a server that says it is closing', { code: 'ECONNECTION', responseCode: 421 }],
+    ['a refused recipient', { code: 'EENVELOPE', responseCode: 550 }],
+    ['an envelope that was never sent', { code: 'EENVELOPE' }],
+    ['a message that was never sent', { code: 'EMESSAGE' }],
+    ['a refused sign-in', { code: 'EAUTH', responseCode: 535 }],
+    ['a sign-in the server did not finish', { code: 'EAUTH', responseCode: 334 }],
+    ['a sign-in that was never tried', { code: 'EAUTH' }],
+    ['a refused connection', { code: 'ESOCKET', originalCode: 'ECONNREFUSED' }],
+    ['a server name that does not resolve', { code: 'EDNS', originalCode: 'ENOTFOUND' }],
+    ['no TLS: the message is never sent without it', { code: 'ETLS' }],
+    ['a timeout while connecting', { code: 'ETIMEDOUT', timeoutType: 'CONNECT_TIMEOUT' }],
+    ['a timeout before the greeting', { code: 'ETIMEDOUT', timeoutType: 'GREETING_TIMEOUT' }],
+    ['a timeout while starting TLS', { code: 'ETIMEDOUT', timeoutType: 'UPGRADE_TIMEOUT' }],
+  ])('%s: yes', (_label, error) => {
+    expect(classifySmtpFailure(error).notAccepted).toBe(true);
+  });
+
+  it.each([
+    ['a silent server on an open connection', { code: 'ETIMEDOUT', timeoutType: 'SOCKET_TIMEOUT' }],
+    ['a timeout that does not say when', { code: 'ETIMEDOUT' }],
+    ['a connection cut with no reply', { code: 'ECONNECTION' }],
+    ['a connection reset', { code: 'ESOCKET', originalCode: 'ECONNRESET' }],
+    ['a socket error of no known kind', { code: 'ESOCKET' }],
+    ['a reply that makes no sense', { code: 'EPROTOCOL', responseCode: 250 }],
+    ['a reply to the message that is neither yes nor no', { code: 'EMESSAGE', responseCode: 354 }],
+    ['something else', new Error('boom')],
+  ])('%s: it cannot be told', (_label, error) => {
+    expect(classifySmtpFailure(error).notAccepted).toBe(false);
   });
 });
 

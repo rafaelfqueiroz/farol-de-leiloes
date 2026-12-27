@@ -181,7 +181,7 @@ export class OfficeMembershipsRepository extends OwnerScopedRepository<OfficeMem
       .exec();
   }
 
-  /** The same, undone because that e-mail, the one of `at`, failed: a later one still counts. */
+  /** The same, undone because that e-mail, the one of `at`, was surely not accepted: a later one counts. */
   async clearOwnerRequestEmailEvenReadOnly(
     ctx: AccessContext,
     id: string,

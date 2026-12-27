@@ -24,6 +24,7 @@ The automatic e-mails (the confirmation of the address, password recovery, payme
 
 - `EMAIL_FROM` is a no-reply address (`no-reply@…`) on the verified domain: nobody reads it, and what somebody sends there does not reach the support.
 - `SUPPORT_EMAIL` is printed in the confirmation, password-recovery, payment-failed, ownership-request and reminder e-mails as the address to write to, so it must be a mailbox that receives.
+- The ownership-request e-mail prints the name of the owner who asks to another person. A name with a link, an address or a phone number is printed as "O titular" (SPEC-011 BR-011-39).
 
 The two support e-mails do name one: the confirmation of a request replies to `SUPPORT_EMAIL`, and the notice to that mailbox replies to the requester.
 

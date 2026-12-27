@@ -162,7 +162,8 @@ export const OWNERSHIP_REQUEST_TEXT = {
   button: 'Ver pedido',
   deadline: 'O pedido vale até {date}. Se você não responder, nada muda.',
   footer: 'Você recebe este aviso porque faz parte do escritório.',
-  // For `{name}` when the owner's account has no name that can be shown. Not on the frame.
+  // For `{name}` when the owner's account has no name that can be shown, or one with a link, an address
+  // or a phone number. Not on the frame.
   noName: 'O titular',
 } as const;
 
