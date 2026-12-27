@@ -455,6 +455,24 @@ describe('BR-010-01: an account that is removed before it completed takes its co
     expect(rowsOf(ctx)).toEqual([]);
   });
 
+  it('a discard that fails on the Google id still removes the rows of the account the email removed', async () => {
+    const ctx = build();
+    const oldId = await abandonedWithRows(ctx);
+    const discard = ctx.users.discardAbandonedPending.bind(ctx.users);
+    ctx.users.discardAbandonedPending = async (keys, now) => {
+      const ids = keys.email === undefined ? [] : await discard({ email: keys.email }, now);
+      if (keys.googleId !== undefined) throw new Error('db down');
+      return ids;
+    };
+
+    expect(
+      await error(ctx.service.beginGoogleSignIn(google({ email: registration.email }))),
+    ).toEqual(new Error('db down'));
+
+    expect(ctx.users.accounts.has(oldId)).toBe(false);
+    expect(rowsOf(ctx).filter((row) => row.userId === oldId)).toEqual([]);
+  });
+
   it('a row deletion that fails does not fail the sign-up that replaces the account', async () => {
     const ctx = build();
     const logged = spyOnLogger();

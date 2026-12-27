@@ -188,8 +188,11 @@ export class AuthService implements BeforeApplicationShutdown {
     keys: { email?: string; googleId?: string },
     now: Date,
   ): Promise<void> {
-    for (const userId of await this.usersService.discardAbandonedPending(keys, now)) {
-      await this.discardConsentRows(userId);
+    // One key per call: a failure on the second never loses the id the first one removed.
+    for (const key of [{ email: keys.email }, { googleId: keys.googleId }]) {
+      for (const userId of await this.usersService.discardAbandonedPending(key, now)) {
+        await this.discardConsentRows(userId);
+      }
     }
   }
 
