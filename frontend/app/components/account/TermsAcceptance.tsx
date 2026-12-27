@@ -22,14 +22,9 @@ export interface TermsAcceptanceProps {
   onChange: (checked: boolean) => void;
   /** Shows the "accept the terms" error under the block. */
   error?: boolean;
-  /** The optional WhatsApp box, its own choice, unticked by default (BR-010-27). */
-  whatsapp: boolean;
-  onWhatsappChange: (checked: boolean) => void;
   /** The versions in force, from `useCurrentLegal`: what the sentence names and what is sent. */
   legal: LegalState;
   onRetryLegal: () => void;
-  /** The shorter WhatsApp help of the Google step. */
-  compact?: boolean;
 }
 
 function DocumentLink({ href, children }: { href: string; children: ReactNode }) {
@@ -42,25 +37,22 @@ function DocumentLink({ href, children }: { href: string; children: ReactNode })
 }
 
 /**
- * SPEC-010 BR-010-01, BR-010-27 (frames "Cadastro" and "Aceite do Google"): the terms checkbox with
- * its two links to the CURRENT documents, the versions it stands for, and the separate, optional,
- * unticked WhatsApp checkbox. Shared by `/register` and the Google step of `/auth/callback`. The
- * error sits under the block and is tied to the box with `aria-describedby` (DS-21).
+ * SPEC-010 BR-010-01 (frames "Cadastro" and "Aceite do Google"): the terms checkbox with its two
+ * links to the CURRENT documents and the versions it stands for. It is the only box: the WhatsApp
+ * consent is not asked while the channel does not exist (BR-010-27). Shared by `/register` and the
+ * Google step of `/auth/callback`. The error sits under the block and is tied to the box with
+ * `aria-describedby` (DS-21).
  */
 export default function TermsAcceptance({
   checked,
   onChange,
   error = false,
-  whatsapp,
-  onWhatsappChange,
   legal,
   onRetryLegal,
-  compact = false,
 }: TermsAcceptanceProps) {
   const t = useTranslations('account.terms');
   const errorId = useId();
   const versionsId = useId();
-  const whatsappHelpId = useId();
 
   const describedBy =
     [legal.status === 'ready' ? versionsId : null, error ? errorId : null]
@@ -125,23 +117,6 @@ export default function TermsAcceptance({
           {t('required')}
         </FormHelperText>
       ) : null}
-
-      <FormControlLabel
-        sx={(theme) => ({ alignItems: 'flex-start', minHeight: theme.spacing(5.5), m: 0, mt: 1 })}
-        control={
-          <Checkbox
-            checked={whatsapp}
-            onChange={(event) => onWhatsappChange(event.target.checked)}
-            slotProps={{ input: { 'aria-describedby': whatsappHelpId } }}
-            sx={{ pt: 1.25, pl: 0 }}
-          />
-        }
-        label={t('whatsappLabel')}
-        slotProps={{ typography: { variant: 'body2', sx: { pt: 1.25 } } }}
-      />
-      <Typography id={whatsappHelpId} variant="caption" sx={{ color: 'text.secondary', pl: 4.5 }}>
-        {compact ? t('whatsappHelpShort') : t('whatsappHelp')}
-      </Typography>
     </FormControl>
   );
 }

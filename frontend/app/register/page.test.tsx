@@ -38,20 +38,17 @@ afterEach(() => {
 });
 
 const TERMS = 'Li e aceito os Termos de uso e a Política de privacidade.';
-const WHATSAPP = 'Quero receber avisos por WhatsApp (opcional).';
 
 async function fill({
   name = 'Ana',
   password = 'secret-one',
   confirmation = password,
   accept = true,
-  whatsapp = false,
 }: {
   name?: string;
   password?: string;
   confirmation?: string;
   accept?: boolean;
-  whatsapp?: boolean;
 } = {}) {
   const user = userEvent.setup();
   render(<RegisterPage />);
@@ -62,7 +59,6 @@ async function fill({
   await user.type(screen.getByLabelText(/^senha/i), password);
   await user.type(screen.getByLabelText(/confirmar senha/i), confirmation);
   if (accept) await user.click(screen.getByRole('checkbox', { name: TERMS }));
-  if (whatsapp) await user.click(screen.getByRole('checkbox', { name: WHATSAPP }));
   await user.click(screen.getByRole('button', { name: /^criar conta$/i }));
 }
 
@@ -101,14 +97,16 @@ describe('RegisterPage while the first session lookup is pending (BR-001-18)', (
 
 describe('RegisterPage', () => {
   it.each(['light', 'dark'] as const)(
-    'SPEC-010 frame "Cadastro": the terms with their links and versions, and the optional unticked WhatsApp box (%s)',
+    'SPEC-010 frame "Cadastro": the terms with their links and versions, and no WhatsApp request (%s)',
     async (scheme) => {
       const { container } = render(<RegisterPage />, { scheme });
       await screen.findByText(/Versões vigentes: termos 0.2 e política 0.2 \(rascunho\)\./);
 
       const block = within(screen.getByRole('group', { name: 'Termos e privacidade' }));
       expect(block.getByRole('checkbox', { name: TERMS })).not.toBeChecked();
-      expect(block.getByRole('checkbox', { name: WHATSAPP })).not.toBeChecked();
+      // SPEC-010 BR-010-27: not asked while the channel does not exist
+      expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+      expect(container).not.toHaveTextContent(/whatsapp/i);
       expect(block.getByRole('link', { name: 'Termos de uso' })).toHaveAttribute('href', '/termos');
       expect(block.getByRole('link', { name: 'Política de privacidade' })).toHaveAttribute(
         'href',
@@ -118,9 +116,6 @@ describe('RegisterPage', () => {
       expect(block.getByRole('link', { name: 'Termos de uso' })).toHaveAttribute(
         'target',
         '_blank',
-      );
-      expect(block.getByRole('checkbox', { name: WHATSAPP })).toHaveAccessibleDescription(
-        /nenhuma mensagem sai sem você ativar o canal/,
       );
       expect(
         screen.getByText(/Com o Google, mostramos os termos antes de criar a conta/),
@@ -202,28 +197,15 @@ describe('RegisterPage', () => {
     },
   );
 
-  it('BR-001-02, BR-010-01: sends the acceptance with the versions the form showed, WhatsApp false by default', async () => {
+  it('BR-001-02, BR-010-01, BR-010-27: sends the acceptance with the versions the form showed, and no WhatsApp answer', async () => {
     env.register.mockResolvedValue(undefined);
     await fill();
 
     expect(env.register).toHaveBeenCalledWith('a@b.com', 'secret-one', 'Ana', {
       termsVersion: CURRENT_LEGAL.terms.version,
       privacyVersion: CURRENT_LEGAL.privacy.version,
-      whatsappConsent: false,
     });
     expect(env.push).toHaveBeenCalledWith('/');
-  });
-
-  it('BR-010-27: sends whatsappConsent true only when the person ticked the box', async () => {
-    env.register.mockResolvedValue(undefined);
-    await fill({ whatsapp: true });
-
-    expect(env.register).toHaveBeenCalledWith(
-      'a@b.com',
-      'secret-one',
-      'Ana',
-      expect.objectContaining({ whatsappConsent: true }),
-    );
   });
 
   it('BR-010-01: TERMS_VERSION_OUTDATED says the documents changed, reads the new versions, clears the box and creates nothing', async () => {

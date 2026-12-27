@@ -46,13 +46,6 @@ interface User {
   termsAcceptanceRequired?: boolean;
   /** The documents still to accept; empty when `termsAcceptanceRequired` is false. */
   documents?: { type: string; version: string }[];
-  /** SPEC-010 BR-010-27: true until the account answers the one-time WhatsApp question. */
-  whatsappPromptPending?: boolean;
-}
-
-/** What the sign-up form sends beside `acceptTerms: true` (SPEC-010 BR-010-01, BR-010-27). */
-export interface SignupConsent extends AcceptedVersions {
-  whatsappConsent: boolean;
 }
 
 interface AuthContextType {
@@ -63,7 +56,7 @@ interface AuthContextType {
     email: string,
     password: string,
     name: string,
-    consent: SignupConsent,
+    versions: AcceptedVersions,
   ) => Promise<void>;
   logout: () => Promise<void>;
   loadUser: () => Promise<void>;
@@ -229,8 +222,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // sign-in resolves and the caller navigates; a failed read leaves the profile as the answer had it.
   // It does not start a new session lookup (no generation bump, no loading): it asks /me once and
   // merges the two capability fields, and only if the session it was asked under is still current.
-  // SPEC-010: it also reads what the sign-in answer lacks about the documents and the one-time
-  // WhatsApp question, so a sign-in under a pending version opens the re-acceptance dialog at once.
+  // SPEC-010: it also reads what the sign-in answer lacks about the documents, so a sign-in under a
+  // pending version opens the re-acceptance dialog at once.
   const mergeAccountState = async (expectedId?: string) => {
     const generation = currentAuthGeneration();
     try {
@@ -241,7 +234,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         personas?: string[];
         termsAcceptanceRequired?: boolean;
         documents?: User['documents'];
-        whatsappPromptPending?: boolean;
       } = await response.json();
       if (currentAuthGeneration() !== generation) return;
       setUser((current) =>
@@ -254,9 +246,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 ? { termsAcceptanceRequired: me.termsAcceptanceRequired }
                 : {}),
               ...(Array.isArray(me.documents) ? { documents: me.documents } : {}),
-              ...(typeof me.whatsappPromptPending === 'boolean'
-                ? { whatsappPromptPending: me.whatsappPromptPending }
-                : {}),
             }
           : current,
       );
@@ -297,13 +286,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     email: string,
     password: string,
     name: string,
-    consent: SignupConsent,
+    versions: AcceptedVersions,
   ) => {
     const data = await apiJson<{ user: User }>('/api/auth/register', {
       method: 'POST',
       // BR-001-02: the form only submits once the terms are accepted. SPEC-010 BR-010-01: with
-      // the versions the person was shown, and the separate, optional WhatsApp choice (BR-010-27).
-      json: { email, password, name, acceptTerms: true, ...consent },
+      // the versions the person was shown.
+      json: { email, password, name, acceptTerms: true, ...versions },
     });
     bumpAuthGeneration(); // BR-001-18: calls started before this registration are stale now
     setUser(data.user);

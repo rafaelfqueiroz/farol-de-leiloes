@@ -61,7 +61,6 @@ function build() {
       clock,
     ),
     privacy.consents,
-    privacy.whatsapp,
     clock,
     new NotificationLogService(logs as unknown as NotificationLogsRepository),
     new AccountTakeoverCleanup(users as unknown as UsersService),

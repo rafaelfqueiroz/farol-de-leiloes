@@ -6,7 +6,7 @@
 // message (SPEC-009: stored, mailed to the team and retried by the outbox job), a saved filter's name, a reminder's note, an owned (probe) record's name, the name and
 // address of an office member who gets the payment-failed email, the name of a buyer whose
 // customer the payment provider is told about (SPEC-012) and the name and e-mail of accounts that
-// sign up with an acceptance and a WhatsApp answer (SPEC-010), and the name, e-mail and phone of an
+// sign up with an acceptance and then answer the WhatsApp request (SPEC-010), and the name, e-mail and phone of an
 // account that asks for its data export, downloads it, is refused, deletes itself and is purged
 // (SPEC-010 part 2; the export's content and link are never logged) — and the flows run end to end: success
 // paths, refusals, a read under a support grant, a fault (the admin access log refusing its
@@ -208,8 +208,8 @@ describe('BR-002-28 / SC-15: no client or personal data in logs or error answers
       await app.makeAdmin(admin);
       const as = app.as(member);
 
-      // SPEC-010: a sign-up that records the acceptance and the WhatsApp answer (name and e-mail are
-      // markers), a stale-version refusal, an accept, an answer and the reads, refusals included.
+      // SPEC-010: a sign-up that records the acceptance (name and e-mail are markers), a stale-version
+      // refusal, an accept, a WhatsApp answer and the reads, refusals included.
       const consenting = await app.signUp('marker-consent', MARKERS.consentName);
       emails.push(consenting.email);
       const staleEmail = 'mkr-stale-signup-qx7@example.test';

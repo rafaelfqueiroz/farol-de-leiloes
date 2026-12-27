@@ -47,10 +47,6 @@ import { POST as deleteAccount } from './privacy/delete-account/route';
 import { GET as downloadExport } from './privacy/exports/[id]/download/route';
 import { GET as listExports, POST as requestExport } from './privacy/exports/route';
 import { GET as myData } from './privacy/my-data/route';
-import {
-  GET as whatsappConsent,
-  POST as answerWhatsappConsent,
-} from './privacy/whatsapp-consent/route';
 import { POST as undoCancel } from './office/subscription/undo-cancel/route';
 import { GET as plans } from './plans/route';
 import { GET as checkoutStatus } from './subscriptions/checkout/[ref]/status/route';
@@ -246,8 +242,6 @@ const routes: RouteCase[] = [
   publicRoute('GET', '/api/legal/current', currentLegal),
   signedInRoute('POST', '/api/privacy/accept', acceptTerms),
   signedInRoute('GET', '/api/privacy/acceptances', acceptances),
-  signedInRoute('GET', '/api/privacy/whatsapp-consent', whatsappConsent),
-  signedInRoute('POST', '/api/privacy/whatsapp-consent', answerWhatsappConsent),
   signedInRoute('GET', '/api/privacy/my-data', myData),
   signedInRoute('POST', '/api/privacy/exports', requestExport),
   signedInRoute('GET', '/api/privacy/exports', listExports),

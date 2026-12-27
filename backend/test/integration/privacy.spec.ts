@@ -311,7 +311,7 @@ describe('SPEC-010 privacy and consent (integration)', () => {
       expect(harness.mailbox.verificationEmails.some((mail) => mail.email === email)).toBe(false);
     });
 
-    it('BR-010-03: records both acceptances with versions, hash, time and method, and a declined WhatsApp row, yet creates the account', async () => {
+    it('BR-010-03: records both acceptances with versions, hash, time and method', async () => {
       const email = `ok-${(counter += 1)}@example.test`;
 
       const response = await register(email).expect(201);
@@ -334,17 +334,6 @@ describe('SPEC-010 privacy and consent (integration)', () => {
           method: 'signup_email',
         }),
       ]);
-      // BR-010-27: unticked is a recorded refusal; the account exists regardless.
-      expect(await whatsappRows(id)).toEqual([
-        expect.objectContaining({
-          action: 'declined',
-          method: 'signup',
-          textVersion: '0.1',
-          at: AUTH_TEST_START,
-        }),
-      ]);
-      const stored = await users.collection.findOne({ email });
-      expect(stored?.whatsappPromptAnsweredAt).toEqual(AUTH_TEST_START);
     });
 
     it('BR-010-03: accepts the versions named when they are the current ones', async () => {
@@ -356,17 +345,22 @@ describe('SPEC-010 privacy and consent (integration)', () => {
       expect(await consentRows(response.body.user._id as string)).toHaveLength(2);
     });
 
-    it('BR-010-27: a ticked WhatsApp checkbox is granted, with the text version; hasConsent says yes', async () => {
-      const response = await register(`wa-${(counter += 1)}@example.test`, {
-        whatsappConsent: true,
-      }).expect(201);
+    it.each([
+      ['ticked', { whatsappConsent: true }],
+      ['left unticked', { whatsappConsent: false }],
+      ['not sent', {}],
+    ])(
+      'BR-010-27: no WhatsApp answer is recorded at sign-up while the channel does not exist (box %s)',
+      async (_what, box) => {
+        const response = await register(`wa-${(counter += 1)}@example.test`, box).expect(201);
 
-      const id = response.body.user._id as string;
-      expect(await whatsappRows(id)).toEqual([
-        expect.objectContaining({ action: 'granted', method: 'signup', textVersion: '0.1' }),
-      ]);
-      expect(await harness.moduleRef.get(WhatsappConsentService).hasConsent(id)).toBe(true);
-    });
+        const id = response.body.user._id as string;
+        expect(await whatsappRows(id)).toEqual([]);
+        expect(await harness.moduleRef.get(WhatsappConsentService).hasConsent(id)).toBe(false);
+        const stored = await users.collection.findOne({ email: response.body.user.email });
+        expect(stored).not.toHaveProperty('whatsappPromptAnsweredAt');
+      },
+    );
 
     it('BR-001-01: a sign-up refused for a taken address records no second acceptance', async () => {
       const first = await account('dup');
@@ -406,7 +400,7 @@ describe('SPEC-010 privacy and consent (integration)', () => {
 
       const response = await request(server())
         .post('/api/auth/google/complete')
-        .send({ code, acceptTerms: true, whatsappConsent: true })
+        .send({ code, acceptTerms: true })
         .expect(200);
 
       const id = response.body.user._id as string;
@@ -414,23 +408,29 @@ describe('SPEC-010 privacy and consent (integration)', () => {
         ['terms', '0.1', 'signup_google'],
         ['privacy', '0.1', 'signup_google'],
       ]);
-      expect(await whatsappRows(id)).toEqual([
-        expect.objectContaining({ action: 'granted', method: 'signup' }),
-      ]);
     });
 
-    it('BR-010-27: leaving the WhatsApp box off still creates the account, recording the refusal', async () => {
-      const code = await googleCode(googleIdentity());
+    it.each([
+      ['ticked', { whatsappConsent: true }],
+      ['left unticked', { whatsappConsent: false }],
+      ['not sent', {}],
+    ])(
+      'BR-010-27: no WhatsApp answer is recorded at sign-up while the channel does not exist (box %s)',
+      async (_what, box) => {
+        const code = await googleCode(googleIdentity());
 
-      const response = await request(server())
-        .post('/api/auth/google/complete')
-        .send({ code, acceptTerms: true })
-        .expect(200);
+        const response = await request(server())
+          .post('/api/auth/google/complete')
+          .send({ code, acceptTerms: true, ...box })
+          .expect(200);
 
-      expect(await whatsappRows(response.body.user._id as string)).toEqual([
-        expect.objectContaining({ action: 'declined', method: 'signup' }),
-      ]);
-    });
+        const id = response.body.user._id as string;
+        expect(await whatsappRows(id)).toEqual([]);
+        expect(await users.collection.countDocuments({ email: response.body.user.email })).toBe(1);
+        const stored = await users.collection.findOne({ email: response.body.user.email });
+        expect(stored).not.toHaveProperty('whatsappPromptAnsweredAt');
+      },
+    );
 
     it('BR-010-01: a stale version is a 409, stores nothing and keeps the pending sign-up usable', async () => {
       harness.clock.set(AFTER_V2);
@@ -684,7 +684,10 @@ describe('SPEC-010 privacy and consent (integration)', () => {
       ...(await whatsappRows(userId)),
     ];
 
-    /** A sign-up that crashed after writing its rows, older than the abandonment window. */
+    /**
+     * A sign-up that crashed after writing its rows, older than the abandonment window. The
+     * WhatsApp row is one left by a sign-up of before BR-010-27 stopped recording it.
+     */
     async function abandonedWithRows(userId: string) {
       await harness.moduleRef
         .get(ConsentsService)
@@ -696,6 +699,7 @@ describe('SPEC-010 privacy and consent (integration)', () => {
 
     it('a rollback after the rows were written leaves none, and touches nobody else’s', async () => {
       const bystander = await account('bystander');
+      await harness.moduleRef.get(WhatsappConsentService).recordAtSignup(bystander.id, false);
       const before = await rowsOf(bystander.id);
       const usersService = harness.moduleRef.get(UsersService);
       const activate = vi
@@ -712,6 +716,7 @@ describe('SPEC-010 privacy and consent (integration)', () => {
 
     it('a sign-up that replaces an abandoned one removes the old rows and records its own', async () => {
       const bystander = await account('untouched');
+      await harness.moduleRef.get(WhatsappConsentService).recordAtSignup(bystander.id, false);
       const before = await rowsOf(bystander.id);
       harness.clock.set(new Date());
       const email = `replaced-${(counter += 1)}@example.test`;
@@ -723,7 +728,9 @@ describe('SPEC-010 privacy and consent (integration)', () => {
       const done = await register(email).expect(201);
 
       expect(await rowsOf(old._id.toString())).toEqual([]);
-      expect(await rowsOf(done.body.user._id as string)).toHaveLength(3);
+      // Its two acceptances only: sign-up records no WhatsApp answer (BR-010-27).
+      expect(await rowsOf(done.body.user._id as string)).toHaveLength(2);
+      expect(await whatsappRows(done.body.user._id as string)).toEqual([]);
       expect(await rowsOf(bystander.id)).toEqual(before);
     });
 
@@ -930,30 +937,29 @@ describe('SPEC-010 privacy and consent (integration)', () => {
       const me = await request(server(lenient)).get('/api/auth/me').set(as(ana.token)).expect(200);
       // enforcement off: nothing is required, so /auth/me asks for nothing (the dialog stays closed)
       expect(me.body).toMatchObject({ termsAcceptanceRequired: false, documents: [] });
-      // the one-time WhatsApp question is its own state, answered by the sign-up (BR-010-27)
-      expect(me.body.whatsappPromptPending).toBe(false);
+      // the one-time WhatsApp request is its own state, which sign-up does not answer (BR-010-27)
+      expect(me.body.whatsappPromptPending).toBe(true);
     });
   });
 
   describe('the WhatsApp consent (BR-010-27)', () => {
-    it('BR-010-27: an account created at sign-up is never asked again', async () => {
+    it('BR-010-27: sign-up answers nothing: no state, no consent, and the request stays pending', async () => {
       const ana = await account('signed');
 
       const me = await request(server()).get('/api/auth/me').set(as(ana.token)).expect(200);
+      const state = await request(server())
+        .get('/api/privacy/whatsapp-consent')
+        .set(as(ana.token))
+        .expect(200);
 
-      expect(me.body.whatsappPromptPending).toBe(false);
+      // The API still reports it; no screen asks while the channel does not exist.
+      expect(me.body.whatsappPromptPending).toBe(true);
+      expect(state.body).toEqual({ state: 'none', at: null, textVersion: null });
+      expect(await harness.moduleRef.get(WhatsappConsentService).hasConsent(ana.id)).toBe(false);
     });
 
-    it('BR-010-27: an account that predates the channel is asked once: pending until any answer, then never', async () => {
+    it('BR-010-27: an account with no answer is pending until any answer, then never again', async () => {
       const ana = await account('legacy');
-      // An account of before the channel: no answer on record, never asked.
-      await whatsappConsents.collection.deleteMany({
-        userId: new connection.base.Types.ObjectId(ana.id),
-      });
-      await users.collection.updateOne(
-        { email: ana.email },
-        { $unset: { whatsappPromptAnsweredAt: '' } },
-      );
       const pending = async () =>
         (await request(server()).get('/api/auth/me').set(as(ana.token)).expect(200)).body
           .whatsappPromptPending as boolean;
@@ -988,10 +994,6 @@ describe('SPEC-010 privacy and consent (integration)', () => {
       'BR-010-27: answering %s, or dismissing it that way, ends the prompt',
       async (action) => {
         const ana = await account(`prompt-${action}`);
-        await users.collection.updateOne(
-          { email: ana.email },
-          { $unset: { whatsappPromptAnsweredAt: '' } },
-        );
 
         await request(server())
           .post('/api/privacy/whatsapp-consent')
@@ -1005,8 +1007,9 @@ describe('SPEC-010 privacy and consent (integration)', () => {
     );
 
     it('BR-010-27: a withdrawal is recorded with its time, and from then on there is no consent', async () => {
-      const ana = await account('withdraw', { whatsappConsent: true });
+      const ana = await account('withdraw');
       const service = harness.moduleRef.get(WhatsappConsentService);
+      await service.recordAtSignup(ana.id, true); // a consent given at sign-up, on record
       expect(await service.hasConsent(ana.id)).toBe(true);
       harness.clock.advance(DAY);
 
@@ -1048,20 +1051,6 @@ describe('SPEC-010 privacy and consent (integration)', () => {
       expect(await service.hasConsent(ana.id)).toBe(true);
     });
 
-    it('answers `none` before any answer of an account that never answered', async () => {
-      const ana = await account('none');
-      await whatsappConsents.collection.deleteMany({
-        userId: new connection.base.Types.ObjectId(ana.id),
-      });
-
-      const state = await request(server())
-        .get('/api/privacy/whatsapp-consent')
-        .set(as(ana.token))
-        .expect(200);
-
-      expect(state.body).toEqual({ state: 'none', at: null, textVersion: null });
-    });
-
     it('refuses an answer the API does not define: another action, the sign-up method, no body', async () => {
       const ana = await account('invalid');
       const post = (body: object) =>
@@ -1078,7 +1067,8 @@ describe('SPEC-010 privacy and consent (integration)', () => {
 
   describe('the records are insert-only (AR-30)', () => {
     it('refuses to change or delete an acceptance or a WhatsApp answer through the models', async () => {
-      const ana = await account('immutable', { whatsappConsent: true });
+      const ana = await account('immutable');
+      await harness.moduleRef.get(WhatsappConsentService).recordAtSignup(ana.id, true);
       const consent = harness.moduleRef.get<Model<unknown>>(getModelToken(ConsentEntity.name));
       const whatsapp = harness.moduleRef.get<Model<unknown>>(
         getModelToken(WhatsappConsentEntity.name),
@@ -1179,12 +1169,16 @@ describe('SPEC-010 privacy and consent (integration)', () => {
   });
 
   describe("DL-001-02: a Google takeover of an unconfirmed account does not inherit the registrant's consent", () => {
-    /** The registrant signs up by e-mail (never confirming) ticking WhatsApp, then the owner signs in with Google. */
+    /**
+     * The registrant signs up by e-mail (never confirming) and has a WhatsApp consent on record,
+     * then the owner signs in with Google.
+     */
     async function takeover() {
       counter += 1;
       const email = `takeover-${counter}@example.test`;
-      const registrant = await register(email, { whatsappConsent: true }).expect(201);
+      const registrant = await register(email).expect(201);
       const id = registrant.body.user._id as string;
+      await harness.moduleRef.get(WhatsappConsentService).recordAtSignup(id, true);
       const who: GoogleIdentity = {
         googleId: `google-sub-owner-${counter}`,
         email,
@@ -1207,7 +1201,7 @@ describe('SPEC-010 privacy and consent (integration)', () => {
 
     it("the registrant's acceptance and WhatsApp consent count for nobody; the owner is asked again, to accept and to answer", async () => {
       const t = await takeover();
-      expect(await service().hasConsent(t.id)).toBe(false); // the registrant ticked it: not the owner's
+      expect(await service().hasConsent(t.id)).toBe(false); // the registrant's: not the owner's
       expect(await whatsappRows(t.id)).toHaveLength(1); // the registrant's row is kept as history
 
       // Enforcement on: the owner is refused like any account that has not accepted.
@@ -1296,7 +1290,8 @@ describe('SPEC-010 privacy and consent (integration)', () => {
     });
 
     it("linking a CONFIRMED account changes nothing: its acceptance and consent stay the owner's", async () => {
-      const ana = await account('confirmed', { whatsappConsent: true });
+      const ana = await account('confirmed');
+      await service().recordAtSignup(ana.id, true);
       const who: GoogleIdentity = {
         googleId: `google-sub-confirmed-${(counter += 1)}`,
         email: ana.email,
@@ -1327,6 +1322,7 @@ describe('SPEC-010 privacy and consent (integration)', () => {
   describe('BR-010-27: answering what the latest answer already says', () => {
     it('records nothing new: an identical answer is idempotent and still answers the state', async () => {
       const ana = await account('idempotent');
+      await harness.moduleRef.get(WhatsappConsentService).recordAtSignup(ana.id, false);
       const post = (action: string) =>
         request(server())
           .post('/api/privacy/whatsapp-consent')
@@ -1338,7 +1334,7 @@ describe('SPEC-010 privacy and consent (integration)', () => {
       await post('granted').expect(200);
 
       expect(again.body).toEqual(first.body);
-      // The sign-up refusal, then ONE grant however often it was repeated.
+      // The earlier refusal, then ONE grant however often it was repeated.
       expect((await whatsappRows(ana.id)).map((r) => r.action)).toEqual(['declined', 'granted']);
       await post('withdrawn').expect(200);
       await post('granted').expect(200); // differs from the latest (withdrawn): recorded

@@ -4,15 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { currentLegalResponse } from '@/test/legal-fixtures';
 import { renderWithProviders as render } from '@/test/render';
 import TermsReacceptanceDialog from './account/TermsReacceptanceDialog';
-import WhatsappPromptDialog from './account/WhatsappPromptDialog';
 import RequireAuthentication from './RequireAuthentication';
 
-// SPEC-008 #8 (code review P3-1): "Sair da conta" in the two consent dialogs (root layout) signs
-// out AND goes to /login, while the guard of the page behind them also sees the user go. The
-// guard carries the page as `next` for a session that ended or a visitor, never for a person who
-// chose to sign out: whoever signs in next, maybe someone else on the machine, must not be sent
-// to that page. AuthContext is a small store here, with the same sign-out it does (`user` gone and
-// the explicit-sign-out flag set together).
+// SPEC-008 #8 (code review P3-1): "Sair da conta" in the consent dialog (root layout) signs out AND
+// goes to /login, while the guard of the page behind it also sees the user go. The guard carries the
+// page as `next` for a session that ended or a visitor, never for a person who chose to sign out:
+// whoever signs in next, maybe someone else on the machine, must not be sent to that page.
+// AuthContext is a small store here, with the same sign-out it does (`user` gone and the
+// explicit-sign-out flag set together).
 const env = vi.hoisted(() => {
   type Snapshot = { loading: boolean; isAuthenticated: boolean; signedOutByChoice: boolean };
   let snapshot: Snapshot = { loading: false, isAuthenticated: true, signedOutByChoice: false };
@@ -71,15 +70,12 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe.each([
-  ['WhatsappPromptDialog', () => <WhatsappPromptDialog />],
-  ['TermsReacceptanceDialog', () => <TermsReacceptanceDialog />],
-])('signing out from the %s while a page is open', (_name, dialog) => {
+describe('signing out from the re-acceptance dialog while a page is open', () => {
   it('lands on the plain /login: the guard adds no `next` for a person who chose to sign out', async () => {
     const user = userEvent.setup();
     render(
       <>
-        {dialog()}
+        <TermsReacceptanceDialog />
         <RequireAuthentication>
           <p>privada</p>
         </RequireAuthentication>

@@ -87,8 +87,8 @@ export class AuthController {
       'The acceptance is recorded with the account (versions, time, method signup_email, BR-010-03); ' +
       'termsVersion and privacyVersion default to the current ones and, when sent, must be the ' +
       'current ones or the request is TERMS_VERSION_OUTDATED (409) and creates nothing (BR-010-01). ' +
-      'whatsappConsent is its own optional choice, recorded either way, and never stops the ' +
-      'account from being created (BR-010-27). ' +
+      'whatsappConsent is accepted and ignored: no WhatsApp answer is recorded at sign-up ' +
+      'while the channel does not exist (BR-010-27). ' +
       'EMAIL_ALREADY_REGISTERED (409) when the address exists in any letter case (BR-001-01).',
   })
   @ApiCreatedResponse({ type: AuthResponseDto })
@@ -266,7 +266,8 @@ export class AuthController {
       'not accepted the current terms and privacy policy AND TERMS_ENFORCEMENT_ENABLED is on ' +
       '(SPEC-010 BR-010-05): with enforcement off it is false and `documents` is empty, so the ' +
       'interface asks for nothing the server does not require; whatsappPromptPending ' +
-      'is true until the account answers the one-time WhatsApp consent request (BR-010-27). ' +
+      'is true until the account answers the one-time WhatsApp consent request, which no ' +
+      'screen makes while the channel does not exist (BR-010-27). ' +
       'Answered without accepting anything first.',
   })
   @ApiOkResponse({ type: CurrentUserResponseDto })

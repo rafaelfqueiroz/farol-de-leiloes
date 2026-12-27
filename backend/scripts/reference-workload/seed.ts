@@ -164,8 +164,8 @@ async function upsertAccounts(model: Model<UserEntity>, at: Date): Promise<numbe
           providers: ['local'],
           emailVerified: account.emailVerified,
           isAdmin: account.isAdmin, // SPEC-002: the admin capability
-          // SPEC-010 BR-010-27: the one-time WhatsApp question is answered, so no dialog opens over
-          // the pages the E2E specs check; the journey that meets it signs up its own account.
+          // SPEC-010 BR-010-27: the one-time WhatsApp request is marked answered. No screen asks it
+          // while the WhatsApp channel does not exist.
           whatsappPromptAnsweredAt: at,
         },
       },

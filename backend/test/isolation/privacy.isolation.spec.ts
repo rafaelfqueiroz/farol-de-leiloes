@@ -8,6 +8,7 @@ import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { type Connection, type Model, Types } from 'mongoose';
 import { ConsentEntity } from '../../src/privacy/schemas/consent.schema.js';
 import { WhatsappConsentEntity } from '../../src/privacy/schemas/whatsapp-consent.schema.js';
+import { WhatsappConsentService } from '../../src/privacy/whatsapp-consent.service.js';
 import { useTestDatabase } from '../support/test-database.js';
 import {
   createIsolationApp,
@@ -36,7 +37,10 @@ describe('BR-002-11 / TS-17: acceptances and WhatsApp consent belong to the sign
     // autoIndex builds it in the background, so a slow start could otherwise race the accepts.
     await app.harness.moduleRef.get<Connection>(getConnectionToken()).syncIndexes();
     [a, b] = await app.signUpAll('a', 'b');
-    // B grants the WhatsApp consent; A has only the sign-up refusal.
+    // Sign-up records no WhatsApp answer (BR-010-27): each account gets a refusal kept from before.
+    // B then grants the consent; A has only the refusal.
+    const consent = app.harness.moduleRef.get(WhatsappConsentService);
+    for (const account of [a, b]) await consent.recordAtSignup(account.id, false);
     await app
       .as(b)
       .post('/api/privacy/whatsapp-consent')
@@ -91,7 +95,7 @@ describe('BR-002-11 / TS-17: acceptances and WhatsApp consent belong to the sign
     const rows = app.harness.moduleRef.get<Model<unknown>>(
       getModelToken(WhatsappConsentEntity.name),
     );
-    // B still has exactly its own two rows: the sign-up refusal and its grant.
+    // B still has exactly its own two rows: the earlier refusal and its grant.
     expect(await rows.collection.countDocuments({ userId: new Types.ObjectId(b.id) })).toBe(2);
     expect((await whatsappOf(b)).state).toBe('granted');
   });
@@ -110,5 +114,12 @@ describe('BR-002-11 / TS-17: acceptances and WhatsApp consent belong to the sign
 
     expect((await acceptancesOf(b)).items).toHaveLength(2);
     expect((await acceptancesOf(a)).items).toHaveLength(2);
+  });
+
+  it('BR-010-27: a new account has no WhatsApp answer of its own and reads none of the others', async () => {
+    const c = await app.signUp('c');
+
+    expect((await whatsappOf(c)).state).toBe('none');
+    expect((await whatsappOf(c, `?userId=${b.id}`)).state).toBe('none');
   });
 });

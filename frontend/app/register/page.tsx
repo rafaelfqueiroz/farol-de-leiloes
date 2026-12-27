@@ -45,8 +45,6 @@ export default function RegisterPage() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [accepted, setAccepted] = useState(false);
-  // BR-010-27: its own choice, unticked until the person ticks it
-  const [whatsapp, setWhatsapp] = useState(false);
   // BR-010-01: a newer version was published while the form was open
   const [documentsChanged, setDocumentsChanged] = useState(false);
   const [error, setError] = useState('');
@@ -78,7 +76,6 @@ export default function RegisterPage() {
       password,
       confirmPassword,
       acceptTerms: accepted,
-      whatsappConsent: whatsapp,
     });
     const invalid: FieldErrors = {};
     if (problems.password) {
@@ -106,10 +103,7 @@ export default function RegisterPage() {
     setLoading(true);
 
     try {
-      await register(email, password, name, {
-        ...versionsOf(legal.legal),
-        whatsappConsent: whatsapp,
-      });
+      await register(email, password, name, versionsOf(legal.legal));
       // BR-001-04: an unconfirmed account is signed in and may use the site, so it goes straight
       // back to the page it came from (home when none). The e-mail link, opened later and maybe in
       // another tab, finds that page again through localStorage (BR-005-03, SC-02)
@@ -220,8 +214,6 @@ export default function RegisterPage() {
             if (checked) setTermsMissing(false);
           }}
           error={termsMissing}
-          whatsapp={whatsapp}
-          onWhatsappChange={setWhatsapp}
           legal={legal}
           onRetryLegal={reloadLegal}
         />
