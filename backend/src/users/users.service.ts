@@ -1285,12 +1285,13 @@ export class UsersService {
   }
 
   /**
-   * SPEC-011, BR-002-21: the FIRST write of every transaction that gives the account a relationship
-   * (it joins an office), on the condition that the account is active and not an admin; false, and
-   * nothing written, when it is not: the caller then creates no relationship. It is a WRITE of the
-   * account's document (the conflict marker `relationshipChangeCount`, leaving `updatedAt` alone) so
-   * that it conflicts with a grant of the admin capability, a deactivation or a closure: one of the
-   * two commits first and the other one meets its result.
+   * SPEC-011, BR-002-21: part of every transaction that gives the account a relationship, on the
+   * condition that the account is active and not an admin; false, and nothing written, when it is
+   * not: the transaction must then abort. `OfficeMembershipsStore.join` calls it; a transaction that
+   * gives a relationship without joining calls it itself. It is a WRITE of the account's document
+   * (the conflict marker `relationshipChangeCount`, leaving `updatedAt` alone) so that it conflicts
+   * with a grant of the admin capability, a deactivation or a closure: one of the two commits first
+   * and the other one meets its result.
    */
   async recordRelationshipChange(userId: string, session: ClientSession): Promise<boolean> {
     if (!isObjectIdString(userId)) return false;

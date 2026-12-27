@@ -22,8 +22,9 @@ export class OfficeEntity {
   subscriptionRef!: string;
 
   /**
-   * A CONFLICT MARKER: a change of the office's members counts one here in its own transaction, so
-   * that two changes of one office take turns. A number, no personal content.
+   * A CONFLICT MARKER, so that two changes of one office's members take turns: each will count one
+   * here in its own transaction. NOTHING counts one yet: removing and leaving (SPEC-011) are the
+   * first to do it. A number, no personal content.
    */
   @Prop({ required: true, type: Number, min: 0, default: 0 })
   memberChangeCount!: number;

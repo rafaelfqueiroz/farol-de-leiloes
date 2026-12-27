@@ -272,9 +272,12 @@ export class AccessContext {
   /**
    * BR-011-05: the office the account OWNS. A plain member gets OFFICE_OWNER_REQUIRED (the office is
    * theirs, so it says nothing new); an account with no office, the refusal above. It does not ask
-   * for a writable office: the owner manages members and the plan of a read-only one (BR-011-38).
+   * for a writable OFFICE: the owner manages members and the plan of a read-only one (BR-011-38). A
+   * read-only CONTEXT, the support view of the owner, is refused: it reads, and never acts as the
+   * owner (BR-002-25).
    */
   requireOfficeOwner(): AccessMembership {
+    if (this.readOnly) throw new DomainError('FORBIDDEN');
     const membership = this.requireOfficeMembership();
     if (membership.role !== 'owner') throw new DomainError('OFFICE_OWNER_REQUIRED');
     return membership;

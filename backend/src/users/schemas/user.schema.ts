@@ -90,9 +90,10 @@ export class UserEntity extends Document implements UserAccount {
   sessionWriteCount?: number;
 
   // SPEC-011, BR-002-21: a CONFLICT MARKER. Every transaction that gives the account a relationship
-  // (an office membership; later a client link) writes it first, so that it and a concurrent grant
-  // of the admin capability, deactivation or closure cannot both commit unseen
-  // (UsersService.recordRelationshipChange). Server-written only; a number, no personal content.
+  // (an office membership; later a client link) writes it, so that it and a concurrent grant of the
+  // admin capability, deactivation or closure cannot both commit unseen
+  // (UsersService.recordRelationshipChange, which `OfficeMembershipsStore.join` calls). Server-written
+  // only; a number, no personal content.
   @Prop({ type: Number, required: false, min: 0 })
   relationshipChangeCount?: number;
 

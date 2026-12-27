@@ -379,6 +379,24 @@ describe('the office role (SPEC-011 BR-011-05)', () => {
     },
   );
 
+  it.each([
+    ['of an active office', ACTIVE_PLAN],
+    ['of a lapsed one', LAPSED_PLAN],
+  ])(
+    'BR-002-25: the support view of the owner %s reads the office and owns nothing (FORBIDDEN)',
+    async (_label, plan) => {
+      const sources = fakeAccessSources({
+        memberships: [{ officeId: 'office-a', role: 'owner' }],
+        officePlans: { 'office-a': plan },
+      });
+      const factory = accessContextFactory(sources);
+      const view = factory.supportGrantView(await factory.forAccount(ACCOUNT));
+
+      expect(() => view.requireOfficeOwner()).toThrow(new DomainError('FORBIDDEN'));
+      expect(view.requireOfficeMembership()).toMatchObject({ officeId: 'office-a' });
+    },
+  );
+
   it('BR-002-15: a former owner loses the rights on the next request', async () => {
     const sources = fakeAccessSources({ memberships: [{ officeId: 'office-a', role: 'owner' }] });
     const factory = accessContextFactory(sources);

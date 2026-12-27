@@ -132,7 +132,6 @@ describe('SPEC-011 memberships on MongoDB', () => {
 
       await expect(
         app.offices.transaction(async (session) => {
-          expect(await users.recordRelationshipChange(ana.id, session)).toBe(true);
           const officeId = await app.offices.repository.createByFirstPayment(
             { name: 'X', subscriptionRef: 'ref-rollback' },
             session,
@@ -191,6 +190,35 @@ describe('SPEC-011 memberships on MongoDB', () => {
       expect(await userOf(who)).toEqual(before);
     });
 
+    it.each([
+      ['an admin', { isAdmin: true }],
+      ['a deactivated account', { status: 'deactivated' }],
+      ['a closed account', { status: 'closed' }],
+    ])(
+      'join alone refuses %s: no row, and not the office of the same transaction',
+      async (_label, state) => {
+        const who = await account();
+        await setUser(who, state);
+        const subscriptionRef = new Types.ObjectId().toHexString();
+
+        await expect(
+          app.offices.transaction(async (session) => {
+            const officeId = await app.offices.repository.createByFirstPayment(
+              { name: 'X', subscriptionRef },
+              session,
+            );
+            await app.offices.store.join(
+              { officeId, accountId: who.id, role: 'owner', at: JAN },
+              session,
+            );
+          }),
+        ).rejects.toMatchObject({ name: 'RelationshipRefusedError' });
+
+        expect(await app.offices.store.membershipsOfAccount(who.id)).toEqual([]);
+        expect(await connection.collection('offices').countDocuments({ subscriptionRef })).toBe(0);
+      },
+    );
+
     it('counts each change on an active account and leaves updatedAt alone', async () => {
       const who = await account();
       const before = await userOf(who);
@@ -199,16 +227,6 @@ describe('SPEC-011 memberships on MongoDB', () => {
       expect(await mark(who)).toBe(true);
 
       expect(await userOf(who)).toEqual({ ...before, relationshipChangeCount: 2 });
-    });
-
-    it('an account that became an admin first joins nothing', async () => {
-      const [ana, bia] = [await account(), await account()];
-      const x = await app.offices.create('X', ana);
-      expect(await users.setAdminCapability(bia.id, true)).toBe(true);
-
-      await expect(app.offices.join(x, bia)).rejects.toThrow('may not have a relationship');
-
-      expect(await app.offices.store.membershipsOfAccount(bia.id)).toEqual([]);
     });
 
     it('a grant that lands in the middle of the join makes it start again, and it is refused', async () => {
@@ -224,13 +242,12 @@ describe('SPEC-011 memberships on MongoDB', () => {
             .collection('users')
             .findOne({ _id: new Types.ObjectId(bia.id) }, { session });
           if (attempts === 1) expect(await users.setAdminCapability(bia.id, true)).toBe(true);
-          if (!(await users.recordRelationshipChange(bia.id, session))) throw new Error('refused');
           await app.offices.store.join(
             { officeId: x, accountId: bia.id, role: 'member', at: JAN },
             session,
           );
         }),
-      ).rejects.toThrow('refused');
+      ).rejects.toMatchObject({ name: 'RelationshipRefusedError' });
 
       expect(attempts).toBe(2);
       expect(await app.offices.store.membershipsOfAccount(bia.id)).toEqual([]);
@@ -243,15 +260,14 @@ describe('SPEC-011 memberships on MongoDB', () => {
       let grantDone = false;
 
       await app.offices.transaction(async (session) => {
-        expect(await users.recordRelationshipChange(bia.id, session)).toBe(true);
-        granted ??= users.setAdminCapability(bia.id, true).then((matched) => {
-          grantDone = true;
-          return matched;
-        });
         await app.offices.store.join(
           { officeId: x, accountId: bia.id, role: 'member', at: JAN },
           session,
         );
+        granted ??= users.setAdminCapability(bia.id, true).then((matched) => {
+          grantDone = true;
+          return matched;
+        });
         // The grant is blocked by this transaction's write on the account.
         await new Promise((resolve) => setTimeout(resolve, 100));
         expect(grantDone).toBe(false);

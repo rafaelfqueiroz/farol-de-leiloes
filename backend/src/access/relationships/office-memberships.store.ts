@@ -59,6 +59,18 @@ export interface JoinOffice {
   readonly at: Date;
 }
 
+/**
+ * BR-002-21: the account is not active, or is an admin, so it may not have a relationship. Thrown
+ * inside the caller's transaction, which aborts. It carries no id (SC-15).
+ */
+export class RelationshipRefusedError extends Error {
+  override readonly name = 'RelationshipRefusedError';
+
+  constructor() {
+    super('The account is not active or is an admin: it may not join an office (BR-002-21)');
+  }
+}
+
 @Injectable()
 export class OfficeMembershipsStore {
   constructor(
@@ -67,12 +79,19 @@ export class OfficeMembershipsStore {
   ) {}
 
   /**
-   * Makes the account a member, inside the caller's transaction. That transaction FIRST calls
-   * `UsersService.recordRelationshipChange` and stops when it answers false (BR-002-21). Whoever
-   * returns keeps their code. It throws, and the transaction must abort, when the account is already
-   * a member of an office (BR-011-04) or the office already has an owner (BR-011-39).
+   * Makes the account a member, inside the caller's transaction. It first writes the account's
+   * marker (`UsersService.recordRelationshipChange`) and throws RelationshipRefusedError when the
+   * account may not have a relationship (BR-002-21). Whoever returns keeps their code. It also
+   * throws when the account is already a member of an office (BR-011-04) or the office already has an
+   * owner (BR-011-39). Whatever it throws, the transaction must abort.
+   *
+   * It does not count the change on the office (`offices.memberChangeCount`): this module knows no
+   * office, and nothing counts one until SPEC-011's removal and leaving.
    */
   async join(join: JoinOffice, session: ClientSession): Promise<StoredMembership> {
+    if (!(await this.users.recordRelationshipChange(join.accountId, session))) {
+      throw new RelationshipRefusedError();
+    }
     const code = randomBytes(CODE_BYTES).toString('hex');
     return toMembership(await this.memberships.joinAcrossOwners({ ...join, code }, session));
   }

@@ -434,6 +434,7 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | 2026-12-27 | The office's name and "Sair do escritório" have their own page, "Dados do escritório" | At the top of "Equipe" | Owner |
 | 2026-12-27 | The types of the members and account-offices sources are in `offices/contracts/`; the tokens and their defaults stay in the modules that bind them | Types beside the tokens: `offices` would import the modules that will import it, a cycle | This session, while building T2 |
 | 2026-12-27 | The confirmed-e-mail guard and three decorators that every controller uses moved to `auth/contracts/` and `privacy/contracts/` | New entries in the lint baseline, which may only shrink | This session, while building T2 |
+| 2026-12-27 | Joining an office changes the account's document itself and refuses an admin or an account that is not active, so the change is no longer always the transaction's first write | Each caller changing the account first, which one of them could forget | This session, after T2's security review |
 | 2026-12-27 | The purge ends a membership that is still active in the same write that clears its account | Refusing to purge until a hook has ended it, which would delay the deletion | This session, while building T2 |
 
 ## 8. Others
