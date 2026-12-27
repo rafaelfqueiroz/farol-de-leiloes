@@ -14,7 +14,7 @@ const OTHER = '64b000000000000000000002';
 
 function build() {
   const clock = new FakeClock(T0);
-  const users = new FakeUsersService();
+  const users = new FakeUsersService(clock);
   users.seed({
     _id: USER,
     email: 'ana@example.test',

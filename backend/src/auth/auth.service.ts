@@ -26,6 +26,7 @@ import type { GoogleIdentity } from './google/google-identity.js';
 import { ConsentsService, type AcceptedVersions } from '../privacy/consents.service.js';
 import type { AcceptanceMethod } from '../privacy/domain/legal-versions.js';
 import { WhatsappConsentService } from '../privacy/whatsapp-consent.service.js';
+import { UnfinishedSignupRecordsService } from '../privacy/unfinished-signup-records.service.js';
 import {
   type AccountEmailEvent,
   NotificationLogService,
@@ -102,6 +103,7 @@ export class AuthService implements BeforeApplicationShutdown {
     private clock: Clock, // AR-24: the instant of a takeover's consent reset
     private notificationLog: NotificationLogService,
     private takeoverCleanup: AccountTakeoverCleanup, // DL-001-02
+    private unfinishedSignups: UnfinishedSignupRecordsService, // BR-010-01
   ) {}
 
   async register(registerDto: RegisterDto): Promise<AuthResult> {
@@ -116,14 +118,13 @@ export class AuthService implements BeforeApplicationShutdown {
     // the DTO (BR-001-02) and is not an account attribute.
     // SPEC-010 BR-010-01: the account is created `pending`: it authenticates nothing until it is
     // activated below, so no sign-in can find it before its consent records exist.
-    const user = await this.usersService.createLocalAccount(
-      {
-        email: registerDto.email,
-        name: registerDto.name,
-        password: registerDto.password,
-      },
-      this.clock.now(),
-    );
+    // BR-010-01: an abandoned `pending` sign-up does not hold the address forever.
+    await this.discardAbandonedSignups({ email: registerDto.email }, this.clock.now());
+    const user = await this.usersService.createLocalAccount({
+      email: registerDto.email,
+      name: registerDto.name,
+      password: registerDto.password,
+    });
 
     // BR-010-03, BR-010-27: then the acceptance and the WhatsApp answer, then the activation; if
     // any step fails the pending account is rolled back (see finishSignup).
@@ -140,12 +141,13 @@ export class AuthService implements BeforeApplicationShutdown {
    * active, `isAccountActive`), so no session, link or favourite can exist for it, however a
    * concurrent request interleaves. When a step fails the account is deleted, and only while it is
    * still `pending` (`discardUnfinishedSignup`): an account must not exist without its acceptance
-   * (BR-010-01), nothing was issued for it, and the address is free to try again. The deletion is
-   * the undo of a failed creation, not an AR-31 deletion of a person's data. When even the deletion
-   * fails the account stays `pending`, still unable to sign in, and the next sign-up for the
-   * address replaces it once it is older than the abandonment window. The log names the kind of
-   * failure only (SC-15). For Google the one-time code is already spent: the person signs in with
-   * Google again and is asked again.
+   * (BR-010-01), nothing was issued for it, and the address is free to try again. The consent rows
+   * written for it are deleted after it (`discardConsentRows`, which keeps them while the account
+   * exists). Both deletions are the undo of a failed creation, not an AR-31 deletion of a person's
+   * data. When even the account's deletion fails it stays `pending`, still unable to sign in, and
+   * the next sign-up for the address replaces it once it is older than the abandonment window. The
+   * log names the kind of failure only (SC-15). For Google the one-time code is already spent: the
+   * person signs in with Google again and is asked again.
    */
   private async finishSignup(
     account: UserAccount,
@@ -167,11 +169,44 @@ export class AuthService implements BeforeApplicationShutdown {
       } catch {
         // Reported below with the original failure; the original error is what is rethrown.
       }
+      // Whatever the rollback answered: a later sign-up may have removed the account already.
+      await this.discardConsentRows(idOf(account));
       this.logger.error(
         `${step} (${error instanceof Error ? error.name : 'error'}); ` +
           `account ${rolledBack ? 'rolled back' : 'NOT rolled back'}`,
       );
       throw error;
+    }
+  }
+
+  /**
+   * BR-010-01: removes the abandoned `pending` sign-ups that hold this email or Google identity, and
+   * then their consent rows. The account goes first, always: rows are deleted only for an account
+   * that is already gone. One key at a time, email first, each with its rows before the next, so a
+   * failure on the second never loses the id the first one removed.
+   */
+  private async discardAbandonedSignups(
+    { email, googleId }: { email: string; googleId?: string },
+    now: Date,
+  ): Promise<void> {
+    for (const key of [{ email }, ...(googleId === undefined ? [] : [{ googleId }])]) {
+      const userId = await this.usersService.discardAbandonedPending(key, now);
+      if (userId !== null) await this.discardConsentRows(userId);
+    }
+  }
+
+  /**
+   * Deletes the consent rows of a removed sign-up. A failure never changes the outcome of the
+   * request: the rows of an account that no longer exists are read by nobody. Logged by kind only
+   * (SC-15).
+   */
+  private async discardConsentRows(userId: string): Promise<void> {
+    try {
+      await this.unfinishedSignups.discard(userId);
+    } catch (error) {
+      this.logger.warn(
+        `The consent records of a removed sign-up could not be deleted (${error instanceof Error ? error.name : 'error'})`,
+      );
     }
   }
 
@@ -310,7 +345,7 @@ export class AuthService implements BeforeApplicationShutdown {
     let account = await this.resolveGoogleAccount(identity);
     if (!account) {
       try {
-        account = await this.usersService.createGoogleAccount(profile, this.clock.now());
+        account = await this.usersService.createGoogleAccount(profile);
       } catch (error) {
         if (!(error instanceof DomainError) || error.code !== 'EMAIL_ALREADY_REGISTERED') {
           throw error;
@@ -342,7 +377,7 @@ export class AuthService implements BeforeApplicationShutdown {
     // SPEC-010 BR-010-01: a `pending` account older than the abandonment window is a sign-up that
     // never finished; it must not make this person's Google sign-in fail for ever. A younger one
     // is a sign-up still in flight: it falls through to the refusal below like any inactive account.
-    await this.usersService.discardAbandonedPending(
+    await this.discardAbandonedSignups(
       { email: identity.email, googleId: identity.googleId },
       this.clock.now(),
     );

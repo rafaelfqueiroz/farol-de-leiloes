@@ -11,8 +11,9 @@ import { makeInsertOnly } from './insert-only.js';
 
 /**
  * SPEC-010 BR-010-03: one acceptance of one version of one legal document by one account. A row is
- * inserted once and never changed or deleted (insert-only, AR-30); the unique index below makes a
- * repeat, or two accepts at the same moment, end with one row.
+ * inserted once and never changed (insert-only, AR-30), and deleted only when the sign-up it belongs
+ * to never completed (BR-010-01, insert-only.ts). The unique index below makes a repeat, or two
+ * accepts at the same moment, end with one row.
  */
 @Schema({ collection: 'consents', timestamps: true })
 export class ConsentEntity {
@@ -58,7 +59,7 @@ ConsentSchema.index(
   { unique: true, name: 'one_acceptance_per_version' },
 );
 
-makeInsertOnly(ConsentSchema, 'consents');
+makeInsertOnly(ConsentSchema, 'consents', { allowUnfinishedSignupDelete: true });
 
 // AR-16: no owner path. An acceptance is the account's own record: written by the sign-up and the
 // accept route for the authenticated account's id, read by that same id (the account's acceptance

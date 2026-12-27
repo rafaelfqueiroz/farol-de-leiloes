@@ -24,6 +24,7 @@ import { PlansModule } from '../../src/plans/plans.module.js';
 import { ConsentEntity } from '../../src/privacy/schemas/consent.schema.js';
 import { ConsentsService } from '../../src/privacy/consents.service.js';
 import { LEGAL_DOCUMENTS } from '../../src/privacy/legal/registry.js';
+import { UnfinishedSignupRecordsService } from '../../src/privacy/unfinished-signup-records.service.js';
 import { WhatsappConsentEntity } from '../../src/privacy/schemas/whatsapp-consent.schema.js';
 import { WhatsappConsentService } from '../../src/privacy/whatsapp-consent.service.js';
 import { UserEntity } from '../../src/users/schemas/user.schema.js';
@@ -601,10 +602,11 @@ describe('SPEC-010 privacy and consent (integration)', () => {
     it('activation is one conditional update: it matches a pending account once, and never an active or missing one', async () => {
       const email = `once-${(counter += 1)}@example.test`;
       const usersService = harness.moduleRef.get(UsersService);
-      const created = await usersService.createLocalAccount(
-        { email, name: 'Ana', password: PASSWORD },
-        harness.clock.now(),
-      );
+      const created = await usersService.createLocalAccount({
+        email,
+        name: 'Ana',
+        password: PASSWORD,
+      });
       const id = created._id.toString();
 
       expect(await usersService.activateAccount(id)).toBe(true);
@@ -618,10 +620,11 @@ describe('SPEC-010 privacy and consent (integration)', () => {
       harness.clock.set(new Date());
       const usersService = harness.moduleRef.get(UsersService);
       const email = `stale-pending-${(counter += 1)}@example.test`;
-      const old = await usersService.createLocalAccount(
-        { email, name: 'Crashed', password: PASSWORD },
-        harness.clock.now(),
-      );
+      const old = await usersService.createLocalAccount({
+        email,
+        name: 'Crashed',
+        password: PASSWORD,
+      });
 
       // 14 minutes later: still in flight as far as anyone can tell.
       harness.clock.advance(14 * 60 * 1000);
@@ -652,10 +655,11 @@ describe('SPEC-010 privacy and consent (integration)', () => {
       harness.clock.set(new Date());
       const usersService = harness.moduleRef.get(UsersService);
       const who = googleIdentity();
-      await usersService.createGoogleAccount(
-        { googleId: who.googleId, email: who.email, name: 'Crashed' },
-        harness.clock.now(),
-      );
+      await usersService.createGoogleAccount({
+        googleId: who.googleId,
+        email: who.email,
+        name: 'Crashed',
+      });
       harness.clock.advance(16 * 60 * 1000);
 
       const code = await googleCode(who);
@@ -667,6 +671,84 @@ describe('SPEC-010 privacy and consent (integration)', () => {
       expect(await users.collection.countDocuments({ email: who.email })).toBe(1);
       expect(await stored(who.email)).toMatchObject({ status: 'active' });
       expect(String((await stored(who.email))?._id)).toBe(done.body.user._id);
+    });
+  });
+
+  // #182: an account whose sign-up never completed takes its consent rows with it. The delete runs
+  // against the real database, through the schema middleware that refuses every other one.
+  describe('a removed sign-up takes its consent rows (BR-010-01)', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const rowsOf = async (userId: string) => [
+      ...(await consentRows(userId)),
+      ...(await whatsappRows(userId)),
+    ];
+
+    /** A sign-up that crashed after writing its rows, older than the abandonment window. */
+    async function abandonedWithRows(userId: string) {
+      await harness.moduleRef
+        .get(ConsentsService)
+        .recordAcceptance(userId, { terms: '0.1', privacy: '0.1' }, 'signup_email');
+      await harness.moduleRef.get(WhatsappConsentService).recordAtSignup(userId, false);
+      expect(await rowsOf(userId)).toHaveLength(3);
+      harness.clock.advance(16 * 60 * 1000);
+    }
+
+    it('a rollback after the rows were written leaves none, and touches nobody else’s', async () => {
+      const bystander = await account('bystander');
+      const before = await rowsOf(bystander.id);
+      const usersService = harness.moduleRef.get(UsersService);
+      const activate = vi
+        .spyOn(usersService, 'activateAccount')
+        .mockRejectedValue(new Error('write failed'));
+
+      await register(`rolled-back-${(counter += 1)}@example.test`).expect(500);
+
+      const removedId = activate.mock.calls[0]?.[0] as string;
+      expect(await users.collection.countDocuments({ email: /^rolled-back-/ })).toBe(0);
+      expect(await rowsOf(removedId)).toEqual([]);
+      expect(await rowsOf(bystander.id)).toEqual(before);
+    });
+
+    it('a sign-up that replaces an abandoned one removes the old rows and records its own', async () => {
+      const bystander = await account('untouched');
+      const before = await rowsOf(bystander.id);
+      harness.clock.set(new Date());
+      const email = `replaced-${(counter += 1)}@example.test`;
+      const old = await harness.moduleRef
+        .get(UsersService)
+        .createLocalAccount({ email, name: 'Crashed', password: PASSWORD });
+      await abandonedWithRows(old._id.toString());
+
+      const done = await register(email).expect(201);
+
+      expect(await rowsOf(old._id.toString())).toEqual([]);
+      expect(await rowsOf(done.body.user._id as string)).toHaveLength(3);
+      expect(await rowsOf(bystander.id)).toEqual(before);
+    });
+
+    it('a Google sign-in that replaces an abandoned one removes its rows', async () => {
+      harness.clock.set(new Date());
+      const who = googleIdentity();
+      const old = await harness.moduleRef
+        .get(UsersService)
+        .createGoogleAccount({ googleId: who.googleId, email: who.email, name: 'Crashed' });
+      await abandonedWithRows(old._id.toString());
+
+      await googleCode(who);
+
+      expect(await users.collection.countDocuments({ email: who.email })).toBe(0);
+      expect(await rowsOf(old._id.toString())).toEqual([]);
+    });
+
+    it('the rows of an account that exists cannot be deleted through it', async () => {
+      const ana = await account('kept');
+      const before = await rowsOf(ana.id);
+      expect(before.length).toBeGreaterThan(0);
+
+      await harness.moduleRef.get(UnfinishedSignupRecordsService).discard(ana.id);
+
+      expect(await rowsOf(ana.id)).toEqual(before);
     });
   });
 

@@ -12,7 +12,8 @@ import { makeInsertOnly } from './insert-only.js';
 /**
  * SPEC-010 BR-010-27, BR-010-03: one answer to the WhatsApp consent request. Rows are appended, never
  * changed: the account's state is its latest row (granted, withdrawn or declined), and the earlier
- * rows are the history that proves each choice. Separate from the terms' acceptances (D-55).
+ * rows are the history that proves each choice. Separate from the terms' acceptances (D-55). Deleted
+ * only when the sign-up it belongs to never completed (BR-010-01, insert-only.ts).
  */
 @Schema({ collection: 'whatsappConsents', timestamps: true })
 export class WhatsappConsentEntity {
@@ -46,7 +47,7 @@ export const WhatsappConsentSchema = SchemaFactory.createForClass(WhatsappConsen
 // 0008-consent-indexes (AR-29), whose unit spec holds it equal to this.
 WhatsappConsentSchema.index({ userId: 1, consentResetAt: 1, at: -1 });
 
-makeInsertOnly(WhatsappConsentSchema, 'whatsappConsents');
+makeInsertOnly(WhatsappConsentSchema, 'whatsappConsents', { allowUnfinishedSignupDelete: true });
 
 // AR-16: no owner path; the account's own record, written and read by the authenticated account's
 // id (BR-002-11), never listed per owner or account. Inventoried in SECURITY.md §9 (SC-25).

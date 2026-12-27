@@ -267,3 +267,32 @@ describe('DL-001-02: consent generations (a takeover starts a new one)', () => {
     expect(await service.pendingFor(USER, RESET)).toHaveLength(2);
   });
 });
+
+describe('BR-010-01: a failed acceptance write leaves none in flight', () => {
+  it('rejects only after the other insert settled, so a rollback sees every row', async () => {
+    const ctx = build();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let calls = 0;
+    ctx.repo.beforeInsert = async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('db down');
+      await held;
+    };
+    let settled = false;
+    const outcome = ctx.service
+      .recordAcceptance(USER, { terms: '0.1', privacy: '0.1' }, 'signup_email')
+      .then(
+        () => undefined,
+        (reason: unknown) => reason,
+      )
+      .finally(() => (settled = true));
+
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(settled).toBe(false);
+
+    release();
+    expect(await outcome).toEqual(new Error('db down'));
+    expect(ctx.repo.rows).toHaveLength(1);
+  });
+});

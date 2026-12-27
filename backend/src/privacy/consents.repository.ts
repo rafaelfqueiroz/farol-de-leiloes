@@ -1,7 +1,7 @@
 // SPEC-010 BR-010-03 / AR-08 / AR-30: the only file that touches the `consents` model. It inserts
-// and reads; it has no update and no delete (insert-only, held by
-// test/structural/privacy-insert-only.spec.ts). Every method takes the account's id from the
-// authenticated session, never from a request body (BR-002-11).
+// and reads; it has no update, and its one delete is for a sign-up that never completed (BR-010-01;
+// insert-only, held by test/structural/privacy-insert-only.spec.ts). Every account route takes the
+// account's id from the authenticated session, never from a request body (BR-002-11).
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
@@ -11,6 +11,7 @@ import type {
   LegalDocumentType,
 } from './domain/legal-versions.js';
 import { type ConsentDocument, ConsentEntity } from './schemas/consent.schema.js';
+import { UNFINISHED_SIGNUP_DELETE } from './schemas/insert-only.js';
 
 /** 11000: MongoDB's duplicate-key error code. */
 const DUPLICATE_KEY = 11000;
@@ -96,5 +97,16 @@ export class ConsentsRepository {
       acceptedAt: row.acceptedAt,
       method: row.method,
     }));
+  }
+
+  /**
+   * BR-010-01: deletes the rows of a sign-up that never completed. Only
+   * UnfinishedSignupRecordsService calls it, after it saw that no account has the id.
+   */
+  async deleteOfRemovedSignup(userId: string): Promise<void> {
+    await this.model
+      .deleteMany({ userId: { $eq: new Types.ObjectId(userId) } })
+      .setOptions({ [UNFINISHED_SIGNUP_DELETE]: true })
+      .exec();
   }
 }

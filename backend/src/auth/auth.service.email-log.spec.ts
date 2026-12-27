@@ -41,7 +41,7 @@ const registration = {
 
 function build() {
   const clock = new FakeClock();
-  const users = new FakeUsersService();
+  const users = new FakeUsersService(clock);
   const email = new FakeEmailSender();
   const logs = new FakeNotificationLogsRepository();
   const tokenRepo = new FakeAccountTokenRepository();
@@ -65,6 +65,7 @@ function build() {
     clock,
     new NotificationLogService(logs as unknown as NotificationLogsRepository),
     new AccountTakeoverCleanup(users as unknown as UsersService),
+    privacy.unfinishedSignups,
   );
   return { service, users, email, logs, clock, tokenRepo, accountTokens };
 }

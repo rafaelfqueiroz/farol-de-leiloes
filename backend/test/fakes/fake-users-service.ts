@@ -1,4 +1,5 @@
 import type { ClientSession } from 'mongoose';
+import type { Clock } from '../../src/common/clock/clock.js';
 import { normalizeEmail } from '../../src/common/normalize-email.js';
 import { DomainError } from '../../src/common/errors/domain-error.js';
 import {
@@ -56,7 +57,7 @@ interface UsersPort {
   markWhatsappPromptAnswered(...args: Args<'markWhatsappPromptAnswered'>): Promise<void>;
   discardUnfinishedSignup(...args: Args<'discardUnfinishedSignup'>): Promise<boolean>;
   activateAccount(...args: Args<'activateAccount'>): Promise<boolean>;
-  discardAbandonedPending(...args: Args<'discardAbandonedPending'>): Promise<number>;
+  discardAbandonedPending(...args: Args<'discardAbandonedPending'>): Promise<string | null>;
   namesOf(...args: Args<'namesOf'>): Promise<Map<string, string>>;
   contactsOf(...args: Args<'contactsOf'>): Promise<Map<string, { name: string; email: string }>>;
   claimAccountEmail(...args: Args<'claimAccountEmail'>): Promise<AccountEmailEntry[] | null>;
@@ -74,26 +75,21 @@ export class FakeUsersService implements UsersPort {
   readonly accounts = new Map<string, FakeAccount>();
   private nextId = 1;
 
+  /** `clock` stamps `createdAt`: the spec's own fake clock, so a `pending` account ages (TS-06). */
+  constructor(private readonly clock: Clock) {}
+
   /** Seeds an account directly, bypassing `create`. */
   seed(account: FakeAccount): FakeAccount {
     this.accounts.set(accountId(account), account);
     return account;
   }
 
-  /** Like the real one: the account is created `pending` and an abandoned pending one is replaced. */
-  async createLocalAccount(
-    input: Args<'createLocalAccount'>[0],
-    now: Args<'createLocalAccount'>[1],
-  ): Promise<FakeAccount> {
-    await this.discardAbandonedPending({ email: input.email }, now);
-    return this.add({ ...input, providers: ['local'], emailVerified: false }, now);
+  /** Like the real one: the account is created `pending`; nothing is removed to make room. */
+  async createLocalAccount(input: Args<'createLocalAccount'>[0]): Promise<FakeAccount> {
+    return this.add({ ...input, providers: ['local'], emailVerified: false }, this.clock.now());
   }
 
-  async createGoogleAccount(
-    input: Args<'createGoogleAccount'>[0],
-    now: Args<'createGoogleAccount'>[1],
-  ): Promise<FakeAccount> {
-    await this.discardAbandonedPending({ email: input.email, googleId: input.googleId }, now);
+  async createGoogleAccount(input: Args<'createGoogleAccount'>[0]): Promise<FakeAccount> {
     return this.add(
       {
         email: input.email,
@@ -102,7 +98,7 @@ export class FakeUsersService implements UsersPort {
         providers: ['google'],
         emailVerified: true,
       },
-      now,
+      this.clock.now(),
     );
   }
 
@@ -346,23 +342,23 @@ export class FakeUsersService implements UsersPort {
     return true;
   }
 
-  /** Like the real one: deletes `pending` accounts older than the abandonment window. */
+  /** Like the real one: deletes the `pending` account older than the window that holds the key. */
   async discardAbandonedPending(
-    keys: { email?: string; googleId?: string },
+    key: Args<'discardAbandonedPending'>[0],
     now: Date,
-  ): Promise<number> {
+  ): Promise<string | null> {
     const cutoff = abandonedPendingCutoff(now).getTime();
-    let deleted = 0;
     for (const [id, account] of this.accounts) {
       const holds =
-        (keys.email !== undefined && account.email === normalizeEmail(keys.email)) ||
-        (keys.googleId !== undefined && account.googleId === keys.googleId);
+        'email' in key
+          ? account.email === normalizeEmail(key.email)
+          : account.googleId === key.googleId;
       if (holds && account.status === 'pending' && account.createdAt.getTime() < cutoff) {
         this.accounts.delete(id);
-        deleted += 1;
+        return id;
       }
     }
-    return deleted;
+    return null;
   }
 }
 
