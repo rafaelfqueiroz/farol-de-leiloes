@@ -89,7 +89,8 @@ export class OfficesController {
   })
   @ApiOkResponse({ type: OfficeResponseDto })
   @ApiForbiddenResponse({
-    description: 'FORBIDDEN, OFFICE_OWNER_REQUIRED or OFFICE_READ_ONLY',
+    description:
+      'EMAIL_VERIFICATION_REQUIRED (BR-001-04), FORBIDDEN, OFFICE_OWNER_REQUIRED or OFFICE_READ_ONLY',
     type: ErrorResponseDto,
   })
   @ApiTooManyRequestsResponse({
@@ -149,7 +150,7 @@ export class OfficesController {
   })
   @ApiNoContentResponse({ description: 'Removed: their next request for the office is refused' })
   @ApiForbiddenResponse({
-    description: 'FORBIDDEN or OFFICE_OWNER_REQUIRED',
+    description: 'EMAIL_VERIFICATION_REQUIRED (BR-001-04), FORBIDDEN or OFFICE_OWNER_REQUIRED',
     type: ErrorResponseDto,
   })
   @ApiNotFoundResponse({

@@ -56,7 +56,10 @@ export interface ScopedWriteOptions {
   session?: ClientSession;
 }
 
-/** One new entry for each list of the record: added at its end, the others neither read nor written. */
+/**
+ * One new entry for each list of the record, added at its end without rewriting the entries already
+ * there. The update still answers the whole record, its lists included.
+ */
 export type OwnedRecordAppend<TRecord> = {
   [K in keyof NewOwnedRecord<TRecord>]?: NonNullable<TRecord[K]> extends readonly (infer E)[]
     ? E
@@ -90,6 +93,20 @@ function assertNoProtectedFields(payload: object, what: string): void {
     const root = key.split('.')[0] ?? key;
     if (PROTECTED_FIELDS.includes(root) || key.startsWith('$')) {
       throw new Error(`${what} may not set "${key}" (BR-002-01, AR-12)`);
+    }
+  }
+}
+
+/**
+ * The same kind of fault: an entry with no value would be stored as null, and a list that is both set
+ * and added to in one update has no one meaning.
+ */
+function assertAppendable(append: object, changes: object): void {
+  const changed = new Set(Object.keys(changes).map((key) => key.split('.')[0]));
+  for (const [field, entry] of Object.entries(append)) {
+    if (entry === undefined) throw new Error(`An addition to "${field}" has no value (AR-12)`);
+    if (changed.has(field.split('.')[0])) {
+      throw new Error(`An update may not set "${field}" and add to it (AR-12)`);
     }
   }
 }
@@ -170,6 +187,7 @@ export abstract class OwnerScopedRepository<TRecord extends OwnedRecord> {
     assertNoProtectedFields(changes, 'An update of an owned record');
     const append = options.append ?? {};
     assertNoProtectedFields(append, 'An addition to an owned record');
+    assertAppendable(append, changes);
     // SC-10: under $each an entry is only ever a value, never read as a modifier of $push.
     const pushed = Object.entries(append).map(([field, entry]) => [field, { $each: [entry] }]);
     if (isObjectIdString(id)) {

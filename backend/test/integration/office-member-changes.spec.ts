@@ -199,6 +199,42 @@ describe('SPEC-011: changes of the members of one office at the same moment', ()
     });
   });
 
+  describe('the office’s turn', () => {
+    it('AR-12: whoever does not conduct the office cannot take it, and nothing runs without it', async () => {
+      const other = await account();
+      await app.offices.create('Verde Assessoria', other);
+      const ctx = await contextOf(other);
+      const before = await officeRow();
+
+      const error = await app.offices
+        .transaction((session) => app.offices.repository.takeMemberTurn(ctx, officeId, session))
+        .then(
+          () => undefined,
+          (reason: unknown) => reason as Error,
+        );
+
+      expect(error?.message).toMatch(/AR-12/);
+      // A fault of the code, not an answer for a client; and no id in it (SC-15).
+      expect(error).not.toBeInstanceOf(DomainError);
+      expect(error?.message).not.toContain(officeId);
+      expect(await officeRow()).toEqual(before);
+    });
+
+    it('BR-011-12: an office that went away since the request began is FORBIDDEN, never a fault', async () => {
+      const [asOwner, asMember] = [await contextOf(ana), await contextOf(bia)];
+      const office = { _id: new Types.ObjectId(officeId) };
+      await connection.collection('offices').deleteOne(office);
+      await app.offices.memberships.deleteMany({ ownerId: office._id });
+
+      for (const attempt of [
+        () => offices.removeMember(asOwner, ids.caio),
+        () => offices.leave(asMember),
+      ]) {
+        await expect(attempt()).rejects.toEqual(new DomainError('FORBIDDEN'));
+      }
+    });
+  });
+
   it('BR-011-11: the write itself never ends the owner’s row', async () => {
     const ctx = await contextOf(ana);
 

@@ -162,7 +162,7 @@ The port's comment says "already created or has an office" (`backend/src/subscri
 - **What the admin sees (Q25), with no e-mail.** The account's record shows a line once the refund is recorded, read from the subscription's reason and refund date, so there is nothing to send or to repeat. The deactivation dialog warns when the person has a first checkout open, which the record answers with `hasFirstCheckout`. The warning is information: it does not stop the deactivation. Both facts are subscription status, which BR-009-13 lets the record show; the wiki names them. The buyer gets no e-mail from us (BR-009-15).
 - #320 can use the same path for a buyer whose account is closed.
 
-**The office's name (Q1).** 1 to 80 characters, trimmed, with no line breaks and nothing a mail program would turn into a link (`://`, `www.`, or a word such as `site.com`; "S.A." is fine), because it is printed in e-mails to other people.
+**The office's name (Q1).** 1 to 80 characters, trimmed, with no line breaks and no link (`://`, `www.`, or a word such as `site.com`; "S.A." is fine), IP address or phone number (eight or more digits with only spaces, dots, dashes, parentheses or a plus sign between them), because it is printed in e-mails to other people.
 
 - The name is a new optional field of the subscription record, set at the first checkout, and a new input of the provisioner port. The write that records the office on the subscription clears it, and so does the refund of Q17, so it is kept in one place only. #320 does the same for a closed buyer. A checkout for an existing office never asks for it.
 - The API checks the name **after** `OFFICE_CREATION_UNAVAILABLE`, and answers `OFFICE_NAME_REQUIRED` when it is missing. The plans page asks for the name only on that answer. So until T18 a person sees exactly what they see today.
@@ -362,7 +362,7 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | BR-011-10 | T9, T16 | API and E2E. The self-advised refusal is there and unit-tested; it takes effect with M5 |
 | BR-011-11 | T3, T4 | Integration: the owner alone, and the owner with others |
 | BR-011-12 | T3, T18 | Integration with the real source and a live session |
-| BR-011-13 | T3 | API spec: searcher features stay; the clients stay with the office. Waits: profiles, analyses, journeys |
+| BR-011-13 | T3, T10 | API spec: searcher features stay (T3); the clients stay with the office (T10). Waits: profiles, analyses, journeys |
 | BR-011-14 | T8, T14 | API and component specs |
 | BR-011-15, 16, 19 | T10, T11 | API and isolation specs |
 | BR-011-17 | T11, T16 | API and E2E. Waits: profiles for pending clients (M4) |
@@ -386,7 +386,7 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | Criterion 3, what a member cannot do | T3, T5, T8 | API specs with crafted requests |
 | Criteria 4 and 5, passing the ownership; the owner leaving or closing | T4, T14, T15 | Integration and E2E |
 | Criterion 6, limits | T8, T10 | Integration |
-| Criterion 7, "usuário removido" | T3 | API spec. Waits: journeys |
+| Criterion 7, "usuário removido" | T3, T8 | The row and its code stay (T3); API spec of the text, where an author is first shown (T8). Waits: journeys |
 | Criterion 8, wrong or unconfirmed e-mail; 9, day 8 and re-send; 10, office X then Y | T8, T9, T16 | API specs |
 | Criterion 11, removed with an open session | T3 | Integration. Waits: profiles, analyses, journeys |
 | Criterion 12, B's journey stays | Not here | M5 |

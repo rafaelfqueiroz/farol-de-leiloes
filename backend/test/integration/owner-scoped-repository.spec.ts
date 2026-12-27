@@ -239,6 +239,24 @@ describe('OwnerScopedRepository (integration, SPEC-002 AR-12)', () => {
       await probes.deleteById(await ctxA(), id);
     });
 
+    it('an entry that is undefined, or a list that is also set, is a programming error', async () => {
+      const ctx = await ctxA();
+      const id = await make('a-log');
+      await probes.updateById(ctx, id, {}, { append: { log: entry('kept') } });
+
+      await expect(probes.updateById(ctx, id, {}, { append: { log: undefined } })).rejects.toThrow(
+        /log.*AR-12/,
+      );
+      for (const changes of [{ log: [] }, { 'log.0': entry('x') }]) {
+        await expect(
+          probes.updateById(ctx, id, changes as never, { append: { log: entry('new') } }),
+        ).rejects.toThrow(/log.*AR-12/);
+      }
+
+      expect(await logOf(id)).toEqual([entry('kept')]);
+      await probes.deleteById(ctx, id);
+    });
+
     it('BR-002-01, SC-10: it names no owner, no id and no operator, and an entry is only a value', async () => {
       const ctx = await ctxA();
       const id = await make('a-log');

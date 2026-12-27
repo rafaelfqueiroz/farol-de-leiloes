@@ -411,6 +411,14 @@ describe('SPEC-011: renaming the office, removing a member and leaving', () => {
       expect(documented.sort()).toEqual(
         [...Object.keys(calls), 'GET /api/office', 'GET /api/office/members'].sort(),
       );
+      // BR-001-04: a route that describes its own 403 replaces the controller's, and must still say this.
+      for (const path of documented) {
+        const [method, route] = path.split(' ') as [string, string];
+        const operation = paths[route]?.[method.toLowerCase() as 'get'];
+        expect(operation?.responses['403'], path).toMatchObject({
+          description: expect.stringContaining('EMAIL_VERIFICATION_REQUIRED') as string,
+        });
+      }
       expect(paths['/api/office']?.patch?.responses).toMatchObject({ 200: {}, 429: {} });
       expect(paths['/api/office/members/{id}']?.delete?.responses).toMatchObject({
         204: {},

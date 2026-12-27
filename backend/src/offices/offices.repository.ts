@@ -6,6 +6,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { type ClientSession, type Model, Types } from 'mongoose';
 import type { AccessContext } from '../access/access-context.js';
 import { OwnerScopedRepository } from '../access/owner-scoped.repository.js';
+import { DomainError } from '../common/errors/domain-error.js';
 import { serverOperators } from '../common/mongo/query-safety.js';
 import { OfficeEntity, type OfficeRenameEntity } from './schemas/office.schema.js';
 
@@ -82,19 +83,27 @@ export class OfficesRepository extends OwnerScopedRepository<OfficeRecord> {
    * AR-12, ADR-006: the first write of every transaction that changes who is in the office. Two such
    * transactions conflict here, so the second starts again and reads what the first one left. It works
    * in a read-only office too, whose owner still manages the members (BR-011-38).
+   *
+   * Nobody goes on without the turn. A context that does not conduct the office is a fault of the
+   * caller's code. One that does, and finds no office, began before the office went away: it is
+   * FORBIDDEN, as on the next request.
    */
   async takeMemberTurn(
     ctx: AccessContext,
     officeId: string,
     session: ClientSession,
   ): Promise<void> {
-    await this.offices
+    if (!ctx.canReadOwner({ ownerType: 'office', ownerId: officeId })) {
+      throw new Error('Only who conducts an office takes the turn of its members (AR-12)');
+    }
+    const taken = await this.offices
       .updateOne(
         this.readable(ctx, { _id: { $eq: officeId } }),
         { $inc: { memberChangeCount: 1 } },
         { timestamps: false, session },
       )
       .exec();
+    if (taken.matchedCount === 0) throw new DomainError('FORBIDDEN');
   }
 
   /**

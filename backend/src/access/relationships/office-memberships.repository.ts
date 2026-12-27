@@ -111,7 +111,10 @@ export class OfficeMembershipsRepository extends OwnerScopedRepository<OfficeMem
     return result.modifiedCount > 0;
   }
 
-  /** AR-12: the current members of one office, for a caller with no request of a member. */
+  /**
+   * AR-12: the current members of one office: for the plan's e-mails, and, inside the transaction of a
+   * removal or a leaving, to tell the owner why they stay.
+   */
   findActiveOfOfficeAcrossOwners(
     officeId: string,
     session?: ClientSession,
@@ -126,7 +129,11 @@ export class OfficeMembershipsRepository extends OwnerScopedRepository<OfficeMem
     );
   }
 
-  /** AR-12: the memberships of one account, in every office, oldest row first. */
+  /**
+   * AR-12: the memberships of one account, in every office, oldest row first: for the context itself,
+   * the export and the admin's record, and for the changes of an office, which read the caller's own
+   * again inside their transaction.
+   */
   findOfAccountAcrossOwners(
     accountId: string,
     { status, session }: { status?: 'active'; session?: ClientSession } = {},
