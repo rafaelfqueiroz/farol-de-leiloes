@@ -28,7 +28,7 @@ This file is a proposal for the next version of the privacy policy. The applicat
 - Tópico: terceiros presentes em documentos (proprietários anteriores, ocupantes) — análise jurídica e processual (SPEC-015, SPEC-024); recurso desligado em produção até a validação jurídica (BR-010-25).
 - Tópico: busca por linguagem natural — o texto que o titular digita na descrição da busca é enviado ao operador de inteligência artificial para ser convertido em filtros; nada da conta (nome, e-mail, identificador) é enviado, e a plataforma não guarda o texto nem a resposta. Base proposta: execução de contrato.
 - Tópico: assinaturas de escritórios — identificadores do escritório, da conta compradora e do provedor de pagamentos; sem valores e sem dados de cartão (SPEC-012).
-- Tópico: escritórios de assessoria e seus membros — nome do escritório, qual conta é membro, o papel (titular ou membro) e as datas de entrada e saída (SPEC-011). Base proposta: execução de contrato.
+- Tópico: escritórios de assessoria e seus membros — nome do escritório, qual conta é membro, o papel (titular ou membro), as datas de entrada e saída, como a saída aconteceu e qual membro a fez, e qual membro mudou o nome do escritório e quando (SPEC-011). Base proposta: execução de contrato.
 - Tópico: o que os membros de um escritório veem uns dos outros — nome, e-mail, papel e data de entrada; o titular vê também se a conta de um membro está desativada.
 - Tópico: suporte — solicitações e mensagens enviadas ao suporte (SPEC-009).
 - Tópico: registro de acesso administrativo — qual administrador leu qual registro, sob qual concessão de suporte e quando (BR-002-27).

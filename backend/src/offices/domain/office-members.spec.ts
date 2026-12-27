@@ -5,6 +5,7 @@ import {
   type MemberAccount,
   membersSeenBy,
   ownerNameOf,
+  whyOwnerStays,
 } from './office-members.js';
 
 const JAN = new Date('2099-01-10T12:00:00.000Z');
@@ -103,5 +104,16 @@ describe('ownerNameOf', () => {
 
   it('BR-009-16: still names an owner whose account is only deactivated', () => {
     expect(ownerNameOf([member('b', { role: 'owner' })], ACCOUNTS)).toBe('Bia');
+  });
+});
+
+describe('whyOwnerStays (BR-011-11, BR-011-40)', () => {
+  it('the ownership is passed first while somebody else is in the office', () => {
+    expect(whyOwnerStays(1)).toBe('OFFICE_HANDOVER_REQUIRED');
+    expect(whyOwnerStays(2)).toBe('OFFICE_HANDOVER_REQUIRED');
+  });
+
+  it('the last member stays', () => {
+    expect(whyOwnerStays(0)).toBe('OFFICE_LAST_MEMBER');
   });
 });

@@ -1,9 +1,11 @@
 // SPEC-011, SPEC-010 BR-010-08, BR-010-10, BR-010-15, BR-010-16 / SC-27 (TS-08): what the export says of
 // an account's offices, and what the purge of closed members leaves behind, through the real API and
-// the real purge job on MongoDB. Offices are read below the API: production keeps them closed.
+// the real purge job on MongoDB. Offices are changed below the API: production keeps them closed.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { OfficesModule } from '../../src/offices/offices.module.js';
+import { OfficesService } from '../../src/offices/offices.service.js';
 import { PersonalDataRegistry } from '../../src/privacy/registry/personal-data-registry.js';
+import { anAccessContext } from '../fakes/fake-access-sources.js';
 import { MINUTE } from '../fakes/fake-clock.js';
 import { type OfficeFixtures, officeFixtures } from '../support/offices-app.js';
 import {
@@ -23,10 +25,12 @@ describe('SPEC-011: office memberships in the export and the purge', () => {
   const db = useTestDatabase();
   let app: RightsApp;
   let offices: OfficeFixtures;
+  let service: OfficesService;
 
   beforeAll(async () => {
     app = await createRightsApp(db, {}, undefined, undefined, [OfficesModule]);
     offices = await officeFixtures(app.harness.moduleRef);
+    service = app.get(OfficesService);
   });
 
   afterAll(async () => {
@@ -40,6 +44,12 @@ describe('SPEC-011: office memberships in the export and the purge', () => {
       .set('X-Forwarded-For', nextOrigin())
       .send({ password: PASSWORD, confirm: true })
       .expect(200);
+  /** The owner's context, as the real source would build it once offices are open. */
+  const ownerOf = (who: TestAccount, officeId: string) =>
+    anAccessContext(who.id, {
+      memberships: [{ officeId, role: 'owner' }],
+      officePlans: { [officeId]: { advisorPlanActive: true, readOnly: false, entitlements: [] } },
+    });
   const rowsOf = (officeId: string) =>
     offices.memberships
       .find({ ownerId: oid(officeId) })
@@ -71,6 +81,67 @@ describe('SPEC-011: office memberships in the export and the purge', () => {
       ],
     });
     expect(JSON.stringify(section)).not.toContain('Ana');
+  });
+
+  it('a former member’s "my data" has the office’s name of today, not the one it had when they left', async () => {
+    const [ana, bia] = [await app.signUp('nina', 'Nina Titular'), await app.signUp('beto')];
+    const officeId = await offices.create('Nome de Antes', ana, JAN);
+    const { id } = await offices.join(officeId, bia, { at: JAN });
+    await service.removeMember(await ownerOf(ana, officeId), id);
+    const removedAt = app.harness.clock.now().toISOString();
+    app.harness.clock.advance(MINUTE);
+    await service.rename(await ownerOf(ana, officeId), 'Nome de Hoje');
+
+    const { body } = await app.as(bia).get('/api/privacy/my-data').expect(200);
+    const section = (body as { officeMemberships: unknown }).officeMemberships;
+
+    // Not who ended it: that is a colleague (BR-010-10).
+    expect(section).toEqual({
+      items: [
+        {
+          officeName: 'Nome de Hoje',
+          role: 'member',
+          periods: [{ joinedAt: JAN.toISOString(), endedAt: removedAt }],
+        },
+      ],
+    });
+  });
+
+  it('BR-010-08, BR-010-16: removed, returned and closed: the export has both stays, and the purge keeps what the row says of them', async () => {
+    const [ana, bia] = [await app.signUp('rita', 'Rita Titular'), await app.signUp('davi')];
+    const officeId = await offices.create('Cinza Assessoria', ana, JAN);
+    const { id } = await offices.join(officeId, bia, { at: JAN });
+    await service.removeMember(await ownerOf(ana, officeId), id);
+    const removedAt = app.harness.clock.now();
+    app.harness.clock.advance(MINUTE);
+    const backAt = app.harness.clock.now();
+    await offices.join(officeId, bia, { at: backAt });
+
+    const { body } = await app.as(bia).get('/api/privacy/my-data').expect(200);
+    expect((body as { officeMemberships: unknown }).officeMemberships).toEqual({
+      items: [
+        {
+          officeName: 'Cinza Assessoria',
+          role: 'member',
+          periods: [
+            { joinedAt: JAN.toISOString(), endedAt: removedAt.toISOString() },
+            { joinedAt: backAt.toISOString(), endedAt: null },
+          ],
+        },
+      ],
+    });
+
+    await close(bia);
+    app.harness.clock.advance(MINUTE);
+    const purgedAt = app.harness.clock.now();
+    await app.purgeJob.run();
+    const [owner, erased] = await rowsOf(officeId);
+    expect(erased).toMatchObject({ _id: oid(id), userId: null, status: 'ended' });
+    expect(erased?.['periods']).toEqual([
+      { joinedAt: JAN, endedAt: removedAt, endedBy: owner?.['_id'], endedHow: 'removed' },
+      { joinedAt: backAt, endedAt: purgedAt, endedHow: 'account_closed' },
+    ]);
+    expect(owner).toMatchObject({ userId: oid(ana.id), status: 'active' });
   });
 
   it('BR-010-16: two erased members of one office leave two rows of nobody, and the office', async () => {

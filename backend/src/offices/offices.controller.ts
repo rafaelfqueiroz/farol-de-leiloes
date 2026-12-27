@@ -1,25 +1,62 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
-import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiConflictResponse,
+  ApiForbiddenResponse,
+  ApiNoContentResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+  ApiTooManyRequestsResponse,
+} from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { AccessContext } from '../access/access-context.js';
 import { Access } from '../access/decorators/access.decorator.js';
 import { ApiConfirmedEmail } from '../auth/contracts/api-confirmed-email.decorator.js';
 import { ApiJwtAuth } from '../auth/contracts/api-jwt-auth.decorator.js';
 import { ConfirmedEmailGuard } from '../auth/contracts/confirmed-email.guard.js';
 import { ApiErrorResponses } from '../common/errors/api-error-responses.decorator.js';
+import { ErrorResponseDto } from '../common/errors/error-response.dto.js';
 import { ApiPaginatedResponse } from '../common/pagination/api-paginated-response.decorator.js';
 import { mapPage, type Paginated } from '../common/pagination/paginated.js';
 import { PaginationQueryDto } from '../common/pagination/pagination-query.dto.js';
 import { AllowWithoutTerms } from '../privacy/contracts/allow-without-terms.decorator.js';
 import { OfficeMemberResponseDto, OfficeResponseDto } from './dto/office-response.dto.js';
+import { RenameOfficeDto } from './dto/rename-office.dto.js';
+import {
+  OFFICE_RENAME_RATE_LIMIT,
+  OfficeMembersThrottlerGuard,
+  OfficeRenameThrottlerGuard,
+} from './offices-throttler.module.js';
 import { OfficesService } from './offices.service.js';
+
+const OWNER_STAYS =
+  'OFFICE_HANDOVER_REQUIRED: the owner passes the ownership first, because somebody else is in the ' +
+  'office (a deactivated account counts). OFFICE_LAST_MEMBER: the owner is alone in it';
+
+const MEMBERS_LIMIT =
+  'TOO_MANY_REQUESTS: more than 30 removals and leavings a minute for one account (SC-04)';
 
 /**
  * SPEC-011: the caller's own office. It is the one of their current membership, read on this request;
  * no route takes an office id (AR-13, BR-002-11). An account with no office is FORBIDDEN, as on every
- * office route. A read-only office answers too (BR-011-38).
+ * office route. A read-only office answers too, and only refuses the rename (BR-011-38).
  *
- * Both routes work while a new version of the terms waits for an answer (`@AllowWithoutTerms()`,
- * BR-010-05): an owner may have to look at the team before the account can be deleted.
+ * The two reads and the removal work while a new version of the terms waits for an answer
+ * (`@AllowWithoutTerms()`, BR-010-05): an owner may have to remove the others before the account can
+ * be deleted (BR-011-40).
  */
 @ApiTags('office')
 @ApiErrorResponses()
@@ -41,6 +78,48 @@ export class OfficesController {
     return new OfficeResponseDto(await this.offices.view(access));
   }
 
+  @Patch()
+  @UseGuards(OfficeRenameThrottlerGuard) // SC-04: per account, apart from the changes of members
+  @Throttle({ default: OFFICE_RENAME_RATE_LIMIT })
+  @ApiOperation({
+    summary: 'Rename the office',
+    description:
+      'BR-011-03. For the owner only: OFFICE_OWNER_REQUIRED (403) for another member. ' +
+      'OFFICE_READ_ONLY (403) while the office is read-only. The name it already has changes nothing.',
+  })
+  @ApiOkResponse({ type: OfficeResponseDto })
+  @ApiForbiddenResponse({
+    description:
+      'EMAIL_VERIFICATION_REQUIRED (BR-001-04), FORBIDDEN, OFFICE_OWNER_REQUIRED or OFFICE_READ_ONLY',
+    type: ErrorResponseDto,
+  })
+  @ApiTooManyRequestsResponse({
+    description: 'TOO_MANY_REQUESTS: more than 10 renames an hour for one account (SC-04)',
+    type: ErrorResponseDto,
+  })
+  async rename(
+    @Access() access: AccessContext,
+    @Body() body: RenameOfficeDto,
+  ): Promise<OfficeResponseDto> {
+    return new OfficeResponseDto(await this.offices.rename(access, body.name));
+  }
+
+  @Post('leave')
+  @UseGuards(OfficeMembersThrottlerGuard) // SC-04: per account, one counter with the removal
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Leave the office',
+    description:
+      'BR-011-11. For a member who is not the owner, also while the office is read-only. The ' +
+      'account, its session and what it keeps outside the office stay (BR-011-13).',
+  })
+  @ApiNoContentResponse({ description: 'Left: the next request for the office is refused' })
+  @ApiConflictResponse({ description: OWNER_STAYS, type: ErrorResponseDto })
+  @ApiTooManyRequestsResponse({ description: MEMBERS_LIMIT, type: ErrorResponseDto })
+  async leave(@Access() access: AccessContext): Promise<void> {
+    await this.offices.leave(access);
+  }
+
   @Get('members')
   @AllowWithoutTerms()
   @ApiOperation({
@@ -56,5 +135,35 @@ export class OfficesController {
   ): Promise<Paginated<OfficeMemberResponseDto>> {
     const page = await this.offices.members(access, query);
     return mapPage(page, (member) => new OfficeMemberResponseDto(member));
+  }
+
+  @Delete('members/:id')
+  @UseGuards(OfficeMembersThrottlerGuard) // SC-04: per account, one counter with leaving
+  @AllowWithoutTerms()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Remove a member from the office',
+    description:
+      'BR-011-11. For the owner only, also while the office is read-only: OFFICE_OWNER_REQUIRED ' +
+      '(403) for another member. The id is the membership id of the list. The person keeps the ' +
+      'account, its session and what it keeps outside the office (BR-011-13), and can join again.',
+  })
+  @ApiNoContentResponse({ description: 'Removed: their next request for the office is refused' })
+  @ApiForbiddenResponse({
+    description: 'EMAIL_VERIFICATION_REQUIRED (BR-001-04), FORBIDDEN or OFFICE_OWNER_REQUIRED',
+    type: ErrorResponseDto,
+  })
+  @ApiNotFoundResponse({
+    description:
+      'OFFICE_MEMBER_NOT_FOUND: no such current member (also for another office’s id, AR-14)',
+    type: ErrorResponseDto,
+  })
+  @ApiConflictResponse({
+    description: `The id is the caller’s own. ${OWNER_STAYS}`,
+    type: ErrorResponseDto,
+  })
+  @ApiTooManyRequestsResponse({ description: MEMBERS_LIMIT, type: ErrorResponseDto })
+  async removeMember(@Access() access: AccessContext, @Param('id') id: string): Promise<void> {
+    await this.offices.removeMember(access, id);
   }
 }

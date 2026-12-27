@@ -1526,11 +1526,18 @@ export class UsersService {
    * need them, by id: a status the caller filters on, and no other field. An id with no account, or
    * a purged one, is simply absent.
    */
-  async memberFactsOf(userIds: readonly string[]): Promise<Map<string, MemberAccountFacts>> {
+  async memberFactsOf(
+    userIds: readonly string[],
+    session?: ClientSession,
+  ): Promise<Map<string, MemberAccountFacts>> {
     const ids = [...new Set(userIds)].filter(isObjectIdString).map((id) => new Types.ObjectId(id));
     if (ids.length === 0) return new Map();
     const rows = await this.userRepository
-      .find({ _id: serverOperators({ $in: ids }), purgedAt: serverOperators({ $exists: false }) })
+      .find(
+        { _id: serverOperators({ $in: ids }), purgedAt: serverOperators({ $exists: false }) },
+        null,
+        session ? { session } : {},
+      )
       .select('name email emailVerified status')
       .lean()
       .exec();

@@ -2,7 +2,7 @@
 // is the isolation harness with the offices module and the REAL membership source bound in place of the
 // fake one; `officeFixtures` gives any test app offices and members, written the way the product
 // writes them: one transaction for the office and its owner's membership.
-import { Global, Module } from '@nestjs/common';
+import { Global, Module, type ModuleMetadata } from '@nestjs/common';
 import type { TestingModule } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { type ClientSession, type Connection, type mongo, Types } from 'mongoose';
@@ -32,10 +32,12 @@ export interface OfficesApp extends IsolationApp {
 export async function createOfficesApp(
   db: TestDatabase,
   env: Record<string, string> = {},
+  /** More feature modules, for what a person keeps outside the office. */
+  imports: NonNullable<ModuleMetadata['imports']> = [],
 ): Promise<OfficesApp> {
   const app = await createIsolationApp(
     db,
-    [OfficesModule, GlobalRelationshipsModule],
+    [OfficesModule, GlobalRelationshipsModule, ...imports],
     env,
     undefined,
     (builder) =>
@@ -62,8 +64,8 @@ export interface OfficeFixtures {
     options?: { role?: OfficeRole; at?: Date },
   ): Promise<StoredMembership>;
   /**
-   * Ends the account's active membership, straight in the database: removing and leaving are the next
-   * task of SPEC-011.
+   * Ends the account's active membership straight in the database, the owner's too, which no route
+   * does. The routes that end one are in test/integration/offices-changes-api.spec.ts.
    */
   end(account: { id: string }, at?: Date): Promise<void>;
 }

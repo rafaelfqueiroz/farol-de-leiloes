@@ -3,6 +3,10 @@
 // no office and no row: it clears the account on each row, so what is left says that somebody was
 // there and nothing says who.
 //
+// The export names the office as it is called NOW, renames included, also to a person who has left it:
+// the name is the office's, and nothing keeps the one it had (decided by the product's owner,
+// 2026-12-27).
+//
 // `offices` needs no provider: it holds no account id, and its name is the office's (BR-010-16).
 import { Injectable } from '@nestjs/common';
 import type { AccessContext } from '../access/access-context.js';

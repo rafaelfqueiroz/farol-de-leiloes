@@ -3,10 +3,10 @@ import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { OFFICE_ROLES, type OfficeRole } from '../../domain/personas.js';
 
 /**
- * How a period ended. `account_closed`: the account was closed and its data erased. SPEC-011's
- * removal and leaving add theirs.
+ * How a period ended. `removed`: the owner removed the member; `left`: the member left (BR-011-11);
+ * `account_closed`: the account was closed and its data erased.
  */
-export const MEMBERSHIP_ENDINGS = ['account_closed'] as const;
+export const MEMBERSHIP_ENDINGS = ['removed', 'left', 'account_closed'] as const;
 export type MembershipEnding = (typeof MEMBERSHIP_ENDINGS)[number];
 
 /** One stay of the person in the office. The last one is the current one while the row is active. */

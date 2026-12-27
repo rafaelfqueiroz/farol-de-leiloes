@@ -81,3 +81,13 @@ export function ownerNameOf(
   const owner = members.find(({ role }) => role === 'owner');
   return (owner && accountOf(owner, accounts)?.name) ?? null;
 }
+
+/**
+ * Why the owner can neither leave nor be removed. `otherMembers`: how many others are in the office
+ * with an account that is not closed; a deactivated one counts, because it can come back.
+ */
+export function whyOwnerStays(
+  otherMembers: number,
+): 'OFFICE_HANDOVER_REQUIRED' | 'OFFICE_LAST_MEMBER' {
+  return otherMembers > 0 ? 'OFFICE_HANDOVER_REQUIRED' : 'OFFICE_LAST_MEMBER';
+}
