@@ -69,6 +69,8 @@ isolationSpecFor('OfficeEntity', () => {
 
     expect(await offices.findById(ctx, officeB)).toBeNull();
     expect(await offices.findById(ctx, RANDOM_ID)).toBeNull();
+    expect(await offices.nameOf(ctx, officeA)).toBe('Alfa Assessoria');
+    expect(await offices.nameOf(ctx, officeB)).toBeNull();
     expect((await offices.find(ctx)).map((office) => office.name)).toEqual(['Alfa Assessoria']);
     expect(await offices.count(ctx)).toBe(1);
     await expect(offices.updateById(ctx, officeB, { name: 'Tomado' })).rejects.toEqual(

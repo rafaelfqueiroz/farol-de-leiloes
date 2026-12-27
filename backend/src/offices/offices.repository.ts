@@ -47,7 +47,7 @@ export class OfficesRepository extends OwnerScopedRepository<OfficeRecord> {
   /**
    * BR-011-03, BR-011-07: the new name, and who gave it when. The name it already has changes and
    * records nothing. A read-only office is refused by the write itself (OFFICE_READ_ONLY), which is
-   * also asked when the name is the same. Run it in a transaction: `renames` is read, then written.
+   * also asked when the name is the same. Run it in a transaction: the name is read, then written.
    */
   async rename(
     ctx: AccessContext,
@@ -55,14 +55,27 @@ export class OfficesRepository extends OwnerScopedRepository<OfficeRecord> {
     rename: { name: string; by: string; at: Date },
     session: ClientSession,
   ): Promise<void> {
-    const [office] = await this.find(ctx, { _id: { $eq: officeId } }, { session });
+    const { name, by, at } = rename;
     const writable = ctx.canWriteOwner({ ownerType: 'office', ownerId: officeId });
-    if (writable && office?.name === rename.name) return;
-    const renames = [
-      ...(office?.renames ?? []),
-      { by: new Types.ObjectId(rename.by), at: rename.at },
-    ];
-    await this.updateById(ctx, officeId, { name: rename.name, renames }, { session });
+    if (writable && (await this.nameOf(ctx, officeId, session)) === name) return;
+    const append = { renames: { by: new Types.ObjectId(by), at } };
+    await this.updateById(ctx, officeId, { name }, { session, append });
+  }
+
+  /**
+   * The name of an office the account conducts, or null. Only the name is read: `renames` grows with
+   * the office's life and no reader needs it.
+   */
+  async nameOf(
+    ctx: AccessContext,
+    officeId: string,
+    session?: ClientSession,
+  ): Promise<string | null> {
+    const office = await this.offices
+      .findOne(this.readable(ctx, { _id: { $eq: officeId } }), { name: 1 }, { session })
+      .lean()
+      .exec();
+    return office?.name ?? null;
   }
 
   /**
@@ -84,11 +97,15 @@ export class OfficesRepository extends OwnerScopedRepository<OfficeRecord> {
       .exec();
   }
 
-  /** AR-12: the names of these offices, by id, for the account whose memberships named them. */
+  /**
+   * AR-12: the names of these offices, by id, for the account whose memberships named them. Only the
+   * names are read (see `nameOf`).
+   */
   async namesAcrossOwners(officeIds: readonly string[]): Promise<Map<string, string>> {
-    const offices = await this.findAcrossOwnersForJob({
-      _id: serverOperators({ $in: [...officeIds] }),
-    });
+    const offices = await this.offices
+      .find({ _id: serverOperators({ $in: [...officeIds] }) }, { name: 1 })
+      .lean()
+      .exec();
     return new Map(offices.map((office) => [office._id.toHexString(), office.name]));
   }
 }

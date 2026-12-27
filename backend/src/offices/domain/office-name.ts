@@ -1,5 +1,6 @@
 // SPEC-011 BR-011-03: the name of an office. It is printed in e-mails to people outside the office, so
-// it may hold nothing that a mail program turns into a link. Pure (AR-05).
+// it is one line of 1 to 80 characters with no link, address or phone number: the ones `LINK`, `IPV4`
+// and `PHONE` below describe, and nothing else. Pure (AR-05).
 import { isOneLine } from '../../common/text/single-line.js';
 import { hasVisibleCharacter } from '../../users/contracts/person-name.js';
 
@@ -15,9 +16,20 @@ const UNDRAWN = /\p{Default_Ignorable_Code_Point}/gu;
  */
 const LINK = /:\/\/|www\.|[^\s\p{P}][.。]\p{L}[\p{L}\p{M}]/iu;
 
-function looksLikeLink(name: string): boolean {
-  // NFKC: a full-width letter or dot is read as the plain one, as a mail program does.
-  return LINK.test(name.replace(UNDRAWN, '').normalize('NFKC'));
+/** Four groups of digits joined by dots, "192.0.2.10". "3.5" and "Lote 1.2.3" are not. */
+const IPV4 = /\d+(?:[.。]\d+){3}/u;
+
+/**
+ * Eight or more digits with nothing between them but spaces, dots, hyphens or longer dashes,
+ * parentheses or a plus sign. A range of years ("1998-2026") and a CEP have the same shape and are
+ * refused with it.
+ */
+const PHONE = /\d(?:[\s.。()+\p{Pd}\u2212]*\d){7}/u;
+
+function hasContact(name: string): boolean {
+  // NFKC: a full-width letter, digit or dot is read as the plain one.
+  const read = name.replace(UNDRAWN, '').normalize('NFKC');
+  return LINK.test(read) || IPV4.test(read) || PHONE.test(read);
 }
 
 /** Whether an office may have this name. The caller trims it first. */
@@ -26,6 +38,6 @@ export function isOfficeName(name: string): boolean {
     hasVisibleCharacter(name) &&
     Array.from(name).length <= OFFICE_NAME_MAX_LENGTH &&
     isOneLine(name) &&
-    !looksLikeLink(name)
+    !hasContact(name)
   );
 }

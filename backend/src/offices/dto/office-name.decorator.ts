@@ -15,7 +15,7 @@ export function OfficeNameField(): PropertyDecorator {
         target: target.constructor,
         propertyName: String(propertyKey),
         options: {
-          message: `name must be one line of 1 to ${OFFICE_NAME_MAX_LENGTH} characters with no link`,
+          message: `name must be one line of 1 to ${OFFICE_NAME_MAX_LENGTH} characters with no link, address or phone number`,
         },
         validator: {
           validate: (value: unknown) => typeof value === 'string' && isOfficeName(value),

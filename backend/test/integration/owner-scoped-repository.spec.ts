@@ -194,6 +194,70 @@ describe('OwnerScopedRepository (integration, SPEC-002 AR-12)', () => {
     expect((await probes.findById(await ctxA(), id))?.name).toBe('a-record');
   });
 
+  describe('updateById, adding to a list (append)', () => {
+    const entry = (label: string) => ({ label });
+    const logOf = async (id: string) => (await model.findById(id).lean().exec())?.log;
+    const make = async (name: string) =>
+      (await probes.create(await ctxA(), { name, status: 'open' }))._id.toString();
+
+    it('adds one entry in the write itself, so two at once are both kept', async () => {
+      const ctx = await ctxA();
+      const id = await make('a-log');
+
+      const first = await probes.updateById(
+        ctx,
+        id,
+        { name: 'a-log-2' },
+        { append: { log: entry('1') } },
+      );
+      await Promise.all(
+        ['2', '3'].map((label) =>
+          probes.updateById(ctx, id, {}, { append: { log: entry(label) } }),
+        ),
+      );
+
+      expect(first).toMatchObject({ name: 'a-log-2', log: [{ label: '1' }] });
+      expect((await logOf(id))?.map(({ label }) => label).sort()).toEqual(['1', '2', '3']);
+      await probes.deleteById(ctx, id);
+    });
+
+    it('BR-002-12, BR-002-30: the scope is the same: a foreign record and a read-only owner are refused', async () => {
+      const id = await make('a-log');
+      const append = { log: entry('x') };
+      const readOnly = await anAccessContext(
+        '64b7f0000000000000000a01',
+        memberOf({ [OFFICE_A]: READ_ONLY }),
+      );
+
+      await expect(probes.updateById(await ctxB(), id, {}, { append })).rejects.toEqual(
+        new DomainError('NOT_FOUND'),
+      );
+      await expect(probes.updateById(readOnly, id, {}, { append })).rejects.toEqual(
+        new DomainError('OFFICE_READ_ONLY'),
+      );
+      expect(await logOf(id)).toBeUndefined();
+      await probes.deleteById(await ctxA(), id);
+    });
+
+    it('BR-002-01, SC-10: it names no owner, no id and no operator, and an entry is only a value', async () => {
+      const ctx = await ctxA();
+      const id = await make('a-log');
+
+      for (const append of [{ ownerId: 1 }, { 'ownerType.x': 1 }, { _id: 1 }, { $set: 1 }]) {
+        await expect(probes.updateById(ctx, id, {}, { append: append as never })).rejects.toThrow(
+          /BR-002-01/,
+        );
+      }
+      // A bare $push would read this entry as its own modifiers, and empty the list.
+      await probes.updateById(ctx, id, {}, { append: { log: entry('kept') } });
+      await expect(
+        probes.updateById(ctx, id, {}, { append: { log: { $each: [], $slice: 0 } as never } }),
+      ).rejects.toThrow();
+      expect((await logOf(id))?.map(({ label }) => label)).toEqual(['kept']);
+      await probes.deleteById(ctx, id);
+    });
+  });
+
   it('updates and deletes in one conditional operation, answering the record', async () => {
     const ctx = await ctxA();
     const created = await probes.create(ctx, { name: 'to-change', status: 'open' });

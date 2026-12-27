@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { accessContextFactory, anAccessContext } from '../../test/fakes/fake-access-sources.js';
 import type { StoredMembership } from '../access/relationships/office-memberships.store.js';
 import { DomainError } from '../common/errors/domain-error.js';
-import type { OfficeRecord } from './offices.repository.js';
 import { OfficesService } from './offices.service.js';
 
 type Deps = ConstructorParameters<typeof OfficesService>;
@@ -25,9 +24,9 @@ const OWN: StoredMembership = {
 };
 
 /** What the database holds by the time the service reads it. */
-function serviceOver(office: Partial<OfficeRecord> | null, members: StoredMembership[]) {
+function serviceOver(name: string | null, members: StoredMembership[]) {
   return new OfficesService(
-    { findById: () => Promise.resolve(office) } as unknown as Deps[0],
+    { nameOf: () => Promise.resolve(name) } as unknown as Deps[0],
     { activeMembers: () => Promise.resolve(members) } as unknown as Deps[1],
     { memberFactsOf: () => Promise.resolve(new Map()) } as unknown as Deps[2],
     {} as Deps[3],
@@ -40,7 +39,7 @@ describe('OfficesService.view, when the office is gone since the context was bui
     anAccessContext(ACCOUNT, { memberships: [{ officeId: OFFICE, role: 'member' }] });
 
   it('BR-011-12: a membership that has just ended is FORBIDDEN, as on the next request', async () => {
-    const service = serviceOver({ name: 'Azul Assessoria' }, []);
+    const service = serviceOver('Azul Assessoria', []);
 
     await expect(service.view(await asMember())).rejects.toEqual(new DomainError('FORBIDDEN'));
   });
@@ -54,7 +53,7 @@ describe('OfficesService.view, when the office is gone since the context was bui
 
 describe('OfficesService, for the support view of an account (BR-002-25)', () => {
   it.each(['owner', 'member'] as const)('nobody leaves for the %s', async (role) => {
-    const service = serviceOver({ name: 'Azul Assessoria' }, [{ ...OWN, role }]);
+    const service = serviceOver('Azul Assessoria', [{ ...OWN, role }]);
     const ctx = await anAccessContext(ACCOUNT, { memberships: [{ officeId: OFFICE, role }] });
     const view = accessContextFactory().supportGrantView(ctx);
 

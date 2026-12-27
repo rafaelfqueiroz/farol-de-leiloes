@@ -56,6 +56,17 @@ export interface ScopedWriteOptions {
   session?: ClientSession;
 }
 
+/** One new entry for each list of the record: added at its end, the others neither read nor written. */
+export type OwnedRecordAppend<TRecord> = {
+  [K in keyof NewOwnedRecord<TRecord>]?: NonNullable<TRecord[K]> extends readonly (infer E)[]
+    ? E
+    : never;
+};
+
+export interface ScopedUpdateOptions<TRecord> extends ScopedWriteOptions {
+  append?: OwnedRecordAppend<TRecord>;
+}
+
 export interface ScopedCreateOptions extends ScopedWriteOptions {
   /**
    * The owner chosen by `ctx.resolveActingOwner(requestedOfficeId)` when the account conducts
@@ -147,20 +158,25 @@ export abstract class OwnerScopedRepository<TRecord extends OwnedRecord> {
 
   /**
    * Sets `changes` on one record of an owner the account may write to, in one conditional
-   * operation (BR-002-30), and answers the record as stored after it.
+   * operation (BR-002-30), and answers the record as stored after it. `append` adds an entry to a
+   * list of the record in the same operation.
    */
   async updateById(
     ctx: AccessContext,
     id: string,
     changes: OwnedRecordChanges<TRecord>,
-    options: ScopedWriteOptions = {},
+    options: ScopedUpdateOptions<TRecord> = {},
   ): Promise<TRecord> {
     assertNoProtectedFields(changes, 'An update of an owned record');
+    const append = options.append ?? {};
+    assertNoProtectedFields(append, 'An addition to an owned record');
+    // SC-10: under $each an entry is only ever a value, never read as a modifier of $push.
+    const pushed = Object.entries(append).map(([field, entry]) => [field, { $each: [entry] }]);
     if (isObjectIdString(id)) {
       const updated = await this.records
         .findOneAndUpdate(
           this.writable(ctx, id),
-          { $set: changes },
+          { $set: changes, ...(pushed.length > 0 ? { $push: Object.fromEntries(pushed) } : {}) },
           { returnDocument: 'after', runValidators: true, session: options.session },
         )
         .lean<TRecord>()

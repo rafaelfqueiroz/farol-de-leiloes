@@ -438,6 +438,7 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | 2026-12-27 | The policy topics of each PR go in `docs/legal/privacy-0.3-draft.md` | Editing version 0.2, whose text is pinned and never edited | This session, after T2's code review |
 | 2026-12-27 | The purge ends a membership that is still active in the same write that clears its account | Refusing to purge until a hook has ended it, which would delay the deletion | This session, while building T2 |
 | 2026-12-27 | The data export shows the office's current name, also to a former member | The name as it was when they left (this session's recommendation); no name | Owner |
+| 2026-12-27 | An office's name with a phone number in it is refused | Accept it; decide at T8 | Owner |
 | 2026-12-27 | A word in the office's name counts as a link when a dot is followed by two or more letters, whatever they are. So "Cia.Ltda" needs a space | A list of the real domain endings, which changes all the time | This session, while building T3 |
 
 ## 8. Others

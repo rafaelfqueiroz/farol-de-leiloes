@@ -78,6 +78,10 @@ export class ProbeEntity {
 
   @Prop({ type: Date })
   closedAt?: Date;
+
+  /** A list that only grows, for `updateById`'s `append`. */
+  @Prop({ type: [{ _id: false, label: { type: String, required: true } }], default: undefined })
+  log?: { label: string }[];
 }
 
 export const ProbeSchema = SchemaFactory.createForClass(ProbeEntity);
@@ -92,6 +96,7 @@ export interface ProbeRecord {
   status: ProbeStatus;
   investorUserId?: Types.ObjectId;
   closedAt?: Date;
+  log?: { label: string }[];
 }
 
 @Injectable()

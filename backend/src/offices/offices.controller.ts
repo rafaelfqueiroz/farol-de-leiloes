@@ -19,7 +19,9 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { AccessContext } from '../access/access-context.js';
 import { Access } from '../access/decorators/access.decorator.js';
 import { ApiConfirmedEmail } from '../auth/contracts/api-confirmed-email.decorator.js';
@@ -33,11 +35,19 @@ import { PaginationQueryDto } from '../common/pagination/pagination-query.dto.js
 import { AllowWithoutTerms } from '../privacy/contracts/allow-without-terms.decorator.js';
 import { OfficeMemberResponseDto, OfficeResponseDto } from './dto/office-response.dto.js';
 import { RenameOfficeDto } from './dto/rename-office.dto.js';
+import {
+  OFFICE_RENAME_RATE_LIMIT,
+  OfficeMembersThrottlerGuard,
+  OfficeRenameThrottlerGuard,
+} from './offices-throttler.module.js';
 import { OfficesService } from './offices.service.js';
 
 const OWNER_STAYS =
   'OFFICE_HANDOVER_REQUIRED: the owner passes the ownership first, because somebody else is in the ' +
   'office (a deactivated account counts). OFFICE_LAST_MEMBER: the owner is alone in it';
+
+const MEMBERS_LIMIT =
+  'TOO_MANY_REQUESTS: more than 30 removals and leavings a minute for one account (SC-04)';
 
 /**
  * SPEC-011: the caller's own office. It is the one of their current membership, read on this request;
@@ -69,6 +79,8 @@ export class OfficesController {
   }
 
   @Patch()
+  @UseGuards(OfficeRenameThrottlerGuard) // SC-04: per account, apart from the changes of members
+  @Throttle({ default: OFFICE_RENAME_RATE_LIMIT })
   @ApiOperation({
     summary: 'Rename the office',
     description:
@@ -80,6 +92,10 @@ export class OfficesController {
     description: 'FORBIDDEN, OFFICE_OWNER_REQUIRED or OFFICE_READ_ONLY',
     type: ErrorResponseDto,
   })
+  @ApiTooManyRequestsResponse({
+    description: 'TOO_MANY_REQUESTS: more than 10 renames an hour for one account (SC-04)',
+    type: ErrorResponseDto,
+  })
   async rename(
     @Access() access: AccessContext,
     @Body() body: RenameOfficeDto,
@@ -88,6 +104,7 @@ export class OfficesController {
   }
 
   @Post('leave')
+  @UseGuards(OfficeMembersThrottlerGuard) // SC-04: per account, one counter with the removal
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Leave the office',
@@ -97,6 +114,7 @@ export class OfficesController {
   })
   @ApiNoContentResponse({ description: 'Left: the next request for the office is refused' })
   @ApiConflictResponse({ description: OWNER_STAYS, type: ErrorResponseDto })
+  @ApiTooManyRequestsResponse({ description: MEMBERS_LIMIT, type: ErrorResponseDto })
   async leave(@Access() access: AccessContext): Promise<void> {
     await this.offices.leave(access);
   }
@@ -119,6 +137,7 @@ export class OfficesController {
   }
 
   @Delete('members/:id')
+  @UseGuards(OfficeMembersThrottlerGuard) // SC-04: per account, one counter with leaving
   @AllowWithoutTerms()
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
@@ -142,6 +161,7 @@ export class OfficesController {
     description: `The id is the caller’s own. ${OWNER_STAYS}`,
     type: ErrorResponseDto,
   })
+  @ApiTooManyRequestsResponse({ description: MEMBERS_LIMIT, type: ErrorResponseDto })
   async removeMember(@Access() access: AccessContext, @Param('id') id: string): Promise<void> {
     await this.offices.removeMember(access, id);
   }

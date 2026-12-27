@@ -4,7 +4,7 @@
 // address is fake (TS-27). What happens at the same moment is in office-member-changes.spec.ts.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getConnectionToken } from '@nestjs/mongoose';
-import { type Connection, Types } from 'mongoose';
+import mongoose, { type Connection, Types } from 'mongoose';
 import request from 'supertest';
 import type { OfficePlanState } from '../../src/access/sources/office-plan.source.js';
 import { FavoritesModule } from '../../src/favorites/favorites.module.js';
@@ -129,6 +129,7 @@ describe('SPEC-011: renaming the office, removing a member and leaving', () => {
       ['81 characters', { name: 'a'.repeat(81) }],
       ['two lines', { name: 'Azul\nAssessoria' }],
       ['a link', { name: 'Azul site.com' }],
+      ['a phone number', { name: 'Azul (84) 90000-0000' }],
     ])('refuses %s, and names the field', async (_label, body) => {
       expect(await rename(ana, body)).toEqual({
         status: 400,
@@ -147,6 +148,32 @@ describe('SPEC-011: renaming the office, removing a member and leaving', () => {
         expect(await officeRow()).toMatchObject({ name: 'Azul Assessoria', renames: [] });
       },
     );
+
+    it('the history of renames only grows on disk: no read of the office asks for it', async () => {
+      await rename(ana, { name: 'Verde Assessoria' });
+      const projections: unknown[] = [];
+      mongoose.set('debug', (collection: string, method: string, ...args: unknown[]) => {
+        if (
+          collection === 'offices' &&
+          method.startsWith('find') &&
+          method !== 'findOneAndUpdate'
+        ) {
+          projections.push((args[1] as { projection?: unknown } | undefined)?.projection);
+        }
+      });
+      try {
+        await app.as(bia).get('/api/office').expect(200);
+        await rename(ana, { name: 'Rosa Assessoria' });
+        expect(await app.offices.repository.namesAcrossOwners([officeId])).toEqual(
+          new Map([[officeId, 'Rosa Assessoria']]),
+        );
+      } finally {
+        mongoose.set('debug', false);
+      }
+
+      // The GET, the rename's own look at the name, the answer of the rename, and the names.
+      expect(projections).toEqual([{ name: 1 }, { name: 1 }, { name: 1 }, { name: 1 }]);
+    });
 
     it('BR-011-38: a read-only office keeps its name, also for the name it has', async () => {
       setPlan(true);
@@ -384,13 +411,18 @@ describe('SPEC-011: renaming the office, removing a member and leaving', () => {
       expect(documented.sort()).toEqual(
         [...Object.keys(calls), 'GET /api/office', 'GET /api/office/members'].sort(),
       );
-      expect(paths['/api/office']?.patch?.responses).toHaveProperty('200');
+      expect(paths['/api/office']?.patch?.responses).toMatchObject({ 200: {}, 429: {} });
       expect(paths['/api/office/members/{id}']?.delete?.responses).toMatchObject({
         204: {},
         404: {},
         409: {},
+        429: {},
       });
-      expect(paths['/api/office/leave']?.post?.responses).toMatchObject({ 204: {}, 409: {} });
+      expect(paths['/api/office/leave']?.post?.responses).toMatchObject({
+        204: {},
+        409: {},
+        429: {},
+      });
     });
   });
 });

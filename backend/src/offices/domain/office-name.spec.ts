@@ -13,6 +13,7 @@ describe('isOfficeName (BR-011-03)', () => {
     'A.B. Imóveis',
     'Dr. João P. Souza',
     '3.5 Leilões',
+    'Lote 1.2.3',
     'Casa 7... e outras',
     'Leilões 24/7: compra e venda',
     'WWW Assessoria',
@@ -64,9 +65,44 @@ describe('isOfficeName (BR-011-03)', () => {
     '7.com',
     'Silva Cia.Ltda', // no list of the real endings: it is written with a space
     '🏠.com',
+    '192.0.2.10',
+    'Azul 192.0.2.10/login',
+    '192.0.2.10:8080',
     'भारत.भारत', // a label that ends with a combining mark
-  ])('refuses %j: a mail program would make it a link', (name) => {
+  ])('refuses %j: it has a link or an address', (name) => {
     expect(isOfficeName(name)).toBe(false);
+  });
+
+  it.each([
+    'Central 0800 000 0000',
+    'Silva (84) 90000-0000',
+    'Ligue 4000-0000',
+    'Imóveis +55 84 90000 0000',
+    '84900000000',
+    'Azul 1234567 8', // eight digits
+    'Azul 1998-2026', // the same shape as a phone number, and refused with it
+    'CEP 59000-000',
+    'CNPJ 12.345.678/0001-90',
+    '４０００-００００', // full-width digits
+    '4000\u200B-\u20600000', // undrawn characters between them
+    '4000\u00A00000', // a no-break space
+    '4000\u20110000', // a no-break hyphen
+    '4000\u20130000', // the longer dash a phone or an editor puts in by itself
+    '4000\u22120000', // a minus sign
+  ])('refuses %j: it has a phone number', (name) => {
+    expect(isOfficeName(name)).toBe(false);
+  });
+
+  it.each([
+    'Leilões 2026',
+    'Rua 25 de Março 1200 Imóveis',
+    'Grupo 100% 24 Horas',
+    '1234567', // seven digits
+    'Azul (12) 345-67',
+    '4000 a 0000', // a letter breaks the run
+    '4000,0000', // and so does a comma
+  ])('accepts %j: digits that are no phone number', (name) => {
+    expect(isOfficeName(name)).toBe(true);
   });
 
   it.each([
@@ -77,6 +113,7 @@ describe('isOfficeName (BR-011-03)', () => {
     'site．com', // the full-width dot
     'site。com', // the ideographic full stop, a dot in an address too
     'ｗｗｗ.x',
+    '１９２.0.2.1\u200B0',
   ])('refuses %j: a link behind a character that hides or imitates another', (name) => {
     expect(isOfficeName(name)).toBe(false);
   });

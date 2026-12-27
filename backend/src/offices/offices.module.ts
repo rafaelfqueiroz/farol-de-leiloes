@@ -5,6 +5,11 @@ import { PersonalDataRegistryModule } from '../privacy/registry/personal-data-re
 import { UsersModule } from '../users/users.module.js';
 import { OfficeMembershipsPersonalData } from './office-memberships.personal-data.js';
 import { OfficesCoreModule } from './offices-core.module.js';
+import {
+  OfficeMembersThrottlerGuard,
+  OfficeRenameThrottlerGuard,
+  OfficesThrottlerModule,
+} from './offices-throttler.module.js';
 import { OfficesController } from './offices.controller.js';
 import { OfficesService } from './offices.service.js';
 
@@ -18,9 +23,15 @@ import { OfficesService } from './offices.service.js';
     RelationshipsStoreModule,
     UsersModule,
     CommonModule, // AR-24: the Clock
+    OfficesThrottlerModule, // SC-04
     PersonalDataRegistryModule, // SPEC-010: the memberships are registered for export and purge
   ],
   controllers: [OfficesController],
-  providers: [OfficesService, OfficeMembershipsPersonalData],
+  providers: [
+    OfficesService,
+    OfficeMembershipsPersonalData,
+    OfficeMembersThrottlerGuard,
+    OfficeRenameThrottlerGuard,
+  ],
 })
 export class OfficesModule {}

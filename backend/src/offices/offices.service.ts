@@ -50,16 +50,16 @@ export class OfficesService {
   /** The office the caller is a member of, also while it is read-only (BR-011-38). */
   async view(ctx: AccessContext): Promise<OfficeView> {
     const { officeId, role } = ctx.requireOfficeMembership();
-    const [office, { members, accounts }] = await Promise.all([
-      this.offices.findById(ctx, officeId),
+    const [name, { members, accounts }] = await Promise.all([
+      this.offices.nameOf(ctx, officeId),
       this.currentMembers(ctx),
     ]);
     const own = members.find(({ accountId }) => accountId === ctx.accountId);
     // The membership ended after the context was built: answered as on the next request.
-    if (!office || !own) throw new DomainError('FORBIDDEN');
+    if (name === null || !own) throw new DomainError('FORBIDDEN');
     return {
       id: officeId,
-      name: office.name,
+      name,
       role,
       memberSince: own.since,
       ownerName: ownerNameOf(members, accounts),
