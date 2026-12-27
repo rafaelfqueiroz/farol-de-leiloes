@@ -42,12 +42,12 @@ Cada campo coletado no cadastro e no perfil tem uma finalidade declarada; um cam
 | ---------- | ----------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `name`     | cadastro e perfil | Identificar o titular na conta e nas comunicações.                                      | Execução de contrato — art. 7º, V                                               |
 | `email`    | cadastro          | Identidade de acesso da conta; envio de confirmação, recuperação e avisos da conta.     | Execução de contrato — art. 7º, V                                               |
-| `phone`    | perfil            | Contato e envio de lembretes por SMS ou WhatsApp quando o titular escolhe esses canais. | Execução de contrato — art. 7º, V; WhatsApp: consentimento específico (seção 6) |
+| `phone`    | perfil            | Dado de contato opcional, visível à administração da plataforma para atendimento e administração da conta. Hoje a plataforma não envia mensagens a esse número. Avisos por WhatsApp, quando existirem, dependerão do consentimento específico (seção 6) e da confirmação do número. | Execução de contrato — art. 7º, V; WhatsApp: consentimento específico (seção 6) |
 | `password` | cadastro          | Autenticar o titular; guardada somente como hash, nunca exibida.                        | Execução de contrato — art. 7º, V                                               |
 
 ## 4. Compartilhamento e operadores
 
-- Tópico: operadores — pagamentos (Stripe), inteligência artificial (Google Cloud — Vertex AI, modelo Gemini), arquivos (Cloudflare R2), acesso com Google, monitoramento de erros (Sentry), envio de e-mail (Amazon Web Services — Amazon SES), SMS e WhatsApp, hospedagem (Hostinger) e banco de dados (MongoDB Atlas).
+- Tópico: operadores — pagamentos (Stripe), inteligência artificial (Google Cloud — Vertex AI, modelo Gemini), arquivos (Cloudflare R2), acesso com Google, monitoramento de erros (Sentry), envio de e-mail (Amazon Web Services — Amazon SES), WhatsApp (quando o canal for lançado), hospedagem (Hostinger) e banco de dados (MongoDB Atlas).
 - Tópico: envio de e-mail pelo Amazon SES (Amazon Web Services) — finalidade: entregar os e-mails da plataforma (confirmação e recuperação de conta, lembretes, avisos, resumos e suporte). Dados enviados: endereço de e-mail do destinatário, nome e conteúdo da mensagem (nos e-mails de suporte, inclusive o assunto e o texto da solicitação). Processamento na região de São Paulo (`sa-east-1`). Base proposta: execução de contrato.
 - Tópico: o Amazon SES mantém uma lista de endereços bloqueados (endereços que devolveram mensagens ou marcaram um e-mail como indesejado) e informa devoluções e reclamações ao responsável pela plataforma.
 - Tópico: transferência internacional de dados para operadores fora do Brasil (LGPD art. 33).
