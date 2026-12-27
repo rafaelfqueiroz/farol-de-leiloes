@@ -233,10 +233,11 @@ describe('SPEC-011: the ownership of an office and closures at the same moment',
       const hook = app.harness.moduleRef.get(OfficesClosureHook, { strict: false });
       const real = hook.onAccountClosed.bind(hook);
       const answered = gate();
+      // Read here and asserted below: the closure catches what a hook throws.
+      const beforeHook: unknown[] = [];
       vi.spyOn(hook, 'onAccountClosed').mockImplementation(async (userId) => {
         await answered.opened;
-        // The account is closed and its row still active: the request is over all the same.
-        expect(await team()).toEqual(anaOwns());
+        beforeHook.push(await team());
         await real(userId);
       });
 
@@ -247,6 +248,8 @@ describe('SPEC-011: the ownership of an office and closures at the same moment',
         ),
       ).toEqual([CLOSED, NO_LONGER_VALID]);
 
+      // The account was closed and its row still active: the request was over all the same.
+      expect(beforeHook).toEqual([anaOwns()]);
       expect(await team()).toEqual(without(anaOwns(), ids.bia));
       expect(await officeRow()).not.toHaveProperty('ownerRequest');
     });

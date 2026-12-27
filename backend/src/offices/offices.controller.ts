@@ -58,6 +58,12 @@ const MEMBERS_LIMIT =
 const OWNER_ONLY =
   'EMAIL_VERIFICATION_REQUIRED (BR-001-04), FORBIDDEN or OFFICE_OWNER_REQUIRED (another member)';
 
+const TERMS_WAIT = 'TERMS_ACCEPTANCE_REQUIRED while a new version of the terms waits (BR-010-05)';
+
+const COLLEAGUE_ONLY =
+  'EMAIL_VERIFICATION_REQUIRED (BR-001-04), or FORBIDDEN: the caller is in no office, or, ' +
+  `to accept, their account may not own one by now. ${TERMS_WAIT}`;
+
 const NO_OPEN_REQUEST =
   'OFFICE_HANDOVER_REQUEST_NOT_FOUND: there is no open request. One answer for a request that ' +
   'ran out, was cancelled, replaced or declined, or was made to somebody else';
@@ -152,8 +158,8 @@ export class OfficesController {
   })
   @ApiTooManyRequestsResponse({
     description:
-      'OFFICE_HANDOVER_EMAIL_LIMITED: this colleague got such an e-mail in the last 24 hours; the ' +
-      'context has `availableAt`, the instant from which it works. TOO_MANY_REQUESTS: more than 10 ' +
+      'OFFICE_HANDOVER_EMAIL_LIMITED: such an e-mail to this colleague was tried in the last 24 ' +
+      'hours, and was accepted by the mail server or may have been; the context has `availableAt`, the instant from which it works. TOO_MANY_REQUESTS: more than 10 ' +
       'an hour for one account (SC-04)',
     type: ErrorResponseDto,
   })
@@ -192,7 +198,10 @@ export class OfficesController {
       'is left as it is, and repeating the call changes nothing.',
   })
   @ApiNoContentResponse({ description: 'No ended request is shown any more' })
-  @ApiForbiddenResponse({ description: OWNER_ONLY, type: ErrorResponseDto })
+  @ApiForbiddenResponse({
+    description: `${OWNER_ONLY}. ${TERMS_WAIT}`,
+    type: ErrorResponseDto,
+  })
   @ApiTooManyRequestsResponse({ description: MEMBERS_LIMIT, type: ErrorResponseDto })
   async dismissOwnerRequest(@Access() access: AccessContext): Promise<void> {
     await this.ownership.dismiss(access);
@@ -208,6 +217,7 @@ export class OfficesController {
       'next request on they are the owner, and the former owner is a member like the others.',
   })
   @ApiNoContentResponse({ description: 'The caller is the owner of the office' })
+  @ApiForbiddenResponse({ description: COLLEAGUE_ONLY, type: ErrorResponseDto })
   @ApiNotFoundResponse({ description: NO_OPEN_REQUEST, type: ErrorResponseDto })
   @ApiTooManyRequestsResponse({ description: MEMBERS_LIMIT, type: ErrorResponseDto })
   async acceptOwnership(@Access() access: AccessContext): Promise<void> {
@@ -224,6 +234,7 @@ export class OfficesController {
       'office’s page.',
   })
   @ApiNoContentResponse({ description: 'Declined' })
+  @ApiForbiddenResponse({ description: COLLEAGUE_ONLY, type: ErrorResponseDto })
   @ApiNotFoundResponse({ description: NO_OPEN_REQUEST, type: ErrorResponseDto })
   @ApiTooManyRequestsResponse({ description: MEMBERS_LIMIT, type: ErrorResponseDto })
   async declineOwnership(@Access() access: AccessContext): Promise<void> {

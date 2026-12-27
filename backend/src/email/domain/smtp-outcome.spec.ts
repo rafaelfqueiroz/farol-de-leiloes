@@ -105,6 +105,10 @@ describe('classifySmtpFailure: whether the failure proves the message was not ac
     ['a socket error of no known kind', { code: 'ESOCKET' }],
     ['a reply that makes no sense', { code: 'EPROTOCOL', responseCode: 250 }],
     ['a reply to the message that is neither yes nor no', { code: 'EMESSAGE', responseCode: 354 }],
+    [
+      'a reply to the message with no code in it',
+      { code: 'EMESSAGE', response: 'OK queued', command: 'DATA' },
+    ],
     ['something else', new Error('boom')],
   ])('%s: it cannot be told', (_label, error) => {
     expect(classifySmtpFailure(error).notAccepted).toBe(false);

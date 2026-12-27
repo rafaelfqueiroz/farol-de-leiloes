@@ -356,17 +356,22 @@ describe('SPEC-011: passing the ownership of an office', () => {
     });
 
     it('a crash before the outcome is known still counts: the time is stored with the request', async () => {
-      const send = vi
-        .spyOn(app.harness.mailbox, 'sendOwnershipRequestEmail')
-        .mockImplementation(async () => {
-          // What a server that stops here leaves behind.
-          expect(await rowOf(ids.bia)).toMatchObject({ ownerRequestEmailAt: now() });
-          return {};
-        });
+      // What a server that stops during each send leaves behind. Read here and asserted below: an error
+      // thrown in a send is taken for a failure of the e-mail.
+      const left: unknown[] = [];
+      vi.spyOn(app.harness.mailbox, 'sendOwnershipRequestEmail').mockImplementation(async () => {
+        left.push({ colleague: await rowOf(ids.bia), office: await officeRow() });
+        return {};
+      });
 
       await ask(ana, ids.bia);
 
-      expect(send).toHaveBeenCalledTimes(1);
+      expect(left).toMatchObject([
+        {
+          colleague: { ownerRequestEmailAt: now() },
+          office: { ownerRequest: { to: oid(ids.bia), askedAt: now() } },
+        },
+      ]);
     });
 
     it('SC-15: neither a send nor a failure writes a name, an address or an id in the log', async () => {
@@ -646,10 +651,9 @@ describe('SPEC-011: passing the ownership of an office', () => {
       const text = (route: string, status: string) => JSON.stringify(responses(route)[status]);
 
       for (const route of Object.keys(calls)) {
-        for (const status of ['401', '403', '429']) {
+        for (const status of ['401', '429']) {
           expect(responses(route), route).toHaveProperty(status);
         }
-        expect(text(route, '403')).toContain('EMAIL_VERIFICATION_REQUIRED');
       }
       const [asking, cancelling, dismissing, accepting, declining] = Object.keys(calls) as [
         string,
@@ -663,8 +667,20 @@ describe('SPEC-011: passing the ownership of an office', () => {
       expect(text(asking, '409')).toContain('OFFICE_HANDOVER_TARGET_INACTIVE');
       expect(text(asking, '409')).toContain('OFFICE_HANDOVER_REQUEST_OPEN');
       expect(text(asking, '429')).toContain('OFFICE_HANDOVER_EMAIL_LIMITED');
-      for (const route of [asking, cancelling, dismissing]) {
-        expect(text(route, '403')).toContain('OFFICE_OWNER_REQUIRED');
+      // Every code of each 403, and no other.
+      const everybody = ['EMAIL_VERIFICATION_REQUIRED', 'FORBIDDEN'];
+      const [ownerOnly, terms] = ['OFFICE_OWNER_REQUIRED', 'TERMS_ACCEPTANCE_REQUIRED'];
+      for (const [route, codes] of [
+        [asking, [...everybody, ownerOnly]],
+        [cancelling, [...everybody, ownerOnly]],
+        [dismissing, [...everybody, ownerOnly, terms]],
+        [accepting, [...everybody, terms]],
+        [declining, [...everybody, terms]],
+      ] as const) {
+        expect(
+          (text(route, '403').match(/[A-Z]+(?:_[A-Z]+)+|FORBIDDEN/g) ?? []).sort(),
+          route,
+        ).toEqual([...codes].sort());
       }
       for (const route of [cancelling, accepting, declining]) {
         expect(responses(route)).toHaveProperty('204');

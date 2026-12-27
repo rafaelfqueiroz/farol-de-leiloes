@@ -73,8 +73,8 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   OFFICE_HANDOVER_TARGET_INACTIVE: HttpStatus.CONFLICT,
   // BR-011-39: one request at a time; the owner cancels the open one to ask somebody else.
   OFFICE_HANDOVER_REQUEST_OPEN: HttpStatus.CONFLICT,
-  // BR-011-39: this colleague got such an e-mail in the last 24 hours; the context says from when
-  // another may go (`availableAt`).
+  // BR-011-39: such an e-mail to this colleague was tried in the last 24 hours, and was accepted or may
+  // have been; the context says from when another may go (`availableAt`).
   OFFICE_HANDOVER_EMAIL_LIMITED: HttpStatus.TOO_MANY_REQUESTS,
   // AR-14: one answer for a request that expired, was cancelled or replaced, or is not the caller's.
   OFFICE_HANDOVER_REQUEST_NOT_FOUND: HttpStatus.NOT_FOUND,

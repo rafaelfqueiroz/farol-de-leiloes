@@ -59,14 +59,15 @@ const BEFORE_MESSAGE_TIMEOUTS = new Set<unknown>([
  * reply), or it failed before the message was handed over. Everything else cannot be told.
  */
 function provesNotAccepted(error: SmtpError): boolean {
-  const { code, responseCode, originalCode, timeoutType } = error;
+  const { code, responseCode, response, originalCode, timeoutType } = error;
   if (typeof responseCode === 'number' && responseCode >= 400) return true;
   return (
     BEFORE_MESSAGE_CODES.has(code) ||
     BEFORE_MESSAGE_TIMEOUTS.has(timeoutType) ||
     originalCode === 'ECONNREFUSED' ||
-    // With no reply, the library itself refused the message.
-    (code === 'EMESSAGE' && responseCode === undefined)
+    // With no reply at all, the library itself refused the message. A reply with no code in it says
+    // neither yes nor no.
+    (code === 'EMESSAGE' && responseCode === undefined && response === undefined)
   );
 }
 
