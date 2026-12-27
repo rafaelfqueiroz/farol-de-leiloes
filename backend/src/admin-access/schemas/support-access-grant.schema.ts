@@ -67,9 +67,9 @@ SupportAccessGrantSchema.index(
 SupportAccessGrantSchema.index({ adminUserId: 1, openedAt: -1 });
 
 // AR-16: no owner. The grant says which admin may read whose view; it is read by the admin-access
-// service only — by its id together with the admin it belongs to, or by its support request — and
-// never listed per owner or per account through a client API. Not client data itself; inventoried
-// in SECURITY.md §9 (SC-25).
+// service only — by its id together with the admin it belongs to, by its support request, or, to
+// end one admin's open grants, by that admin — and never listed per owner or per account through a
+// client API. Not client data itself; inventoried in SECURITY.md §9 (SC-25).
 markIsolation(SupportAccessGrantSchema, {
   kind: 'internal',
   reason:
