@@ -4,7 +4,10 @@
 // repository or schema is imported here (only the type of the access context).
 import { Injectable } from '@nestjs/common';
 import type { AccessContext } from '../../access/access-context.js';
-import type { CollectOptions, RegisteredPersonalDataProvider } from './personal-data-provider.js';
+import type {
+  CollectOptions,
+  RegisteredPersonalDataProvider,
+} from '../contracts/personal-data-provider.js';
 import { EXPORT_RESERVED_KEYS } from '../domain/export-document.js';
 import { RETAINED_MODELS } from './retained-models.js';
 

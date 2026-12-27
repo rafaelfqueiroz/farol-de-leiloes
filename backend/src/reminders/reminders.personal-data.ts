@@ -8,7 +8,7 @@ import { PersonalDataRegistry } from '../privacy/registry/personal-data-registry
 import type {
   CollectOptions,
   PersonalDataProvider,
-} from '../privacy/registry/personal-data-provider.js';
+} from '../privacy/contracts/personal-data-provider.js';
 import { RemindersRepository } from './reminders.repository.js';
 import { ReminderEntity } from './schemas/reminder.schema.js';
 

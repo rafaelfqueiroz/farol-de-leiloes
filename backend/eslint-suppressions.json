@@ -29,11 +29,6 @@
       "count": 1
     }
   },
-  "src/admin-accounts/account-status-reasons.personal-data.ts": {
-    "farol/module-public-surface": {
-      "count": 1
-    }
-  },
   "src/admin-accounts/admin-accounts.controller.ts": {
     "farol/module-public-surface": {
       "count": 1
@@ -88,11 +83,6 @@
     "farol/module-layers": {
       "count": 1
     },
-    "farol/module-public-surface": {
-      "count": 1
-    }
-  },
-  "src/auth/auth.personal-data.ts": {
     "farol/module-public-surface": {
       "count": 1
     }
@@ -211,7 +201,7 @@
   },
   "src/favorites/favorites.personal-data.ts": {
     "farol/module-public-surface": {
-      "count": 2
+      "count": 1
     }
   },
   "src/favorites/favorites.service.ts": {
@@ -249,7 +239,7 @@
   },
   "src/notifications/digest/digest-deliveries.personal-data.ts": {
     "farol/module-public-surface": {
-      "count": 2
+      "count": 1
     }
   },
   "src/notifications/digest/digest-window.ts": {
@@ -279,7 +269,7 @@
   },
   "src/notifications/notification-preferences.personal-data.ts": {
     "farol/module-public-surface": {
-      "count": 2
+      "count": 1
     }
   },
   "src/notifications/unsubscribe-throttler.module.ts": {
@@ -369,7 +359,7 @@
   },
   "src/reminders/notification-logs.personal-data.ts": {
     "farol/module-public-surface": {
-      "count": 2
+      "count": 1
     }
   },
   "src/reminders/reminders.controller.ts": {
@@ -384,7 +374,7 @@
   },
   "src/reminders/reminders.personal-data.ts": {
     "farol/module-public-surface": {
-      "count": 2
+      "count": 1
     }
   },
   "src/reminders/reminders.scheduler.ts": {
@@ -419,7 +409,7 @@
   },
   "src/saved-filters/saved-filter-alerts.personal-data.ts": {
     "farol/module-public-surface": {
-      "count": 2
+      "count": 1
     }
   },
   "src/saved-filters/saved-filter-query.ts": {
@@ -434,7 +424,7 @@
   },
   "src/saved-filters/saved-filters.personal-data.ts": {
     "farol/module-public-surface": {
-      "count": 2
+      "count": 1
     }
   },
   "src/subscriptions/checkout-status.controller.ts": {
@@ -479,17 +469,12 @@
   },
   "src/support/support-requests.personal-data.ts": {
     "farol/module-public-surface": {
-      "count": 2
+      "count": 1
     }
   },
   "src/support/support.controller.ts": {
     "farol/module-public-surface": {
       "count": 3
-    }
-  },
-  "src/users/users.personal-data.ts": {
-    "farol/module-public-surface": {
-      "count": 1
     }
   }
 }

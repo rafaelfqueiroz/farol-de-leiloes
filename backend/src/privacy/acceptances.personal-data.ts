@@ -12,7 +12,7 @@ import { DomainError } from '../common/errors/domain-error.js';
 import { UsersService } from '../users/users.service.js';
 import { ConsentsService } from './consents.service.js';
 import { PersonalDataRegistry } from './registry/personal-data-registry.js';
-import type { PersonalDataProvider } from './registry/personal-data-provider.js';
+import type { PersonalDataProvider } from './contracts/personal-data-provider.js';
 import { WhatsappConsentService } from './whatsapp-consent.service.js';
 
 @Injectable()

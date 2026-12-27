@@ -7,7 +7,7 @@ import { PersonalDataRegistry } from '../privacy/registry/personal-data-registry
 import type {
   CollectOptions,
   PersonalDataProvider,
-} from '../privacy/registry/personal-data-provider.js';
+} from '../privacy/contracts/personal-data-provider.js';
 import { FilterDataResponseDto } from './dto/filter-data.dto.js';
 import { fromStoredAlerts, fromStoredFilterData } from './saved-filters.mapper.js';
 import { SavedFiltersRepository } from './saved-filters.repository.js';

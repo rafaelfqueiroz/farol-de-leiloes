@@ -1,8 +1,8 @@
 // SPEC-010 part 2 (BR-010-08..17, BR-010-28): the app the data-rights specs run: the real AuthModule,
 // the modules that hold personal data (favorites, saved filters, reminders), the rights module, the
 // registry and the access guards, on the spec's own MongoDB (createIsolationApp). Fakes only at the
-// edges (TS-03, TS-07): the clock, the mailer, the four access sources, the R2 port (FakeStorage) and
-// the closure hooks SPEC-011 will bind (a recording one).
+// edges (TS-03, TS-07): the clock, the mailer, the four access sources and the R2 port (FakeStorage).
+// A recording closure hook stands for the ones SPEC-011 will register.
 import type { INestApplication, ModuleMetadata } from '@nestjs/common';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { type Connection, type Model, type mongo, Types } from 'mongoose';
@@ -16,10 +16,8 @@ import {
   type AccountPurgeLimits,
 } from '../../src/privacy/domain/account-purge.js';
 import { AccountPurgeJob } from '../../src/privacy/rights/account-purge.job.js';
-import {
-  type AccountClosureHook,
-  ACCOUNT_CLOSURE_HOOKS,
-} from '../../src/privacy/rights/account-closure.service.js';
+import type { AccountClosureHook } from '../../src/privacy/contracts/account-closure-hook.js';
+import { AccountClosureHookRegistry } from '../../src/privacy/registry/account-closure-hook-registry.js';
 import { DataExportJob } from '../../src/privacy/rights/data-export.job.js';
 import { PrivacyRightsModule } from '../../src/privacy/rights/privacy-rights.module.js';
 import { RemindersModule } from '../../src/reminders/reminders.module.js';
@@ -129,17 +127,14 @@ export async function createRightsApp(
     { REMINDERS_ENABLED: 'true', R2_PRIVATE_BUCKET: 'test-private-bucket', ...env },
     prepareApp,
     (builder) => {
-      const withHook = builder
-        .overrideProvider(StorageService)
-        .useValue(storage)
-        .overrideProvider(ACCOUNT_CLOSURE_HOOKS)
-        .useValue([hook]);
+      const withStorage = builder.overrideProvider(StorageService).useValue(storage);
       return purgeLimits
-        ? withHook.overrideProvider(ACCOUNT_PURGE_LIMITS).useValue(purgeLimits)
-        : withHook;
+        ? withStorage.overrideProvider(ACCOUNT_PURGE_LIMITS).useValue(purgeLimits)
+        : withStorage;
     },
   );
   const moduleRef = app.harness.moduleRef;
+  moduleRef.get(AccountClosureHookRegistry, { strict: false }).register(hook);
   const auctions = moduleRef.get<Model<unknown>>(getModelToken(AuctionEntity.name));
   const phase = { modality: 'ONLINE_SALES', minimumPrice: null, phaseDates: [AUCTION_START] };
   await auctions.collection.insertOne({

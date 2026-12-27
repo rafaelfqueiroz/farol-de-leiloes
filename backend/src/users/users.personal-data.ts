@@ -14,7 +14,7 @@ import { Injectable } from '@nestjs/common';
 import type { AccessContext } from '../access/access-context.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { PersonalDataRegistry } from '../privacy/registry/personal-data-registry.js';
-import type { PersonalDataProvider } from '../privacy/registry/personal-data-provider.js';
+import type { PersonalDataProvider } from '../privacy/contracts/personal-data-provider.js';
 import { UserEntity } from './schemas/user.schema.js';
 import { UsersService } from './users.service.js';
 import type { AccountEmailEntry } from './domain/account-email-limit.js';

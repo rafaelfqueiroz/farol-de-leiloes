@@ -4,7 +4,7 @@
 import { Injectable } from '@nestjs/common';
 import type { AccessContext } from '../../access/access-context.js';
 import { PersonalDataRegistry } from '../registry/personal-data-registry.js';
-import type { PersonalDataProvider } from '../registry/personal-data-provider.js';
+import type { PersonalDataProvider } from '../contracts/personal-data-provider.js';
 import { ActorPseudonymEntity } from '../schemas/actor-pseudonym.schema.js';
 import { ActorPseudonymRepository } from './actor-pseudonym.repository.js';
 import { ActorPseudonymService } from './actor-pseudonym.service.js';

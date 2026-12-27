@@ -8,7 +8,7 @@ import { PersonalDataRegistry } from '../privacy/registry/personal-data-registry
 import type {
   CollectOptions,
   PersonalDataProvider,
-} from '../privacy/registry/personal-data-provider.js';
+} from '../privacy/contracts/personal-data-provider.js';
 import { NotificationLogsRepository } from './notification-logs.repository.js';
 import { NotificationLog } from './schemas/notification-log.schema.js';
 

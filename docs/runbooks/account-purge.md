@@ -51,7 +51,7 @@ Deleted data is back with a snapshot: replay the purges ([backup-and-restore.md]
 
 ## Known gaps
 
-- Until SPEC-011, SPEC-016 and SPEC-021 land, closure has no client links, memberships or journeys to end (`ACCOUNT_CLOSURE_HOOKS` is empty) and the pseudonym service has no caller.
+- Until SPEC-011, SPEC-016 and SPEC-021 land, closure has no client links, memberships or journeys to end (no closure hook is registered in `AccountClosureHookRegistry`) and the pseudonym service has no caller.
 - The legacy CPF, date of birth, sex and address no longer exist: migration `0011-erase-legacy-profile-fields` erased them from every account (owner decision on issue #10, 2026-11-23), so the purge has nothing of them to remove and no account document, export or "my data" view lists them.
 - `notificationLogs.recipient` stores the address or phone a reminder went to; the purge deletes it with the account.
 - Backups keep deleted data until they rotate (30 days at most).

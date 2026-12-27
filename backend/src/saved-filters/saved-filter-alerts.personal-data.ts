@@ -8,7 +8,7 @@ import { PersonalDataRegistry } from '../privacy/registry/personal-data-registry
 import type {
   CollectOptions,
   PersonalDataProvider,
-} from '../privacy/registry/personal-data-provider.js';
+} from '../privacy/contracts/personal-data-provider.js';
 import { SavedFilterAlertsRepository } from './saved-filter-alerts.repository.js';
 import { SavedFilterAlertEntity } from './schemas/saved-filter-alert.schema.js';
 

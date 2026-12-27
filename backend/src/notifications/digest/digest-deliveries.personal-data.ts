@@ -9,7 +9,7 @@ import { PersonalDataRegistry } from '../../privacy/registry/personal-data-regis
 import type {
   CollectOptions,
   PersonalDataProvider,
-} from '../../privacy/registry/personal-data-provider.js';
+} from '../../privacy/contracts/personal-data-provider.js';
 import { DigestDeliveriesRepository } from './digest-deliveries.repository.js';
 import { DigestDeliveryEntity } from './schemas/digest-delivery.schema.js';
 
