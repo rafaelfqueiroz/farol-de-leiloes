@@ -145,18 +145,26 @@ describe('deploy/connect.sh', () => {
     expect(connect([TIMED_OUT]).sleeps).toEqual(['15', '30', '60']);
   });
 
-  // #321: the only failure a new runner can fix, so the only one the workflow is told about.
-  it.each([
-    ['gave up on a connection that never opened', [TIMED_OUT], 'unreachable=true\n'],
-    ['connected at once', [OK], ''],
-    ['connected on a later attempt', [TIMED_OUT, OK], ''],
-    ['met a refused key', ['255|Permission denied (publickey).'], ''],
-    ['met another failure after a timeout', [TIMED_OUT, '255|Host key verification failed.'], ''],
-  ])('tells the workflow when it %s: %j', (_name, plan, written) => {
+  /** What the script adds to the step's outputs. */
+  const stepOutputs = (plan: string[]): string => {
     const file = join(stubDir, 'github-output');
     writeFileSync(file, '');
     connect(plan, { GITHUB_OUTPUT: file });
-    expect(readFileSync(file, 'utf8')).toBe(written);
+    return readFileSync(file, 'utf8');
+  };
+
+  // #321: the only failure a new runner can fix, so the only one the workflow is told about.
+  it('tells the workflow when it gave up on a connection that never opened', () => {
+    expect(stepOutputs([TIMED_OUT])).toBe('unreachable=true\n');
+  });
+
+  it.each([
+    ['connected at once', [OK]],
+    ['connected on a later attempt', [TIMED_OUT, OK]],
+    ['met a refused key', ['255|Permission denied (publickey).']],
+    ['met another failure after a timeout', [TIMED_OUT, '255|Host key verification failed.']],
+  ])('tells the workflow nothing when it %s', (_name, plan) => {
+    expect(stepOutputs(plan)).toBe('');
   });
 
   it('makes one retry on the same runner when given one delay', () => {

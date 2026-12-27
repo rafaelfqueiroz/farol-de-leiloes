@@ -12,7 +12,8 @@
 # message is never printed: it can carry the server's name or address (SC-16).
 #
 # When it gives up on a connection that never opened, and only then, it writes `unreachable=true` to
-# the step's outputs: the deploy workflow then runs again on a new runner (#321, deploy/retry.sh).
+# the step's outputs. The deploy workflow reads it only from the first check, and then runs again on
+# new runners (#321, deploy/retry.sh).
 set -euo pipefail
 
 : "${SSH_CONFIG:?set SSH_CONFIG to the ssh config file}"

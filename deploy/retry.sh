@@ -42,6 +42,8 @@ main_head() {
 
 decide() {
   local retry="${RETRY:-0}" head
+  # The job's `if:` checks the result and UNREACHABLE too; checking again here is deliberate, so a
+  # looser condition in the workflow cannot start a run.
   if [[ "${DEPLOY_RESULT:-}" != failure ]]; then
     echo "Nothing to retry: the deploy job did not fail"
     return 0

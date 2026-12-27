@@ -1,4 +1,4 @@
-// #321, DV-33: a deploy whose connection check could not open the connection is run again on a new
+// #321, DEVELOPMENT §12: a deploy whose connection check could not open the connection is run again on a new
 // runner, a bounded number of times, and never once a step that changes the server has started.
 // deploy/retry.sh takes that decision; it runs here against a stub `gh`.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -240,6 +240,10 @@ describe('deploy.yml runs an unreachable deploy again (#321)', () => {
     expect(retry).toContain('DEPLOY_STEP: ${{ needs.deploy.outputs.deploy_step }}');
     expect(retry).toContain('UNREACHABLE: ${{ needs.deploy.outputs.unreachable }}');
     expect(retry).toContain('RETRY: ${{ inputs.retry }}');
+    // without any of these the script starts nothing, and only a real failed deploy would show it
+    expect(retry).toContain('GH_TOKEN: ${{ github.token }}');
+    expect(retry).toContain('RELEASE_SHA: ${{ github.sha }}');
+    expect(retry).toContain('DEPLOY_RESULT: ${{ needs.deploy.result }}');
   });
 
   it('gives actions: write to the retry job alone, with no environment or secret', () => {
