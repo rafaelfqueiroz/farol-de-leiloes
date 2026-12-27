@@ -7,34 +7,24 @@ import { axe, renderWithProviders } from '@/test/render';
 import TermsAcceptance, { type TermsAcceptanceProps } from './TermsAcceptance';
 
 const TERMS = 'Li e aceito os Termos de uso e a Política de privacidade.';
-const WHATSAPP = 'Quero receber avisos por WhatsApp (opcional).';
 const READY = { status: 'ready', legal: CURRENT_LEGAL } as const;
 
 function Host({
   error = false,
   legal = READY,
-  compact,
   onRetryLegal = vi.fn(),
   onChange = vi.fn(),
-  onWhatsappChange = vi.fn(),
-}: Partial<TermsAcceptanceProps> & { onChange?: () => void; onWhatsappChange?: () => void }) {
+}: Partial<TermsAcceptanceProps> & { onChange?: () => void }) {
   const [checked, setChecked] = useState(false);
-  const [whatsapp, setWhatsapp] = useState(false);
   return (
     <TermsAcceptance
       checked={checked}
       error={error}
       legal={legal}
-      compact={compact}
       onRetryLegal={onRetryLegal}
-      whatsapp={whatsapp}
       onChange={(next) => {
         onChange();
         setChecked(next);
-      }}
-      onWhatsappChange={(next) => {
-        onWhatsappChange();
-        setWhatsapp(next);
       }}
     />
   );
@@ -42,20 +32,17 @@ function Host({
 
 // TS-19: real theme (both schemes), real catalogue, axe
 describe('TermsAcceptance', () => {
+  // SPEC-010 BR-010-27: the WhatsApp consent is not asked while the channel does not exist
   it.each(['light', 'dark'] as const)(
-    'is a fieldset of two unticked checkboxes that toggle independently (%s)',
+    'is a fieldset with one checkbox, the unticked terms, and asks nothing about WhatsApp (%s)',
     async (scheme) => {
       const user = userEvent.setup();
       const { container } = renderWithProviders(<Host />, { scheme });
 
       const group = screen.getByRole('group', { name: 'Termos e privacidade' });
+      expect(within(group).getAllByRole('checkbox')).toHaveLength(1);
+      expect(group).not.toHaveTextContent(/whatsapp/i);
       const terms = within(group).getByRole('checkbox', { name: TERMS });
-      const whatsapp = within(group).getByRole('checkbox', { name: WHATSAPP });
-      expect(terms).not.toBeChecked();
-      expect(whatsapp).not.toBeChecked();
-
-      await user.click(within(group).getByText(WHATSAPP));
-      expect(whatsapp).toBeChecked();
       expect(terms).not.toBeChecked();
       await user.click(terms);
       expect(terms).toBeChecked();
@@ -120,18 +107,6 @@ describe('TermsAcceptance', () => {
     expect(
       screen.queryByText('Aceite os termos e a política para criar a conta.'),
     ).not.toBeInTheDocument();
-  });
-
-  it('BR-010-27: the WhatsApp help says it is separate, optional and switches nothing on, in full or short', () => {
-    const { rerender } = renderWithProviders(<Host />);
-    expect(screen.getByRole('checkbox', { name: WHATSAPP })).toHaveAccessibleDescription(
-      /não precisa marcar para criar a conta.*nenhuma mensagem sai sem você ativar o canal/,
-    );
-
-    rerender(<Host compact />);
-    expect(screen.getByRole('checkbox', { name: WHATSAPP })).toHaveAccessibleDescription(
-      'Escolha separada dos termos; pode ser cancelada a qualquer momento.',
-    );
   });
 
   it('shows a labelled placeholder while the versions load, with no version text', async () => {

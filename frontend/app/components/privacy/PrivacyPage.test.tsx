@@ -1,9 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe, renderWithProviders } from '@/test/render';
 import PrivacyPage from './PrivacyPage';
-import { QUEUED, READY, WHATSAPP_OFF, json, privacyFetch } from './privacy-test-support';
+import { QUEUED, READY, json, privacyFetch } from './privacy-test-support';
 
 const env = vi.hoisted(() => ({
   authenticated: true,
@@ -53,7 +53,7 @@ describe('PrivacyPage', () => {
   });
 
   it.each(['light', 'dark'] as const)(
-    'shows the five sections in the order of the frame, the danger zone last (%s)',
+    'shows the four sections in the order of the frame, the danger zone last (%s)',
     async (scheme) => {
       const { container } = renderWithProviders(<PrivacyPage />, { scheme });
 
@@ -61,23 +61,20 @@ describe('PrivacyPage', () => {
       expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
       expect(
         screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
-      ).toEqual([
-        'Aceites',
-        'Avisos por WhatsApp',
-        'Seus dados',
-        'Exportar meus dados',
-        'Excluir minha conta',
-      ]);
+      ).toEqual(['Aceites', 'Seus dados', 'Exportar meus dados', 'Excluir minha conta']);
       expect(
         screen.getByText(
           'Veja o que aceitou, o que guardamos e exerça seus direitos sobre seus dados.',
         ),
       ).toBeVisible();
+      // SPEC-010 BR-010-27: no consent is asked or shown while the channel does not exist
+      expect(container).not.toHaveTextContent(/whatsapp/i);
+      expect(screen.queryByRole('switch')).not.toBeInTheDocument();
       expect(await axe(container)).toHaveNoViolations();
     },
   );
 
-  it('reads what it shows, once each: acceptances, WhatsApp, my data, the newest export and the documents in force', async () => {
+  it('reads what it shows, once each: acceptances, my data, the newest export and the documents in force, and no consent', async () => {
     renderWithProviders(<PrivacyPage />);
     await screen.findByRole('heading', { level: 2, name: 'Aceites' });
 
@@ -87,7 +84,6 @@ describe('PrivacyPage', () => {
         '/api/privacy/acceptances',
         '/api/privacy/exports?page=1&pageSize=1',
         '/api/privacy/my-data',
-        '/api/privacy/whatsapp-consent',
       ].sort(),
     );
     // BR-010-04: the version in force that is a draft says so
@@ -133,32 +129,6 @@ describe('PrivacyPage', () => {
 
     expect(await screen.findByText('Arquivo expirado', { selector: 'strong' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Pedir nova exportação' })).toBeVisible();
-  });
-
-  it('shows the WhatsApp consent that was answered', async () => {
-    fetchMock.mockImplementation(privacyFetch({ whatsapp: WHATSAPP_OFF }));
-    renderWithProviders(<PrivacyPage />);
-
-    expect(
-      await screen.findByRole('switch', { name: 'Receber avisos por WhatsApp' }),
-    ).not.toBeChecked();
-  });
-
-  it('keeps the new WhatsApp answer when the switch is used, without reading the page again', async () => {
-    const user = userEvent.setup();
-    fetchMock.mockImplementation(
-      privacyFetch({}, (url, init) =>
-        url === '/api/privacy/whatsapp-consent' && init?.method === 'POST'
-          ? json(WHATSAPP_OFF)
-          : undefined,
-      ),
-    );
-    renderWithProviders(<PrivacyPage />);
-
-    await user.click(await screen.findByRole('switch', { name: 'Receber avisos por WhatsApp' }));
-
-    await waitFor(() => expect(screen.getByRole('switch')).not.toBeChecked());
-    expect(urls().filter((url) => url === '/api/privacy/acceptances')).toHaveLength(1);
   });
 
   it('DS-19 error: says it could not load, in an alert, with a retry that reads everything again', async () => {

@@ -80,7 +80,6 @@ function Harness({ via }: { via: 'login' | 'register' }) {
               : register('ana.teste@example.test', 'secret1', 'Ana Teste', {
                   termsVersion: '0.2',
                   privacyVersion: '0.2',
-                  whatsappConsent: false,
                 })
           ).then(() => setDone(true))
         }

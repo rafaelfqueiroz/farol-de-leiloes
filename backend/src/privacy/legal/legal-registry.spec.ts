@@ -24,9 +24,11 @@ const PINNED: Record<string, { effectiveAt: string; contentHash: string }> = {
   // #101: a DRAFT not in force. Its date is a far-future placeholder and its text is under legal
   // review: the owner re-pins both when the lawyer approves it, before it ever takes effect.
   // Re-pinned for #250 (owner-approved, the draft is not in force): the phone's purpose and SMS.
+  // Re-pinned for #381 (owner-approved, the draft is not in force): section 6, the WhatsApp consent
+  // is not asked until the channel exists.
   'privacy@0.2': {
     effectiveAt: '2999-01-01T03:00:00.000Z',
-    contentHash: 'b347d8db57ca93287f4a40934ed3471bb1dc3d0536b2602a641e08b7ec92ca83',
+    contentHash: 'ff736c906480aea323e38461ff0010c7b40601543abbba66460c47dbfd3f80f6',
   },
 };
 
@@ -231,5 +233,21 @@ describe('#250, SPEC-010 BR-010-06: privacy 0.2 states what the phone is for tod
     expect(lineStartingWith('- Tópico: operadores')).toContain(
       'e-mail, WhatsApp (quando o canal for lançado)',
     );
+  });
+});
+
+describe('#381, SPEC-010 BR-010-27: privacy 0.2 says the WhatsApp consent is not asked yet', () => {
+  const text = LEGAL_REGISTRY.find((document) => keyOf(document) === 'privacy@0.2')?.content ?? '';
+  const section = text.split('\n## ').find((part) => part.startsWith('6. ')) ?? '';
+
+  it('states section 6 as approved: not asked before the channel, earlier answers not used', () => {
+    expect(section.split('\n').filter((line) => line !== '')).toEqual([
+      '6. Consentimento para WhatsApp (BR-010-27)',
+      '- Tópico: a plataforma ainda não envia mensagens por WhatsApp e, enquanto o canal não existir, não pede este consentimento.',
+      '- Tópico: respostas registradas antes do lançamento do canal não serão usadas para envio; são guardadas como comprovação e constam da exportação dos dados.',
+      '- Tópico: no lançamento, o consentimento será pedido como escolha própria, opcional, separada dos termos e não marcada por padrão; recusar não impedirá criar nem usar a conta.',
+      '- Tópico: o titular poderá retirar o consentimento a qualquer momento e, desde a retirada, nenhuma mensagem será enviada.',
+      '- Tópico: consentir não liga nenhuma mensagem por si só; continuam necessários a escolha por evento e o telefone verificado.',
+    ]);
   });
 });

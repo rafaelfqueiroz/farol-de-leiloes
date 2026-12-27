@@ -53,7 +53,6 @@ function build() {
       clock,
     ),
     privacy.consents,
-    privacy.whatsapp,
     clock,
     new NotificationLogService(
       new FakeNotificationLogsRepository() as unknown as NotificationLogsRepository,
@@ -470,20 +469,22 @@ describe('AuthService.completeGoogleSignup (BR-001-03, BR-001-09, SPEC-010 BR-01
     ]);
   });
 
-  it('BR-010-27: records the WhatsApp checkbox either way, and the account exists all the same', async () => {
-    const declined = await ctx.service.beginGoogleSignIn(identity({ googleId: 'g-1' }));
-    await ctx.service.completeGoogleSignup(declined, {});
-    const granted = await ctx.service.beginGoogleSignIn(
-      identity({ googleId: 'g-2', email: 'bia@example.test' }),
-    );
-    await ctx.service.completeGoogleSignup(granted, { whatsappConsent: true });
+  it.each([
+    ['ticked', { whatsappConsent: true }],
+    ['left unticked', { whatsappConsent: false }],
+    ['not sent', {}],
+  ])(
+    'BR-010-27: no WhatsApp answer is recorded at sign-up while the channel does not exist (box %s)',
+    async (_what, box) => {
+      const code = await ctx.service.beginGoogleSignIn(identity());
 
-    expect(ctx.users.accounts.size).toBe(2);
-    expect(ctx.privacy.whatsappRepo.rows.map((r) => [r.action, r.method])).toEqual([
-      ['declined', 'signup'],
-      ['granted', 'signup'],
-    ]);
-  });
+      await ctx.service.completeGoogleSignup(code, box);
+
+      expect(ctx.users.accounts.size).toBe(1);
+      expect(ctx.privacy.whatsappRepo.rows).toEqual([]);
+      expect([...ctx.users.accounts.values()][0]?.whatsappPromptAnsweredAt).toBeUndefined();
+    },
+  );
 
   it('BR-010-01: a stale version is TERMS_VERSION_OUTDATED, creates nothing and does NOT spend the code', async () => {
     const code = await ctx.service.beginGoogleSignIn(identity());
@@ -526,7 +527,7 @@ describe('AuthService.completeGoogleSignup (BR-001-03, BR-001-09, SPEC-010 BR-01
   });
 
   it('DL-001-02, SPEC-010: taking over an unconfirmed account starts a new consent generation and asks the owner again', async () => {
-    // The registrant (never confirmed the address) signed up and consented to WhatsApp.
+    // The registrant (never confirmed the address) signed up, with a WhatsApp consent on record.
     const registrant = ctx.users.seed(
       account({ emailVerified: false, whatsappPromptAnsweredAt: CREATED }),
     );

@@ -1,7 +1,7 @@
 // Fixtures of the privacy page's tests: the answers of the API (AR-36) for an account with a
 // password, in the shape the BFF hands to the browser. Invented people and numbers, never real data.
 import { CURRENT_LEGAL } from '@/test/legal-fixtures';
-import type { Acceptance, DataExport, WhatsappConsent } from './privacy-api';
+import type { Acceptance, DataExport } from './privacy-api';
 
 export const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -33,17 +33,6 @@ export const ACCEPTANCES: Acceptance[] = [
     method: 'signup_email',
   },
 ];
-
-export const WHATSAPP_ON: WhatsappConsent = {
-  state: 'granted',
-  at: '2026-11-02T12:10:00.000Z',
-  textVersion: '1',
-};
-export const WHATSAPP_OFF: WhatsappConsent = {
-  state: 'withdrawn',
-  at: '2026-11-18T20:45:00.000Z',
-  textVersion: '1',
-};
 
 const items = (count: number) => Array.from({ length: count }, (_, index) => ({ n: index }));
 
@@ -85,7 +74,6 @@ export const EXPIRED: DataExport = { ...READY, status: 'expired' };
 
 export interface PrivacyAnswers {
   acceptances?: unknown;
-  whatsapp?: unknown;
   myData?: unknown;
   exports?: DataExport[];
   legal?: unknown;
@@ -102,9 +90,6 @@ export function privacyFetch(
     if (extra) return extra;
     if (url === '/api/privacy/acceptances')
       return json({ items: answers.acceptances ?? ACCEPTANCES });
-    if (url === '/api/privacy/whatsapp-consent' && (init?.method ?? 'GET') === 'GET') {
-      return json(answers.whatsapp ?? WHATSAPP_ON);
-    }
     if (url === '/api/privacy/my-data') return json(answers.myData ?? MY_DATA);
     if (url.startsWith('/api/privacy/exports?')) return json({ items: answers.exports ?? [] });
     if (url === '/api/legal/current') return json(answers.legal ?? CURRENT_LEGAL);

@@ -52,7 +52,6 @@ function build() {
       clock,
     ),
     privacy.consents,
-    privacy.whatsapp,
     clock,
     new NotificationLogService(
       new FakeNotificationLogsRepository() as unknown as NotificationLogsRepository,
@@ -342,7 +341,10 @@ describe('BR-010-01: an account that is removed before it completed takes its co
       throw new Error('activation failed');
     };
   };
-  /** A sign-up that crashed after writing its rows: still pending, older than the window. */
+  /**
+   * A sign-up that crashed after writing its rows: still pending, older than the window. The
+   * WhatsApp row is one left by a sign-up of before BR-010-27 stopped recording it.
+   */
   async function abandonedWithRows(ctx: ReturnType<typeof build>, googleId?: string) {
     const email = googleId ? 'ana@example.test' : registration.email;
     const created = googleId
@@ -367,16 +369,6 @@ describe('BR-010-01: an account that is removed before it completed takes its co
     expect(await error(ctx.service.register(registration))).toEqual(new Error('activation failed'));
 
     expect(ctx.users.accounts.size).toBe(0);
-    expect(rowsOf(ctx)).toEqual([]);
-  });
-
-  it('a WhatsApp write that fails leaves no acceptance behind', async () => {
-    const ctx = build();
-    spyOnLogger();
-    ctx.privacy.whatsappRepo.failInsertsWith = new Error('db down');
-
-    expect(await error(ctx.service.register(registration))).toEqual(new Error('db down'));
-
     expect(rowsOf(ctx)).toEqual([]);
   });
 
@@ -418,7 +410,7 @@ describe('BR-010-01: an account that is removed before it completed takes its co
 
     expect(ctx.users.accounts.size).toBe(1);
     expect(ctx.privacy.consentsRepo.rows).toHaveLength(2);
-    expect(ctx.privacy.whatsappRepo.rows).toHaveLength(1);
+    expect(ctx.privacy.whatsappRepo.rows).toEqual([]); // BR-010-27: sign-up records none
   });
 
   it('a row deletion that fails is logged by kind and the original error still surfaces', async () => {
@@ -441,7 +433,9 @@ describe('BR-010-01: an account that is removed before it completed takes its co
     const result = await ctx.service.register(registration);
 
     expect(rowsOf(ctx).filter((row) => row.userId === oldId)).toEqual([]);
-    expect(rowsOf(ctx).filter((row) => row.userId === result.user._id)).toHaveLength(3);
+    // Its two acceptances only: sign-up records no WhatsApp answer (BR-010-27).
+    expect(rowsOf(ctx).filter((row) => row.userId === result.user._id)).toHaveLength(2);
+    expect(ctx.privacy.whatsappRepo.rows).toEqual([]);
   });
 
   it('a Google sign-in that replaces an abandoned one removes its rows', async () => {

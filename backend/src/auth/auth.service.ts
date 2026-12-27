@@ -25,7 +25,6 @@ import { AccountTakeoverCleanup } from '../users/account-takeover-cleanup.js';
 import type { GoogleIdentity } from './google/google-identity.js';
 import { ConsentsService, type AcceptedVersions } from '../privacy/consents.service.js';
 import type { AcceptanceMethod } from '../privacy/domain/legal-versions.js';
-import { WhatsappConsentService } from '../privacy/whatsapp-consent.service.js';
 import { UnfinishedSignupRecordsService } from '../privacy/unfinished-signup-records.service.js';
 import {
   type AccountEmailEvent,
@@ -81,7 +80,7 @@ export interface SignupConsentInput {
   /** The versions the person was shown; omitted means the current ones (BR-010-01). */
   termsVersion?: string;
   privacyVersion?: string;
-  /** The WhatsApp checkbox; omitted or false is recorded as declined (BR-010-27). */
+  /** Accepted and ignored: no WhatsApp answer is recorded while the channel does not exist (BR-010-27). */
   whatsappConsent?: boolean;
 }
 
@@ -99,7 +98,6 @@ export class AuthService implements BeforeApplicationShutdown {
     private sessions: SessionsService,
     private loginAttempts: LoginAttemptsService,
     private consents: ConsentsService,
-    private whatsappConsent: WhatsappConsentService,
     private clock: Clock, // AR-24: the instant of a takeover's consent reset
     private notificationLog: NotificationLogService,
     private takeoverCleanup: AccountTakeoverCleanup, // DL-001-02
@@ -126,18 +124,18 @@ export class AuthService implements BeforeApplicationShutdown {
       password: registerDto.password,
     });
 
-    // BR-010-03, BR-010-27: then the acceptance and the WhatsApp answer, then the activation; if
-    // any step fails the pending account is rolled back (see finishSignup).
-    await this.finishSignup(user, versions, 'signup_email', registerDto);
+    // BR-010-03: then the acceptance, then the activation; if any step fails the pending account is
+    // rolled back (see finishSignup). BR-010-27: no WhatsApp answer is recorded at sign-up.
+    await this.finishSignup(user, versions, 'signup_email');
 
     await this.sendConfirmationEmail(user);
     return this.startSession(user);
   }
 
   /**
-   * Finishes the sign-up of an account this request just created `pending`: writes its consent
-   * records, then activates it with ONE conditional update (`UsersService.activateAccount`). Until
-   * that update the account authenticates nothing (every sign-in path treats `pending` as not
+   * Finishes the sign-up of an account this request just created `pending`: writes the acceptance
+   * of the terms and the privacy policy (BR-010-03), then activates it with ONE conditional update
+   * (`UsersService.activateAccount`). Until that update the account authenticates nothing (every sign-in path treats `pending` as not
    * active, `isAccountActive`), so no session, link or favourite can exist for it, however a
    * concurrent request interleaves. When a step fails the account is deleted, and only while it is
    * still `pending` (`discardUnfinishedSignup`): an account must not exist without its acceptance
@@ -153,11 +151,10 @@ export class AuthService implements BeforeApplicationShutdown {
     account: UserAccount,
     versions: AcceptedVersions,
     method: Extract<AcceptanceMethod, 'signup_email' | 'signup_google'>,
-    input: SignupConsentInput,
   ): Promise<void> {
     let step = 'Sign-up consent records could not be written';
     try {
-      await this.recordSignupConsents(idOf(account), versions, method, input);
+      await this.consents.recordAcceptance(idOf(account), versions, method);
       step = 'Sign-up activation could not be completed';
       if (!(await this.usersService.activateAccount(idOf(account)))) {
         throw new Error('The pending account was not found');
@@ -208,20 +205,6 @@ export class AuthService implements BeforeApplicationShutdown {
         `The consent records of a removed sign-up could not be deleted (${error instanceof Error ? error.name : 'error'})`,
       );
     }
-  }
-
-  /**
-   * BR-010-03: the acceptance of the terms and the privacy policy, and BR-010-27: the WhatsApp
-   * checkbox (an answer either way; it never stops the account from existing).
-   */
-  private async recordSignupConsents(
-    userId: string,
-    versions: AcceptedVersions,
-    method: Extract<AcceptanceMethod, 'signup_email' | 'signup_google'>,
-    input: SignupConsentInput,
-  ): Promise<void> {
-    await this.consents.recordAcceptance(userId, versions, method);
-    await this.whatsappConsent.recordAtSignup(userId, input.whatsappConsent === true);
   }
 
   async login(loginDto: LoginDto, ip: string): Promise<AuthResult> {
@@ -355,9 +338,9 @@ export class AuthService implements BeforeApplicationShutdown {
         // Not created by this request: the account's own sign-up recorded its acceptance.
         return this.startSession(account);
       }
-      // BR-010-03, BR-010-27: only an account this request created records the acceptance and
-      // activates it (it was created `pending`, BR-010-01).
-      await this.finishSignup(account, versions, 'signup_google', consent);
+      // BR-010-03: only an account this request created records the acceptance and activates it (it
+      // was created `pending`, BR-010-01).
+      await this.finishSignup(account, versions, 'signup_google');
     }
     return this.startSession(account);
   }

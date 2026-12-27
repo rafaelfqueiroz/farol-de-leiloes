@@ -154,12 +154,11 @@ describe('AuthCallbackPage', () => {
 
     const urls = () => (env.fetch.mock.calls as [string, RequestInit][]).map(([url]) => url);
     const TERMS = 'Li e aceito os Termos de uso e a Política de privacidade.';
-    const WHATSAPP = 'Quero receber avisos por WhatsApp (opcional).';
     const callTo = (path: string) =>
       (env.fetch.mock.calls as [string, RequestInit][]).find(([url]) => url === path);
 
     it.each(['light', 'dark'] as const)(
-      'greets with the Google name and e-mail, offers the terms and the optional unticked WhatsApp box, and passes axe (%s)',
+      'greets with the Google name and e-mail, offers the terms and no WhatsApp request, and passes axe (%s)',
       async (scheme) => {
         env.search = 'code=new-person';
         env.fetch.mockImplementation((url: string) =>
@@ -178,7 +177,9 @@ describe('AuthCallbackPage', () => {
           'Você entrou com o Google como Ana Souza (ana@example.test). Sua conta só é criada depois de aceitar os documentos abaixo.',
         );
         expect(screen.getByRole('checkbox', { name: TERMS })).not.toBeChecked();
-        expect(screen.getByRole('checkbox', { name: WHATSAPP })).not.toBeChecked();
+        // SPEC-010 BR-010-27: not asked while the channel does not exist
+        expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+        expect(container).not.toHaveTextContent(/whatsapp/i);
         const block = within(screen.getByRole('group', { name: 'Termos e privacidade' }));
         expect(block.getByRole('link', { name: 'Termos de uso' })).toHaveAttribute(
           'href',
@@ -209,7 +210,7 @@ describe('AuthCallbackPage', () => {
       expect(env.loadUser).not.toHaveBeenCalled();
     });
 
-    it('BR-010-01, BR-010-27: completes with the saved code, the versions shown and WhatsApp false by default', async () => {
+    it('BR-010-01, BR-010-27: completes with the saved code and the versions shown, and no WhatsApp answer', async () => {
       const user = userEvent.setup();
       await arrive();
 
@@ -224,24 +225,10 @@ describe('AuthCallbackPage', () => {
         acceptTerms: true,
         termsVersion: CURRENT_LEGAL.terms.version,
         privacyVersion: CURRENT_LEGAL.privacy.version,
-        whatsappConsent: false,
       });
       expect(env.loadUser).toHaveBeenCalledTimes(1);
       expect(window.localStorage.length).toBe(0);
       expect(env.push).not.toHaveBeenCalled();
-    });
-
-    it('BR-010-27: sends whatsappConsent true only when the person ticked it', async () => {
-      const user = userEvent.setup();
-      await arrive();
-
-      await user.click(screen.getByRole('checkbox', { name: TERMS }));
-      await user.click(screen.getByRole('checkbox', { name: WHATSAPP }));
-      await user.click(screen.getByRole('button', { name: 'Aceitar e criar conta' }));
-
-      await waitFor(() => expect(env.replace).toHaveBeenCalledWith('/'));
-      const [, init] = callTo('/api/auth/google/complete') ?? [];
-      expect(JSON.parse(String(init?.body))).toMatchObject({ whatsappConsent: true });
     });
 
     it('BR-010-01: declining cancels the waiting profile and ends on "Cadastro cancelado", storing nothing', async () => {

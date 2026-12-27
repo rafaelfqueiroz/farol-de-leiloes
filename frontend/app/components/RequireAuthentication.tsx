@@ -21,7 +21,7 @@ export default function RequireAuthentication({ children }: RequireAuthenticatio
       // effect, which runs in the browser only: `useSearchParams` would put a Suspense boundary
       // around every signed-in page for a value this guard needs once. `withNext` keeps only a
       // same-site path (SC-10); anything else is the plain login. A person who chose to sign out
-      // (the consent dialogs' "Sair da conta") gets the plain login too: whoever signs in next,
+      // (the consent dialog's "Sair da conta") gets the plain login too: whoever signs in next,
       // maybe someone else on this machine, is not sent to the page that was open.
       router.push(
         signedOutByChoice

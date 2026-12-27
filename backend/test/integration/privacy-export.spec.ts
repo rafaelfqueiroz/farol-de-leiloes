@@ -155,6 +155,15 @@ describe('SPEC-010 data access and portability (BR-010-08..11)', () => {
       expect(text).not.toContain('tokenHash');
     });
 
+    it('BR-010-27: an account that only signed up has no WhatsApp answer in its data', async () => {
+      const caio = await app.signUp('caio', 'Caio Novo');
+
+      const data = (await app.as(caio).get('/api/privacy/my-data').expect(200)).body as MyData;
+
+      expect(data.acceptances.items).toHaveLength(2);
+      expect(data.acceptances.whatsappConsent?.answers).toEqual([]);
+    });
+
     it('holds nothing of another account', async () => {
       const text = JSON.stringify((await app.as(ana).get('/api/privacy/my-data').expect(200)).body);
 

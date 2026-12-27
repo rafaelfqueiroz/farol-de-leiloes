@@ -68,8 +68,10 @@ Cada campo coletado no cadastro e no perfil tem uma finalidade declarada; um cam
 
 ## 6. Consentimento para WhatsApp (BR-010-27)
 
-- Tópico: consentimento próprio, opcional, separado dos termos e não marcado por padrão.
-- Tópico: recusar não impede criar a conta; o titular pode retirar o consentimento a qualquer momento e, desde a retirada, nenhuma mensagem é enviada.
+- Tópico: a plataforma ainda não envia mensagens por WhatsApp e, enquanto o canal não existir, não pede este consentimento.
+- Tópico: respostas registradas antes do lançamento do canal não serão usadas para envio; são guardadas como comprovação e constam da exportação dos dados.
+- Tópico: no lançamento, o consentimento será pedido como escolha própria, opcional, separada dos termos e não marcada por padrão; recusar não impedirá criar nem usar a conta.
+- Tópico: o titular poderá retirar o consentimento a qualquer momento e, desde a retirada, nenhuma mensagem será enviada.
 - Tópico: consentir não liga nenhuma mensagem por si só; continuam necessários a escolha por evento e o telefone verificado.
 
 ## 7. Direitos do titular (BR-010-08 a BR-010-17)

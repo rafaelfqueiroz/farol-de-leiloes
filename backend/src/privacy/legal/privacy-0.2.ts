@@ -6,8 +6,10 @@
 // version a sign-up records and does not reopen the privacy-policy gate (legal-validation.md).
 // #250 also changes the purpose of `phone` in the field-to-purpose table (the platform sends nothing
 // to it today) and, on the operators line, drops SMS and lists WhatsApp only for when the channel is
-// launched. Everything else is the 0.1 outline, unchanged. A published version is never edited: its
-// hash is pinned, and a change is a new version.
+// launched. #381 rewrites section 6 (BR-010-27): the consent is not asked while the channel does
+// not exist, and earlier answers will not be used to send. Everything else is the 0.1 outline,
+// unchanged. A published version is never edited: its hash is pinned, and a change is a new
+// version.
 //
 // (From 0.1:) SPEC-010 BR-010-02, BR-010-06, BR-010-27. Topics only, never final legal prose (Q-21, BR-010-26). The purposes and categories follow the
 // data inventory of SECURITY.md §9, which this text is written from; a PR that adds a field
@@ -69,8 +71,10 @@ Cada campo coletado no cadastro e no perfil tem uma finalidade declarada; um cam
 
 ## 6. Consentimento para WhatsApp (BR-010-27)
 
-- Tópico: consentimento próprio, opcional, separado dos termos e não marcado por padrão.
-- Tópico: recusar não impede criar a conta; o titular pode retirar o consentimento a qualquer momento e, desde a retirada, nenhuma mensagem é enviada.
+- Tópico: a plataforma ainda não envia mensagens por WhatsApp e, enquanto o canal não existir, não pede este consentimento.
+- Tópico: respostas registradas antes do lançamento do canal não serão usadas para envio; são guardadas como comprovação e constam da exportação dos dados.
+- Tópico: no lançamento, o consentimento será pedido como escolha própria, opcional, separada dos termos e não marcada por padrão; recusar não impedirá criar nem usar a conta.
+- Tópico: o titular poderá retirar o consentimento a qualquer momento e, desde a retirada, nenhuma mensagem será enviada.
 - Tópico: consentir não liga nenhuma mensagem por si só; continuam necessários a escolha por evento e o telefone verificado.
 
 ## 7. Direitos do titular (BR-010-08 a BR-010-17)

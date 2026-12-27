@@ -6,7 +6,6 @@ import { z } from 'zod';
 
 export const PRIVACY_API = {
   acceptances: '/api/privacy/acceptances',
-  whatsapp: '/api/privacy/whatsapp-consent',
   myData: '/api/privacy/my-data',
   exports: '/api/privacy/exports',
   /** The newest export of the account (the API lists newest first, AR-35). */
@@ -24,14 +23,6 @@ export const acceptanceSchema = z.object({
 export type Acceptance = z.infer<typeof acceptanceSchema>;
 
 export const acceptancesSchema = z.object({ items: z.array(acceptanceSchema) });
-
-export const WHATSAPP_STATES = ['none', 'granted', 'withdrawn', 'declined'] as const;
-export const whatsappConsentSchema = z.object({
-  state: z.enum(WHATSAPP_STATES),
-  at: z.string().nullable(),
-  textVersion: z.string().nullable(),
-});
-export type WhatsappConsent = z.infer<typeof whatsappConsentSchema>;
 
 export const EXPORT_STATUSES = ['queued', 'ready', 'failed', 'cancelled', 'expired'] as const;
 export const dataExportSchema = z.object({

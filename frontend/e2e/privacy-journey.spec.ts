@@ -30,7 +30,7 @@ function uniqueEmail(project: string, label: string): string {
   return `${label}.${project}.${suffix}@farol.test`;
 }
 
-async function signUp(page: Page, email: string, { whatsapp = false } = {}) {
+async function signUp(page: Page, email: string) {
   await page.goto('/register');
   await page.getByLabel('Nome').fill('Pessoa Teste E2E');
   await page.getByLabel('E-mail').fill(email);
@@ -39,13 +39,15 @@ async function signUp(page: Page, email: string, { whatsapp = false } = {}) {
   // the versions in force are read from the API: the button waits for them
   await expect(page.getByText(/Versões vigentes: termos/)).toBeVisible();
   await page.getByRole('checkbox', { name: /^Li e aceito os Termos de uso/ }).check();
-  if (whatsapp) {
-    await page
-      .getByRole('checkbox', { name: 'Quero receber avisos por WhatsApp (opcional).' })
-      .check();
-  }
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
   await page.waitForURL('**/verify-email');
+}
+
+async function expectNoAxeViolations(page: Page) {
+  const axe = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(axe.violations.map(({ id }) => id)).toEqual([]);
 }
 
 test.describe('the public documents (BR-010-02)', () => {
@@ -89,7 +91,7 @@ test.describe('the public documents (BR-010-02)', () => {
 });
 
 test.describe('sign-up with the terms (BR-010-01, BR-010-27)', () => {
-  test('nothing is sent without the terms; accepted, the account exists with its acceptances and a declined WhatsApp', async ({
+  test('nothing is sent without the terms; accepted, the account exists with its acceptances and nothing asks about WhatsApp', async ({
     page,
   }, testInfo) => {
     const project = testInfo.project.name;
@@ -100,24 +102,31 @@ test.describe('sign-up with the terms (BR-010-01, BR-010-27)', () => {
     await page.getByLabel(/^Senha/).fill(PASSWORD);
     await page.getByLabel('Confirmar senha').fill(PASSWORD);
     await expect(page.getByText(/Versões vigentes: termos/)).toBeVisible();
-    // the WhatsApp box is its own choice and never ticked for the person
-    await expect(
-      page.getByRole('checkbox', { name: 'Quero receber avisos por WhatsApp (opcional).' }),
-    ).not.toBeChecked();
+    // BR-010-27: not asked while the channel does not exist; the terms box is the only one
+    await expect(page.getByRole('checkbox')).toHaveCount(1);
+    await expect(page.getByRole('checkbox', { name: /WhatsApp/ })).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
     await expect(page.getByText('Aceite os termos e a política para criar a conta.')).toBeVisible();
     await expect(page).toHaveURL(/\/register$/);
     await shoot(page, 'register-terms-error', 'light', project);
     await shoot(page, 'register-terms-error', 'dark', project);
-    const axe = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-      .analyze();
-    expect(axe.violations.map(({ id }) => id)).toEqual([]);
+    await expectNoAxeViolations(page);
 
     await page.getByRole('checkbox', { name: /^Li e aceito os Termos de uso/ }).check();
     await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
     await page.waitForURL('**/verify-email');
+
+    // BR-010-27: nor is a new account asked by a dialog. The privacy page never has one, so another
+    // signed-in page is read, once the account is known and the page is drawn (`h1` by its tag: an
+    // open dialog would hide it from the roles)
+    const me = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/api/auth/me' && response.ok(),
+    );
+    await page.goto('/profile');
+    await me;
+    await expect(page.locator('h1', { hasText: 'Meu perfil' })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
 
     // BR-010-04: the account sees what it accepted, when (Brasília time) and how
     await page.goto('/profile/privacidade');
@@ -131,33 +140,10 @@ test.describe('sign-up with the terms (BR-010-01, BR-010-27)', () => {
         table.getByRole('columnheader', { name: 'Aceito em (horário de Brasília)' }),
       ).toBeVisible();
     }
-    // BR-010-27: not asked, so no consent: the switch is off
-    await expect(
-      page.getByRole('switch', { name: 'Receber avisos por WhatsApp' }),
-    ).not.toBeChecked();
-  });
-
-  test('a ticked WhatsApp box is a consent the account can withdraw from its privacy page', async ({
-    page,
-  }, testInfo) => {
-    await signUp(page, uniqueEmail(testInfo.project.name, 'whatsapp'), { whatsapp: true });
-    await page.goto('/profile/privacidade');
-    const toggle = page.getByRole('switch', { name: 'Receber avisos por WhatsApp' });
-    await expect(toggle).toBeChecked();
-    await expect(page.getByText('Consentimento ativo')).toBeVisible();
-
-    await toggle.click();
-
-    await expect(toggle).not.toBeChecked();
-    await expect(page.getByText('Sem consentimento')).toBeVisible();
-    await expect(
-      page.getByText(/Cancelado em \d{2}\/\d{2}\/\d{4} \d{2}:\d{2} \(horário de Brasília\)/),
-    ).toBeVisible();
-    // it is recorded: a reload says the same
-    await page.reload();
-    await expect(
-      page.getByRole('switch', { name: 'Receber avisos por WhatsApp' }),
-    ).not.toBeChecked();
+    // BR-010-27: the page shows no consent either; read once all its sections are there
+    await expect(page.getByRole('region', { name: 'Seus dados' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Avisos por WhatsApp' })).toHaveCount(0);
+    await expectNoAxeViolations(page);
   });
 });
 

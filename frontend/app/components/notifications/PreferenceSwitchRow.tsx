@@ -29,7 +29,7 @@ interface PreferenceSwitchRowProps {
 // SPEC-008 BR-008-02 (frame "Preferências de notificação"): one optional notice, its switch on the
 // right. The switch is named by the visible `<label>` (a click on the words toggles it too) and
 // described by the line under it; `role="switch"` says what MUI's checkbox input is to a screen
-// reader (as WhatsappSection).
+// reader.
 export default function PreferenceSwitchRow({
   label,
   description,

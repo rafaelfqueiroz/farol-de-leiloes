@@ -52,9 +52,8 @@ interface TermsStepProps {
   onFailed: (error?: unknown) => void;
 }
 
-// BR-010-01, BR-010-27 (frame "Aceite do Google"): the account is created only once the documents
-// shown here are accepted; the WhatsApp box is separate, optional and unticked. Declining deletes
-// the waiting profile, so nothing is stored.
+// BR-010-01 (frame "Aceite do Google"): the account is created only once the documents shown here
+// are accepted. Declining deletes the waiting profile, so nothing is stored.
 function TermsStep({
   email,
   displayName,
@@ -69,7 +68,6 @@ function TermsStep({
   const tTerms = useTranslations('account.terms');
   const { state: legal, reload: reloadLegal } = useCurrentLegal();
   const [accepted, setAccepted] = useState(false);
-  const [whatsapp, setWhatsapp] = useState(false);
   const [termsMissing, setTermsMissing] = useState(false);
   const [changed, setChanged] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -82,7 +80,7 @@ function TermsStep({
     try {
       const response = await apiFetch('/api/auth/google/complete', {
         method: 'POST',
-        json: { code, acceptTerms: true, ...versionsOf(legal.legal), whatsappConsent: whatsapp },
+        json: { code, acceptTerms: true, ...versionsOf(legal.legal) },
       });
       if (response.ok) {
         await onSignedIn();
@@ -162,11 +160,8 @@ function TermsStep({
             if (checked) setTermsMissing(false);
           }}
           error={termsMissing}
-          whatsapp={whatsapp}
-          onWhatsappChange={setWhatsapp}
           legal={legal}
           onRetryLegal={reloadLegal}
-          compact
         />
         <Button
           type="submit"
@@ -197,8 +192,8 @@ function TermsStep({
 // SPEC-001 BR-001-20: the return from Google carries a one-time `code`, never a session. The page
 // trades it for the session through the BFF (POST /api/auth/google/exchange). For a person with
 // no account yet it then asks for the terms (SPEC-010 frame "Aceite do Google"): "Aceitar e criar
-// conta" completes the sign-up (POST /api/auth/google/complete) with the versions shown and the
-// optional WhatsApp choice, "Recusar e cancelar" discards the waiting Google profile.
+// conta" completes the sign-up (POST /api/auth/google/complete) with the versions shown,
+// "Recusar e cancelar" discards the waiting Google profile.
 function AuthCallbackContent() {
   const router = useRouter();
   const searchParams = useSearchParams();

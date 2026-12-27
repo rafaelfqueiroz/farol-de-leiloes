@@ -29,7 +29,6 @@ const member = (overrides: Record<string, unknown> = {}) => ({
   user: {
     termsAcceptanceRequired: false,
     documents: [],
-    whatsappPromptPending: false,
     ...overrides,
   },
 });
@@ -43,7 +42,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-// BR-010-05, BR-010-27: one place decides which dialog, if any, and never two together.
+// BR-010-05: one place decides whether the re-acceptance dialog opens.
 describe('AccountConsentGate', () => {
   it('shows nothing for a visitor, while the account loads, or when nothing is pending', () => {
     env.auth = { loading: false, user: null };
@@ -69,34 +68,21 @@ describe('AccountConsentGate', () => {
     await screen.findByText(/Termos de uso, versão 0.2/);
   });
 
-  it('shows the WhatsApp question when it is pending', () => {
+  // BR-010-27: an API that still says the question is pending is not listened to: the channel does
+  // not exist, so nobody is asked, with the documents accepted or right after accepting them
+  it('opens nothing for a pending WhatsApp question in the answer of the server', () => {
     env.auth = member({ whatsappPromptPending: true });
     render(<AccountConsentGate />);
 
-    expect(screen.getByRole('dialog', { name: 'Avisos por WhatsApp' })).toBeVisible();
-  });
-
-  it('never shows both: the documents come first, the WhatsApp question only after', async () => {
-    env.auth = member({ termsAcceptanceRequired: true, whatsappPromptPending: true });
-    const { rerender } = render(<AccountConsentGate />);
-
-    expect(screen.getAllByRole('dialog')).toHaveLength(1);
-    expect(screen.getByRole('dialog')).toHaveAccessibleName(
-      'Novos termos e política de privacidade',
-    );
-    await screen.findByText(/Termos de uso, versão 0.2/);
-
-    env.auth = member({ termsAcceptanceRequired: false, whatsappPromptPending: true });
-    rerender(<AccountConsentGate />);
-    expect(screen.getAllByRole('dialog')).toHaveLength(1);
-    expect(screen.getByRole('dialog')).toHaveAccessibleName('Avisos por WhatsApp');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it.each(['/termos', '/privacidade', '/profile/privacidade', '/conta-encerrada'])(
     'steps aside on %s: the documents and the rights stay reachable under a pending version (DL-010-03)',
     (pathname) => {
       env.pathname = pathname;
-      env.auth = member({ termsAcceptanceRequired: true, whatsappPromptPending: true });
+      env.auth = member({ termsAcceptanceRequired: true });
       render(<AccountConsentGate />);
 
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

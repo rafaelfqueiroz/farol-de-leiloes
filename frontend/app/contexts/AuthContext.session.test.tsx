@@ -148,7 +148,6 @@ describe('AuthProvider session', () => {
       result.current.register('a@b.com', 'secret1', 'A', {
         termsVersion: '0.2',
         privacyVersion: '0.2',
-        whatsappConsent: false,
       }),
     );
 
@@ -163,7 +162,6 @@ describe('AuthProvider session', () => {
         acceptTerms: true,
         termsVersion: '0.2',
         privacyVersion: '0.2',
-        whatsappConsent: false,
       }),
     });
     expect(window.localStorage.length).toBe(0);

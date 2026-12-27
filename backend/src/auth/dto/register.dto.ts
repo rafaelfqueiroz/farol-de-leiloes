@@ -13,7 +13,7 @@ import {
 // BR-001-31: these properties are the whole sign-up contract. forbidNonWhitelisted turns a
 // `role`, `plan` or anything else into a 400 before an account exists. Beyond email, password and
 // name, the others are consent artefacts, not account attributes (SPEC-010): `acceptTerms`, the
-// versions the person saw and the WhatsApp checkbox.
+// versions the person saw and the WhatsApp field.
 export class RegisterDto {
   @EmailField()
   email!: string;
@@ -40,7 +40,8 @@ export class RegisterDto {
   @PrivacyVersionField()
   privacyVersion?: string;
 
-  // BR-010-27: its own optional choice, never required; omitted or false is recorded as declined.
+  // BR-010-27: never required. While the WhatsApp channel does not exist, it is accepted, validated
+  // and ignored.
   @WhatsappConsentField()
   whatsappConsent?: boolean;
 }

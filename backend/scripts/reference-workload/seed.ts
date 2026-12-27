@@ -164,8 +164,8 @@ async function upsertAccounts(model: Model<UserEntity>, at: Date): Promise<numbe
           providers: ['local'],
           emailVerified: account.emailVerified,
           isAdmin: account.isAdmin, // SPEC-002: the admin capability
-          // SPEC-010 BR-010-27: the one-time WhatsApp question is answered, so no dialog opens over
-          // the pages the E2E specs check; the journey that meets it signs up its own account.
+          // SPEC-010 BR-010-27: the one-time WhatsApp request is marked answered. No screen asks it
+          // while the WhatsApp channel does not exist.
           whatsappPromptAnsweredAt: at,
         },
       },
@@ -180,8 +180,9 @@ async function upsertAccounts(model: Model<UserEntity>, at: Date): Promise<numbe
  * SPEC-010 BR-010-03, BR-010-05: the seeded accounts have accepted the documents in force, so the
  * re-acceptance dialog does not cover the pages the E2E specs check if the stack ever turns
  * TERMS_ENFORCEMENT_ENABLED on (`/api/auth/me` reports a pending version only while it is on; the
- * WhatsApp question, answered above, does not depend on it). Written through the native collection
- * (the schema is insert-only, AR-30) and idempotent: one row per account, document and version.
+ * WhatsApp mark set above on the account does not depend on it). Written through the native
+ * collection (the schema is insert-only, AR-30) and idempotent: one row per account, document and
+ * version.
  */
 async function acceptCurrentDocuments(
   users: Model<UserEntity>,
