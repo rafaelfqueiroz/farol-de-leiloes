@@ -62,7 +62,8 @@ SupportAccessGrantSchema.index(
   { supportRequestId: 1 },
   { unique: true, partialFilterExpression: { status: 'open' }, name: 'one_open_grant_per_request' },
 );
-// AR-27: SPEC-009's "my grants" list for an admin.
+// AR-27: an admin's grants, newest first. Serves the lookup of their open ones, which end with
+// their account (`findOpenIdsOfAdmin`, SPEC-009 BR-009-15).
 SupportAccessGrantSchema.index({ adminUserId: 1, openedAt: -1 });
 
 // AR-16: no owner. The grant says which admin may read whose view; it is read by the admin-access
