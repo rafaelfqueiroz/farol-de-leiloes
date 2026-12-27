@@ -90,6 +90,21 @@ describe('toGoogleIdentity', () => {
     expect(long(`${'a'.repeat(119)} bc`)).toBe('a'.repeat(119));
   });
 
+  it('BR-001-25: falls back to the part before the @ when the name has nothing visible', () => {
+    const name = toGoogleIdentity(profile({ ...verified, displayName: '\u200B\u3164' }))?.name;
+    expect(name).toBe('Ana');
+  });
+
+  it('BR-001-25: falls back to the whole address when the part before the @ has nothing visible either', () => {
+    const identity = toGoogleIdentity(
+      profile({
+        displayName: '\u2800',
+        emails: [{ value: '\u3164@example.test', verified: true }],
+      }),
+    );
+    expect(identity?.name).toBe('\u3164@example.test');
+  });
+
   it('falls back to the part before the @ when nothing is left of the name', () => {
     expect(toGoogleIdentity(profile({ ...verified, displayName: '\u0000\u202E' }))?.name).toBe(
       'Ana',

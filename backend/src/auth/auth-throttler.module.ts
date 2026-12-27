@@ -4,7 +4,8 @@ import type { AppConfigService } from '../config/env.js';
 
 /**
  * SC-04: a coarse per-origin limit on the unauthenticated, email-sending routes (sign-up,
- * recovery request, reset, confirmation resend). It is a flood guard only; the precise
+ * recovery request, reset, confirmation resend) and on change-password and set-password, each route
+ * counted on its own. It is a flood guard only; the precise
  * rules of BR-001-15 for sign-in are LoginAttemptsService's. Applied per route with
  * `@UseGuards(ThrottlerGuard)`, not globally, so /api/health and the rest are never throttled.
  * The origin is `req.ip`, the real client behind Caddy and behind the BFF (which forwards Caddy's

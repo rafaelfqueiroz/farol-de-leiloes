@@ -373,6 +373,17 @@ describe('ProfilePage create password (Google account, frame 3.4)', () => {
     expect(screen.getByLabelText(/^Nova senha/)).toHaveValue('');
   });
 
+  it('SC-04: shows the catalogue message when the request limit is reached', async () => {
+    answers['/api/auth/set-password'] = {
+      status: 429,
+      body: { code: 'TOO_MANY_REQUESTS', context: {} },
+    };
+    await fill('new-secret');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(messages.errors.TOO_MANY_REQUESTS);
+    expect(env.loadUser).not.toHaveBeenCalled();
+  });
+
   it('shows the catalogue message of the code when the account already has a password', async () => {
     answers['/api/auth/set-password'] = {
       status: 409,
