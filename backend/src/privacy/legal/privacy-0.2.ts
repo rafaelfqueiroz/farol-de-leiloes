@@ -4,8 +4,9 @@
 // the lawyer review it, and the owner sets the real `effectiveAt` when they approve it. Until then
 // its date is a placeholder in the far future (year 2999: the specs' fake clocks run in 2099), so this draft is not served as current, is not the
 // version a sign-up records and does not reopen the privacy-policy gate (legal-validation.md).
-// Everything else is the 0.1 outline, unchanged. A published version is never edited: its hash is
-// pinned, and a change is a new version.
+// #250 also changes the purpose of `phone` in the field-to-purpose table (the platform sends nothing
+// to it today) and drops SMS from the operators. Everything else is the 0.1 outline, unchanged. A
+// published version is never edited: its hash is pinned, and a change is a new version.
 //
 // (From 0.1:) SPEC-010 BR-010-02, BR-010-06, BR-010-27. Topics only, never final legal prose (Q-21, BR-010-26). The purposes and categories follow the
 // data inventory of SECURITY.md §9, which this text is written from; a PR that adds a field
@@ -47,12 +48,12 @@ Cada campo coletado no cadastro e no perfil tem uma finalidade declarada; um cam
 | --- | --- | --- | --- |
 | \`name\` | cadastro e perfil | Identificar o titular na conta e nas comunicações. | Execução de contrato — art. 7º, V |
 | \`email\` | cadastro | Identidade de acesso da conta; envio de confirmação, recuperação e avisos da conta. | Execução de contrato — art. 7º, V |
-| \`phone\` | perfil | Contato e envio de lembretes por SMS ou WhatsApp quando o titular escolhe esses canais. | Execução de contrato — art. 7º, V; WhatsApp: consentimento específico (seção 6) |
+| \`phone\` | perfil | Dado de contato opcional, visível à administração da plataforma para atendimento e administração da conta. Hoje a plataforma não envia mensagens a esse número. Avisos por WhatsApp, quando existirem, dependerão do consentimento específico (seção 6) e da confirmação do número. | Execução de contrato — art. 7º, V; WhatsApp: consentimento específico (seção 6) |
 | \`password\` | cadastro | Autenticar o titular; guardada somente como hash, nunca exibida. | Execução de contrato — art. 7º, V |
 
 ## 4. Compartilhamento e operadores
 
-- Tópico: operadores — pagamentos (Stripe), inteligência artificial (Google Cloud — Vertex AI, modelo Gemini), arquivos (Cloudflare R2), acesso com Google, monitoramento de erros (Sentry), e-mail, SMS e WhatsApp, hospedagem (Hostinger) e banco de dados (MongoDB Atlas).
+- Tópico: operadores — pagamentos (Stripe), inteligência artificial (Google Cloud — Vertex AI, modelo Gemini), arquivos (Cloudflare R2), acesso com Google, monitoramento de erros (Sentry), e-mail, WhatsApp (quando o canal for lançado), hospedagem (Hostinger) e banco de dados (MongoDB Atlas).
 - Tópico: transferência internacional de dados para operadores fora do Brasil (LGPD art. 33).
 - Tópico: transferência internacional na busca por linguagem natural — o texto da busca é processado nos Estados Unidos (multirregião \`us\` do Google Cloud), porque nenhum modelo Gemini atual é processado em São Paulo; mecanismo do art. 33 da LGPD [a definir com o advogado].
 - Tópico: o Google Cloud não usa os dados do cliente para treinar modelos sem permissão; pode registrar o conteúdo enviado para detectar abuso [conferir prazos e alcance com o advogado].
