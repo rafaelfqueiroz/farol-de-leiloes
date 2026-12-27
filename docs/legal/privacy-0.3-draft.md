@@ -4,7 +4,7 @@ This file is a proposal for the next version of the privacy policy. The applicat
 
 **Based on:** version **0.2** (`backend/src/privacy/legal/privacy-0.2.ts`), the newest in the repository. 0.2 is itself a draft outline that has not taken effect; the version in force is 0.1.
 
-**Changes from 0.2:** Amazon Web Services (Amazon SES) named as the e-mail sender (section 4, with its retention note in section 5), and the availability-monitoring topic that SECURITY.md §9 reserves for the next version. Everything else is the 0.2 text. Points marked _[a definir com o advogado]_ are open and assert no legal conclusion.
+**Changes from 0.2:** Amazon Web Services (Amazon SES) named as the e-mail sender (section 4, with its retention note in section 5), the availability-monitoring topic that SECURITY.md §9 reserves for the next version, and advisor offices and their members (sections 2 and 5, SPEC-011; the invitations and the clients are added with the code that stores them). Everything else is the 0.2 text. Points marked _[a definir com o advogado]_ are open and assert no legal conclusion.
 
 ---
 
@@ -28,6 +28,8 @@ This file is a proposal for the next version of the privacy policy. The applicat
 - Tópico: terceiros presentes em documentos (proprietários anteriores, ocupantes) — análise jurídica e processual (SPEC-015, SPEC-024); recurso desligado em produção até a validação jurídica (BR-010-25).
 - Tópico: busca por linguagem natural — o texto que o titular digita na descrição da busca é enviado ao operador de inteligência artificial para ser convertido em filtros; nada da conta (nome, e-mail, identificador) é enviado, e a plataforma não guarda o texto nem a resposta. Base proposta: execução de contrato.
 - Tópico: assinaturas de escritórios — identificadores do escritório, da conta compradora e do provedor de pagamentos; sem valores e sem dados de cartão (SPEC-012).
+- Tópico: escritórios de assessoria e seus membros — nome do escritório, qual conta é membro, o papel (titular ou membro) e as datas de entrada e saída (SPEC-011). Base proposta: execução de contrato.
+- Tópico: o que os membros de um escritório veem uns dos outros — nome, e-mail, papel e data de entrada; o titular vê também se a conta de um membro está desativada.
 - Tópico: suporte — solicitações e mensagens enviadas ao suporte (SPEC-009).
 - Tópico: registro de acesso administrativo — qual administrador leu qual registro, sob qual concessão de suporte e quando (BR-002-27).
 - Tópico: sessões e segurança — sessões, vínculos de confirmação e recuperação de conta, contadores de tentativas de acesso por e-mail e origem.
@@ -61,6 +63,7 @@ Cada campo coletado no cadastro e no perfil tem uma finalidade declarada; um cam
 - Tópico: dados da conta — até a exclusão da conta e até 30 dias depois (BR-010-15).
 - Tópico: documentos de jornadas encerradas — 5 anos após o encerramento (BR-010-18); a exclusão da conta não encurta esse prazo (BR-010-20).
 - Tópico: registros de aceite, cobrança e acesso administrativo — prazos definidos com o advogado (Q-21); até lá não são apagados.
+- Tópico: membros de escritórios — com a exclusão da conta, o vínculo com a pessoa é apagado; ficam o papel, as datas e um código aleatório, que distingue as ações de quem saiu sem dizer quem é; o nome do escritório não é apagado [prazo e base legal a definir com o advogado].
 - Tópico: lista de endereços bloqueados do Amazon SES — o endereço permanece na lista até ser removido, e a exclusão da conta na plataforma não o remove [prazo e tratamento de pedidos de exclusão a definir com o advogado].
 
 ## 6. Consentimento para WhatsApp (BR-010-27)

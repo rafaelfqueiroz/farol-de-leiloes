@@ -1,7 +1,7 @@
-// SPEC-011 (#11): SubscriptionsModule will import OfficesCoreModule, and AccessModule will import
-// RelationshipsStoreModule, to bind the real sources. AuthModule → AccessModule → SubscriptionsModule
-// is already a chain, so if one of the two light modules reached any of those three, that would be a
-// cycle. A Nest module can only import what its file imports, so the check follows the imports of
+// SPEC-011 (#11): SubscriptionsModule and AdminAccountsModule will import OfficesCoreModule, and
+// AccessModule will import RelationshipsStoreModule, to bind the real sources. AuthModule →
+// AccessModule → SubscriptionsModule is already a chain, and AdminAccountsModule imports AuthModule, so
+// if one of the two light modules reached any of those four, that would be a cycle. A Nest module can only import what its file imports, so the check follows the imports of
 // the files, type-only ones left out (they are erased).
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'fs';

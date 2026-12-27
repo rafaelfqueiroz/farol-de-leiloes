@@ -6,10 +6,8 @@ import { OfficeSchema } from './office.schema.js';
 
 describe('the office index mirrors migration 0023 (no drift)', () => {
   it('BR-011-02: one office per subscription', () => {
-    const declared = OfficeSchema.indexes().map(([key, options]) => ({
-      key,
-      ...(options['unique'] ? { unique: true } : {}),
-    }));
+    // Every option, so that one added on a single side is a drift too.
+    const declared = OfficeSchema.indexes().map(([key, options]) => ({ key, ...options }));
 
     expect(declared).toEqual(OFFICE_INDEXES['offices']);
   });
