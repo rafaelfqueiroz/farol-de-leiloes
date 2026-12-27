@@ -62,13 +62,14 @@ SupportAccessGrantSchema.index(
   { supportRequestId: 1 },
   { unique: true, partialFilterExpression: { status: 'open' }, name: 'one_open_grant_per_request' },
 );
-// AR-27: SPEC-009's "my grants" list for an admin.
+// AR-27: an admin's grants, newest first. Serves the lookup of their open ones, which
+// deactivating the admin's account ends (`findOpenIdsOfAdmin`, SPEC-009 BR-009-15).
 SupportAccessGrantSchema.index({ adminUserId: 1, openedAt: -1 });
 
 // AR-16: no owner. The grant says which admin may read whose view; it is read by the admin-access
-// service only — by its id together with the admin it belongs to, or by its support request — and
-// never listed per owner or per account through a client API. Not client data itself; inventoried
-// in SECURITY.md §9 (SC-25).
+// service only — by its id together with the admin it belongs to, by its support request, or, to
+// end one admin's open grants, by that admin — and never listed per owner or per account through a
+// client API. Not client data itself; inventoried in SECURITY.md §9 (SC-25).
 markIsolation(SupportAccessGrantSchema, {
   kind: 'internal',
   reason:
