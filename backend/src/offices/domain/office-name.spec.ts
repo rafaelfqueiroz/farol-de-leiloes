@@ -80,8 +80,8 @@ describe('isOfficeName (BR-011-03)', () => {
     'Imóveis +55 84 90000 0000',
     '84900000000',
     'Azul 123456789 0', // ten digits
-    'CNPJ 12.345.678/0001-90', // the same shape as a phone number, and refused with it
-    'CPF 123.456.789-00',
+    'CPF 123.456.789-00', // the same shape as a phone number, and refused with it
+    'CNPJ 12345678000190',
     '８４ ３０００-００００', // full-width digits
     '843000\u200B-\u20600000', // undrawn characters between them
     '843000\u00A00000', // a no-break space
@@ -103,6 +103,7 @@ describe('isOfficeName (BR-011-03)', () => {
     'Azul (12) 345-6789',
     '843000 a 0000', // a letter breaks the run
     '843000,0000', // and so does a comma
+    'CNPJ 12.345.678/0001-90', // or the slash of a CNPJ
   ])('accepts %j: digits that are no phone number', (name) => {
     expect(isOfficeName(name)).toBe(true);
   });

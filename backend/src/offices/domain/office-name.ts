@@ -21,8 +21,9 @@ const IPV4 = /\d+(?:[.。]\d+){3}/u;
 
 /**
  * Ten or more digits, a Brazilian number with its area code, with nothing between them but spaces,
- * dots, hyphens or longer dashes, parentheses or a plus sign. A CNPJ and a CPF have the same shape and
- * are refused with it. A range of years, a CEP and a number with no area code are shorter.
+ * dots, hyphens or longer dashes, parentheses or a plus sign. A CPF has the same shape and is refused
+ * with it, as a CNPJ is when it is written without its slash. A range of years, a CEP and a number with
+ * no area code are shorter.
  */
 const PHONE = /\d(?:[\s.。()+\p{Pd}\u2212]*\d){9}/u;
 
