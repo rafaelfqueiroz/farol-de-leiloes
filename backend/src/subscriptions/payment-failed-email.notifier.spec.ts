@@ -6,18 +6,23 @@ import type { EmailService } from '../email/email.service.js';
 import { FakeEmailSender } from '../../test/fakes/fake-email-sender.js';
 import { expectNoneLogged, spyOnLogger } from '../../test/support/logger-spy.js';
 import { EmailPaymentFailedNotifier } from './payment-failed-email.notifier.js';
-import type { MemberContact, OfficeMembersSource } from './ports/office-members.source.js';
+import type {
+  MemberContact,
+  OfficeMembersSource,
+} from '../offices/contracts/office-members.source.js';
 
 const OFFICE = '64b7f0000000000000000c01';
 const ANA: MemberContact = {
   email: 'ana.ficticia@example.test',
   name: 'Ana Ficticia',
   emailVerified: true,
+  role: 'owner',
 };
 const BRUNO: MemberContact = {
   email: 'bruno.ficticio@example.test',
   name: 'Bruno Ficticio',
   emailVerified: false,
+  role: 'member',
 };
 
 class FakeMembers implements OfficeMembersSource {

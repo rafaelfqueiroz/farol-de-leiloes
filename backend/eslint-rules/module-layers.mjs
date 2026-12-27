@@ -29,6 +29,7 @@ export const moduleLayers = [
       'coupons',
       'plans',
       'subscriptions',
+      'offices',
       'favorites',
       'saved-filters',
       'reminders',

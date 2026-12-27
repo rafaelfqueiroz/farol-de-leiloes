@@ -10,7 +10,7 @@ import { CouponsService } from './coupons.service.js';
 import { CreateCouponDto } from './dto/create-coupon.dto.js';
 import { ValidateCouponDto } from './dto/validate-coupon.dto.js';
 import { CouponResponseDto, CouponValidationResponseDto } from './dto/coupon-response.dto.js';
-import { ApiJwtAuth } from '../auth/decorators/api-jwt-auth.decorator.js';
+import { ApiJwtAuth } from '../auth/contracts/api-jwt-auth.decorator.js';
 import { AdminOnly } from '../access/decorators/access-guards.decorator.js';
 import { ApiErrorResponses } from '../common/errors/api-error-responses.decorator.js';
 import { ErrorResponseDto } from '../common/errors/error-response.dto.js';

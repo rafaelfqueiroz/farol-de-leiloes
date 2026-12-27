@@ -1,13 +1,13 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags, ApiTooManyRequestsResponse } from '@nestjs/swagger';
-import { ApiJwtAuth } from '../auth/decorators/api-jwt-auth.decorator.js';
+import { ApiJwtAuth } from '../auth/contracts/api-jwt-auth.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/interfaces/auth.interface.js';
 import { ApiErrorResponses } from '../common/errors/api-error-responses.decorator.js';
 import { ErrorResponseDto } from '../common/errors/error-response.dto.js';
 import { ConsentsService } from './consents.service.js';
 import { PrivacyAccountThrottlerGuard } from './privacy-throttler.module.js';
-import { AllowWithoutTerms } from './decorators/allow-without-terms.decorator.js';
+import { AllowWithoutTerms } from './contracts/allow-without-terms.decorator.js';
 import { AcceptTermsDto } from './dto/accept-terms.dto.js';
 import { AcceptancesResponseDto } from './dto/acceptances-response.dto.js';
 import {

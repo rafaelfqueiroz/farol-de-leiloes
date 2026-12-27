@@ -301,6 +301,7 @@ describe('Migrations (integration)', () => {
       '0020-notification-preferences-indexes',
       '0021-saved-filter-alerts-indexes',
       '0022-digest-indexes',
+      '0023-office-indexes',
     ];
     let afterFirstRun: Awaited<ReturnType<typeof snapshot>>;
 

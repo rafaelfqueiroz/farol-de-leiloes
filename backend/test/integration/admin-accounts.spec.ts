@@ -20,10 +20,8 @@ import { SupportGrantService } from '../../src/admin-access/support-grant.servic
 import { AccountStatusEventsRepository } from '../../src/admin-accounts/account-status-events.repository.js';
 import { AccountStatusReasonsRepository } from '../../src/admin-accounts/account-status-reasons.repository.js';
 import { AdminAccountsModule } from '../../src/admin-accounts/admin-accounts.module.js';
-import {
-  ACCOUNT_OFFICES_SOURCE,
-  type AccountOfficesSource,
-} from '../../src/admin-accounts/ports/account-offices.source.js';
+import { ACCOUNT_OFFICES_SOURCE } from '../../src/admin-accounts/ports/account-offices.source.js';
+import type { AccountOfficesSource } from '../../src/offices/contracts/account-offices.source.js';
 import {
   type AccountStatusEventDocument,
   AccountStatusEventEntity,

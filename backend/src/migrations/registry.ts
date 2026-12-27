@@ -23,6 +23,7 @@ import { spec007Contract } from './0019-spec-007-contract.migration.js';
 import { notificationPreferencesIndexes } from './0020-notification-preferences-indexes.migration.js';
 import { savedFilterAlertsIndexes } from './0021-saved-filter-alerts-indexes.migration.js';
 import { digestIndexes } from './0022-digest-indexes.migration.js';
+import { officeIndexes } from './0023-office-indexes.migration.js';
 import type { Migration } from './migration.js';
 
 export const MIGRATIONS: readonly Migration[] = [
@@ -48,4 +49,5 @@ export const MIGRATIONS: readonly Migration[] = [
   notificationPreferencesIndexes,
   savedFilterAlertsIndexes,
   digestIndexes,
+  officeIndexes,
 ];

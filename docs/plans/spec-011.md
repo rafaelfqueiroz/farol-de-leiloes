@@ -238,7 +238,7 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | Screen | Where | Task |
 |---|---|---|
 | Office name before the first checkout (Q1) | dialog on `/plans` | T14 |
-| Office: name, the caller's role, the owner's name, leave; rename for the owner; the ownership request, to accept or decline | `/office` | T14 |
+| Office: name, the caller's role, the owner's name, leave; rename for the owner; the ownership request, to accept or decline | `/office`, menu "Dados do escritório" | T14 |
 | Team: members with their role, pending invitations; for the owner also invite, remove, and ask to pass the ownership, saying what happens to the plan and the card (Q19, Q26) | `/office/members`, menu "Equipe" | T14 |
 | Plan, for a new owner: the renewal has stopped, until when the plan works, and adding a card to continue (Q19) | `/office/plan` | T15 |
 | Plan, for a member: menu item and "Assinatura" hidden; the address shows a short page naming the owner; `/plans` offers no purchase | `/office/plan`, `/plans`, menu | T15 |
@@ -249,7 +249,7 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | Clients: list, register, re-send, cancel | `/office/clients`, menu "Investidores" | T17 |
 | Escritórios que me atendem | card on `/profile` | T17 |
 
-- **Frames (DS-30):** none is approved. This session draws them next. All questions are answered. They show the owner's and the member's view of each screen, on phone and desktop, with loading, empty, error and read-only states, choices side by side, and the e-mails with their texts. The frames also show how the owner sees that a colleague's account is deactivated and cannot receive the office. The owner approves them on #11. The menu labels are the ones DESIGN.md already records (`docs/guidelines/DESIGN.md:249`).
+- **Frames (DS-30):** none is approved. This session draws them next. All questions are answered. They show the owner's and the member's view of each screen, on phone and desktop, with loading, empty, error and read-only states, choices side by side, and the e-mails with their texts. The frames also show how the owner sees that a colleague's account is deactivated and cannot receive the office. The owner approves them on #11. "Dados do escritório" (`/office`) is a new menu label, chosen by the owner on 2026-12-27, which T14 adds to DESIGN.md's menu. The other labels are the ones DESIGN.md already records (`docs/guidelines/DESIGN.md:249`).
 - **Where the role comes from.** `GET /api/auth/me` answers `officeRole` (`owner`, `member` or none), for the menu and the pages. The pages use it only to show or hide; the server decides.
 - The pages use the existing patterns (`DataTable`, `StatusBadge`, `ConfirmDialog`, `EmptyState`, `Pager`) and the data access of `/office/plan`. No new library.
 - **Texts that become untrue** (`frontend/messages/pt-BR.json`): "Todos os membros receberam um e-mail com este aviso" (`:1505`, because of Q23), and "A assinatura não é cancelada" on the deactivation dialog (`:1999`), and "Nada foi apagado e as assinaturas continuam como estavam" (`:1934`), both because of Q17. Tests pin the first two.
@@ -281,7 +281,7 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | Done | Task | Issue | What it delivers | Rules | Depends on | Level | PR |
 |---|---|---|---|---|---|---|---|
 | [x] | T1 | #11 | Closure-hook registry with self-registration, and `privacy/contracts/`. No change in behaviour. Updates `backend/README.md`, `docs/runbooks/account-purge.md` and ARCHITECTURE §13, which name the fixed list | BR-010-14, AR-53 | None | Standard | #377 |
-| [ ] | T2 | #11 | Offices and memberships with their role: models, store, account marker, real membership source with the role (not bound), `requireOfficeOwner()`, lookup for #320, export and purge (the registry test asks for them with the model), `GET /api/office` and `GET /api/office/members`, members and account-offices sources (not bound). | BR-011-01, 04, 05, 07; BR-002-03, 21; BR-010-16; BR-012-20 | T1, Q2; #169's T1 | Deep | |
+| [x] | T2 | #11 | Offices and memberships with their role: models, store, account marker, real membership source with the role (not bound), `requireOfficeOwner()`, lookup for #320, export and purge (the registry test asks for them with the model), `GET /api/office` and `GET /api/office/members`, members and account-offices sources (not bound). | BR-011-01, 04, 05, 07; BR-002-03, 21; BR-010-16; BR-012-20 | T1, Q2; #169's T1 | Deep | #378 |
 | [ ] | T3 | #11 | Rename and remove, for the owner; leave, for a member | BR-011-03, 11 to 13, 38 | T2, Q14, Q15, Q24 | Deep | |
 | [ ] | T4 | #11 | Passing the ownership: request, cancel, accept, decline, and its e-mail; closure guards in both closing transactions; the offices closure hook. Updates `docs/runbooks/account-purge.md` again | BR-011-39, 40; BR-010-13, 14; BR-009-22 | T3, Q3, Q15, Q20, Q22, Q27; the e-mail's frame | Deep | |
 | [ ] | T5 | #11 | The plan is the owner's: the eight routes, the members' notice, `officeRole` in `GET /api/auth/me`, and the failed-payment e-mail. Updates ARCHITECTURE §13, ADR-005 and `backend/README.md` | BR-012-11, 20, 28 | T4, Q23; #169's T1 | Deep | |
@@ -293,7 +293,7 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | [ ] | T11 | #11 | Clients, the person's side: accept, decline, the investor's offices and leaving; real client-link source (not bound); its part of the closure hook | BR-011-16 to 19, 27, 35, 36; BR-002-07, 21 | T10, Q3, Q4, Q6, Q18 | Deep | |
 | [ ] | T12 | #11 | First payment: provisioner (not bound), the office's name, one customer per office, `hasFirstCheckout`, and the turn-taking with admin and memberships. Updates ARCHITECTURE §13 and ADR-005 (the provisioner's contract, one customer per office) and ADR-006 | BR-011-02, 03; BR-002-04, 21; BR-012-06, 07 | T9, Q1, Q9 | Deep | |
 | [ ] | T13 | #11 | The automatic refund when the buyer is deactivated, and the two facts for the admin's screens. Updates `docs/runbooks/stripe-billing.md` | BR-012-30; BR-009-13, 15, 16 | T12, Q25 | Deep | |
-| [ ] | T14 | #11 | Screens: name before checkout, `/office`, `/office/members` with the ownership request, menu; the team page without the terms dialog. E2E stack with the real sources, and the office, member and client part of the reference workload | BR-011-03, 08 to 14; BR-003-08 | T4, T5, T11, T13, frames; #169's T1 | Standard | |
+| [ ] | T14 | #11 | Screens: name before checkout, `/office`, `/office/members` with the ownership request, menu; the team page without the terms dialog. E2E stack with the real sources, and the office, member and client part of the reference workload. Updates DESIGN.md's menu | BR-011-03, 08 to 14; BR-003-08 | T4, T5, T11, T13, frames; #169's T1 | Standard | |
 | [ ] | T15 | #11 | Screens: the plan for the owner, with "add your card" for a new one, and for a member, `/plans`, banner, menu, account area and the refused closure, the admin's two notices on the refund (Q25), and the texts of 3.4 that become untrue. Updates DESIGN.md §10 | BR-012-11, 20, 28; BR-010-13 | T6, T14, frames, Q22, Q23, Q25 | Standard | |
 | [ ] | T16 | #11 | Screen: `/convites`, for both kinds | BR-011-10, 17, 18, 27; BR-010-01 | T15, frames, Q13, Q18 | Standard | |
 | [ ] | T17 | #11 | Screens: `/office/clients` and "Escritórios que me atendem" | BR-011-20, 21, 22, 35, 36 | T16, frames, Q7 | Standard | |
@@ -431,6 +431,10 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | 2026-12-26 | The role is a field of the membership, with a unique index for the owner | The owner's id on the office, which each request would have to read as well | This session; approved with this plan |
 | 2026-12-26 | A closure is refused by a guard inside the closing transactions | A check before the closure, which an acceptance at the same moment could pass; a hook, which runs too late to refuse | This session; approved with this plan |
 | 2026-12-27 | The closure-hook registry has a module of its own and checks a hook's name when it registers | Keeping the registry in the rights module: that one imports `AuthModule`, so a module below it could not register a hook without a cycle. Leaving the name rule as a comment only | This session, while building T1 |
+| 2026-12-27 | The office's name and "Sair do escritório" have their own page, "Dados do escritório" | At the top of "Equipe" | Owner |
+| 2026-12-27 | The types of the members and account-offices sources are in `offices/contracts/`; the tokens and their defaults stay in the modules that bind them | Types beside the tokens: `offices` would import the modules that will import it, a cycle | This session, while building T2 |
+| 2026-12-27 | The confirmed-e-mail guard and three decorators that every controller uses moved to `auth/contracts/` and `privacy/contracts/` | New entries in the lint baseline, which may only shrink | This session, while building T2 |
+| 2026-12-27 | The purge ends a membership that is still active in the same write that clears its account | Refusing to purge until a hook has ended it, which would delay the deletion | This session, while building T2 |
 
 ## 8. Others
 

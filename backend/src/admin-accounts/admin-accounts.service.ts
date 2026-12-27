@@ -19,10 +19,8 @@ import { searchKindOf } from './domain/account-search.js';
 import { shownReason } from './domain/account-status-change.js';
 import { AccountHistoryEntryDto, AccountRecordDto } from './dto/account-record.dto.js';
 import type { AccountSearchQueryDto } from './dto/account-search-query.dto.js';
-import {
-  ACCOUNT_OFFICES_SOURCE,
-  type AccountOfficesSource,
-} from './ports/account-offices.source.js';
+import type { AccountOfficesSource } from '../offices/contracts/account-offices.source.js';
+import { ACCOUNT_OFFICES_SOURCE } from './ports/account-offices.source.js';
 
 @Injectable()
 export class AdminAccountsService {

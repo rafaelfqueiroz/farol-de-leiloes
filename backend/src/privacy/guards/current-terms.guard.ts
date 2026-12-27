@@ -5,7 +5,7 @@ import { isPublicRoute } from '../../auth/decorators/public.decorator.js';
 import type { AuthenticatedUser } from '../../auth/interfaces/auth.interface.js';
 import type { Env } from '../../config/env.js';
 import { DomainError } from '../../common/errors/domain-error.js';
-import { isTermsExempt } from '../decorators/allow-without-terms.decorator.js';
+import { isTermsExempt } from '../contracts/allow-without-terms.decorator.js';
 import { ConsentsService } from '../consents.service.js';
 
 /**

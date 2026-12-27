@@ -257,6 +257,29 @@ export class AccessContext {
     return new ActingOwner(ACTING_MINT, only, this);
   }
 
+  /**
+   * The office the account is a current member of, for a route about the office itself (SPEC-011).
+   * An account with none is FORBIDDEN, as on every office route: no record is involved (AR-14).
+   */
+  requireOfficeMembership(): AccessMembership {
+    const { owner } = this.resolveActingOwner();
+    const membership = this.memberships.find(({ officeId }) => officeId === owner.ownerId);
+    // A self-advised account conducts itself, which is not an office.
+    if (!membership) throw new DomainError('FORBIDDEN');
+    return membership;
+  }
+
+  /**
+   * BR-011-05: the office the account OWNS. A plain member gets OFFICE_OWNER_REQUIRED (the office is
+   * theirs, so it says nothing new); an account with no office, the refusal above. It does not ask
+   * for a writable office: the owner manages members and the plan of a read-only one (BR-011-38).
+   */
+  requireOfficeOwner(): AccessMembership {
+    const membership = this.requireOfficeMembership();
+    if (membership.role !== 'owner') throw new DomainError('OFFICE_OWNER_REQUIRED');
+    return membership;
+  }
+
   /** The owners the account may write to: read-only offices removed (BR-002-30); none if readOnly. */
   writableOwners(): readonly Owner[] {
     if (this.readOnly) return Object.freeze([]);
@@ -316,10 +339,11 @@ export class AccessContextFactory {
     const selfAdvisedEntitlements = selfAdvised
       ? await this.plans.selfAdvisedEntitlements(accountId)
       : [];
-    const membershipFacts: MembershipFacts[] = memberships.map(({ officeId }) => {
+    const membershipFacts: MembershipFacts[] = memberships.map(({ officeId, role }) => {
       const plan = plans.get(officeId) ?? UNKNOWN_PLAN;
       return {
         officeId,
+        role,
         advisorPlanActive: plan.advisorPlanActive,
         readOnly: plan.readOnly,
         entitlements: plan.entitlements,

@@ -26,8 +26,11 @@ export interface AccessSources {
   plans: OfficePlanSource;
 }
 
+/** A membership of a spec; the role is `member`, the one with fewer rights, unless it says so. */
+export type FakeMembership = Omit<OfficeMembership, 'role'> & Partial<OfficeMembership>;
+
 export interface FakeRelationships {
-  memberships?: readonly OfficeMembership[];
+  memberships?: readonly FakeMembership[];
   clientLinks?: readonly ClientLink[];
   hasJourneyAsInvestor?: boolean;
   selfAdvised?: boolean;
@@ -65,7 +68,8 @@ export class FakeAccessSources
 
   activeMemberships(accountId?: string): Promise<readonly OfficeMembership[]> {
     this.reads += 1;
-    return Promise.resolve(this.of(accountId).memberships ?? []);
+    const memberships = this.of(accountId).memberships ?? [];
+    return Promise.resolve(memberships.map((held) => ({ role: 'member', ...held })));
   }
 
   clientLinks(accountId?: string): Promise<readonly ClientLink[]> {

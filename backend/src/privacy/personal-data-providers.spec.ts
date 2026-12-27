@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AccessContext } from '../access/access-context.js';
 import { AccountTokensPersonalData, SessionsPersonalData } from '../auth/auth.personal-data.js';
 import { FavoritesPersonalData } from '../favorites/favorites.personal-data.js';
+import { OfficeMembershipsPersonalData } from '../offices/office-memberships.personal-data.js';
 import { NotificationLogsPersonalData } from '../reminders/notification-logs.personal-data.js';
 import { RemindersPersonalData } from '../reminders/reminders.personal-data.js';
 import { NotificationPreferencesPersonalData } from '../notifications/notification-preferences.personal-data.js';
@@ -603,5 +604,69 @@ describe('registering', () => {
       'account',
     ]);
     expect(registry.coveredModels()).toEqual(['FavoriteEntity', 'SavedFilterEntity', 'UserEntity']);
+  });
+});
+
+describe('SPEC-011: office memberships', () => {
+  const LEFT = new Date('2026-05-02T09:00:00.000Z');
+  const membership = (overrides: object) => ({
+    id: '64b000000000000000000a01',
+    officeId: '64b000000000000000000b01',
+    accountId: ID,
+    role: 'member',
+    code: 'c0de',
+    active: true,
+    periods: [{ joinedAt: AT, endedAt: null, endedBy: null, endedHow: null }],
+    since: AT,
+    ...overrides,
+  });
+
+  it('BR-010-10: the office name, the role and the dates of its own, and nothing of a colleague', async () => {
+    const memberships = {
+      membershipsOfAccount: vi.fn().mockResolvedValue([
+        membership({
+          active: false,
+          periods: [
+            {
+              joinedAt: AT,
+              endedAt: LEFT,
+              endedBy: '64b000000000000000000a09', // a colleague's membership: not exported
+              endedHow: 'account_closed',
+            },
+          ],
+        }),
+        membership({ officeId: '64b000000000000000000b02', role: 'owner' }),
+      ]),
+    };
+    const offices = {
+      namesAcrossOwners: vi.fn().mockResolvedValue(new Map([['64b000000000000000000b01', 'Azul']])),
+    };
+    const provider = new OfficeMembershipsPersonalData(
+      new PersonalDataRegistry(),
+      memberships as never,
+      offices as never,
+      new FakeClock(AT),
+    );
+
+    expect(await provider.collect(ctx)).toEqual({
+      items: [
+        { officeName: 'Azul', role: 'member', periods: [{ joinedAt: AT, endedAt: LEFT }] },
+        { officeName: null, role: 'owner', periods: [{ joinedAt: AT, endedAt: null }] },
+      ],
+    });
+    expect(memberships.membershipsOfAccount).toHaveBeenCalledWith(ID);
+  });
+
+  it('BR-010-16: the purge clears the account on its rows, at the instant of the clock', async () => {
+    const memberships = { detachAccount: vi.fn().mockResolvedValue(2) };
+    const provider = new OfficeMembershipsPersonalData(
+      new PersonalDataRegistry(),
+      memberships as never,
+      {} as never,
+      new FakeClock(LEFT),
+    );
+
+    expect(await provider.purge(ID)).toEqual({ deleted: 2 });
+    expect(memberships.detachAccount).toHaveBeenCalledWith(ID, LEFT);
   });
 });

@@ -36,9 +36,9 @@ import {
  * `accountStatusEvents`, its reason or note apart in `accountStatusReasons`, which the purge of the
  * account deletes (BR-010-15; indexes built by migration 0014-account-status-events-indexes, AR-29).
  *
- * ACCOUNT_OFFICES_SOURCE is SPEC-011's seam (the names of the offices an account belongs to); until it
- * binds its own, the default knows no office. It is bound HERE and not in AccessModule: it names
- * offices and grants nothing.
+ * ACCOUNT_OFFICES_SOURCE is SPEC-011's seam (the names of the offices an account belongs to). The
+ * real one, StoredAccountOfficesSource (offices/), is not bound until offices open: the default knows
+ * no office. It is bound HERE and not in AccessModule: it names offices and grants nothing.
  */
 @Module({
   imports: [

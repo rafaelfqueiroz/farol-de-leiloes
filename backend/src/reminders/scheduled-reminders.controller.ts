@@ -6,7 +6,7 @@ import { Controller, Get } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { AccessContext } from '../access/access-context.js';
 import { Access } from '../access/decorators/access.decorator.js';
-import { ApiJwtAuth } from '../auth/decorators/api-jwt-auth.decorator.js';
+import { ApiJwtAuth } from '../auth/contracts/api-jwt-auth.decorator.js';
 import { ApiErrorResponses } from '../common/errors/api-error-responses.decorator.js';
 import { ScheduledRemindersCountDto } from './dto/scheduled-reminders-count.dto.js';
 import { RemindersService } from './reminders.service.js';

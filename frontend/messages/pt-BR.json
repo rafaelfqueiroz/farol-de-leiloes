@@ -209,6 +209,7 @@
     "ACCOUNT_DEACTIVATED": "Esta conta está desativada. Fale com o suporte para saber mais.",
     "PERSONA_REQUIRED": "Esta área não está disponível para a sua conta.",
     "OFFICE_READ_ONLY": "O plano do escritório venceu e ele está em modo somente leitura. Regularize o plano para voltar a fazer alterações.",
+    "OFFICE_OWNER_REQUIRED": "Só o titular do escritório pode fazer isso.",
     "TERMS_ACCEPTANCE_REQUIRED": "Há uma nova versão dos Termos de Uso ou da Política de Privacidade. Aceite-a para continuar usando a sua conta.",
     "TERMS_VERSION_OUTDATED": "Os Termos de Uso ou a Política de Privacidade foram atualizados. Leia a versão atual e aceite novamente.",
     "REAUTHENTICATION_UNAVAILABLE": "Não há senha nem conta Google para confirmar a sua identidade. Entre em contato com o suporte.",

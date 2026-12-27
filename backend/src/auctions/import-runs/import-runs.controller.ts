@@ -1,7 +1,7 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AdminOnly } from '../../access/decorators/access-guards.decorator.js';
-import { ApiJwtAuth } from '../../auth/decorators/api-jwt-auth.decorator.js';
+import { ApiJwtAuth } from '../../auth/contracts/api-jwt-auth.decorator.js';
 import { ApiErrorResponses } from '../../common/errors/api-error-responses.decorator.js';
 import { ApiPaginatedResponse } from '../../common/pagination/api-paginated-response.decorator.js';
 import { mapPage, type Paginated } from '../../common/pagination/paginated.js';

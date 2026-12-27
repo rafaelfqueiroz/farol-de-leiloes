@@ -318,3 +318,79 @@ describe('namesOf (BR-009-17)', () => {
     expect(find).not.toHaveBeenCalled();
   });
 });
+
+describe('recordRelationshipChange (SPEC-011, BR-002-21)', () => {
+  const session = { id: 'session' } as never;
+  const write = (matchedCount: number) => {
+    const updateOne = vi.fn().mockReturnValue(new FakeQuery({ matchedCount }));
+    return { service: build({ updateOne }), updateOne };
+  };
+
+  it('writes the account inside the transaction, only while it is active and not an admin', async () => {
+    const { service, updateOne } = write(1);
+
+    expect(await service.recordRelationshipChange(ID, session)).toBe(true);
+
+    expect(updateOne.mock.calls).toEqual([
+      [
+        {
+          _id: { $eq: ID },
+          // AR-28: a missing flag is not an admin, a missing status is active.
+          isAdmin: serverOperators({ $ne: true }),
+          status: serverOperators({ $in: ['active', null] }),
+        },
+        { $inc: { relationshipChangeCount: 1 } },
+        { timestamps: false, session },
+      ],
+    ]);
+  });
+
+  it('is false when nothing matched, and for a malformed id, which is never queried', async () => {
+    const { service, updateOne } = write(0);
+
+    expect(await service.recordRelationshipChange(ID, session)).toBe(false);
+    updateOne.mockClear();
+    expect(await service.recordRelationshipChange('x', session)).toBe(false);
+    expect(updateOne).not.toHaveBeenCalled();
+  });
+});
+
+describe('memberFactsOf (SPEC-011 BR-011-14)', () => {
+  it('answers name, email, confirmation and status by id, and reads no other field', async () => {
+    const rows = [
+      { _id: new Types.ObjectId(ID), name: 'Ana', email: 'ana@example.test', emailVerified: true },
+      {
+        _id: new Types.ObjectId(OTHER),
+        name: 'Bia',
+        email: 'bia@example.test',
+        status: 'deactivated',
+      },
+    ];
+    const query = new FakeQuery(rows);
+    const select = vi.spyOn(query, 'select');
+    const find = vi.fn().mockReturnValue(query);
+
+    const facts = await build({ find }).memberFactsOf([ID, OTHER, ID, 'x']);
+
+    // A missing status is active (AR-28), a missing confirmation is no confirmation.
+    expect([...facts]).toEqual([
+      [ID, { name: 'Ana', email: 'ana@example.test', emailVerified: true, status: 'active' }],
+      [
+        OTHER,
+        { name: 'Bia', email: 'bia@example.test', emailVerified: false, status: 'deactivated' },
+      ],
+    ]);
+    expect(select).toHaveBeenCalledWith('name email emailVerified status');
+    expect(find.mock.calls[0]?.[0]).toEqual({
+      _id: serverOperators({ $in: [new Types.ObjectId(ID), new Types.ObjectId(OTHER)] }),
+      purgedAt: serverOperators({ $exists: false }),
+    });
+  });
+
+  it('asks nothing for no id', async () => {
+    const find = vi.fn();
+
+    expect((await build({ find }).memberFactsOf(['x'])).size).toBe(0);
+    expect(find).not.toHaveBeenCalled();
+  });
+});

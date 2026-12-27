@@ -23,7 +23,7 @@ import {
 import type { AccessContext } from '../access/access-context.js';
 import { AdminOnly } from '../access/decorators/access-guards.decorator.js';
 import { Access } from '../access/decorators/access.decorator.js';
-import { ApiJwtAuth } from '../auth/decorators/api-jwt-auth.decorator.js';
+import { ApiJwtAuth } from '../auth/contracts/api-jwt-auth.decorator.js';
 import { ApiErrorResponses } from '../common/errors/api-error-responses.decorator.js';
 import { ErrorResponseDto } from '../common/errors/error-response.dto.js';
 import { ApiPaginatedResponse } from '../common/pagination/api-paginated-response.decorator.js';

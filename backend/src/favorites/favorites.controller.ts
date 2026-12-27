@@ -25,9 +25,9 @@ import { FavoriteListingResponseDto } from './dto/favorite-listing-response.dto.
 import { FavoriteCodesResponseDto } from './dto/favorite-codes-response.dto.js';
 import type { AccessContext } from '../access/access-context.js';
 import { Access } from '../access/decorators/access.decorator.js';
-import { ApiJwtAuth } from '../auth/decorators/api-jwt-auth.decorator.js';
-import { ApiConfirmedEmail } from '../auth/decorators/api-confirmed-email.decorator.js';
-import { ConfirmedEmailGuard } from '../auth/guards/confirmed-email.guard.js';
+import { ApiJwtAuth } from '../auth/contracts/api-jwt-auth.decorator.js';
+import { ApiConfirmedEmail } from '../auth/contracts/api-confirmed-email.decorator.js';
+import { ConfirmedEmailGuard } from '../auth/contracts/confirmed-email.guard.js';
 import { AuctionResponseDto } from '../auctions/dto/auction-response.dto.js';
 import { ApiErrorResponses } from '../common/errors/api-error-responses.decorator.js';
 import { ErrorResponseDto } from '../common/errors/error-response.dto.js';

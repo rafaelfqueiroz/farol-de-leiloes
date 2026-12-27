@@ -9,9 +9,14 @@ export type Persona = (typeof PERSONAS)[number];
 export const CLIENT_LINK_STATUSES = ['active', 'ended'] as const;
 export type ClientLinkStatus = (typeof CLIENT_LINK_STATUSES)[number];
 
+/** SPEC-011 BR-011-05: the two roles of an office. Exactly one member is the owner. */
+export const OFFICE_ROLES = ['owner', 'member'] as const;
+export type OfficeRole = (typeof OFFICE_ROLES)[number];
+
 /** An office the account is a current member of, with what its plan says (SPEC-011, SPEC-012). */
 export interface MembershipFacts {
   readonly officeId: string;
+  readonly role: OfficeRole;
   /** SPEC-012: the office's advisor plan is active (BR-002-14). */
   readonly advisorPlanActive: boolean;
   /** SPEC-012 BR-012-28: lapsed beyond the grace period, writes refused (BR-002-30, D-47). */
@@ -43,6 +48,7 @@ export interface AccessFacts {
 
 export interface ResolvedMembership {
   readonly officeId: string;
+  readonly role: OfficeRole;
   readonly readOnly: boolean;
   readonly advisorPlanActive: boolean;
 }
@@ -117,8 +123,9 @@ export function resolveAccess(facts: AccessFacts): ResolvedAccess {
 
   return {
     personas: derivePersonas({ ...facts, clientLinks }),
-    memberships: facts.memberships.map(({ officeId, readOnly, advisorPlanActive }) => ({
+    memberships: facts.memberships.map(({ officeId, role, readOnly, advisorPlanActive }) => ({
       officeId,
+      role,
       readOnly,
       advisorPlanActive,
     })),

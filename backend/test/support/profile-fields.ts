@@ -42,6 +42,9 @@ export const PROTECTED = [
   // SPEC-001 DL-001-02: the take-over's mark and the fence's conflict marker (UsersService).
   'takeoverCleanupDue',
   'sessionWriteCount',
+  // SPEC-011: a conflict marker, written by UsersService.recordRelationshipChange inside the
+  // transaction that gives the account a relationship.
+  'relationshipChangeCount',
   // SPEC-010 BR-010-14, BR-010-15: closure and the purge's claim and tombstone instants, written by
   // UsersService.closeAccount and the purge job only (no request body reaches them).
   'closedAt',
@@ -93,6 +96,7 @@ export const HOSTILE_VALUES: Record<string, unknown> = {
   consentResetAt: '2000-01-01T00:00:00.000Z',
   takeoverCleanupDue: true,
   sessionWriteCount: 99,
+  relationshipChangeCount: 99,
   closedAt: '2000-01-01T00:00:00.000Z',
   purgedAt: '2000-01-01T00:00:00.000Z',
   purgeClaimToken: 'hostile-claim',

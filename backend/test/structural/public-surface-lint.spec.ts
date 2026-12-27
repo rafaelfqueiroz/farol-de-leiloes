@@ -37,7 +37,7 @@ describe("AR-53: a module's public surface", () => {
   it.each([
     ['a dto', '../auctions/dto/auction-response.dto.js'],
     ['a domain file', '../auctions/domain/modality.js'],
-    ['a guard no module exports', '../auth/guards/confirmed-email.guard.js'],
+    ['a guard no module exports', '../auth/guards/jwt-auth.guard.js'],
     ['a service no module exports', '../privacy/legal-validation/launch-checklist.service.js'],
     ['a plain file at the root of the module', '../users/user-account.js'],
     ['a specifier without its extension', '../auctions/domain/modality'],

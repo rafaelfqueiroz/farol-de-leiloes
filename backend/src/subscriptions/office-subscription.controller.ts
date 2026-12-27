@@ -13,10 +13,10 @@ import { ApiPaginatedResponse } from '../common/pagination/api-paginated-respons
 import { mapPage } from '../common/pagination/paginated.js';
 import type { AccessContext } from '../access/access-context.js';
 import { Access } from '../access/decorators/access.decorator.js';
-import { ApiConfirmedEmail } from '../auth/decorators/api-confirmed-email.decorator.js';
-import { ApiJwtAuth } from '../auth/decorators/api-jwt-auth.decorator.js';
+import { ApiConfirmedEmail } from '../auth/contracts/api-confirmed-email.decorator.js';
+import { ApiJwtAuth } from '../auth/contracts/api-jwt-auth.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
-import { ConfirmedEmailGuard } from '../auth/guards/confirmed-email.guard.js';
+import { ConfirmedEmailGuard } from '../auth/contracts/confirmed-email.guard.js';
 import type { AuthenticatedUser } from '../auth/interfaces/auth.interface.js';
 import { AccountThrottlerGuard } from './billing-throttler.module.js';
 import { ApiErrorResponses } from '../common/errors/api-error-responses.decorator.js';

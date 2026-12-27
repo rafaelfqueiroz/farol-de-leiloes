@@ -9,7 +9,8 @@
 // sends the email. It answers how many members were told; 0 (nobody known) releases the claim.
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EmailService } from '../email/email.service.js';
-import { OFFICE_MEMBERS_SOURCE, type OfficeMembersSource } from './ports/office-members.source.js';
+import type { OfficeMembersSource } from '../offices/contracts/office-members.source.js';
+import { OFFICE_MEMBERS_SOURCE } from './ports/office-members.source.js';
 import type { PaymentFailedNotifier } from './ports/payment-failed.notifier.js';
 
 @Injectable()

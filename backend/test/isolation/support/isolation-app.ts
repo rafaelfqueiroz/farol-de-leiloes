@@ -65,7 +65,10 @@ export async function createIsolationApp(
   env: Record<string, string> = {},
   /** Runs on the app before it starts (the log scan installs the production pino logger). */
   prepareApp?: (app: INestApplication) => void,
-  /** More providers to replace with fakes (e.g. the payment provider, TS-07). */
+  /**
+   * More providers to replace, e.g. the payment provider with a fake (TS-07). It runs last, so a spec
+   * can also put a real access source back in place of the fake one (test/support/offices-app.ts).
+   */
   customize: (builder: TestingModuleBuilder) => TestingModuleBuilder = (builder) => builder,
 ): Promise<IsolationApp> {
   const sources = new FakeAccessSources();
