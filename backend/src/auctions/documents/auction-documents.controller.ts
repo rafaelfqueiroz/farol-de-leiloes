@@ -7,10 +7,10 @@ import {
   ApiTags,
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
-import { ApiConfirmedEmail } from '../../auth/decorators/api-confirmed-email.decorator.js';
-import { ApiJwtAuth } from '../../auth/decorators/api-jwt-auth.decorator.js';
+import { ApiConfirmedEmail } from '../../auth/contracts/api-confirmed-email.decorator.js';
+import { ApiJwtAuth } from '../../auth/contracts/api-jwt-auth.decorator.js';
 import { ApiErrorResponses } from '../../common/errors/api-error-responses.decorator.js';
-import { ConfirmedEmailGuard } from '../../auth/guards/confirmed-email.guard.js';
+import { ConfirmedEmailGuard } from '../../auth/contracts/confirmed-email.guard.js';
 import { ErrorResponseDto } from '../../common/errors/error-response.dto.js';
 import { AuctionDocumentsService } from './auction-documents.service.js';
 import { MatriculaLinkThrottlerGuard } from './auction-documents-throttler.module.js';

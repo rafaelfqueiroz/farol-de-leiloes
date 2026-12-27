@@ -20,7 +20,8 @@ import { SUPPORT_REQUEST_SOURCE } from './sources/support-request.source.js';
  * The five sources are the plug points of the specs that own the relationships. Each binding here
  * is a default that grants nothing; the owning spec replaces it with its own implementation:
  *
- *   MEMBERSHIP_SOURCE    SPEC-011 current office memberships
+ *   MEMBERSHIP_SOURCE    SPEC-011 current office memberships (StoredMembershipSource, in
+ *                        relationships/, NOT bound until offices open)
  *   CLIENT_LINK_SOURCE   SPEC-011 active/ended client links; SPEC-016 journeys as investor
  *   SELF_ADVISED_SOURCE  SPEC-011 self-advised status
  *   OFFICE_PLAN_SOURCE   SPEC-012 advisor plan, read-only state and entitlements (BOUND below, to

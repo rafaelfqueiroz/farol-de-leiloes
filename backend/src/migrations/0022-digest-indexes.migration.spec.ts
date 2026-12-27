@@ -43,7 +43,7 @@ describe('createDigestIndexes', () => {
 
     expect(digestIndexes.id).toBe('0022-digest-indexes');
     expect(digestIndexes.contract).toBeUndefined();
-    expect(MIGRATIONS[MIGRATIONS.length - 1]).toBe(digestIndexes);
+    expect(MIGRATIONS).toContain(digestIndexes);
     await expect(digestIndexes.up(db)).resolves.toBeUndefined();
   });
 });

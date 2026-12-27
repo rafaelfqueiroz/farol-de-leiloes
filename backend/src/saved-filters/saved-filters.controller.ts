@@ -25,9 +25,9 @@ import {
 import { SavedFiltersService } from './saved-filters.service.js';
 import type { AccessContext } from '../access/access-context.js';
 import { Access } from '../access/decorators/access.decorator.js';
-import { ApiJwtAuth } from '../auth/decorators/api-jwt-auth.decorator.js';
-import { ApiConfirmedEmail } from '../auth/decorators/api-confirmed-email.decorator.js';
-import { ConfirmedEmailGuard } from '../auth/guards/confirmed-email.guard.js';
+import { ApiJwtAuth } from '../auth/contracts/api-jwt-auth.decorator.js';
+import { ApiConfirmedEmail } from '../auth/contracts/api-confirmed-email.decorator.js';
+import { ConfirmedEmailGuard } from '../auth/contracts/confirmed-email.guard.js';
 import { SavedFilterResponseDto } from './dto/saved-filter-response.dto.js';
 import { SetSavedFilterAlertsDto } from './dto/set-saved-filter-alerts.dto.js';
 import { SavedFiltersAccountThrottlerGuard } from './saved-filters-throttler.module.js';

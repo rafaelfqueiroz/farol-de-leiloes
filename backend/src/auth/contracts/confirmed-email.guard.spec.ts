@@ -10,6 +10,7 @@ import { CouponsController } from '../../coupons/coupons.controller.js';
 import { DomainError } from '../../common/errors/domain-error.js';
 import { FavoritesController } from '../../favorites/favorites.controller.js';
 import { HealthController } from '../../health/health.controller.js';
+import { OfficesController } from '../../offices/offices.controller.js';
 import { PaymentsController } from '../../payments/payments.controller.js';
 import { RemindersController } from '../../reminders/reminders.controller.js';
 import { SavedFiltersController } from '../../saved-filters/saved-filters.controller.js';
@@ -96,6 +97,7 @@ describe('BR-001-04: which controllers carry the guard', () => {
     ['saved filters', SavedFiltersController],
     ['reminders', RemindersController],
     ['support', SupportController],
+    ['the office and its members', OfficesController],
   ])('%s requires a confirmed email', (_label, controller) => {
     expect(guardsOf(controller)).toContain(ConfirmedEmailGuard);
   });

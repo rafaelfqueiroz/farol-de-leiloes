@@ -1,7 +1,7 @@
 import { Controller, Get, Header } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AdminOnly } from '../../access/decorators/access-guards.decorator.js';
-import { ApiJwtAuth } from '../../auth/decorators/api-jwt-auth.decorator.js';
+import { ApiJwtAuth } from '../../auth/contracts/api-jwt-auth.decorator.js';
 import { ApiErrorResponses } from '../../common/errors/api-error-responses.decorator.js';
 import { LaunchChecklistResponseDto } from './dto/launch-checklist-response.dto.js';
 import { LaunchChecklistService } from './launch-checklist.service.js';

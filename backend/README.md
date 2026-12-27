@@ -76,6 +76,11 @@ Plans and subscriptions (SPEC-012, ARCHITECTURE §13, ADR-005)
 - Migration `0007-billing-indexes` builds the open-checkout guard (`one_open_checkout_per_key`), the reconcile and purge reads on `subscriptions`, and the unique `ownerCounters` index; run it before deploying this code (DV-34).
 - Migration `0006-subscription-indexes` builds the indexes of `plans`, `subscriptions` (the partial unique one that keeps a single subscription in effect per office, BR-012-08) and `paymentEvents` (unique event id, SC-11); run it before deploying this code (DV-34). `users.role`, `subscriptionStatus` and the Stripe ids are no longer read or written (export and purge apart); their removal is a later contract step (AR-28).
 
+Offices (SPEC-011, ARCHITECTURE §4 and §13), built but not open: no account has an office in production until the last PR of SPEC-011
+
+- `GET /api/office` (the caller's office, their role, since when, and the owner's name) and `GET /api/office/members` (its current members, paginated; the owner is also told whose account is deactivated), for any member, behind `ConfirmedEmailGuard`. No route takes an office id. An account with no office answers `403 FORBIDDEN`; a route for the owner only answers a member `403 OFFICE_OWNER_REQUIRED`.
+- Migration `0023-office-indexes` builds the indexes of `offices` and `officeMemberships`, on which the rules under a race rely (one office per account, one owner per office); run it before deploying this code (DV-34).
+
 Tests (TESTING §2, §7)
 
 - `npm test` — Vitest projects `unit` (`src/**/*.spec.ts`, next to the source) and `structural` (`test/structural/`); no Docker

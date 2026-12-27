@@ -32,6 +32,7 @@ export const PURGE_REMOVED_FIELDS = [
   'confirmationEmailSentAt',
   'takeoverCleanupDue',
   'sessionWriteCount',
+  'relationshipChangeCount',
 ] as const;
 
 /**

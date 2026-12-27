@@ -5,7 +5,7 @@ import { Public } from '../auth/decorators/public.decorator.js';
 import { ApiErrorResponses } from '../common/errors/api-error-responses.decorator.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { ErrorResponseDto } from '../common/errors/error-response.dto.js';
-import { AllowWithoutTerms } from './decorators/allow-without-terms.decorator.js';
+import { AllowWithoutTerms } from './contracts/allow-without-terms.decorator.js';
 import type { LegalDocumentType } from './domain/legal-versions.js';
 import {
   CurrentLegalDocumentsResponseDto,

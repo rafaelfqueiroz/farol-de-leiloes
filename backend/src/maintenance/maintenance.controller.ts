@@ -20,7 +20,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
-import { ApiJwtAuth } from '../auth/decorators/api-jwt-auth.decorator.js';
+import { ApiJwtAuth } from '../auth/contracts/api-jwt-auth.decorator.js';
 import { AdminOnly } from '../access/decorators/access-guards.decorator.js';
 import { Public } from '../auth/decorators/public.decorator.js';
 import type { AuthenticatedUser } from '../auth/interfaces/auth.interface.js';

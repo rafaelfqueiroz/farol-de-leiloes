@@ -60,6 +60,8 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   PERSONA_REQUIRED: HttpStatus.FORBIDDEN,
   // BR-002-30 / D-47: the office's plan lapsed beyond its grace period; writes are refused.
   OFFICE_READ_ONLY: HttpStatus.FORBIDDEN,
+  // SPEC-011 BR-011-05: the caller is a member of the office, and only its owner may do this.
+  OFFICE_OWNER_REQUIRED: HttpStatus.FORBIDDEN,
 
   // SPEC-010 BR-010-05: a new version of the terms or the policy is in force and the account has not
   // accepted it; the context lists the documents. A 403 involves no record (AR-14).

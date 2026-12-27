@@ -5,7 +5,7 @@ import { isPublicRoute } from '../../auth/decorators/public.decorator.js';
 import type { AuthenticatedUser } from '../../auth/interfaces/auth.interface.js';
 import type { Env } from '../../config/env.js';
 import { DomainError } from '../../common/errors/domain-error.js';
-import { isTermsExempt } from '../decorators/allow-without-terms.decorator.js';
+import { isTermsExempt } from '../contracts/allow-without-terms.decorator.js';
 import { ConsentsService } from '../consents.service.js';
 
 /**
@@ -13,8 +13,8 @@ import { ConsentsService } from '../consents.service.js';
  * and privacy policy cannot use the account features until it does; the answer is 403
  * TERMS_ACCEPTANCE_REQUIRED with `{ documents: [{ type, version }] }` (ids and versions only, AR-40).
  * Account notifications are not requests and keep going; the rights of BR-010-08..13 are never
- * behind this guard (`@AllowWithoutTerms()` on `/privacy/*`; `/auth/me`, `/auth/logout` and
- * `/legal/*` are exempt too).
+ * behind this guard. `@AllowWithoutTerms()` is the only way past it, and
+ * test/structural/allow-without-terms-routes.spec.ts pins every route that carries it.
  *
  * Registered globally in AuthModule's providers AFTER AccessContextGuard, so it runs once
  * JwtAuthGuard has put the freshly read user on the request (jwt-auth.guard.spec.ts holds the

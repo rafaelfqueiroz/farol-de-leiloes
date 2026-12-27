@@ -73,7 +73,7 @@ describe('AccessContextFactory.forAccount (SPEC-002)', () => {
 
     expect(access.personas).toEqual(['searcher', 'advisor', 'investor', 'self_advised']);
     expect(access.memberships).toEqual([
-      { officeId: 'office-a', readOnly: false, advisorPlanActive: true },
+      { officeId: 'office-a', role: 'member', readOnly: false, advisorPlanActive: true },
     ]);
     expect(access.clientLinks).toEqual([
       { officeId: 'office-b', status: 'active' },
@@ -96,7 +96,7 @@ describe('AccessContextFactory.forAccount (SPEC-002)', () => {
     const access = await contextFor({ memberships: [{ officeId: 'office-x' }] }).built;
 
     expect(access.memberships).toEqual([
-      { officeId: 'office-x', readOnly: true, advisorPlanActive: false },
+      { officeId: 'office-x', role: 'member', readOnly: true, advisorPlanActive: false },
     ]);
     expect(access.personas).toEqual(['searcher']);
     expect(access.conductedOwners()).toEqual([{ ownerType: 'office', ownerId: 'office-x' }]);
@@ -332,6 +332,80 @@ describe('AccessContext.resolveActingOwner (SPEC-002 BR-002-11)', () => {
     expect(() => new Constructor(Symbol('forged'), { ownerType: 'office', ownerId: 'x' })).toThrow(
       /resolveActingOwner only/,
     );
+  });
+});
+
+describe('the office role (SPEC-011 BR-011-05)', () => {
+  const contextOf = (relationships: FakeRelationships, account = ACCOUNT) =>
+    contextFor(relationships, account).built;
+  const inOffice = (role: 'owner' | 'member', plan = ACTIVE_PLAN) =>
+    contextOf({
+      memberships: [{ officeId: 'office-a', role }],
+      officePlans: { 'office-a': plan },
+    });
+
+  it('the owner passes, with the office they own, also while it is read-only (BR-011-38)', async () => {
+    const owner = await inOffice('owner');
+    const lapsed = await inOffice('owner', LAPSED_PLAN);
+
+    expect(owner.requireOfficeOwner()).toMatchObject({ officeId: 'office-a', role: 'owner' });
+    expect(lapsed.requireOfficeOwner()).toMatchObject({ officeId: 'office-a', readOnly: true });
+    expect(owner.requireOfficeMembership()).toBe(owner.memberships[0]);
+  });
+
+  it('a member is told only the owner may do it (OFFICE_OWNER_REQUIRED), and is still a member', async () => {
+    const member = await inOffice('member');
+
+    expect(() => member.requireOfficeOwner()).toThrow(new DomainError('OFFICE_OWNER_REQUIRED'));
+    expect(member.requireOfficeMembership()).toMatchObject({ officeId: 'office-a' });
+  });
+
+  it.each([
+    ['no office', {}, false],
+    ['only a client link', { clientLinks: [{ officeId: 'office-a', status: 'active' }] }, false],
+    ['self-advised, no office', { selfAdvised: true }, false],
+    [
+      'an admin, whatever the source says (BR-002-21)',
+      { memberships: [{ officeId: 'office-a', role: 'owner' }] },
+      true,
+    ],
+  ] as [string, FakeRelationships, boolean][])(
+    '%s: FORBIDDEN, the answer every office route gives today',
+    async (_label, relationships, isAdmin) => {
+      const access = await contextOf(relationships, { userId: 'account-1', isAdmin });
+
+      expect(() => access.requireOfficeMembership()).toThrow(new DomainError('FORBIDDEN'));
+      expect(() => access.requireOfficeOwner()).toThrow(new DomainError('FORBIDDEN'));
+    },
+  );
+
+  it.each([
+    ['of an active office', ACTIVE_PLAN],
+    ['of a lapsed one', LAPSED_PLAN],
+  ])(
+    'BR-002-25: the support view of the owner %s reads the office and owns nothing (FORBIDDEN)',
+    async (_label, plan) => {
+      const sources = fakeAccessSources({
+        memberships: [{ officeId: 'office-a', role: 'owner' }],
+        officePlans: { 'office-a': plan },
+      });
+      const factory = accessContextFactory(sources);
+      const view = factory.supportGrantView(await factory.forAccount(ACCOUNT));
+
+      expect(() => view.requireOfficeOwner()).toThrow(new DomainError('FORBIDDEN'));
+      expect(view.requireOfficeMembership()).toMatchObject({ officeId: 'office-a' });
+    },
+  );
+
+  it('BR-002-15: a former owner loses the rights on the next request', async () => {
+    const sources = fakeAccessSources({ memberships: [{ officeId: 'office-a', role: 'owner' }] });
+    const factory = accessContextFactory(sources);
+    const before = await factory.forAccount(ACCOUNT);
+    sources.fake.relationships = { memberships: [{ officeId: 'office-a', role: 'member' }] };
+    const after = await factory.forAccount(ACCOUNT);
+
+    expect(before.requireOfficeOwner().officeId).toBe('office-a');
+    expect(() => after.requireOfficeOwner()).toThrow(new DomainError('OFFICE_OWNER_REQUIRED'));
   });
 });
 

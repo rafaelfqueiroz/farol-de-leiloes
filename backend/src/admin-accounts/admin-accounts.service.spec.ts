@@ -13,7 +13,7 @@ import type {
 } from './account-status-events.repository.js';
 import type { AccountStatusReasonsRepository } from './account-status-reasons.repository.js';
 import { AdminAccountsService } from './admin-accounts.service.js';
-import type { AccountOfficesSource } from './ports/account-offices.source.js';
+import type { AccountOfficesSource } from '../offices/contracts/account-offices.source.js';
 
 type Deps = ConstructorParameters<typeof AdminAccountsService>;
 

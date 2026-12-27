@@ -39,7 +39,7 @@ import {
   UserProfileResponseDto,
   VerificationStatusResponseDto,
 } from './dto/auth-response.dto.js';
-import { ApiJwtAuth } from './decorators/api-jwt-auth.decorator.js';
+import { ApiJwtAuth } from './contracts/api-jwt-auth.decorator.js';
 import { MessageResponseDto } from '../common/dto/message-response.dto.js';
 import { ApiErrorResponses } from '../common/errors/api-error-responses.decorator.js';
 import { ErrorResponseDto } from '../common/errors/error-response.dto.js';
@@ -55,7 +55,7 @@ import { GoogleCodeDto, GoogleCompleteDto } from './dto/google-code.dto.js';
 import { Access } from '../access/decorators/access.decorator.js';
 import type { AccessContext } from '../access/access-context.js';
 import { ConsentsService } from '../privacy/consents.service.js';
-import { AllowWithoutTerms } from '../privacy/decorators/allow-without-terms.decorator.js';
+import { AllowWithoutTerms } from '../privacy/contracts/allow-without-terms.decorator.js';
 
 // GoogleStrategy.validate hands the verified Google identity to passport, which sets it on the
 // request.

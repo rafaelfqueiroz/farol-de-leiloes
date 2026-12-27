@@ -7,9 +7,12 @@
 // TOCTOU (BR-002-21): the relationship check and the grant are separate steps over two collections.
 // The grant write is conditional on the state the decision read (UsersService.setAdminCapability),
 // and the relationships are read again AFTER the write: one that appeared in between undoes the
-// grant. SPEC-011's membership and client-link writes MUST be the mirror image: conditional on the
-// account's `isAdmin != true`, checked after their write (or in one transaction), so an account can
-// never end up both an admin and a client whichever of the two operations lands first.
+// grant. A transaction that gives an account a relationship (SPEC-011) is the other half: it also
+// changes the same account, on the condition that it is active and not an admin
+// (UsersService.recordRelationshipChange, which OfficeMembershipsStore.join calls). So the two
+// conflict on the account. If the grant is first, the transaction matches nothing and aborts; if the
+// transaction is first, the grant waits for it and then reads the relationship. No account ends up
+// with both.
 //
 // The rules live here, framework-free, behind small ports, so they are unit-tested (TS-03); run.ts
 // only wires them to UsersService and the access sources and prints the outcome.

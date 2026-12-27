@@ -112,6 +112,7 @@ const MEMBER_CONTACT = {
   email: 'mkr-member-contact-qx7@example.test',
   name: MARKERS.memberContactName,
   emailVerified: true,
+  role: 'owner',
 };
 
 describe('BR-002-28 / SC-15: no client or personal data in logs or error answers', () => {

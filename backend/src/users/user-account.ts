@@ -90,6 +90,14 @@ export interface AccountRecordFacts {
   readonly isAdmin: boolean;
 }
 
+/** SPEC-011 BR-011-14: what the office's screens and e-mails need to know of a member's account. */
+export interface MemberAccountFacts {
+  readonly name: string;
+  readonly email: string;
+  readonly emailVerified: boolean;
+  readonly status: AccountStatus;
+}
+
 /** One row of an admin's account search (BR-009-13): enough to pick the record to open. */
 export interface AccountSummaryFacts {
   readonly id: string;

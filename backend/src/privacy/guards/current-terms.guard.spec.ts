@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { IS_PUBLIC, REQUIRES_ACCESS } from '../../auth/decorators/public.decorator.js';
 import { DomainError } from '../../common/errors/domain-error.js';
 import { testConfigService } from '../../../test/support/test-env.js';
-import { ALLOW_WITHOUT_TERMS } from '../decorators/allow-without-terms.decorator.js';
+import { ALLOW_WITHOUT_TERMS } from '../contracts/allow-without-terms.decorator.js';
 import type { ConsentsService } from '../consents.service.js';
 import { CurrentTermsGuard } from './current-terms.guard.js';
 

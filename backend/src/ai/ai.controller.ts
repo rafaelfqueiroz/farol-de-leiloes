@@ -6,7 +6,7 @@ import {
   ApiTags,
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
-import { ApiJwtAuth } from '../auth/decorators/api-jwt-auth.decorator.js';
+import { ApiJwtAuth } from '../auth/contracts/api-jwt-auth.decorator.js';
 import { RequiresEntitlement } from '../access/decorators/access-guards.decorator.js';
 import { ADVISOR_ENTITLEMENT } from '../subscriptions/domain/office-plan-state.js';
 import { ErrorResponseDto } from '../common/errors/error-response.dto.js';

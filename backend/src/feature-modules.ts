@@ -29,6 +29,7 @@ import { AdminAccountsModule } from './admin-accounts/admin-accounts.module.js';
 import { PlansModule } from './plans/plans.module.js';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module.js';
 import { SubscriptionsBillingModule } from './subscriptions/subscriptions-billing.module.js';
+import { OfficesModule } from './offices/offices.module.js';
 
 export const FEATURE_MODULES = [
   UsersModule,
@@ -55,4 +56,5 @@ export const FEATURE_MODULES = [
   PlansModule,
   SubscriptionsModule,
   SubscriptionsBillingModule,
+  OfficesModule,
 ];

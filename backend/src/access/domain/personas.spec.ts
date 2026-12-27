@@ -18,6 +18,7 @@ const NONE: AccessFacts = {
 
 const office = (officeId: string, overrides: Partial<MembershipFacts> = {}): MembershipFacts => ({
   officeId,
+  role: 'member',
   advisorPlanActive: true,
   readOnly: false,
   entitlements: [],
@@ -96,15 +97,17 @@ describe('derivePersonas (SPEC-002 BR-002-14)', () => {
 });
 
 describe('resolveAccess (SPEC-002)', () => {
-  it('copies memberships without their entitlements and keeps links as read', () => {
+  it('copies memberships with their role (BR-011-05), without their entitlements, and keeps links as read', () => {
     const resolved = resolveAccess({
       ...NONE,
-      memberships: [office('office-a', { readOnly: true, entitlements: ['journeys'] })],
+      memberships: [
+        office('office-a', { role: 'owner', readOnly: true, entitlements: ['journeys'] }),
+      ],
       clientLinks: [activeLink, endedLink],
     });
 
     expect(resolved.memberships).toEqual([
-      { officeId: 'office-a', readOnly: true, advisorPlanActive: true },
+      { officeId: 'office-a', role: 'owner', readOnly: true, advisorPlanActive: true },
     ]);
     expect(resolved.clientLinks).toEqual([activeLink, endedLink]);
     expect(resolved.selfAdvised).toBe(false);

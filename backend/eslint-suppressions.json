@@ -29,11 +29,6 @@
       "count": 1
     }
   },
-  "src/admin-accounts/admin-accounts.controller.ts": {
-    "farol/module-public-surface": {
-      "count": 1
-    }
-  },
   "src/admin-accounts/admin-accounts.service.ts": {
     "farol/module-public-surface": {
       "count": 1
@@ -46,7 +41,7 @@
   },
   "src/ai/ai.controller.ts": {
     "farol/module-public-surface": {
-      "count": 2
+      "count": 1
     }
   },
   "src/ai/services/nlp.service.ts": {
@@ -60,21 +55,6 @@
     }
   },
   "src/auctions/documents/auction-documents-throttler.module.ts": {
-    "farol/module-public-surface": {
-      "count": 1
-    }
-  },
-  "src/auctions/documents/auction-documents.controller.ts": {
-    "farol/module-public-surface": {
-      "count": 3
-    }
-  },
-  "src/auctions/import-runs/import-runs.controller.ts": {
-    "farol/module-public-surface": {
-      "count": 1
-    }
-  },
-  "src/auth/auth.controller.ts": {
     "farol/module-public-surface": {
       "count": 1
     }
@@ -155,11 +135,6 @@
       "count": 1
     }
   },
-  "src/coupons/coupons.controller.ts": {
-    "farol/module-public-surface": {
-      "count": 1
-    }
-  },
   "src/email/email-text.ts": {
     "farol/module-layers": {
       "count": 2
@@ -196,7 +171,7 @@
   },
   "src/favorites/favorites.controller.ts": {
     "farol/module-public-surface": {
-      "count": 4
+      "count": 1
     }
   },
   "src/favorites/favorites.personal-data.ts": {
@@ -224,7 +199,7 @@
   },
   "src/maintenance/maintenance.controller.ts": {
     "farol/module-public-surface": {
-      "count": 4
+      "count": 3
     }
   },
   "src/notifications/digest/digest-account.service.ts": {
@@ -262,11 +237,6 @@
       "count": 1
     }
   },
-  "src/notifications/notification-preferences.controller.ts": {
-    "farol/module-public-surface": {
-      "count": 1
-    }
-  },
   "src/notifications/notification-preferences.personal-data.ts": {
     "farol/module-public-surface": {
       "count": 1
@@ -297,11 +267,6 @@
       "count": 2
     }
   },
-  "src/privacy/legal-validation/launch-checklist.controller.ts": {
-    "farol/module-public-surface": {
-      "count": 1
-    }
-  },
   "src/privacy/legal-validation/requires-legal-validation.decorator.ts": {
     "farol/module-public-surface": {
       "count": 1
@@ -314,7 +279,7 @@
   },
   "src/privacy/privacy.controller.ts": {
     "farol/module-public-surface": {
-      "count": 3
+      "count": 2
     }
   },
   "src/privacy/rights/account-closure.service.ts": {
@@ -329,7 +294,7 @@
   },
   "src/privacy/rights/privacy-rights.controller.ts": {
     "farol/module-public-surface": {
-      "count": 3
+      "count": 2
     }
   },
   "src/privacy/rights/privacy-rights.module.ts": {
@@ -362,11 +327,6 @@
       "count": 1
     }
   },
-  "src/reminders/reminders.controller.ts": {
-    "farol/module-public-surface": {
-      "count": 3
-    }
-  },
   "src/reminders/reminders.date-sync.ts": {
     "farol/module-public-surface": {
       "count": 1
@@ -378,11 +338,6 @@
     }
   },
   "src/reminders/reminders.scheduler.ts": {
-    "farol/module-public-surface": {
-      "count": 1
-    }
-  },
-  "src/reminders/scheduled-reminders.controller.ts": {
     "farol/module-public-surface": {
       "count": 1
     }
@@ -417,19 +372,9 @@
       "count": 1
     }
   },
-  "src/saved-filters/saved-filters.controller.ts": {
-    "farol/module-public-surface": {
-      "count": 3
-    }
-  },
   "src/saved-filters/saved-filters.personal-data.ts": {
     "farol/module-public-surface": {
       "count": 1
-    }
-  },
-  "src/subscriptions/checkout-status.controller.ts": {
-    "farol/module-public-surface": {
-      "count": 3
     }
   },
   "src/subscriptions/dto/office-subscription-response.dto.ts": {
@@ -439,7 +384,7 @@
   },
   "src/subscriptions/office-subscription.controller.ts": {
     "farol/module-public-surface": {
-      "count": 5
+      "count": 2
     }
   },
   "src/subscriptions/subscriptions-billing.service.ts": {
@@ -448,11 +393,6 @@
     }
   },
   "src/subscriptions/subscriptions.service.ts": {
-    "farol/module-public-surface": {
-      "count": 1
-    }
-  },
-  "src/support/support-admin.controller.ts": {
     "farol/module-public-surface": {
       "count": 1
     }
@@ -470,11 +410,6 @@
   "src/support/support-requests.personal-data.ts": {
     "farol/module-public-surface": {
       "count": 1
-    }
-  },
-  "src/support/support.controller.ts": {
-    "farol/module-public-surface": {
-      "count": 3
     }
   }
 }
