@@ -55,7 +55,8 @@ class FakeGrants implements Pick<
 
 async function setup() {
   const requests = new FakeSupportRequestsRepository();
-  const users = new FakeUsersService();
+  const clock = new FakeClock(OPENED);
+  const users = new FakeUsersService(clock);
   users.seed({
     _id: REQUESTER,
     email: 'pessoa@example.test',
@@ -65,7 +66,6 @@ async function setup() {
     updatedAt: OPENED,
   });
   const grants = new FakeGrants();
-  const clock = new FakeClock(OPENED);
   const service = new SupportAdminService(
     requests as unknown as Deps[0],
     users as unknown as Deps[1],

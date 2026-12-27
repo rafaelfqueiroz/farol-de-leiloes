@@ -34,9 +34,8 @@ import type { NotificationLogsRepository } from '../reminders/notification-logs.
 import { FakeNotificationLogsRepository } from '../../test/fakes/fake-notification-logs.js';
 
 function build() {
-  const users = new FakeUsersService();
   const clock = new FakeClock();
-  users.now = () => clock.now();
+  const users = new FakeUsersService(clock);
   const email = new FakeEmailSender();
   const tokenRepo = new FakeAccountTokenRepository();
   const sessionRepo = new FakeSessionsRepository();
@@ -459,10 +458,9 @@ describe('BR-010-01: an account that is removed before it completed takes its co
     const ctx = build();
     const oldId = await abandonedWithRows(ctx);
     const discard = ctx.users.discardAbandonedPending.bind(ctx.users);
-    ctx.users.discardAbandonedPending = async (keys, now) => {
-      const ids = keys.email === undefined ? [] : await discard({ email: keys.email }, now);
-      if (keys.googleId !== undefined) throw new Error('db down');
-      return ids;
+    ctx.users.discardAbandonedPending = async (key, now) => {
+      if ('googleId' in key) throw new Error('db down');
+      return discard(key, now);
     };
 
     expect(

@@ -632,36 +632,28 @@ describe('UsersService.discardAbandonedPending (SPEC-010 BR-010-01)', () => {
     createdAt: { $lt: new Date(NOW.getTime() - 15 * 60 * 1000).toISOString() },
   };
 
-  it('deletes only pending accounts older than 15 minutes that hold the email or the Google identity, and answers their ids', async () => {
-    const { Model } = aModel();
-    Model.findOneAndDelete
-      .mockReturnValueOnce(new FakeQuery({ _id: 'u1' }))
-      .mockReturnValueOnce(new FakeQuery({ _id: 'u2' }));
+  it.each([
+    ['e-mail', { email: ' Ana@Example.TEST ' }, { email: { $eq: 'ana@example.test' } }],
+    ['Google identity', { googleId: 'g-1' }, { googleId: { $eq: 'g-1' } }],
+  ])(
+    'deletes only a pending account older than 15 minutes that holds the %s, and answers its id',
+    async (_name, key, holder) => {
+      const { Model } = aModel();
+      Model.findOneAndDelete.mockReturnValueOnce(new FakeQuery({ _id: 'u1' }));
 
-    await expect(
-      aService(Model).discardAbandonedPending(
-        { email: ' Ana@Example.TEST ', googleId: 'g-1' },
-        NOW,
-      ),
-    ).resolves.toEqual(['u1', 'u2']);
+      await expect(aService(Model).discardAbandonedPending(key, NOW)).resolves.toBe('u1');
 
-    expect(Model.findOneAndDelete.mock.calls.map((call) => plain(call[0]))).toEqual([
-      { ...abandoned, email: { $eq: 'ana@example.test' } },
-      { ...abandoned, googleId: { $eq: 'g-1' } },
-    ]);
-  });
+      expect(Model.findOneAndDelete.mock.calls.map((call) => plain(call[0]))).toEqual([
+        { ...abandoned, ...holder },
+      ]);
+    },
+  );
 
-  it('answers only what it deleted: nothing when no abandoned account holds the key', async () => {
+  it('answers null when no abandoned account holds the key', async () => {
     const { Model } = aModel();
     await expect(
       aService(Model).discardAbandonedPending({ email: 'a@example.test' }, NOW),
-    ).resolves.toEqual([]);
-  });
-
-  it('with no key it deletes nothing and does not query', async () => {
-    const { Model } = aModel();
-    await expect(aService(Model).discardAbandonedPending({}, NOW)).resolves.toEqual([]);
-    expect(Model.findOneAndDelete).not.toHaveBeenCalled();
+    ).resolves.toBeNull();
   });
 
   it('SC-10: a Google id that is not text is never a query', async () => {
@@ -669,7 +661,7 @@ describe('UsersService.discardAbandonedPending (SPEC-010 BR-010-01)', () => {
     const forged = { $ne: null } as unknown as string;
     await expect(
       aService(Model).discardAbandonedPending({ googleId: forged }, NOW),
-    ).resolves.toEqual([]);
+    ).resolves.toBeNull();
     expect(Model.findOneAndDelete).not.toHaveBeenCalled();
   });
 });

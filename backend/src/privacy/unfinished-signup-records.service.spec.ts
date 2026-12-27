@@ -11,7 +11,7 @@ const OTHER = '64b7f0000000000000000002';
 
 async function build() {
   const clock = new FakeClock();
-  const users = new FakeUsersService();
+  const users = new FakeUsersService(clock);
   const privacy = wirePrivacy(clock, users as unknown as UsersService);
   for (const userId of [GONE, OTHER]) {
     await privacy.consents.recordAcceptance(

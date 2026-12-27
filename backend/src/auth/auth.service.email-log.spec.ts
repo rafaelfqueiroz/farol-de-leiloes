@@ -41,7 +41,7 @@ const registration = {
 
 function build() {
   const clock = new FakeClock();
-  const users = new FakeUsersService();
+  const users = new FakeUsersService(clock);
   const email = new FakeEmailSender();
   const logs = new FakeNotificationLogsRepository();
   const tokenRepo = new FakeAccountTokenRepository();

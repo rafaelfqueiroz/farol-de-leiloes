@@ -252,38 +252,32 @@ export class UsersService {
   }
 
   /**
-   * SPEC-010 BR-010-01: deletes `pending` accounts older than `PENDING_SIGNUP_TTL_MS` (injected
-   * "now", AR-24) that hold this email or Google identity, so a sign-up that crashed between
+   * SPEC-010 BR-010-01: deletes the `pending` account older than `PENDING_SIGNUP_TTL_MS` (injected
+   * "now", AR-24) that holds this email or Google identity, so a sign-up that crashed between
    * creating the account and activating it cannot lock the address. Conditional on `pending` AND
    * the age in the same delete: an account that was activated meanwhile, or is still being
-   * signed up, is never touched. Answers the ids it deleted: the caller deletes their consent rows
-   * (UnfinishedSignupRecordsService; this module cannot depend on privacy). The callers that create
-   * an account run it first.
+   * signed up, is never touched. One key, one delete (both are unique): answers the id it deleted,
+   * or null. The caller deletes its consent rows (UnfinishedSignupRecordsService; this module
+   * cannot depend on privacy). The callers that create an account run it first.
    */
   async discardAbandonedPending(
-    keys: { email?: string; googleId?: string },
+    key: { email: string } | { googleId: string },
     now: Date,
-  ): Promise<string[]> {
-    const holders: QueryFilter<UserDocument>[] = [];
-    if (keys.email !== undefined) holders.push({ email: { $eq: normalizeEmail(keys.email) } });
-    if (keys.googleId !== undefined && typeof keys.googleId === 'string') {
-      holders.push({ googleId: { $eq: keys.googleId } });
-    }
-    const discarded: string[] = [];
-    // One account at most per key (both are unique); one that holds both is gone for the second.
-    for (const holder of holders) {
-      const account = await this.userRepository
-        .findOneAndDelete({
-          status: { $eq: 'pending' },
-          createdAt: serverOperators({ $lt: abandonedPendingCutoff(now) }),
-          ...holder,
-        })
-        .select('_id')
-        .lean()
-        .exec();
-      if (account) discarded.push(String(account._id));
-    }
-    return discarded;
+  ): Promise<string | null> {
+    let holder: QueryFilter<UserDocument>;
+    if ('email' in key) holder = { email: { $eq: normalizeEmail(key.email) } };
+    else if (typeof key.googleId === 'string') holder = { googleId: { $eq: key.googleId } };
+    else return null;
+    const account = await this.userRepository
+      .findOneAndDelete({
+        status: { $eq: 'pending' },
+        createdAt: serverOperators({ $lt: abandonedPendingCutoff(now) }),
+        ...holder,
+      })
+      .select('_id')
+      .lean()
+      .exec();
+    return account ? String(account._id) : null;
   }
 
   /**

@@ -182,17 +182,16 @@ export class AuthService implements BeforeApplicationShutdown {
   /**
    * BR-010-01: removes the abandoned `pending` sign-ups that hold this email or Google identity, and
    * then their consent rows. The account goes first, always: rows are deleted only for an account
-   * that is already gone.
+   * that is already gone. One key at a time, email first, each with its rows before the next, so a
+   * failure on the second never loses the id the first one removed.
    */
   private async discardAbandonedSignups(
-    keys: { email?: string; googleId?: string },
+    { email, googleId }: { email: string; googleId?: string },
     now: Date,
   ): Promise<void> {
-    // One key per call: a failure on the second never loses the id the first one removed.
-    for (const key of [{ email: keys.email }, { googleId: keys.googleId }]) {
-      for (const userId of await this.usersService.discardAbandonedPending(key, now)) {
-        await this.discardConsentRows(userId);
-      }
+    for (const key of [{ email }, ...(googleId === undefined ? [] : [{ googleId }])]) {
+      const userId = await this.usersService.discardAbandonedPending(key, now);
+      if (userId !== null) await this.discardConsentRows(userId);
     }
   }
 

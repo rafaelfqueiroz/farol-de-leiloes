@@ -31,8 +31,8 @@ import { AccountTakeoverCleanup } from '../users/account-takeover-cleanup.js';
 const CREATED = new Date('2026-01-01T12:00:00.000Z');
 
 function build() {
-  const users = new FakeUsersService();
   const clock = new FakeClock();
+  const users = new FakeUsersService(clock);
   const tokenRepo = new FakeAccountTokenRepository();
   const sessionRepo = new FakeSessionsRepository();
   const sign = vi
@@ -122,6 +122,19 @@ describe('AuthService.beginGoogleSignIn (BR-001-08)', () => {
       profile: { googleId: 'g-1', email: 'ana@example.test', name: 'Ana Teste' },
       expiresAt: new Date(ctx.clock.now().getTime() + 15 * MINUTE),
     });
+  });
+
+  it('BR-010-01: a pending account left 16 minutes ago is removed and does not refuse the sign-in', async () => {
+    await ctx.users.createGoogleAccount({
+      googleId: 'g-1',
+      email: 'ana@example.test',
+      name: 'Ana',
+    });
+    ctx.clock.advance(16 * MINUTE);
+
+    await expect(ctx.service.beginGoogleSignIn(identity())).resolves.toMatch(/^[0-9a-f]{64}$/);
+
+    expect(ctx.users.accounts.size).toBe(0);
   });
 
   it('BR-001-20: an existing account gets a 60-second exchange code, never a session', async () => {
