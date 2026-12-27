@@ -143,7 +143,10 @@ describe('SPEC-010 AR-08, AR-09, AR-30: no code outside the repositories reaches
   });
 
   it('only the two repositories set the option that lets a delete through (AR-30)', () => {
-    expect(filesNaming(/UNFINISHED_SIGNUP_DELETE|['"]deleteOfRemovedSignup['"]/)).toEqual([
+    // The constant, or the option's name as a string or as an object key, quoted or not.
+    const sets =
+      /UNFINISHED_SIGNUP_DELETE|['"]deleteOfRemovedSignup['"]|\bdeleteOfRemovedSignup\s*:/;
+    expect(filesNaming(sets)).toEqual([
       'privacy/consents.repository.ts',
       'privacy/schemas/insert-only.ts',
       'privacy/whatsapp-consent.repository.ts',
