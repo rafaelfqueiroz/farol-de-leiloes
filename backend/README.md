@@ -79,6 +79,7 @@ Plans and subscriptions (SPEC-012, ARCHITECTURE §13, ADR-005)
 Offices (SPEC-011, ARCHITECTURE §4 and §13), built but not open: no account has an office in production until the last PR of SPEC-011
 
 - `GET /api/office` (the caller's office, their role, since when, and the owner's name) and `GET /api/office/members` (its current members, paginated; the owner is also told whose account is deactivated), for any member, behind `ConfirmedEmailGuard`. No route takes an office id. An account with no office answers `403 FORBIDDEN`; a route for the owner only answers a member `403 OFFICE_OWNER_REQUIRED`.
+- `PATCH /api/office` (`{ name }`: 1 to 80 characters, one line, nothing a mail program turns into a link) renames the office, for the owner, not while it is read-only (`403 OFFICE_READ_ONLY`). `DELETE /api/office/members/:id` (membership id, for the owner) and `POST /api/office/leave` (for the other members) end a membership, also in a read-only office, and answer 204. No current member of the caller's office with that id: `404 OFFICE_MEMBER_NOT_FOUND`. The owner is neither removed nor leaves: `409 OFFICE_HANDOVER_REQUIRED` while somebody else is there, `409 OFFICE_LAST_MEMBER` when alone.
 - Migration `0023-office-indexes` builds the indexes of `offices` and `officeMemberships`, on which the rules under a race rely (one office per account, one owner per office); run it before deploying this code (DV-34).
 
 Tests (TESTING §2, §7)

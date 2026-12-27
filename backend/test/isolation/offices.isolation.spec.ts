@@ -1,6 +1,8 @@
 // SPEC-011 BR-011-01, SPEC-002 BR-002-11, BR-002-12 (TS-13, TS-15..TS-18): an office is read only by
-// its own members. Offices A and B through GET /api/office, with the real membership source.
+// its own members and renamed only by its own owner. Offices A and B through /api/office, with the real membership source.
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { getConnectionToken } from '@nestjs/mongoose';
+import { type Connection, Types } from 'mongoose';
 import { createOfficesApp, type OfficesApp } from '../support/offices-app.js';
 import { useTestDatabase } from '../support/test-database.js';
 import { anAccessContext } from '../fakes/fake-access-sources.js';
@@ -77,10 +79,55 @@ isolationSpecFor('OfficeEntity', () => {
     });
   });
 
+  it('BR-011-03: the owner of A renames A and never B, whatever the request names', async () => {
+    app.sources.plans = Object.fromEntries(
+      [officeA, officeB].map((id) => [
+        id,
+        { advisorPlanActive: true, readOnly: false, entitlements: [] },
+      ]),
+    );
+    const collection = app.harness.moduleRef
+      .get<Connection>(getConnectionToken())
+      .collection('offices');
+    const rowB = () => collection.findOne({ _id: new Types.ObjectId(officeB) });
+    const before = await rowB();
+
+    // By its id in the path there is no such route, and in the body it is an unknown field.
+    const foreign = await answerOf(
+      app.as(ownerA).patch(`/api/office/${officeB}`).send({ name: 'Tomado' }),
+    );
+    expect(foreign.status).toBe(404);
+    for (const field of ['officeId', 'id', 'ownerId']) {
+      expect(
+        (
+          await answerOf(
+            app
+              .as(ownerA)
+              .patch('/api/office')
+              .send({ name: 'Tomado', [field]: officeB }),
+          )
+        ).status,
+      ).toBe(400);
+    }
+    const renamed = await app
+      .as(ownerA)
+      .patch(`/api/office?officeId=${officeB}`)
+      .set('X-Office-Id', officeB)
+      .send({ name: 'Alfa Renomeada' })
+      .expect(200);
+
+    expect(renamed.body).toMatchObject({ id: officeA, name: 'Alfa Renomeada' });
+    expect(await rowB()).toEqual(before);
+    await app.as(ownerA).patch('/api/office').send({ name: 'Alfa Assessoria' }).expect(200);
+  });
+
   it('TS-17: an account in no office is refused, whatever office it names', async () => {
     const plain = await answerOf(app.as(outsider).get('/api/office'));
 
     expect(plain).toEqual({ status: 403, body: { code: 'FORBIDDEN', context: {} } });
     expect(await answerOf(app.as(outsider).get(`/api/office?officeId=${officeA}`))).toEqual(plain);
+    expect(await answerOf(app.as(outsider).patch('/api/office').send({ name: 'Tomado' }))).toEqual(
+      plain,
+    );
   });
 });

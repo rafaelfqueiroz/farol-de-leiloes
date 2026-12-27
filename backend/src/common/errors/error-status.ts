@@ -22,6 +22,8 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   COUPON_NOT_FOUND: HttpStatus.NOT_FOUND,
   SUBSCRIPTION_NOT_FOUND: HttpStatus.NOT_FOUND,
   MAINTENANCE_WINDOW_NOT_FOUND: HttpStatus.NOT_FOUND,
+  // SPEC-011: no such current member in the caller's office; another office's id answers the same.
+  OFFICE_MEMBER_NOT_FOUND: HttpStatus.NOT_FOUND,
 
   // 401 means "not signed in" and the frontend treats it so; a wrong current password on a
   // signed-in request is a 400.
@@ -62,6 +64,11 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   OFFICE_READ_ONLY: HttpStatus.FORBIDDEN,
   // SPEC-011 BR-011-05: the caller is a member of the office, and only its owner may do this.
   OFFICE_OWNER_REQUIRED: HttpStatus.FORBIDDEN,
+  // SPEC-011 BR-011-40: the owner is not removed and does not leave while somebody else is in the
+  // office: the ownership is passed first.
+  OFFICE_HANDOVER_REQUIRED: HttpStatus.CONFLICT,
+  // BR-011-11: the last member can neither leave nor be removed.
+  OFFICE_LAST_MEMBER: HttpStatus.CONFLICT,
 
   // SPEC-010 BR-010-05: a new version of the terms or the policy is in force and the account has not
   // accepted it; the context lists the documents. A 403 involves no record (AR-14).

@@ -1,8 +1,8 @@
 // SPEC-011 BR-011-12: what `view` answers when the membership or the office went away after the
-// request's context was built (hand-written fakes, TS-03). The rest of the service runs against
-// MongoDB in test/integration/offices-api.spec.ts.
+// request's context was built, and BR-002-25: a support view changes nothing (hand-written fakes,
+// TS-03). The rest of the service runs against MongoDB in test/integration/offices-*.spec.ts.
 import { describe, expect, it } from 'vitest';
-import { anAccessContext } from '../../test/fakes/fake-access-sources.js';
+import { accessContextFactory, anAccessContext } from '../../test/fakes/fake-access-sources.js';
 import type { StoredMembership } from '../access/relationships/office-memberships.store.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import type { OfficeRecord } from './offices.repository.js';
@@ -30,6 +30,8 @@ function serviceOver(office: Partial<OfficeRecord> | null, members: StoredMember
     { findById: () => Promise.resolve(office) } as unknown as Deps[0],
     { activeMembers: () => Promise.resolve(members) } as unknown as Deps[1],
     { memberFactsOf: () => Promise.resolve(new Map()) } as unknown as Deps[2],
+    {} as Deps[3],
+    {} as Deps[4],
   );
 }
 
@@ -47,5 +49,15 @@ describe('OfficesService.view, when the office is gone since the context was bui
     const service = serviceOver(null, [OWN]);
 
     await expect(service.view(await asMember())).rejects.toEqual(new DomainError('FORBIDDEN'));
+  });
+});
+
+describe('OfficesService, for the support view of an account (BR-002-25)', () => {
+  it.each(['owner', 'member'] as const)('nobody leaves for the %s', async (role) => {
+    const service = serviceOver({ name: 'Azul Assessoria' }, [{ ...OWN, role }]);
+    const ctx = await anAccessContext(ACCOUNT, { memberships: [{ officeId: OFFICE, role }] });
+    const view = accessContextFactory().supportGrantView(ctx);
+
+    await expect(service.leave(view)).rejects.toEqual(new DomainError('FORBIDDEN'));
   });
 });

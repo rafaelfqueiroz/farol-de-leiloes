@@ -1,12 +1,13 @@
 // SPEC-011 BR-011-05, BR-011-14, SPEC-002 BR-002-11, BR-002-12, BR-002-15 (TS-13, TS-15..TS-18): who the
-// members of an office are is known to its members only. Offices A and B through
-// GET /api/office/members, with the real membership source.
+// members of an office are is known to its members only, and only its own owner removes one. Offices A
+// and B through /api/office/members, with the real membership source.
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { Types } from 'mongoose';
 import { AccessContextFactory } from '../../src/access/access-context.js';
 import { DomainError } from '../../src/common/errors/domain-error.js';
 import { createOfficesApp, type OfficesApp } from '../support/offices-app.js';
 import { useTestDatabase } from '../support/test-database.js';
-import { answerOf, type TestAccount } from './support/isolation-app.js';
+import { answerOf, RANDOM_ID, type TestAccount } from './support/isolation-app.js';
 import { isolationSpecFor } from './support/isolation-spec.js';
 
 isolationSpecFor('OfficeMembershipEntity', () => {
@@ -71,6 +72,29 @@ isolationSpecFor('OfficeMembershipEntity', () => {
     expect((await contextOf(ownerB)).requireOfficeOwner().officeId).toBe(officeB);
     const member = await contextOf(memberA);
     expect(() => member.requireOfficeOwner()).toThrow(new DomainError('OFFICE_OWNER_REQUIRED'));
+  });
+
+  it('BR-002-12: the owner of A cannot remove a member of B: the same 404 as nobody, and nothing changes', async () => {
+    const rowsOfB = () =>
+      app.offices.memberships
+        .find({ ownerId: new Types.ObjectId(officeB) })
+        .sort({ _id: 1 })
+        .toArray();
+    const before = await rowsOfB();
+    const missing = await answerOf(app.as(ownerA).delete(`/api/office/members/${RANDOM_ID}`));
+
+    expect(missing).toEqual({
+      status: 404,
+      body: { code: 'OFFICE_MEMBER_NOT_FOUND', context: {} },
+    });
+    expect(before).toHaveLength(2);
+    for (const row of before) {
+      expect(
+        await answerOf(app.as(ownerA).delete(`/api/office/members/${row['_id'].toHexString()}`)),
+      ).toEqual(missing);
+    }
+    expect(await rowsOfB()).toEqual(before);
+    expect(await emailsSeenBy(ownerB)).toEqual([memberB.email, ownerB.email].sort());
   });
 
   it('TS-18, BR-002-15: whoever moves from A to B sees B on the next request, and A no more', async () => {

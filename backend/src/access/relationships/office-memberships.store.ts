@@ -2,10 +2,10 @@
 // in `access` because authorization reads it on every request (StoredMembershipSource), and
 // `npm run grant-admin`, which loads no feature module, must read the same facts (BR-002-21).
 //
-// It answers plain values, never a stored document. Except `activeMembers`, its methods take no
-// AccessContext: they serve the source the context is built from, transactions that make a person a
-// member, and jobs. An office or account id given to them comes from the server's own state, never
-// from a request (BR-002-11).
+// It answers plain values, never a stored document. Except `activeMembers` and `endMember`, its
+// methods take no AccessContext: they serve the source the context is built from, transactions that
+// make a person a member, and jobs. An office or account id given to them comes from the server's own
+// state, never from a request (BR-002-11).
 import { randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { ClientSession } from 'mongoose';
@@ -85,8 +85,8 @@ export class OfficeMembershipsStore {
    * throws when the account is already a member of an office (BR-011-04) or the office already has an
    * owner (BR-011-39). Whatever it throws, the transaction must abort.
    *
-   * It does not count the change on the office (`offices.memberChangeCount`): this module knows no
-   * office, and nothing counts one until SPEC-011's removal and leaving.
+   * It does not take the office's turn (`offices.memberChangeCount`): this module knows no office. A
+   * caller that adds somebody to an office with members takes it first, as `endMember`'s does.
    */
   async join(join: JoinOffice, session: ClientSession): Promise<StoredMembership> {
     if (!(await this.users.recordRelationshipChange(join.accountId, session))) {
@@ -96,19 +96,40 @@ export class OfficeMembershipsStore {
     return toMembership(await this.memberships.joinAcrossOwners({ ...join, code }, session));
   }
 
+  /**
+   * BR-011-07, BR-011-11: ends the active membership `id` of a plain member of the caller's office,
+   * also when the office is read-only (BR-011-38), and answers whether there was one. `by` is the
+   * membership that ends it: the owner's, or the person's own. Inside the caller's transaction, which
+   * has taken the office's turn and read again that `by` may do it.
+   */
+  endMember(
+    ctx: AccessContext,
+    ending: { id: string; by: string; how: 'removed' | 'left'; at: Date },
+    session: ClientSession,
+  ): Promise<boolean> {
+    return this.memberships.endMemberEvenReadOnly(ctx, ending, session);
+  }
+
   /** AR-12: the current members of the office of the request. */
   async activeMembers(ctx: AccessContext): Promise<StoredMembership[]> {
     return (await this.memberships.find(ctx, { status: { $eq: 'active' } })).map(toMembership);
   }
 
   /** The current members of an office, whatever the state of their accounts. */
-  async activeMembersOf(officeId: string): Promise<StoredMembership[]> {
-    return (await this.memberships.findActiveOfOfficeAcrossOwners(officeId)).map(toMembership);
+  async activeMembersOf(officeId: string, session?: ClientSession): Promise<StoredMembership[]> {
+    const members = await this.memberships.findActiveOfOfficeAcrossOwners(officeId, session);
+    return members.map(toMembership);
   }
 
   /** BR-011-04: the account's one current membership, or null. */
-  async activeMembershipOf(accountId: string): Promise<StoredMembership | null> {
-    const [active] = await this.memberships.findOfAccountAcrossOwners(accountId, 'active');
+  async activeMembershipOf(
+    accountId: string,
+    session?: ClientSession,
+  ): Promise<StoredMembership | null> {
+    const [active] = await this.memberships.findOfAccountAcrossOwners(accountId, {
+      status: 'active',
+      session,
+    });
     return active ? toMembership(active) : null;
   }
 
@@ -121,11 +142,18 @@ export class OfficeMembershipsStore {
    * The office's current members other than this account whose own account is not closed. A
    * deactivated colleague counts: the account can come back (BR-009-16).
    */
-  async otherMembersNotClosed(officeId: string, accountId: string): Promise<StoredMembership[]> {
-    const others = (await this.activeMembersOf(officeId)).filter(
+  async otherMembersNotClosed(
+    officeId: string,
+    accountId: string,
+    session?: ClientSession,
+  ): Promise<StoredMembership[]> {
+    const others = (await this.activeMembersOf(officeId, session)).filter(
       (member) => member.accountId !== null && member.accountId !== accountId,
     );
-    const accounts = await this.users.memberFactsOf(others.map(({ accountId: id }) => id ?? ''));
+    const accounts = await this.users.memberFactsOf(
+      others.map(({ accountId: id }) => id ?? ''),
+      session,
+    );
     return others.filter(({ accountId: id }) => {
       const account = accounts.get(id ?? '');
       return account !== undefined && account.status !== 'closed';
