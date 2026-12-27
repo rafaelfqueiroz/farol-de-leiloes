@@ -24,25 +24,14 @@
 // Idempotent: closing an account that is already closed answers the same success and does nothing.
 // That includes the loser of two closures at once, whose re-authentication may find the account
 // closed by the winner already.
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { AuthService, type ReauthenticationProof } from '../../auth/auth.service.js';
 import { Clock } from '../../common/clock/clock.js';
 import { DomainError } from '../../common/errors/domain-error.js';
 import { RemindersService } from '../../reminders/reminders.service.js';
 import { UsersService } from '../../users/users.service.js';
+import { AccountClosureHookRegistry } from '../registry/account-closure-hook-registry.js';
 import { DataExportsRepository } from './data-exports.repository.js';
-
-/**
- * A step another spec runs when an account is closed (SPEC-011: end the investor's client links and
- * the advisor's memberships; SPEC-012). It must be IDEMPOTENT: the purge job runs it again for every
- * closed account it purges, which is what repairs a crash between the closure and this step. A hook
- * that throws never undoes the closure; it is logged by name and repeated.
- */
-export interface AccountClosureHook {
-  /** Stable, letters and digits and dashes: it names the step in the log (SC-15: no data). */
-  readonly name: string;
-  onAccountClosed(userId: string): Promise<void>;
-}
 
 /** What `applyClosureEffects` could not do, as step names (never data). */
 export interface ClosureEffectsResult {
@@ -62,9 +51,6 @@ export class ClosureHookFailedError extends Error {
   }
 }
 
-/** DI token of the registered hooks, a list; the module binds it to none until a spec binds its own. */
-export const ACCOUNT_CLOSURE_HOOKS = Symbol('ACCOUNT_CLOSURE_HOOKS');
-
 @Injectable()
 export class AccountClosureService {
   private readonly logger = new Logger(AccountClosureService.name);
@@ -74,7 +60,7 @@ export class AccountClosureService {
     private readonly users: UsersService,
     private readonly exports: DataExportsRepository,
     private readonly reminders: RemindersService,
-    @Inject(ACCOUNT_CLOSURE_HOOKS) private readonly hooks: readonly AccountClosureHook[],
+    private readonly closureHooks: AccountClosureHookRegistry,
     private readonly clock: Clock, // AR-24
   ) {}
 
@@ -143,7 +129,8 @@ export class AccountClosureService {
         failedSteps.push(step.name);
       }
     }
-    for (const hook of this.hooks) {
+    // Read now, not in the constructor: a module built after this one has registered by then.
+    for (const hook of this.closureHooks.hooks()) {
       try {
         await hook.onAccountClosed(userId);
       } catch {

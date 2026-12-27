@@ -9,7 +9,7 @@ import { listSection } from '../privacy/domain/export-document.js';
 import type {
   CollectOptions,
   PersonalDataProvider,
-} from '../privacy/registry/personal-data-provider.js';
+} from '../privacy/contracts/personal-data-provider.js';
 import { PersonalDataRegistry } from '../privacy/registry/personal-data-registry.js';
 import { dataAccessState } from './domain/support-request.js';
 import { SupportRequestEntity } from './schemas/support-request.schema.js';

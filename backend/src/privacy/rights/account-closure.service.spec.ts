@@ -3,7 +3,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DomainError } from '../../common/errors/domain-error.js';
 import { FakeClock } from '../../../test/fakes/fake-clock.js';
-import { AccountClosureService, type AccountClosureHook } from './account-closure.service.js';
+import type { AccountClosureHook } from '../contracts/account-closure-hook.js';
+import { AccountClosureHookRegistry } from '../registry/account-closure-hook-registry.js';
+import { AccountClosureService } from './account-closure.service.js';
 
 const ID = '64b000000000000000000001';
 
@@ -25,15 +27,17 @@ function build(hooks: AccountClosureHook[] = []) {
   const exports = { cancelLiveOf: vi.fn().mockResolvedValue(1) };
   const reminders = { cancelPendingOfAccount: vi.fn().mockResolvedValue(2) };
   const clock = new FakeClock();
+  const registry = new AccountClosureHookRegistry();
+  for (const hook of hooks) registry.register(hook);
   const service = new AccountClosureService(
     auth as never,
     users as never,
     exports as never,
     reminders as never,
-    hooks,
+    registry,
     clock,
   );
-  return { service, state, auth, users, exports, reminders, clock };
+  return { service, state, auth, users, exports, reminders, clock, registry };
 }
 
 describe('closeOwnAccount', () => {
@@ -160,6 +164,16 @@ describe('applyClosureEffects', () => {
       failedSteps: ['exports', 'reminders'],
       failedHooks: ['hook-links'],
     });
+  });
+
+  it('runs a hook registered after the service was built', async () => {
+    const hook = { name: 'late', onAccountClosed: vi.fn().mockResolvedValue(undefined) };
+    const { service, registry } = build();
+    registry.register(hook);
+
+    await service.applyClosureEffects(ID);
+
+    expect(hook.onAccountClosed).toHaveBeenCalledWith(ID);
   });
 
   it('answers none when everything worked', async () => {

@@ -8,7 +8,7 @@ import { PersonalDataRegistry } from '../privacy/registry/personal-data-registry
 import type {
   CollectOptions,
   PersonalDataProvider,
-} from '../privacy/registry/personal-data-provider.js';
+} from '../privacy/contracts/personal-data-provider.js';
 import { FavoritesRepository } from './favorites.repository.js';
 import { FavoriteEntity } from './schemas/favorite.schema.js';
 

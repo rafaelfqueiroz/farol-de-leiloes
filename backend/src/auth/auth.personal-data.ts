@@ -7,7 +7,7 @@
 import { Injectable } from '@nestjs/common';
 import type { AccessContext } from '../access/access-context.js';
 import { PersonalDataRegistry } from '../privacy/registry/personal-data-registry.js';
-import type { PersonalDataProvider } from '../privacy/registry/personal-data-provider.js';
+import type { PersonalDataProvider } from '../privacy/contracts/personal-data-provider.js';
 import { UsersService } from '../users/users.service.js';
 import { LoginAttemptEntity } from './login-attempts/login-attempt.schema.js';
 import { LoginAttemptsService } from './login-attempts/login-attempts.service.js';

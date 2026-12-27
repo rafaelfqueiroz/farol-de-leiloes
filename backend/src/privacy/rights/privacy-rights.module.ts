@@ -13,11 +13,12 @@ import {
   PrivacyAccountThrottlerGuard,
 } from '../privacy-throttler.module.js';
 import { ACCOUNT_PURGE_LIMITS, DEFAULT_ACCOUNT_PURGE_LIMITS } from '../domain/account-purge.js';
+import { AccountClosureRegistryModule } from '../registry/account-closure-registry.module.js';
 import { PersonalDataRegistryModule } from '../registry/personal-data-registry.module.js';
 import { ActorPseudonymEntity, ActorPseudonymSchema } from '../schemas/actor-pseudonym.schema.js';
 import { DataExportEntity, DataExportSchema } from '../schemas/data-export.schema.js';
 import { JobLockEntity, JobLockSchema } from '../schemas/job-lock.schema.js';
-import { AccountClosureService, ACCOUNT_CLOSURE_HOOKS } from './account-closure.service.js';
+import { AccountClosureService } from './account-closure.service.js';
 import { AccountPurgeJob } from './account-purge.job.js';
 import { ActorPseudonymsPersonalData } from './actor-pseudonym.personal-data.js';
 import { ActorPseudonymRepository } from './actor-pseudonym.repository.js';
@@ -41,10 +42,9 @@ import { PrivacyRightsController } from './privacy-rights.controller.js';
  * (AuthModule imports that one; this one must not be imported by AuthModule: no cycle, AR-09).
  *
  * Exported for the other specs: `ActorPseudonymService.forPerson` / `detachUser` (SPEC-011, SPEC-016).
- * `ACCOUNT_CLOSURE_HOOKS` is bound here, to NONE, until a spec binds its own at this one place
- * (SPEC-011 ends client links and memberships, SPEC-012 its billing steps), the way AccessModule binds
- * the access sources. The indexes of `dataExports` and `actorPseudonyms` are built by migration
- * 0009-privacy-rights-indexes (AR-29).
+ * The closure hooks are not listed here: each registers itself in `AccountClosureHookRegistry`
+ * (SPEC-011 ends client links and memberships, SPEC-012 its billing steps; none today). The indexes
+ * of `dataExports` and `actorPseudonyms` are built by migration 0009-privacy-rights-indexes (AR-29).
  */
 @Module({
   imports: [
@@ -61,11 +61,11 @@ import { PrivacyRightsController } from './privacy-rights.controller.js';
     StorageModule, // the private bucket (SC-18)
     RemindersModule, // closure cancels the account's pending reminders
     PersonalDataRegistryModule,
+    AccountClosureRegistryModule,
     PrivacyThrottlerModule, // SC-04: a per-account limit on the sensitive routes
   ],
   controllers: [PrivacyRightsController],
   providers: [
-    { provide: ACCOUNT_CLOSURE_HOOKS, useValue: [] },
     { provide: ACCOUNT_PURGE_LIMITS, useValue: DEFAULT_ACCOUNT_PURGE_LIMITS }, // a test overrides it
     PrivacyAccountThrottlerGuard,
     JobLockRepository,

@@ -30,10 +30,10 @@ import { RetentionService } from './retention.service.js';
  * SPEC-017 holds and logs each deletion in `retentionDeletions`.
  *
  * `CLOSED_JOURNEY_FILES_SOURCE` is bound here, to NONE, until SPEC-017 binds its own at this one place
- * (the way AccessModule binds the access sources and PrivacyRightsModule the closure hooks). SPEC-017
- * owns the storage and holds no retention setting: `DOCUMENT_RETENTION_YEARS` is SPEC-010's. The index
- * of `retentionDeletions` is built by migration 0010-retention-legal-indexes (AR-29). The run-level
- * lock reuses the privacy jobs' `JobLockService` (a stateless service over the `jobLocks` collection).
+ * (the way AccessModule binds the access sources). SPEC-017 owns the storage and holds no retention
+ * setting: `DOCUMENT_RETENTION_YEARS` is SPEC-010's. The index of `retentionDeletions` is built by
+ * migration 0010-retention-legal-indexes (AR-29). The run-level lock reuses the privacy jobs'
+ * `JobLockService` (a stateless service over the `jobLocks` collection).
  */
 @Module({
   imports: [

@@ -6,7 +6,7 @@
 // and reactivations, its texts included, was never part of them, and the owner has not decided
 // otherwise (SECURITY §9).
 import { Injectable } from '@nestjs/common';
-import type { PurgeOnlyPersonalDataProvider } from '../privacy/registry/personal-data-provider.js';
+import type { PurgeOnlyPersonalDataProvider } from '../privacy/contracts/personal-data-provider.js';
 import { PersonalDataRegistry } from '../privacy/registry/personal-data-registry.js';
 import { AccountStatusReasonsRepository } from './account-status-reasons.repository.js';
 import { AccountStatusReasonEntity } from './schemas/account-status-reason.schema.js';

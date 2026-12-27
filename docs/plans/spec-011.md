@@ -6,7 +6,7 @@
 | **Spec** | [SPEC-011](https://github.com/rafaelfqueiroz/farol-de-leiloes/wiki/SPEC-011-Offices-Members-Clients) |
 | **Milestone overview** | [m3.md](m3.md) |
 | **Earlier plans** | None |
-| **Status** | Approved once this file is on `main` |
+| **Status** | In progress |
 | **Checked against** | `main` at `6e9763bb` and the wiki at `3720c57`, 2026-12-26 |
 
 Task numbers here (T1 to T18) are this plan's own. The overview's tasks are named by their issue: #169, #314, #320.
@@ -280,7 +280,7 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 
 | Done | Task | Issue | What it delivers | Rules | Depends on | Level | PR |
 |---|---|---|---|---|---|---|---|
-| [ ] | T1 | #11 | Closure-hook registry with self-registration, and `privacy/contracts/`. No change in behaviour. Updates `backend/README.md`, `docs/runbooks/account-purge.md` and ARCHITECTURE §13, which name the fixed list | BR-010-14, AR-53 | None | Standard | |
+| [x] | T1 | #11 | Closure-hook registry with self-registration, and `privacy/contracts/`. No change in behaviour. Updates `backend/README.md`, `docs/runbooks/account-purge.md` and ARCHITECTURE §13, which name the fixed list | BR-010-14, AR-53 | None | Standard | #377 |
 | [ ] | T2 | #11 | Offices and memberships with their role: models, store, account marker, real membership source with the role (not bound), `requireOfficeOwner()`, lookup for #320, export and purge (the registry test asks for them with the model), `GET /api/office` and `GET /api/office/members`, members and account-offices sources (not bound). | BR-011-01, 04, 05, 07; BR-002-03, 21; BR-010-16; BR-012-20 | T1, Q2; #169's T1 | Deep | |
 | [ ] | T3 | #11 | Rename and remove, for the owner; leave, for a member | BR-011-03, 11 to 13, 38 | T2, Q14, Q15, Q24 | Deep | |
 | [ ] | T4 | #11 | Passing the ownership: request, cancel, accept, decline, and its e-mail; closure guards in both closing transactions; the offices closure hook. Updates `docs/runbooks/account-purge.md` again | BR-011-39, 40; BR-010-13, 14; BR-009-22 | T3, Q3, Q15, Q20, Q22, Q27; the e-mail's frame | Deep | |
@@ -430,6 +430,7 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | 2026-12-26 | Until the old card is gone, everything that could charge the plan first finishes removing it | Trusting that a card found at the provider is the new owner's | This session, after the fourth plan review; approved with this plan |
 | 2026-12-26 | The role is a field of the membership, with a unique index for the owner | The owner's id on the office, which each request would have to read as well | This session; approved with this plan |
 | 2026-12-26 | A closure is refused by a guard inside the closing transactions | A check before the closure, which an acceptance at the same moment could pass; a hook, which runs too late to refuse | This session; approved with this plan |
+| 2026-12-27 | The closure-hook registry has a module of its own and checks a hook's name when it registers | Keeping the registry in the rights module: that one imports `AuthModule`, so a module below it could not register a hook without a cycle. Leaving the name rule as a comment only | This session, while building T1 |
 
 ## 8. Others
 

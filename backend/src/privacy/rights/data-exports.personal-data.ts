@@ -7,7 +7,7 @@ import { Clock } from '../../common/clock/clock.js';
 import { StorageService } from '../../storage/storage.service.js';
 import { isClaimLive } from '../domain/account-purge.js';
 import { PersonalDataRegistry } from '../registry/personal-data-registry.js';
-import type { PersonalDataProvider } from '../registry/personal-data-provider.js';
+import type { PersonalDataProvider } from '../contracts/personal-data-provider.js';
 import { DataExportEntity } from '../schemas/data-export.schema.js';
 import { DataExportsRepository } from './data-exports.repository.js';
 

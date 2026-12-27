@@ -7,7 +7,7 @@ import { PersonalDataRegistry } from '../privacy/registry/personal-data-registry
 import type {
   CollectOptions,
   PersonalDataProvider,
-} from '../privacy/registry/personal-data-provider.js';
+} from '../privacy/contracts/personal-data-provider.js';
 import { NotificationPreferencesRepository } from './notification-preferences.repository.js';
 import { NotificationPreferenceEntity } from './schemas/notification-preference.schema.js';
 

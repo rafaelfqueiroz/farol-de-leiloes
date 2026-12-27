@@ -5,7 +5,7 @@ import type { AccessContext } from '../../access/access-context.js';
 import type {
   PersonalDataProvider,
   PurgeOnlyPersonalDataProvider,
-} from './personal-data-provider.js';
+} from '../contracts/personal-data-provider.js';
 import { PersonalDataRegistry } from './personal-data-registry.js';
 
 const ctx = { accountId: 'account-1' } as unknown as AccessContext;

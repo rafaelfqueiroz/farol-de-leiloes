@@ -15,6 +15,7 @@ import businessConfig from '../../src/config/business.config.js';
 import r2Config from '../../src/config/r2.config.js';
 import schedulerConfig from '../../src/config/scheduler.config.js';
 import { FEATURE_MODULES } from '../../src/feature-modules.js';
+import { AccountClosureHookRegistry } from '../../src/privacy/registry/account-closure-hook-registry.js';
 import { PersonalDataRegistry } from '../../src/privacy/registry/personal-data-registry.js';
 import { RETAINED_MODELS } from '../../src/privacy/registry/retained-models.js';
 import { modelUserPaths, registryProblems } from '../support/personal-data-coverage.js';
@@ -72,6 +73,12 @@ describe('SPEC-010 SC-27: every model that holds a person is in the registry or 
         'accountStatusReasons',
       ]),
     );
+  });
+
+  it('BR-010-14: the closure hooks of all feature modules are the declared ones (none today)', () => {
+    const hooks = moduleRef.get(AccountClosureHookRegistry, { strict: false }).hooks();
+
+    expect(hooks.map((hook) => hook.name)).toEqual([]);
   });
 
   it('SC-27: the providers kept out of the export are the declared ones', () => {
