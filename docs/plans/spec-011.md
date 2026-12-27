@@ -162,7 +162,7 @@ The port's comment says "already created or has an office" (`backend/src/subscri
 - **What the admin sees (Q25), with no e-mail.** The account's record shows a line once the refund is recorded, read from the subscription's reason and refund date, so there is nothing to send or to repeat. The deactivation dialog warns when the person has a first checkout open, which the record answers with `hasFirstCheckout`. The warning is information: it does not stop the deactivation. Both facts are subscription status, which BR-009-13 lets the record show; the wiki names them. The buyer gets no e-mail from us (BR-009-15).
 - #320 can use the same path for a buyer whose account is closed.
 
-**The office's name (Q1).** 1 to 80 characters, trimmed, with no line breaks and no link (`://`, `www.`, or a word such as `site.com`; "S.A." is fine), IP address or phone number (eight or more digits with only spaces, dots, dashes, parentheses or a plus sign between them), because it is printed in e-mails to other people.
+**The office's name (Q1).** 1 to 80 characters, trimmed, with no line breaks and no link (`://`, `www.`, or a word such as `site.com`; "S.A." is fine), IP address or phone number (ten or more digits with only spaces, dots, dashes, parentheses or a plus sign between them), because it is printed in e-mails to other people.
 
 - The name is a new optional field of the subscription record, set at the first checkout, and a new input of the provisioner port. The write that records the office on the subscription clears it, and so does the refund of Q17, so it is kept in one place only. #320 does the same for a closed buyer. A checkout for an existing office never asks for it.
 - The API checks the name **after** `OFFICE_CREATION_UNAVAILABLE`, and answers `OFFICE_NAME_REQUIRED` when it is missing. The plans page asks for the name only on that answer. So until T18 a person sees exactly what they see today.
@@ -439,6 +439,7 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | 2026-12-27 | The purge ends a membership that is still active in the same write that clears its account | Refusing to purge until a hook has ended it, which would delay the deletion | This session, while building T2 |
 | 2026-12-27 | The data export shows the office's current name, also to a former member | The name as it was when they left (this session's recommendation); no name | Owner |
 | 2026-12-27 | An office's name with a phone number in it is refused | Accept it; decide at T8 | Owner |
+| 2026-12-27 | A phone number in an office's name is ten or more digits, so a range of years, a CEP and a number with no area code are accepted | Eight or more digits (this session's recommendation) | Owner |
 | 2026-12-27 | A word in the office's name counts as a link when a dot is followed by two or more letters, whatever they are. So "Cia.Ltda" needs a space | A list of the real domain endings, which changes all the time | This session, while building T3 |
 
 ## 8. Others

@@ -76,19 +76,18 @@ describe('isOfficeName (BR-011-03)', () => {
   it.each([
     'Central 0800 000 0000',
     'Silva (84) 90000-0000',
-    'Ligue 4000-0000',
+    'Fale 84 3000-0000', // ten digits: a landline with its area code
     'Imóveis +55 84 90000 0000',
     '84900000000',
-    'Azul 1234567 8', // eight digits
-    'Azul 1998-2026', // the same shape as a phone number, and refused with it
-    'CEP 59000-000',
-    'CNPJ 12.345.678/0001-90',
-    '４０００-００００', // full-width digits
-    '4000\u200B-\u20600000', // undrawn characters between them
-    '4000\u00A00000', // a no-break space
-    '4000\u20110000', // a no-break hyphen
-    '4000\u20130000', // the longer dash a phone or an editor puts in by itself
-    '4000\u22120000', // a minus sign
+    'Azul 123456789 0', // ten digits
+    'CNPJ 12.345.678/0001-90', // the same shape as a phone number, and refused with it
+    'CPF 123.456.789-00',
+    '８４ ３０００-００００', // full-width digits
+    '843000\u200B-\u20600000', // undrawn characters between them
+    '843000\u00A00000', // a no-break space
+    '843000\u20110000', // a no-break hyphen
+    '843000\u20130000', // the longer dash a phone or an editor puts in by itself
+    '843000\u22120000', // a minus sign
   ])('refuses %j: it has a phone number', (name) => {
     expect(isOfficeName(name)).toBe(false);
   });
@@ -97,10 +96,13 @@ describe('isOfficeName (BR-011-03)', () => {
     'Leilões 2026',
     'Rua 25 de Março 1200 Imóveis',
     'Grupo 100% 24 Horas',
-    '1234567', // seven digits
-    'Azul (12) 345-67',
-    '4000 a 0000', // a letter breaks the run
-    '4000,0000', // and so does a comma
+    'Azul 1998-2026',
+    'CEP 59000-000',
+    'Ligue 4000-0000', // eight digits: the product's owner accepts a number this short
+    '90000-0000', // nine digits
+    'Azul (12) 345-6789',
+    '843000 a 0000', // a letter breaks the run
+    '843000,0000', // and so does a comma
   ])('accepts %j: digits that are no phone number', (name) => {
     expect(isOfficeName(name)).toBe(true);
   });

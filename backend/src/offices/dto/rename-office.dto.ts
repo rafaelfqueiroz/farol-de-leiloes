@@ -10,7 +10,7 @@ export class RenameOfficeDto {
     maxLength: OFFICE_NAME_MAX_LENGTH,
     description:
       'One line with no link, address or phone number. Refused: `://`, `www.`, a word such as ' +
-      '`site.com`, an IPv4 address such as `192.0.2.10`, and eight or more digits with only ' +
+      '`site.com`, an IPv4 address such as `192.0.2.10`, and ten or more digits with only ' +
       'spaces, dots, dashes, parentheses or a plus sign between them',
   })
   @OfficeNameField()
