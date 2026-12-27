@@ -5,7 +5,7 @@
 //   supportAccessGrants  { supportRequestId: 1 } unique, partial on status 'open',
 //                        named one_open_grant_per_request — the guarantee that concurrent opens of
 //                        one support request end with ONE grant (SupportGrantService.open)
-//                        { adminUserId: 1, openedAt: -1 } — an admin's grants, newest first
+//                        { adminUserId: 1, openedAt: -1 } — SPEC-009's "my grants"
 //   adminAccessLogs      { adminUserId: 1, at: -1 } and { 'owner.id': 1, at: -1 } — SPEC-009's and
 //                        SPEC-010's reads of the log
 //
