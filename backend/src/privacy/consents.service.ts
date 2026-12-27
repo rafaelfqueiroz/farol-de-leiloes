@@ -86,7 +86,11 @@ export class ConsentsService {
         consentResetAt,
       };
     });
-    await Promise.all(rows.map((row) => this.consents.insert(row)));
+    // Every insert settles before a failure is reported: the sign-up then deletes the account and
+    // its rows (BR-010-01), and no insert may still be on its way to land after that.
+    const results = await Promise.allSettled(rows.map((row) => this.consents.insert(row)));
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (failed) throw failed.reason;
   }
 
   /** POST /privacy/accept: a re-acceptance of the current versions (BR-010-05). */

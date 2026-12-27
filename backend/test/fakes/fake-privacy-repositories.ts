@@ -31,6 +31,12 @@ type Port<T> = { [K in keyof T]: T[K] };
 const sameGeneration = (a: Date | null, b: Date | null) =>
   (a?.getTime() ?? null) === (b?.getTime() ?? null);
 
+function removeRowsOf(rows: { readonly userId: string }[], userId: string): void {
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    if (rows[i]?.userId === userId) rows.splice(i, 1);
+  }
+}
+
 export class FakeConsentsRepository implements Port<ConsentsRepository> {
   readonly rows: NewAcceptance[] = [];
   /** How many queries the terms guard's path made, for the "one query" claim. */
@@ -56,6 +62,14 @@ export class FakeConsentsRepository implements Port<ConsentsRepository> {
     );
     if (!exists) this.rows.push(entry);
     return !exists;
+  }
+
+  /** Makes the removal of a sign-up's rows fail, as an unreachable database would. */
+  failDeletesWith: Error | undefined;
+
+  async deleteOfRemovedSignup(userId: string): Promise<void> {
+    if (this.failDeletesWith) throw this.failDeletesWith;
+    removeRowsOf(this.rows, userId);
   }
 
   /** Inserts a row with no uniqueness check, as a database without the unique index would. */
@@ -101,6 +115,10 @@ export class FakeWhatsappConsentRepository implements Port<WhatsappConsentReposi
   async insert(entry: NewWhatsappAnswer): Promise<void> {
     if (this.failInsertsWith) throw this.failInsertsWith;
     this.rows.push(entry);
+  }
+
+  async deleteOfRemovedSignup(userId: string): Promise<void> {
+    removeRowsOf(this.rows, userId);
   }
 
   async listForUser(userId: string, consentResetAt: Date | null): Promise<WhatsappAnswer[]> {

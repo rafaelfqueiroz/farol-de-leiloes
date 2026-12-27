@@ -59,6 +59,7 @@ function build() {
       new FakeNotificationLogsRepository() as unknown as NotificationLogsRepository,
     ),
     takeover,
+    privacy.unfinishedSignups,
   );
   const tokens = new AccountTokenService(tokenRepo as unknown as AccountTokenRepository, clock);
   return { service, users, clock, tokenRepo, sessionRepo, tokens, privacy, effect };

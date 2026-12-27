@@ -133,14 +133,13 @@ export class UsersService {
    * request; the provider, status and confirmation flag are fixed here, so nothing else a
    * caller sends can reach the account.
    */
-  async createLocalAccount(
-    input: { email: string; name: string; password: string },
-    now: Date,
-  ): Promise<UserDocument> {
+  async createLocalAccount(input: {
+    email: string;
+    name: string;
+    password: string;
+  }): Promise<UserDocument> {
     const email = normalizeEmail(input.email);
     this.assertAcceptableEmail(email);
-    // SPEC-010 BR-010-01: an abandoned `pending` sign-up does not hold the address forever.
-    await this.discardAbandonedPending({ email }, now);
     // BR-001-01: unique without regard to case or surrounding spaces.
     if (await this.findByEmail(email)) {
       throw new DomainError('EMAIL_ALREADY_REGISTERED');
@@ -211,13 +210,13 @@ export class UsersService {
    * terms. Only these three values come from the caller; the provider, the confirmed email and the
    * status are fixed here, and no password is stored (a new account is a searcher, BR-001-03).
    */
-  async createGoogleAccount(
-    input: { googleId: string; email: string; name: string },
-    now: Date,
-  ): Promise<UserDocument> {
+  async createGoogleAccount(input: {
+    googleId: string;
+    email: string;
+    name: string;
+  }): Promise<UserDocument> {
     const email = normalizeEmail(input.email);
     this.assertAcceptableEmail(email);
-    await this.discardAbandonedPending({ email, googleId: input.googleId }, now);
     // BR-001-01: unique without regard to case or surrounding spaces.
     if (await this.findByEmail(email)) {
       throw new DomainError('EMAIL_ALREADY_REGISTERED');
@@ -257,26 +256,34 @@ export class UsersService {
    * "now", AR-24) that hold this email or Google identity, so a sign-up that crashed between
    * creating the account and activating it cannot lock the address. Conditional on `pending` AND
    * the age in the same delete: an account that was activated meanwhile, or is still being
-   * signed up, is never touched. Returns how many it deleted.
+   * signed up, is never touched. Answers the ids it deleted: the caller deletes their consent rows
+   * (UnfinishedSignupRecordsService; this module cannot depend on privacy). The callers that create
+   * an account run it first.
    */
   async discardAbandonedPending(
     keys: { email?: string; googleId?: string },
     now: Date,
-  ): Promise<number> {
+  ): Promise<string[]> {
     const holders: QueryFilter<UserDocument>[] = [];
     if (keys.email !== undefined) holders.push({ email: { $eq: normalizeEmail(keys.email) } });
     if (keys.googleId !== undefined && typeof keys.googleId === 'string') {
       holders.push({ googleId: { $eq: keys.googleId } });
     }
-    if (holders.length === 0) return 0;
-    const result = await this.userRepository
-      .deleteMany({
-        status: { $eq: 'pending' },
-        createdAt: serverOperators({ $lt: abandonedPendingCutoff(now) }),
-        $or: holders,
-      })
-      .exec();
-    return result.deletedCount;
+    const discarded: string[] = [];
+    // One account at most per key (both are unique); one that holds both is gone for the second.
+    for (const holder of holders) {
+      const account = await this.userRepository
+        .findOneAndDelete({
+          status: { $eq: 'pending' },
+          createdAt: serverOperators({ $lt: abandonedPendingCutoff(now) }),
+          ...holder,
+        })
+        .select('_id')
+        .lean()
+        .exec();
+      if (account) discarded.push(String(account._id));
+    }
+    return discarded;
   }
 
   /**

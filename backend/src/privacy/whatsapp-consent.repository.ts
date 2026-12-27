@@ -1,5 +1,6 @@
 // SPEC-010 BR-010-27 / AR-08 / AR-30: the only file that touches the `whatsappConsents` model.
-// Insert and read, nothing else (held by test/structural/privacy-insert-only.spec.ts).
+// Insert and read, and one delete for a sign-up that never completed (BR-010-01); nothing else (held
+// by test/structural/privacy-insert-only.spec.ts).
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
@@ -8,6 +9,7 @@ import {
   type WhatsappConsentDocument,
   WhatsappConsentEntity,
 } from './schemas/whatsapp-consent.schema.js';
+import { UNFINISHED_SIGNUP_DELETE } from './schemas/insert-only.js';
 
 export interface NewWhatsappAnswer {
   readonly userId: string;
@@ -74,5 +76,16 @@ export class WhatsappConsentRepository {
     return row === null
       ? null
       : { action: row.action, method: row.method, textVersion: row.textVersion, at: row.at };
+  }
+
+  /**
+   * BR-010-01: deletes the rows of a sign-up that never completed. Only
+   * UnfinishedSignupRecordsService calls it, after it saw that no account has the id.
+   */
+  async deleteOfRemovedSignup(userId: string): Promise<void> {
+    await this.model
+      .deleteMany({ userId: { $eq: new Types.ObjectId(userId) } })
+      .setOptions({ [UNFINISHED_SIGNUP_DELETE]: true })
+      .exec();
   }
 }

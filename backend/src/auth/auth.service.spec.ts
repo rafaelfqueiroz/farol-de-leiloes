@@ -48,6 +48,7 @@ function wire(users: UsersService, email: EmailService, sign: (payload: never) =
       new FakeNotificationLogsRepository() as unknown as NotificationLogsRepository,
     ),
     new AccountTakeoverCleanup(users),
+    privacy.unfinishedSignups,
   );
   return { service, clock, tokenRepo, sessionRepo, attemptRepo, privacy };
 }

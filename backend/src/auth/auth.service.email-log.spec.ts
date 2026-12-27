@@ -65,6 +65,7 @@ function build() {
     clock,
     new NotificationLogService(logs as unknown as NotificationLogsRepository),
     new AccountTakeoverCleanup(users as unknown as UsersService),
+    privacy.unfinishedSignups,
   );
   return { service, users, email, logs, clock, tokenRepo, accountTokens };
 }

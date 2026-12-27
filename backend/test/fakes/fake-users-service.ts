@@ -56,7 +56,7 @@ interface UsersPort {
   markWhatsappPromptAnswered(...args: Args<'markWhatsappPromptAnswered'>): Promise<void>;
   discardUnfinishedSignup(...args: Args<'discardUnfinishedSignup'>): Promise<boolean>;
   activateAccount(...args: Args<'activateAccount'>): Promise<boolean>;
-  discardAbandonedPending(...args: Args<'discardAbandonedPending'>): Promise<number>;
+  discardAbandonedPending(...args: Args<'discardAbandonedPending'>): Promise<string[]>;
   namesOf(...args: Args<'namesOf'>): Promise<Map<string, string>>;
   contactsOf(...args: Args<'contactsOf'>): Promise<Map<string, { name: string; email: string }>>;
   claimAccountEmail(...args: Args<'claimAccountEmail'>): Promise<AccountEmailEntry[] | null>;
@@ -74,26 +74,21 @@ export class FakeUsersService implements UsersPort {
   readonly accounts = new Map<string, FakeAccount>();
   private nextId = 1;
 
+  /** Stamps `createdAt`; a spec that ages a `pending` account sets it to its fake clock. */
+  now: () => Date = () => new Date();
+
   /** Seeds an account directly, bypassing `create`. */
   seed(account: FakeAccount): FakeAccount {
     this.accounts.set(accountId(account), account);
     return account;
   }
 
-  /** Like the real one: the account is created `pending` and an abandoned pending one is replaced. */
-  async createLocalAccount(
-    input: Args<'createLocalAccount'>[0],
-    now: Args<'createLocalAccount'>[1],
-  ): Promise<FakeAccount> {
-    await this.discardAbandonedPending({ email: input.email }, now);
-    return this.add({ ...input, providers: ['local'], emailVerified: false }, now);
+  /** Like the real one: the account is created `pending`; nothing is removed to make room. */
+  async createLocalAccount(input: Args<'createLocalAccount'>[0]): Promise<FakeAccount> {
+    return this.add({ ...input, providers: ['local'], emailVerified: false }, this.now());
   }
 
-  async createGoogleAccount(
-    input: Args<'createGoogleAccount'>[0],
-    now: Args<'createGoogleAccount'>[1],
-  ): Promise<FakeAccount> {
-    await this.discardAbandonedPending({ email: input.email, googleId: input.googleId }, now);
+  async createGoogleAccount(input: Args<'createGoogleAccount'>[0]): Promise<FakeAccount> {
     return this.add(
       {
         email: input.email,
@@ -102,7 +97,7 @@ export class FakeUsersService implements UsersPort {
         providers: ['google'],
         emailVerified: true,
       },
-      now,
+      this.now(),
     );
   }
 
@@ -350,16 +345,16 @@ export class FakeUsersService implements UsersPort {
   async discardAbandonedPending(
     keys: { email?: string; googleId?: string },
     now: Date,
-  ): Promise<number> {
+  ): Promise<string[]> {
     const cutoff = abandonedPendingCutoff(now).getTime();
-    let deleted = 0;
+    const deleted: string[] = [];
     for (const [id, account] of this.accounts) {
       const holds =
         (keys.email !== undefined && account.email === normalizeEmail(keys.email)) ||
         (keys.googleId !== undefined && account.googleId === keys.googleId);
       if (holds && account.status === 'pending' && account.createdAt.getTime() < cutoff) {
         this.accounts.delete(id);
-        deleted += 1;
+        deleted.push(id);
       }
     }
     return deleted;

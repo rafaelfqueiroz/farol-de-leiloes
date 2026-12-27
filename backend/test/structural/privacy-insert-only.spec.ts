@@ -30,21 +30,37 @@ describe('SPEC-010 BR-010-03 / AR-30: acceptances and consents are insert-only',
     expect(sources.length).toBeGreaterThan(10);
   });
 
-  it('no file of privacy/ calls an update, replace, delete, drop or bulk write', () => {
-    const offenders = sources
-      .filter(({ file, text }) => file !== 'schemas/insert-only.ts' && MUTATING_CALL.test(text))
-      .map(({ file }) => file);
-    expect(offenders).toEqual([]);
+  // BR-010-01: one exception, the rows of a sign-up that never completed. Each consent repository
+  // has exactly one `deleteMany`; no other file has any mutating call.
+  it('no file of privacy/ calls an update, replace, delete, drop or bulk write but the removed sign-up one', () => {
+    const calls = Object.fromEntries(
+      sources
+        .filter(({ file }) => file !== 'schemas/insert-only.ts')
+        .map(({ file, text }) => [
+          file.split('\\').join('/'),
+          [...text.matchAll(new RegExp(MUTATING_CALL, 'g'))].map((match) => match[1]),
+        ])
+        .filter(([, found]) => (found?.length ?? 0) > 0),
+    );
+    expect(calls).toEqual({
+      'consents.repository.ts': ['deleteMany'],
+      'whatsapp-consent.repository.ts': ['deleteMany'],
+    });
   });
 
   it('ConsentsRepository exposes inserts and reads only', () => {
     const text = sources.find(({ file }) => file === 'consents.repository.ts')?.text ?? '';
-    expect(methodsOf(text)).toEqual(['insert', 'findAccepted', 'listForUser']);
+    expect(methodsOf(text)).toEqual([
+      'insert',
+      'findAccepted',
+      'listForUser',
+      'deleteOfRemovedSignup',
+    ]);
   });
 
   it('WhatsappConsentRepository exposes inserts and reads only', () => {
     const text = sources.find(({ file }) => file === 'whatsapp-consent.repository.ts')?.text ?? '';
-    expect(methodsOf(text)).toEqual(['insert', 'listForUser', 'latest']);
+    expect(methodsOf(text)).toEqual(['insert', 'listForUser', 'latest', 'deleteOfRemovedSignup']);
   });
 
   it('the repositories of the insert-only records expose inserts and reads only', () => {
@@ -112,6 +128,26 @@ describe('SPEC-010 AR-08, AR-09, AR-30: no code outside the repositories reaches
   it('every allowed file exists (the allowlist is not stale)', () => {
     const files = new Set(all.map(({ file }) => file));
     for (const file of ALLOWED) expect(files.has(file), file).toBe(true);
+  });
+
+  const filesNaming = (pattern: RegExp) =>
+    all
+      .filter(({ file, text }) => !file.endsWith('.spec.ts') && pattern.test(text))
+      .map(({ file }) => file)
+      .sort();
+
+  it('only the removed sign-up service calls the repositories’ delete (BR-010-01)', () => {
+    expect(filesNaming(/\.deleteOfRemovedSignup\(/)).toEqual([
+      'privacy/unfinished-signup-records.service.ts',
+    ]);
+  });
+
+  it('only the two repositories set the option that lets a delete through (AR-30)', () => {
+    expect(filesNaming(/UNFINISHED_SIGNUP_DELETE|['"]deleteOfRemovedSignup['"]/)).toEqual([
+      'privacy/consents.repository.ts',
+      'privacy/schemas/insert-only.ts',
+      'privacy/whatsapp-consent.repository.ts',
+    ]);
   });
 
   it('no other module injects a model by the names of these two (AR-09)', () => {
