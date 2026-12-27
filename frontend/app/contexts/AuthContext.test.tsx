@@ -49,7 +49,6 @@ describe('AuthProvider', () => {
         result.current.register('a@b.com', 'x', 'A', {
           termsVersion: '0.2',
           privacyVersion: '0.2',
-          whatsappConsent: false,
         }),
       ),
     );

@@ -7,25 +7,17 @@ const valid: RegisterFormValues = {
   password: 'uma-senha-longa',
   confirmPassword: 'uma-senha-longa',
   acceptTerms: true,
-  whatsappConsent: false,
 };
 
 describe('registerFormErrors', () => {
-  it('accepts a complete form, with the WhatsApp box either way', () => {
+  it('accepts a complete form', () => {
     expect(registerFormErrors(valid)).toEqual({});
-    expect(registerFormErrors({ ...valid, whatsappConsent: true })).toEqual({});
   });
 
   it('BR-010-01: refuses the form until the terms are accepted', () => {
     expect(registerFormErrors({ ...valid, acceptTerms: false })).toEqual({
       acceptTerms: 'termsRequired',
     });
-  });
-
-  it('BR-010-27: never requires the WhatsApp box', () => {
-    expect(registerFormErrors({ ...valid, whatsappConsent: false })).not.toHaveProperty(
-      'whatsappConsent',
-    );
   });
 
   it.each([

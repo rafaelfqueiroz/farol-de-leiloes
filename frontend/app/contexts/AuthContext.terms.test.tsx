@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch } from '@/lib/api-client';
 import { AuthProvider, useAuth } from './AuthContext';
 
-// SPEC-010 BR-010-05, BR-010-27: the account's terms state comes from /api/auth/me, from the sign-in
+// SPEC-010 BR-010-05: the account's terms state comes from /api/auth/me, from the sign-in
 // that reads it right after, and from any call the API refuses with TERMS_ACCEPTANCE_REQUIRED.
 // Real provider, real API client; only `fetch` is stubbed.
 vi.mock('@/lib/report-client-error', () => ({ reportClientError: vi.fn() }));
@@ -22,7 +22,6 @@ const ME = {
   personas: ['searcher'],
   termsAcceptanceRequired: false,
   documents: [],
-  whatsappPromptPending: false,
 };
 
 const wrapper = ({ children }: { children: ReactNode }) => <AuthProvider>{children}</AuthProvider>;
@@ -52,18 +51,16 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('AuthProvider and the documents to accept', () => {
-  it('keeps what /api/auth/me says: the documents still to accept and the pending WhatsApp question', async () => {
+  it('keeps what /api/auth/me says: the documents still to accept', async () => {
     me = {
       ...ME,
       termsAcceptanceRequired: true,
       documents: [{ type: 'terms', version: '0.2' }],
-      whatsappPromptPending: true,
     };
     const { result } = renderHook(() => useAuth(), { wrapper });
 
     await waitFor(() => expect(result.current.user?.termsAcceptanceRequired).toBe(true));
     expect(result.current.user?.documents).toEqual([{ type: 'terms', version: '0.2' }]);
-    expect(result.current.user?.whatsappPromptPending).toBe(true);
   });
 
   it('a sign-in under a pending version reads the state right after it, so the dialog opens at once', async () => {
@@ -133,7 +130,7 @@ describe('AuthProvider and the documents to accept', () => {
     expect(result.current.user).toBeNull();
   });
 
-  it('BR-010-01, BR-010-27: registration sends the versions shown and the WhatsApp choice with acceptTerms', async () => {
+  it('BR-010-01: registration sends the versions shown with acceptTerms', async () => {
     const { result } = renderHook(() => useAuth(), { wrapper });
     await waitFor(() => expect(result.current.loading).toBe(false));
 
@@ -141,7 +138,6 @@ describe('AuthProvider and the documents to accept', () => {
       result.current.register('ana@example.test', 'secret-one', 'Ana', {
         termsVersion: '0.2',
         privacyVersion: '0.2',
-        whatsappConsent: true,
       }),
     );
 
@@ -154,7 +150,6 @@ describe('AuthProvider and the documents to accept', () => {
       acceptTerms: true,
       termsVersion: '0.2',
       privacyVersion: '0.2',
-      whatsappConsent: true,
     });
   });
 });

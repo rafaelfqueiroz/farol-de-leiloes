@@ -61,10 +61,11 @@ export class UserEntity extends Document implements UserAccount {
   adminActionCount?: number;
 
   // SPEC-010 BR-010-27: when the account first answered the one-time WhatsApp consent request
-  // (granted, declined or withdrawn; the answers themselves are in `whatsappConsents`). Absent =
-  // not asked yet: the next sign-in of an account that predates the channel is asked once. Set by
-  // sign-up (the checkbox is an answer) and by the privacy routes only (BR-001-30). An instant, no
-  // personal content; inventoried in SECURITY.md §9.
+  // (granted, declined or withdrawn; the answers themselves are in `whatsappConsents`). Set by the
+  // privacy routes only (BR-001-30): sign-up records no answer while the WhatsApp channel does not
+  // exist, and no screen asks. An instant, no personal content; inventoried in SECURITY.md §9.
+  // Answers recorded before the channel do not count (BR-010-27, BR-025-02). SPEC-025 must change
+  // this: the date is set once, so whoever already answered would never be asked again.
   @Prop({ type: Date, required: false })
   whatsappPromptAnsweredAt?: Date;
 

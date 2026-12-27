@@ -38,7 +38,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <FavoritesProvider>
                 <RemindersProvider>
                   {children}
-                  {/* SPEC-010: the re-acceptance and WhatsApp dialogs, decided in one place */}
+                  {/* SPEC-010: the re-acceptance dialog, decided in one place */}
                   <AccountConsentGate />
                 </RemindersProvider>
               </FavoritesProvider>

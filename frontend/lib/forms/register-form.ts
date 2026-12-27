@@ -1,4 +1,4 @@
-// SPEC-001 BR-001-13, SPEC-010 BR-010-01, BR-010-27: the rules of the sign-up form, in one schema.
+// SPEC-001 BR-001-13, SPEC-010 BR-010-01: the rules of the sign-up form, in one schema.
 // The messages are catalogue codes (`register.errors.<code>`, `account.terms.required`), turned into
 // text at render (DS-20). The API validates everything again (AR-51); this only saves the round trip.
 import { z } from 'zod';
@@ -30,8 +30,6 @@ export const registerFormSchema = z.object({
   confirmPassword: z.string(),
   // BR-010-01: nothing is created unless the person accepted what they were shown
   acceptTerms: z.literal(true, 'termsRequired'),
-  // BR-010-27: its own choice; never required, never ticked for the person
-  whatsappConsent: z.boolean(),
 });
 
 /** What the form holds; `acceptTerms` is a plain checkbox state until the schema judges it. */
@@ -41,7 +39,6 @@ export interface RegisterFormValues {
   password: string;
   confirmPassword: string;
   acceptTerms: boolean;
-  whatsappConsent: boolean;
 }
 export type RegisterFormErrorCode =
   'required' | 'passwordLength' | 'passwordMismatch' | 'termsRequired';

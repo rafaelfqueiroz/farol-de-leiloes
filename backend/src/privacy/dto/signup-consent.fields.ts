@@ -29,15 +29,18 @@ export const TermsVersionField = () => versionField('terms of use');
 /** The privacy policy version the person saw. */
 export const PrivacyVersionField = () => versionField('privacy policy');
 
-/** The WhatsApp checkbox: unticked by default, its own choice, never required (BR-010-27). */
+/**
+ * The WhatsApp checkbox. BR-010-27: no screen offers it while the channel does not exist; the field
+ * stays accepted and validated, and is ignored, so that an older web page keeps working.
+ */
 export const WhatsappConsentField = () =>
   applyDecorators(
     ApiPropertyOptional({
       type: Boolean,
       default: false,
       description:
-        'Consent to WhatsApp messages, separate from the terms and never required. Omitted or ' +
-        'false is recorded as a refusal and the account is created all the same (BR-010-27).',
+        'Accepted and ignored: while the WhatsApp channel does not exist no answer is recorded ' +
+        'at sign-up, whatever the value, and the account is created all the same (BR-010-27).',
     }),
     IsOptional(),
     IsBoolean(),

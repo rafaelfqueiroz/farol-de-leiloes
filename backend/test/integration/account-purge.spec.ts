@@ -213,6 +213,8 @@ describe('SPEC-010 purging closed accounts (BR-010-15)', () => {
     });
 
     it('the retained collections are untouched: acceptances, WhatsApp answers, billing, the admin log', async () => {
+      // BR-010-27: the two answers seeded, none added by the sign-up.
+      expect(before['whatsapp']).toBe(2);
       expect(await app.collection('consents').countDocuments({ userId: oid(ana.id) })).toBe(
         before['consents'],
       );

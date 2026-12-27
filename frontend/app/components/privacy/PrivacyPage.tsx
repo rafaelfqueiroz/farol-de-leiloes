@@ -26,17 +26,13 @@ import {
   settleExpiry,
   myDataSchema,
   summarizeMyData,
-  whatsappConsentSchema,
   type Acceptance,
   type DataExport,
   type MyDataSummary,
-  type WhatsappConsent,
 } from './privacy-api';
-import WhatsappSection from './WhatsappSection';
 
 interface Snapshot {
   acceptances: Acceptance[];
-  whatsapp: WhatsappConsent;
   myData: MyDataSummary;
   latestExport: DataExport | null;
   /** The versions in force, to mark a draft; the page does not depend on it. */
@@ -54,9 +50,8 @@ async function readLatestExport(): Promise<DataExport | null> {
 }
 
 async function readSnapshot(): Promise<Snapshot> {
-  const [acceptances, whatsapp, myData, exports, legal] = await Promise.all([
+  const [acceptances, myData, exports, legal] = await Promise.all([
     apiJson<unknown>(PRIVACY_API.acceptances),
-    apiJson<unknown>(PRIVACY_API.whatsapp),
     apiJson<unknown>(PRIVACY_API.myData),
     readLatestExport(),
     apiJson<unknown>('/api/legal/current').catch(() => null),
@@ -64,7 +59,6 @@ async function readSnapshot(): Promise<Snapshot> {
   const legalDocuments = currentLegalSchema.safeParse(legal);
   return {
     acceptances: acceptancesSchema.parse(acceptances).items,
-    whatsapp: whatsappConsentSchema.parse(whatsapp),
     myData: summarizeMyData(myDataSchema.parse(myData)),
     latestExport: exports,
     legal: legalDocuments.success ? legalDocuments.data : null,
@@ -86,10 +80,10 @@ function Skeletons() {
 }
 
 /**
- * SPEC-010 BR-010-04, BR-010-08..13, BR-010-27 (frame "Privacidade e dados"), inside the signed-in
- * shell: what the account accepted, the WhatsApp consent, what is held, the export, and deleting the
- * account (the danger zone, last). It stays reachable under a pending version of the documents (the
- * API exempts it, DL-010-03). SC-15: it renders personal data and logs none of it.
+ * SPEC-010 BR-010-04, BR-010-08..13 (frame "Privacidade e dados"), inside the signed-in shell: what
+ * the account accepted, what is held, the export, and deleting the account (the danger zone, last).
+ * It stays reachable under a pending version of the documents (the API exempts it, DL-010-03).
+ * SC-15: it renders personal data and logs none of it.
  */
 export default function PrivacyPage() {
   const t = useTranslations('privacy');
@@ -122,13 +116,6 @@ export default function PrivacyPage() {
   }, []);
 
   const snapshot = load.name === 'ready' ? load.snapshot : null;
-  const setWhatsapp = (whatsapp: WhatsappConsent) =>
-    setLoad((current) =>
-      current.name === 'ready'
-        ? { name: 'ready', snapshot: { ...current.snapshot, whatsapp } }
-        : current,
-    );
-
   return (
     <PageShell width="reading">
       <PageHeader title={t('title')} summary={t('summary')} />
@@ -150,7 +137,6 @@ export default function PrivacyPage() {
       {snapshot ? (
         <Stack spacing={3}>
           <AcceptancesSection acceptances={snapshot.acceptances} current={snapshot.legal} />
-          <WhatsappSection consent={snapshot.whatsapp} onChange={setWhatsapp} />
           <MyDataSection data={snapshot.myData} />
           <ExportSection initial={snapshot.latestExport} />
           <DeleteAccountSection />

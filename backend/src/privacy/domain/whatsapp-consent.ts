@@ -4,7 +4,10 @@
 export const WHATSAPP_ACTIONS = ['granted', 'withdrawn', 'declined'] as const;
 export type WhatsappAction = (typeof WHATSAPP_ACTIONS)[number];
 
-/** `signup` is recorded by the sign-up itself; the other two are the account's own answers. */
+/**
+ * `signup` is the sign-up's own record (none is written while the channel does not exist,
+ * BR-010-27); the other two are the account's own answers.
+ */
 export const WHATSAPP_METHODS = ['signup', 'existing_account_prompt', 'privacy_page'] as const;
 export type WhatsappMethod = (typeof WHATSAPP_METHODS)[number];
 
@@ -13,8 +16,9 @@ export const WHATSAPP_ANSWER_METHODS = ['existing_account_prompt', 'privacy_page
 
 /**
  * Version of the consent text the person saw (BR-010-27: the choice and the text version it refers
- * to are recorded). The text itself lives in the sign-up and privacy screens; changing it means
- * changing this version in the same change. Placeholder until the lawyer's review (Q-21).
+ * to are recorded). No screen shows a text while the WhatsApp channel does not exist; SPEC-025 puts
+ * one back under a new version, and changing the text means changing this version in the same
+ * change. Placeholder until the lawyer's review (Q-21).
  */
 export const WHATSAPP_CONSENT_TEXT_VERSION = '0.1';
 

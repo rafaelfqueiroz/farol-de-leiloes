@@ -11,6 +11,7 @@ import { AuctionsModule } from '../../src/auctions/auctions.module.js';
 import { AuctionEntity } from '../../src/auctions/schemas/auction.schema.js';
 import { AuthService } from '../../src/auth/auth.service.js';
 import { FavoritesModule } from '../../src/favorites/favorites.module.js';
+import { WhatsappConsentService } from '../../src/privacy/whatsapp-consent.service.js';
 import {
   ACCOUNT_PURGE_LIMITS,
   type AccountPurgeLimits,
@@ -206,8 +207,9 @@ export interface SeededAccount extends TestAccount {
 
 /**
  * A signed-up, confirmed account that holds data in every provider: a phone, a favorite, a saved
- * filter with a price bound, a reminder and a WhatsApp answer (the acceptances come with the
- * sign-up). The name, the email and the phone are distinguishable markers (the scans look for them).
+ * filter with a price bound, a reminder and two WhatsApp answers (the acceptances come with the
+ * sign-up, which records no WhatsApp answer, BR-010-27: the refusal is one kept from before). The
+ * name, the email and the phone are distinguishable markers (the scans look for them).
  */
 export async function seedAccount(
   app: RightsApp,
@@ -237,6 +239,7 @@ export async function seedAccount(
       description: `${label}-lembrete`,
     })
     .expect(201);
+  await app.get(WhatsappConsentService).recordAtSignup(account.id, false);
   await as
     .post('/api/privacy/whatsapp-consent')
     .send({ action: 'granted', method: 'privacy_page' })

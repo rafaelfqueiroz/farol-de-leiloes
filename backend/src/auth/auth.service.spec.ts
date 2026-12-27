@@ -46,7 +46,6 @@ function wire(
     new SessionsService(sessionRepo as unknown as SessionsRepository, clock),
     new LoginAttemptsService(attemptRepo as unknown as LoginAttemptsRepository, clock),
     privacy.consents,
-    privacy.whatsapp,
     clock,
     new NotificationLogService(
       new FakeNotificationLogsRepository() as unknown as NotificationLogsRepository,
@@ -308,28 +307,22 @@ describe('AuthService with fake collaborators', () => {
       ]);
     });
 
-    it('BR-010-27: the WhatsApp checkbox left unticked is recorded as declined and the account is created', async () => {
-      const { service, users, privacy } = build();
+    it.each([
+      ['ticked', { whatsappConsent: true }],
+      ['left unticked', { whatsappConsent: false }],
+      ['not sent', {}],
+    ])(
+      'BR-010-27: no WhatsApp answer is recorded at sign-up while the channel does not exist (box %s)',
+      async (_what, box) => {
+        const { service, users, privacy } = build();
 
-      await service.register(registration);
+        await service.register({ ...registration, ...box });
 
-      expect(users.accounts.size).toBe(1);
-      expect(privacy.whatsappRepo.rows.map((r) => [r.action, r.method])).toEqual([
-        ['declined', 'signup'],
-      ]);
-      expect(users.accounts.get(ID)?.whatsappPromptAnsweredAt).toBeInstanceOf(Date);
-    });
-
-    it('BR-010-27: a ticked WhatsApp checkbox is recorded as granted with the text version', async () => {
-      const { service, privacy } = build();
-
-      await service.register({ ...registration, whatsappConsent: true });
-
-      expect(privacy.whatsappRepo.rows).toMatchObject([
-        { action: 'granted', method: 'signup', textVersion: '0.1' },
-      ]);
-      expect(await privacy.whatsapp.hasConsent(ID)).toBe(true);
-    });
+        expect(users.accounts.size).toBe(1);
+        expect(privacy.whatsappRepo.rows).toEqual([]);
+        expect(users.accounts.get(ID)?.whatsappPromptAnsweredAt).toBeUndefined();
+      },
+    );
 
     it('BR-010-01: versions that are the current ones are accepted as named', async () => {
       const { service, privacy } = build();
@@ -353,46 +346,31 @@ describe('AuthService with fake collaborators', () => {
       expect(privacy.whatsappRepo.rows).toEqual([]);
     });
 
-    it.each([
-      [
-        'the acceptance',
-        (privacy: ReturnType<typeof build>['privacy']) =>
-          (privacy.consentsRepo.failInsertsWith = new Error('db down')),
-      ],
-      [
-        'the WhatsApp answer',
-        (privacy: ReturnType<typeof build>['privacy']) =>
-          (privacy.whatsappRepo.failInsertsWith = new Error('db down')),
-      ],
-    ])(
-      'BR-010-01: when %s cannot be written the new account is rolled back, the failure surfaces and the address is free',
-      async (_what, breakIt) => {
-        const { service, users, email, sessionRepo, privacy } = build();
-        const logged = spyOnLogger();
-        breakIt(privacy);
+    it('BR-010-01: when the acceptance cannot be written the new account is rolled back, the failure surfaces and the address is free', async () => {
+      const { service, users, email, sessionRepo, privacy } = build();
+      const logged = spyOnLogger();
+      privacy.consentsRepo.failInsertsWith = new Error('db down');
 
-        await expect(service.register(registration)).rejects.toThrow('db down');
+      await expect(service.register(registration)).rejects.toThrow('db down');
 
-        // No account, no confirmation e-mail, no session: nothing was issued for it.
-        expect(users.accounts.size).toBe(0);
-        expect(email.verificationEmails).toEqual([]);
-        expect(sessionRepo.stored).toEqual([]);
-        // SC-15: the log names the kind of failure and the outcome, never the address or the message.
-        const text = logged.loggedText();
-        expect(text).toContain(
-          'Sign-up consent records could not be written (Error); account rolled back',
-        );
-        expect(text).not.toContain('new@example.test');
-        expect(text).not.toContain('db down');
-        // The same address can sign up again once the database is back.
-        privacy.consentsRepo.failInsertsWith = undefined;
-        privacy.whatsappRepo.failInsertsWith = undefined;
-        await expect(service.register(registration)).resolves.toMatchObject({
-          user: { email: 'new@example.test' },
-        });
-        expect(users.accounts.size).toBe(1);
-      },
-    );
+      // No account, no confirmation e-mail, no session: nothing was issued for it.
+      expect(users.accounts.size).toBe(0);
+      expect(email.verificationEmails).toEqual([]);
+      expect(sessionRepo.stored).toEqual([]);
+      // SC-15: the log names the kind of failure and the outcome, never the address or the message.
+      const text = logged.loggedText();
+      expect(text).toContain(
+        'Sign-up consent records could not be written (Error); account rolled back',
+      );
+      expect(text).not.toContain('new@example.test');
+      expect(text).not.toContain('db down');
+      // The same address can sign up again once the database is back.
+      privacy.consentsRepo.failInsertsWith = undefined;
+      await expect(service.register(registration)).resolves.toMatchObject({
+        user: { email: 'new@example.test' },
+      });
+      expect(users.accounts.size).toBe(1);
+    });
 
     it('BR-010-01: a failure of the rollback itself is reported and the original error is what surfaces', async () => {
       const { service, users, privacy } = build();

@@ -125,7 +125,7 @@ describe('BR-003-08: seedReferenceWorkload', () => {
     }
   });
 
-  it('SPEC-010: the accounts accepted the documents in force and answered the WhatsApp question, so no dialog covers the E2E pages', async () => {
+  it('SPEC-010: the accounts accepted the documents in force and have the WhatsApp request marked answered', async () => {
     for (const account of Object.values(SEED_ACCOUNTS)) {
       const user = await connection.collection('users').findOne({ email: account.email });
       expect(user?.whatsappPromptAnsweredAt).toBeInstanceOf(Date);

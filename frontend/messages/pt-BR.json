@@ -1424,9 +1424,6 @@
       "loadFailed": "Não foi possível carregar as versões vigentes dos documentos.",
       "retry": "Tentar de novo",
       "loading": "Carregando as versões vigentes",
-      "whatsappLabel": "Quero receber avisos por WhatsApp (opcional).",
-      "whatsappHelp": "É uma escolha separada dos termos. Você pode cancelar quando quiser e não precisa marcar para criar a conta. Mesmo marcada, nenhuma mensagem sai sem você ativar o canal em cada aviso e confirmar seu telefone.",
-      "whatsappHelpShort": "Escolha separada dos termos; pode ser cancelada a qualquer momento.",
       "changed": {
         "title": "Os documentos mudaram",
         "register": "Os termos ou a política foram atualizados enquanto você preenchia. Leia a nova versão e aceite de novo.",
@@ -1652,16 +1649,6 @@
       "newer": "Saiu uma versão ainda mais nova enquanto você lia. Leia e aceite de novo.",
       "loadFailed": "Não foi possível carregar as novas versões.",
       "retry": "Tentar de novo"
-    },
-    "whatsapp": {
-      "title": "Avisos por WhatsApp",
-      "question": "Você aceita receber avisos do Farol dos Leilões por WhatsApp? Perguntamos uma única vez.",
-      "note": "Dizer sim não liga nenhum aviso por si só: você ainda escolhe, aviso a aviso, o canal, e confirma seu telefone. Você pode cancelar quando quiser na página de privacidade.",
-      "later": "Agora não",
-      "accept": "Aceito receber",
-      "saving": "Salvando",
-      "signOut": "Sair da conta",
-      "rights": "Seus direitos continuam disponíveis: <link>ver meus dados, exportar ou excluir a conta</link>."
     }
   },
   "accountPrompt": {
@@ -1778,19 +1765,6 @@
       },
       "empty": "Nenhum aceite registrado.",
       "links": "Documentos em vigor"
-    },
-    "whatsapp": {
-      "title": "Avisos por WhatsApp",
-      "description": "Um consentimento próprio, separado dos termos.",
-      "switch": "Receber avisos por WhatsApp",
-      "on": "Consentimento ativo",
-      "off": "Sem consentimento",
-      "grantedAt": "Dado em <date></date>, texto versão {version}.",
-      "withdrawnAt": "Cancelado em <date></date>. Nenhuma mensagem é enviada.",
-      "declinedAt": "Recusado em <date></date>. Nenhuma mensagem é enviada.",
-      "none": "Você ainda não deu este consentimento. Nenhuma mensagem é enviada.",
-      "note": "Ter consentido não liga nenhum aviso: você ainda escolhe o canal de cada aviso e confirma seu telefone.",
-      "saving": "Salvando"
     },
     "myData": {
       "title": "Seus dados",

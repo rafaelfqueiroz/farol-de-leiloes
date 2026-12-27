@@ -35,7 +35,7 @@ export const PROTECTED = [
   // SPEC-009 BR-009-19: a conflict marker, written by UsersService.recordAdminAction and
   // ensureAnotherActiveAdmin inside their transactions.
   'adminActionCount',
-  // SPEC-010 BR-010-27: set by sign-up and the privacy routes (WhatsappConsentService) only.
+  // SPEC-010 BR-010-27: set by the privacy routes (WhatsappConsentService) only.
   'whatsappPromptAnsweredAt',
   // SPEC-010 DL-001-02: set only by the Google takeover of an unconfirmed account (UsersService).
   'consentResetAt',

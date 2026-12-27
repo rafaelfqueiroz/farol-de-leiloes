@@ -1,7 +1,7 @@
 // SPEC-010 BR-010-27, BR-010-03: the WhatsApp consent, separate from the terms (D-55). Every answer
-// is a new row; the state is the latest row. `hasConsent` is the question SPEC-008 and SPEC-025 ask
-// before sending a WhatsApp message (necessary, never sufficient: the per-event channel choice and
-// a verified phone number are still required).
+// is a new row; the state is the latest row. While the WhatsApp channel does not exist nothing is
+// asked and nothing is sent, and the answers recorded before it do not count (BR-010-27,
+// BR-025-02): SPEC-025 must change `record` and `hasConsent` (see each) before it sends anything.
 import { Injectable } from '@nestjs/common';
 import { Clock } from '../common/clock/clock.js';
 import { UsersService } from '../users/users.service.js';
@@ -36,6 +36,10 @@ export class WhatsappConsentService {
    * on the account, whichever the answer (BR-010-27). Answering what the account's latest answer
    * already says is not recorded again, but still marks the request and answers the state.
    *
+   * Answers recorded before the WhatsApp channel do not count (BR-010-27, BR-025-02). SPEC-025 must
+   * change the repeat check, which would not record a "yes" repeated at the launch, and use a new
+   * consent text version (WHATSAPP_CONSENT_TEXT_VERSION).
+   *
    * `consentResetAt` is the account's consent generation (DL-001-02): null for an account created
    * by this request, the account's own value otherwise. Only answers of that generation exist for
    * the account, and the new row is written under it.
@@ -69,7 +73,10 @@ export class WhatsappConsentService {
     return view;
   }
 
-  /** At sign-up: the checkbox, unticked by default; leaving it unticked is recorded (BR-010-27). */
+  /**
+   * The sign-up's answer: the checkbox, unticked by default; leaving it unticked is a refusal. No
+   * sign-up calls it while the WhatsApp channel does not exist (BR-010-27); it stays for SPEC-025.
+   */
   recordAtSignup(userId: string, ticked: boolean): Promise<WhatsappConsentView> {
     // A new account has never been reset: generation null (the account was just created here).
     return this.record(userId, signupAction(ticked), 'signup', null);
@@ -95,6 +102,10 @@ export class WhatsappConsentService {
    * `granted`. An answer written before a Google takeover of the account (by whoever registered
    * the address, DL-001-02) is not the owner's and never counts. Exported for SPEC-008 and
    * SPEC-025, which know only the account: the generation is read from the account here.
+   *
+   * Answers recorded before the WhatsApp channel do not count (BR-010-27, BR-025-02). SPEC-025 must
+   * change this before anything is sent: it accepts any "yes", however old, and whatever the
+   * consent text version it answered.
    */
   async hasConsent(userId: string): Promise<boolean> {
     const account = await this.users.findById(userId);
