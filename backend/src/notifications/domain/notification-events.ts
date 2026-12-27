@@ -48,6 +48,8 @@ export const NOTIFICATION_EVENTS = [
   event('EMAIL_CONFIRMATION', 'ACCOUNT', 'F1', EVERY_PERSONA),
   event('PASSWORD_RECOVERY', 'ACCOUNT', 'F1', EVERY_PERSONA),
   event('ADVISOR_INVITATION', 'ACCOUNT', 'F1', EVERY_PERSONA),
+  // The member of an office who is asked to take it over (SPEC-011 BR-011-39).
+  event('OFFICE_OWNERSHIP_REQUEST', 'ACCOUNT', 'F1', ['advisor']),
   // The filter's owner, whatever else the account is.
   event('SAVED_FILTER_NEW_PROPERTIES', 'DIGEST', 'F1', EVERY_PERSONA),
   event('RADAR_NEW_OPPORTUNITIES', 'DIGEST', 'F1', ['advisor', 'self_advised']),

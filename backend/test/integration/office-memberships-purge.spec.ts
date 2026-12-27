@@ -2,6 +2,7 @@
 // an account's offices, and what the purge of closed members leaves behind, through the real API and
 // the real purge job on MongoDB. Offices are changed below the API: production keeps them closed.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { OfficeOwnershipService } from '../../src/offices/office-ownership.service.js';
 import { OfficesModule } from '../../src/offices/offices.module.js';
 import { OfficesService } from '../../src/offices/offices.service.js';
 import { PersonalDataRegistry } from '../../src/privacy/registry/personal-data-registry.js';
@@ -72,11 +73,13 @@ describe('SPEC-011: office memberships in the export and the purge', () => {
           officeName: 'Azul Assessoria',
           role: 'member',
           periods: [{ joinedAt: JAN.toISOString(), endedAt: FEB.toISOString() }],
+          lastOwnershipRequestEmailAt: null,
         },
         {
           officeName: 'Verde Assessoria',
           role: 'owner',
           periods: [{ joinedAt: FEB.toISOString(), endedAt: null }],
+          lastOwnershipRequestEmailAt: null,
         },
       ],
     });
@@ -102,6 +105,7 @@ describe('SPEC-011: office memberships in the export and the purge', () => {
           officeName: 'Nome de Hoje',
           role: 'member',
           periods: [{ joinedAt: JAN.toISOString(), endedAt: removedAt }],
+          lastOwnershipRequestEmailAt: null,
         },
       ],
     });
@@ -127,21 +131,74 @@ describe('SPEC-011: office memberships in the export and the purge', () => {
             { joinedAt: JAN.toISOString(), endedAt: removedAt.toISOString() },
             { joinedAt: backAt.toISOString(), endedAt: null },
           ],
+          lastOwnershipRequestEmailAt: null,
         },
       ],
     });
 
+    const closedAt = app.harness.clock.now();
     await close(bia);
     app.harness.clock.advance(MINUTE);
-    const purgedAt = app.harness.clock.now();
     await app.purgeJob.run();
     const [owner, erased] = await rowsOf(officeId);
     expect(erased).toMatchObject({ _id: oid(id), userId: null, status: 'ended' });
     expect(erased?.['periods']).toEqual([
       { joinedAt: JAN, endedAt: removedAt, endedBy: owner?.['_id'], endedHow: 'removed' },
-      { joinedAt: backAt, endedAt: purgedAt, endedHow: 'account_closed' },
+      { joinedAt: backAt, endedAt: closedAt, endedHow: 'account_closed' },
     ]);
     expect(owner).toMatchObject({ userId: oid(ana.id), status: 'active' });
+  });
+
+  it('BR-011-39, BR-010-16: when they were asked to take the office over: in their own export, and erased with them; the change of owner stays, by membership', async () => {
+    const [ana, bia, caio] = [
+      await app.signUp('vera', 'Vera Unica Titular'),
+      await app.signUp('luis'),
+      await app.signUp('igor'),
+    ];
+    const officeId = await offices.create('Ocre Assessoria', ana, JAN);
+    const { id } = await offices.join(officeId, bia, { at: JAN });
+    const { id: third } = await offices.join(officeId, caio, { at: JAN });
+    const ownership = app.get(OfficeOwnershipService);
+    const memberOf = (who: TestAccount) =>
+      anAccessContext(who.id, {
+        memberships: [{ officeId, role: 'member' }],
+        officePlans: { [officeId]: { advisorPlanActive: true, readOnly: false, entitlements: [] } },
+      });
+    const at = app.harness.clock.now();
+    await ownership.request(await ownerOf(ana, officeId), id);
+    await ownership.accept(await memberOf(bia));
+    await ownership.request(await ownerOf(bia, officeId), third);
+    const sectionOf = async (who: TestAccount) => {
+      const { body } = await app.as(who).get('/api/privacy/my-data').expect(200);
+      return (body as { officeMemberships: { items: unknown[] } }).officeMemberships;
+    };
+
+    // BR-010-10: nothing says who asked, or that a colleague passed the office on.
+    expect(await sectionOf(bia)).toEqual({
+      items: [
+        {
+          officeName: 'Ocre Assessoria',
+          role: 'owner',
+          periods: [{ joinedAt: JAN.toISOString(), endedAt: null }],
+          lastOwnershipRequestEmailAt: at.toISOString(),
+        },
+      ],
+    });
+    expect(await sectionOf(ana)).toMatchObject({ items: [{ lastOwnershipRequestEmailAt: null }] });
+
+    await close(ana);
+    await close(caio);
+    await app.purgeJob.run();
+
+    const [first, , last] = await rowsOf(officeId);
+    expect(last).toMatchObject({ _id: oid(third), userId: null, status: 'ended' });
+    expect(last).not.toHaveProperty('ownerRequestEmailAt');
+    const office = await app.collection('offices').findOne({ _id: oid(officeId) });
+    expect(office).toMatchObject({
+      ownerChanges: [{ from: first?.['_id'], to: oid(id), by: first?.['_id'], at }],
+    });
+    expect(office).not.toHaveProperty('ownerRequest');
+    expect(JSON.stringify(office)).not.toContain(ana.id);
   });
 
   it('BR-010-16: two erased members of one office leave two rows of nobody, and the office', async () => {
@@ -153,15 +210,14 @@ describe('SPEC-011: office memberships in the export and the purge', () => {
     const officeId = await offices.create('Lilás Assessoria', ana, JAN);
     await offices.join(officeId, bia, { at: JAN });
     await offices.join(officeId, caio, { at: JAN });
-    // One left before closing; the other is still active when the account is erased, because no
-    // closure hook ends memberships yet.
+    // One left before closing; the other's membership ends with the account (BR-010-14).
     await offices.end(bia, FEB);
     const before = await rowsOf(officeId);
+    const closedAt = app.harness.clock.now();
     await close(bia);
     await close(caio);
 
     app.harness.clock.advance(MINUTE);
-    const purgedAt = app.harness.clock.now();
     await app.purgeJob.run();
 
     const after = await rowsOf(officeId);
@@ -176,7 +232,7 @@ describe('SPEC-011: office memberships in the export and the purge', () => {
     );
     expect(after[1]?.['periods']).toEqual(before[1]?.['periods']);
     expect(after[2]?.['periods']).toEqual([
-      { joinedAt: JAN, endedAt: purgedAt, endedHow: 'account_closed' },
+      { joinedAt: JAN, endedAt: closedAt, endedHow: 'account_closed' },
     ]);
     expect(JSON.stringify(after)).not.toContain(bia.id);
     expect(JSON.stringify(after)).not.toContain(caio.id);

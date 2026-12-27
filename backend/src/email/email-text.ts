@@ -149,6 +149,23 @@ export const PAYMENT_FAILED_TEXT = {
   footer: 'Todos os membros do escritório recebem este aviso.',
 } as const;
 
+// SPEC-011 BR-011-39: the colleague asked to take over an office (issue #11, frame M3).
+export const OWNERSHIP_REQUEST_TEXT = {
+  subject: 'Pedido para assumir a titularidade de {office} - Farol dos Leilões',
+  heading: '{name} quer passar a titularidade a você',
+  asked:
+    '{name} pediu para passar a você a titularidade do escritório {office}. Quem é titular cuida da equipe e do plano.',
+  plan: 'Se você aceitar, o cartão atual é removido e a renovação para. O plano vale até o fim do período já pago, e você cadastra o seu cartão para continuar.',
+  // In place of `plan`, once the office's plan has ended.
+  planEnded:
+    'O plano do escritório terminou. Se você aceitar, pode assinar um novo com o seu cartão.',
+  button: 'Ver pedido',
+  deadline: 'O pedido vale até {date}. Se você não responder, nada muda.',
+  footer: 'Você recebe este aviso porque faz parte do escritório.',
+  // For `{name}` when the owner's account has no name that can be shown. Not on the frame.
+  noName: 'O titular',
+} as const;
+
 // SPEC-004 BR-004-29: the alert every platform admin gets when the Caixa import ends badly (board
 // E9). Outcomes and reasons are keyed by the codes of the run
 // (auctions/domain/import-alert-content.ts): fixed sentences, never an exception's message (SC-15).

@@ -3,9 +3,57 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { OFFICE_ROLES, type OfficeRole } from '../../access/domain/personas.js';
 import type { OfficeMemberView } from '../domain/office-members.js';
+import type { OwnerRequestView } from '../domain/owner-request.js';
 import type { OfficeView } from '../offices.service.js';
 
 const ROLE = { enum: OFFICE_ROLES, enumName: 'OfficeRole' } as const;
+
+export class OfficeOwnerRequestDto {
+  @ApiProperty({
+    type: String,
+    description: 'The membership id of the colleague asked to take the office over',
+  })
+  memberId: string;
+
+  @ApiProperty({ type: String, description: 'Their name' })
+  memberName: string;
+
+  @ApiProperty({
+    enum: ['open', 'declined', 'expired'],
+    enumName: 'OfficeOwnerRequestStatus',
+    description:
+      'The colleague only ever sees an open one. The other two tell the owner how the last request ' +
+      'ended, until it is dismissed',
+  })
+  status: OwnerRequestView['status'];
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  requestedAt: Date;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    description: 'From this instant on it can no longer be accepted (7 days, BR-011-39)',
+  })
+  validUntil: Date;
+
+  @ApiPropertyOptional({
+    type: Boolean,
+    description:
+      'Only in the answer to the owner. False: its e-mail failed, so the same colleague can be ' +
+      'asked again at once',
+  })
+  emailSent?: boolean;
+
+  constructor(request: OwnerRequestView) {
+    this.memberId = request.memberId;
+    this.memberName = request.memberName;
+    this.status = request.status;
+    this.requestedAt = request.askedAt;
+    this.validUntil = request.until;
+    if (request.emailSent !== undefined) this.emailSent = request.emailSent;
+  }
+}
 
 export class OfficeResponseDto {
   @ApiProperty({ type: String })
@@ -31,12 +79,22 @@ export class OfficeResponseDto {
   })
   ownerName: string | null;
 
+  @ApiProperty({
+    type: OfficeOwnerRequestDto,
+    nullable: true,
+    description:
+      'The request to pass the ownership (BR-011-39), for the owner and for the colleague it was ' +
+      'made to. Null when there is none, and for any other member, who is not told of it',
+  })
+  ownerRequest: OfficeOwnerRequestDto | null;
+
   constructor(office: OfficeView) {
     this.id = office.id;
     this.name = office.name;
     this.role = office.role;
     this.memberSince = office.memberSince;
     this.ownerName = office.ownerName;
+    this.ownerRequest = office.ownerRequest && new OfficeOwnerRequestDto(office.ownerRequest);
   }
 }
 

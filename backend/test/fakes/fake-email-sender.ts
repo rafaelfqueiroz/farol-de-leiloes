@@ -16,6 +16,7 @@ interface EmailPort {
   sendSupportNoticeEmail(...args: Args<'sendSupportNoticeEmail'>): Promise<void>;
   sendPaymentFailedEmail(...args: Args<'sendPaymentFailedEmail'>): Promise<void>;
   sendImportAlertEmail(...args: Args<'sendImportAlertEmail'>): Promise<void>;
+  sendOwnershipRequestEmail(...args: Args<'sendOwnershipRequestEmail'>): Promise<MailReceipt>;
 }
 
 interface Deferred {
@@ -61,6 +62,11 @@ export class FakeEmailSender implements EmailPort {
     addressConfirmed: boolean;
   }> = [];
   readonly importAlertEmails: Array<{ email: string; alert: Args<'sendImportAlertEmail'>[1] }> = [];
+  /** SPEC-011 BR-011-39: the requests to take over an office. */
+  readonly ownershipRequests: Array<{
+    email: string;
+    request: Args<'sendOwnershipRequestEmail'>[1];
+  }> = [];
   /** Makes the sends to these addresses fail, as an unreachable mail server would. */
   readonly failFor = new Set<string>();
   /** Makes every import alert send fail (the mail server is down). */
@@ -132,6 +138,14 @@ export class FakeEmailSender implements EmailPort {
   ): Promise<void> {
     if (this.failFor.has(email)) throw new Error('mail server unreachable');
     this.paymentFailedEmails.push({ email, name, addressConfirmed });
+  }
+
+  async sendOwnershipRequestEmail(
+    ...[email, request]: Args<'sendOwnershipRequestEmail'>
+  ): Promise<MailReceipt> {
+    if (this.failFor.has(email)) throw new Error('mail server unreachable');
+    this.ownershipRequests.push({ email, request });
+    return this.receipt();
   }
 
   async sendImportAlertEmail(...[email, alert]: Args<'sendImportAlertEmail'>): Promise<void> {

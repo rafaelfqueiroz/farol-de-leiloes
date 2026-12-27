@@ -3,12 +3,18 @@
 // writable context are listed in ARCHITECTURE §4.
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { type ClientSession, type Model, Types } from 'mongoose';
+import { type ClientSession, type Model, Types, type UpdateQuery } from 'mongoose';
 import type { AccessContext } from '../access/access-context.js';
 import { OwnerScopedRepository } from '../access/owner-scoped.repository.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { serverOperators } from '../common/mongo/query-safety.js';
-import { OfficeEntity, type OfficeRenameEntity } from './schemas/office.schema.js';
+import type { OwnerRequest } from './domain/owner-request.js';
+import {
+  OfficeEntity,
+  type OfficeRenameEntity,
+  type OwnerChangeEntity,
+  type OwnerRequestEntity,
+} from './schemas/office.schema.js';
 
 export interface OfficeRecord {
   _id: Types.ObjectId;
@@ -16,8 +22,17 @@ export interface OfficeRecord {
   ownerId: Types.ObjectId;
   name: string;
   renames: OfficeRenameEntity[];
+  ownerRequest?: OwnerRequestEntity;
+  ownerChanges: OwnerChangeEntity[];
   subscriptionRef: string;
   memberChangeCount: number;
+}
+
+/** What a member's page of the office reads of it. */
+export interface OfficeHeader {
+  readonly name: string;
+  /** The last one, however it stands (domain/owner-request.ts). */
+  readonly ownerRequest: OwnerRequest | null;
 }
 
 @Injectable()
@@ -64,9 +79,26 @@ export class OfficesRepository extends OwnerScopedRepository<OfficeRecord> {
   }
 
   /**
-   * The name of an office the account conducts, or null. Only the name is read: `renames` grows with
-   * the office's life and no reader needs it.
+   * An office the account conducts, or null, without its lists: `renames` and `ownerChanges` grow with
+   * the office's life and no reader needs them.
    */
+  async headerOf(
+    ctx: AccessContext,
+    officeId: string,
+    session?: ClientSession,
+  ): Promise<OfficeHeader | null> {
+    const office = await this.offices
+      .findOne(
+        this.readable(ctx, { _id: { $eq: officeId } }),
+        { name: 1, ownerRequest: 1 },
+        { session },
+      )
+      .lean()
+      .exec();
+    return office && { name: office.name, ownerRequest: toOwnerRequest(office.ownerRequest) };
+  }
+
+  /** The name alone. */
   async nameOf(
     ctx: AccessContext,
     officeId: string,
@@ -107,6 +139,119 @@ export class OfficesRepository extends OwnerScopedRepository<OfficeRecord> {
   }
 
   /**
+   * AR-12, ADR-006: the same turn, for the closure of a member's account, which has no context: the
+   * transactions that close it and that end its membership. The office comes from the stored membership.
+   * An office that is not there has no other members to protect, so it stops no closure.
+   */
+  async takeMemberTurnForClosure(officeId: string, session: ClientSession): Promise<void> {
+    await this.offices
+      .updateOne(
+        { _id: { $eq: officeId } },
+        { $inc: { memberChangeCount: 1 } },
+        { timestamps: false, session },
+      )
+      .exec();
+  }
+
+  /**
+   * AR-12, BR-011-39, BR-011-38: the owner's new request, in place of the last one, in an office the
+   * account conducts, read-only or not. This method and the next two run inside the transaction that
+   * took the office's turn and decided on what is stored.
+   */
+  putOwnerRequestEvenReadOnly(
+    ctx: AccessContext,
+    officeId: string,
+    request: Omit<OwnerRequest, 'declinedAt'>,
+    session: ClientSession,
+  ): Promise<void> {
+    const ownerRequest = {
+      ...request,
+      to: new Types.ObjectId(request.to),
+      by: new Types.ObjectId(request.by),
+    };
+    return this.changeOwnerRequest(ctx, officeId, { $set: { ownerRequest } }, session);
+  }
+
+  /** The same, for the answer of the colleague who does not want the office. */
+  declineOwnerRequestEvenReadOnly(
+    ctx: AccessContext,
+    officeId: string,
+    at: Date,
+    session: ClientSession,
+  ): Promise<void> {
+    const update = { $set: { 'ownerRequest.declinedAt': at } };
+    return this.changeOwnerRequest(ctx, officeId, update, session);
+  }
+
+  /** The same, for a request that was cancelled, or whose end the owner has seen. */
+  dropOwnerRequestEvenReadOnly(
+    ctx: AccessContext,
+    officeId: string,
+    session: ClientSession,
+  ): Promise<void> {
+    return this.changeOwnerRequest(ctx, officeId, { $unset: { ownerRequest: 1 } }, session);
+  }
+
+  private async changeOwnerRequest(
+    ctx: AccessContext,
+    officeId: string,
+    update: UpdateQuery<OfficeEntity>,
+    session: ClientSession,
+  ): Promise<void> {
+    await this.offices
+      .updateOne(this.readable(ctx, { _id: { $eq: officeId } }), update, {
+        runValidators: true,
+        session,
+      })
+      .exec();
+  }
+
+  /**
+   * AR-12, BR-011-39: drops the request, however it stands, when it was made by or to this member, who
+   * is no longer in the office. For a removal, a leaving and the closure of an account.
+   */
+  async dropOwnerRequestOfMemberAcrossOwners(
+    officeId: string,
+    memberId: string,
+    session: ClientSession,
+  ): Promise<void> {
+    await this.offices
+      .updateOne(
+        {
+          _id: { $eq: officeId },
+          $or: [{ 'ownerRequest.to': { $eq: memberId } }, { 'ownerRequest.by': { $eq: memberId } }],
+        },
+        { $unset: { ownerRequest: 1 } },
+        { session },
+      )
+      .exec();
+  }
+
+  /**
+   * AR-12, BR-011-07, BR-011-39: who passed the ownership to whom, and when. The request, if any, goes:
+   * it was the former owner's. For `OfficeOwnerChange` only.
+   */
+  async recordOwnerChangeAcrossOwners(
+    officeId: string,
+    change: { from: string; to: string; by: string; at: Date },
+    session: ClientSession,
+  ): Promise<void> {
+    const entry = {
+      from: new Types.ObjectId(change.from),
+      to: new Types.ObjectId(change.to),
+      by: new Types.ObjectId(change.by),
+      at: change.at,
+    };
+    await this.offices
+      .updateOne(
+        { _id: { $eq: officeId } },
+        { $push: { ownerChanges: entry }, $unset: { ownerRequest: 1 } },
+        { runValidators: true, session },
+      )
+      .exec();
+  }
+
+  /**
    * AR-12: the names of these offices, by id, for the account whose memberships named them. Only the
    * names are read (see `nameOf`).
    */
@@ -117,4 +262,15 @@ export class OfficesRepository extends OwnerScopedRepository<OfficeRecord> {
       .exec();
     return new Map(offices.map((office) => [office._id.toHexString(), office.name]));
   }
+}
+
+function toOwnerRequest(stored: OwnerRequestEntity | undefined): OwnerRequest | null {
+  if (!stored) return null;
+  return {
+    to: stored.to.toHexString(),
+    by: stored.by.toHexString(),
+    askedAt: stored.askedAt,
+    until: stored.until,
+    declinedAt: stored.declinedAt ?? null,
+  };
 }

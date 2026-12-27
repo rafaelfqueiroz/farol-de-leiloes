@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type CurrentMember,
   type MemberAccount,
+  whyClosureWaits,
   membersSeenBy,
   ownerNameOf,
   whyOwnerStays,
@@ -115,5 +116,33 @@ describe('whyOwnerStays (BR-011-11, BR-011-40)', () => {
 
   it('the last member stays', () => {
     expect(whyOwnerStays(0)).toBe('OFFICE_LAST_MEMBER');
+  });
+});
+
+describe('whyClosureWaits (BR-011-40, BR-010-13, BR-009-22)', () => {
+  it('the holder who owns the office waits while anybody else is there, deactivated ones included', () => {
+    for (const others of [['active'], ['deactivated'], ['closed', 'deactivated']]) {
+      expect(whyClosureWaits('owner', 'holder', others)).toBe('ACCOUNT_OWNS_OFFICE_WITH_MEMBERS');
+    }
+  });
+
+  it('Q22: an admin closes a deactivated owner unless another account is active', () => {
+    expect(whyClosureWaits('owner', 'admin', ['deactivated', 'active'])).toBe(
+      'ACCOUNT_OWNS_OFFICE_WITH_ACTIVE_MEMBER',
+    );
+    expect(whyClosureWaits('owner', 'admin', ['deactivated', 'deactivated'])).toBeNull();
+  });
+
+  it('an owner who is alone never waits, and a closed colleague is nobody', () => {
+    for (const by of ['holder', 'admin'] as const) {
+      expect(whyClosureWaits('owner', by, [])).toBeNull();
+      expect(whyClosureWaits('owner', by, ['closed'])).toBeNull();
+    }
+  });
+
+  it('a plain member never waits', () => {
+    for (const by of ['holder', 'admin'] as const) {
+      expect(whyClosureWaits('member', by, ['active', 'deactivated'])).toBeNull();
+    }
   });
 });

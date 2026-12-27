@@ -15,6 +15,7 @@ import businessConfig from '../../src/config/business.config.js';
 import r2Config from '../../src/config/r2.config.js';
 import schedulerConfig from '../../src/config/scheduler.config.js';
 import { FEATURE_MODULES } from '../../src/feature-modules.js';
+import { AccountClosureGuardRegistry } from '../../src/privacy/registry/account-closure-guard-registry.js';
 import { AccountClosureHookRegistry } from '../../src/privacy/registry/account-closure-hook-registry.js';
 import { PersonalDataRegistry } from '../../src/privacy/registry/personal-data-registry.js';
 import { RETAINED_MODELS } from '../../src/privacy/registry/retained-models.js';
@@ -76,10 +77,16 @@ describe('SPEC-010 SC-27: every model that holds a person is in the registry or 
     );
   });
 
-  it('BR-010-14: the closure hooks of all feature modules are the declared ones (none today)', () => {
+  it('BR-010-14: the closure hooks of all feature modules are the declared ones', () => {
     const hooks = moduleRef.get(AccountClosureHookRegistry, { strict: false }).hooks();
 
-    expect(hooks.map((hook) => hook.name)).toEqual([]);
+    expect(hooks.map((hook) => hook.name)).toEqual(['offices']);
+  });
+
+  it('BR-010-13: what may refuse a closure, in all feature modules, is the declared list', () => {
+    const guards = moduleRef.get(AccountClosureGuardRegistry, { strict: false }).guards();
+
+    expect(guards.map((guard) => guard.name)).toEqual(['offices']);
   });
 
   it('SC-27: the providers kept out of the export are the declared ones', () => {

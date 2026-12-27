@@ -10,6 +10,8 @@ import type { AccountClosureService } from '../privacy/rights/account-closure.se
 import type { RemindersService } from '../reminders/reminders.service.js';
 import type { AccountRecordFacts } from '../users/user-account.js';
 import type { UsersService } from '../users/users.service.js';
+import { DomainError } from '../common/errors/domain-error.js';
+import { AccountClosureGuardRegistry } from '../privacy/registry/account-closure-guard-registry.js';
 import { FakeClock } from '../../test/fakes/fake-clock.js';
 import { expectNoneLogged, spyOnLogger } from '../../test/support/logger-spy.js';
 import type { AccountStatusEventsRepository } from './account-status-events.repository.js';
@@ -114,6 +116,8 @@ class FakeReasons implements Pick<AccountStatusReasonsRepository, 'add'> {
   };
 }
 
+const SESSION = { id: 'session' };
+
 function build(world = new World()) {
   const connection = {
     async transaction(body: (session: object) => Promise<void>) {
@@ -123,7 +127,7 @@ function build(world = new World()) {
         reasons: [...world.reasons],
       };
       try {
-        await body({});
+        await body(SESSION);
       } catch (error) {
         Object.assign(world, before);
         throw error;
@@ -155,6 +159,7 @@ function build(world = new World()) {
       return { failedSteps: failed, failedHooks: [] };
     },
   };
+  const guards = new AccountClosureGuardRegistry();
   const service = new AccountStatusService(
     connection as unknown as Deps[0],
     new FakeAccounts(world) as unknown as Deps[1],
@@ -165,8 +170,9 @@ function build(world = new World()) {
     new FakeClock(NOW),
     new FakeReasons(world) as unknown as Deps[7],
     closure as Deps[8],
+    guards,
   );
-  return { service, world };
+  return { service, world, guards };
 }
 
 const entry = (action: 'deactivated' | 'reactivated' | 'closed', hasReason: boolean) => ({
@@ -411,6 +417,36 @@ describe('closeDeactivated (BR-009-22)', () => {
     expect(world.status).toBe('closed');
     expect(world.history).toEqual([entry('closed', true)]);
     expect(world.reasons).toEqual([textOfFirstEntry(ASKED)]);
+  });
+
+  it('BR-009-22: a guard that refuses leaves the account as it was: no entry, no text, no effect', async () => {
+    const { service, world, guards } = deactivated();
+    const check = vi.fn(async () => {
+      await world.run('guard');
+      throw new DomainError('ACCOUNT_OWNS_OFFICE_WITH_ACTIVE_MEMBER');
+    });
+    guards.register({ name: 'offices', check });
+
+    await expect(service.closeDeactivated(admin, TARGET, ASKED, EMAIL)).rejects.toMatchObject({
+      code: 'ACCOUNT_OWNS_OFFICE_WITH_ACTIVE_MEMBER',
+    });
+
+    expect(check).toHaveBeenCalledExactlyOnceWith({ userId: TARGET, by: 'admin' }, SESSION);
+    expect(world.steps).toEqual(['read', 'status', 'acting-admin', 'guard']);
+    expect(world.status).toBe('deactivated');
+    expect(world.history).toEqual([]);
+    expect(world.reasons).toEqual([]);
+  });
+
+  it('no guard is asked about a deactivation or a reactivation', async () => {
+    const { service, guards } = build();
+    const check = vi.fn();
+    guards.register({ name: 'offices', check });
+
+    await service.deactivate(admin, TARGET, 'Motivo ficticio');
+    await service.reactivate(admin, TARGET, '');
+
+    expect(check).not.toHaveBeenCalled();
   });
 
   it('accepts the e-mail in another letter case and with spaces around it', async () => {

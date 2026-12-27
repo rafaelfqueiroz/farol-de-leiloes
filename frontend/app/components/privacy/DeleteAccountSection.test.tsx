@@ -166,6 +166,23 @@ describe('DeleteAccountSection', () => {
       expect(await axe(dialog)).toHaveNoViolations();
     });
 
+    it('BR-010-13, BR-011-40: the owner of an office with other people is told what to do first', async () => {
+      fetchMock.mockResolvedValue(
+        json({ code: 'ACCOUNT_OWNS_OFFICE_WITH_MEMBERS', context: {} }, 409),
+      );
+      const { user, dialog } = await openDialog();
+      await user.type(within(dialog).getByLabelText('Sua senha atual'), 'minha-senha');
+      await user.click(within(dialog).getByRole('checkbox', { name: ACK }));
+
+      await user.click(confirmButton(dialog));
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        /^Você é titular de um escritório que tem outras pessoas na equipe\. Antes de excluir sua conta, passe a titularidade a uma delas, que precisa aceitar, ou remova todas da equipe\.$/,
+      );
+      expect(env.replace).not.toHaveBeenCalled();
+      expect(await axe(dialog)).toHaveNoViolations();
+    });
+
     it('REAUTHENTICATION_UNAVAILABLE and any other refusal are alerts in the dialog', async () => {
       fetchMock
         .mockResolvedValueOnce(json({ code: 'REAUTHENTICATION_UNAVAILABLE', context: {} }, 409))

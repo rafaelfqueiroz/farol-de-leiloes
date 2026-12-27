@@ -12,8 +12,9 @@ import {
   type DigestMessageProperty,
   renderDigest,
 } from '../../src/notifications/digest/templates/digest.template.js';
-import { PREFERENCES_PATH } from '../../src/email/site-paths.js';
+import { OFFICE_PATH, PREFERENCES_PATH } from '../../src/email/site-paths.js';
 import { getImportAlertEmail } from '../../src/email/templates/import-alert.template.js';
+import { getOwnershipRequestEmail } from '../../src/email/templates/ownership-request.template.js';
 import { getPaymentFailedEmail } from '../../src/email/templates/payment-failed.template.js';
 import {
   getSupportConfirmationEmail,
@@ -51,6 +52,22 @@ const recovery = (addressConfirmed: boolean) =>
       `${SITE}/reset-password/exemplo-ficticio`,
       SUPPORT_ADDRESS,
       addressConfirmed,
+    ),
+    SITE,
+  );
+
+// The office, the owner and the date of frame M3 of issue #11 (TS-27).
+const ownershipRequest = (planEnded: boolean) =>
+  renderEmail(
+    getOwnershipRequestEmail(
+      {
+        ownerName: 'Ana Souza',
+        officeName: 'Assessoria Horizonte Leste',
+        until: new Date('2027-01-19T18:30:00.000Z'),
+        planEnded,
+      },
+      `${SITE}${OFFICE_PATH}`,
+      SUPPORT_ADDRESS,
     ),
     SITE,
   );
@@ -222,6 +239,8 @@ const SAMPLES: Record<string, () => RenderedEmail> = {
     ),
   'payment-failed': () =>
     renderEmail(getPaymentFailedEmail(NAME, `${SITE}/office/plan`, SUPPORT_ADDRESS, true), SITE),
+  'ownership-request': () => ownershipRequest(false),
+  'ownership-request-plan-ended': () => ownershipRequest(true),
   'import-alert-failed': () => importAlert('FAILED', 'LIST_BLOCKED'),
   'import-alert-rejected-list': () => importAlert('REJECTED_LIST', 'TRUNCATED_LIST'),
   'import-alert-no-new-list': () => importAlert('NO_NEW_LIST', 'NO_NEW_LIST'),

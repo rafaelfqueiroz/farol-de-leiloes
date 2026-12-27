@@ -82,6 +82,7 @@ describe('SPEC-011: the office and its members', () => {
         role: 'owner',
         memberSince: JAN.toISOString(),
         ownerName: 'Ana Titular',
+        ownerRequest: null,
       });
       expect(await officeOf(bia)).toEqual({
         id: officeId,
@@ -89,6 +90,7 @@ describe('SPEC-011: the office and its members', () => {
         role: 'member',
         memberSince: MAR.toISOString(),
         ownerName: 'Ana Titular',
+        ownerRequest: null,
       });
     });
 

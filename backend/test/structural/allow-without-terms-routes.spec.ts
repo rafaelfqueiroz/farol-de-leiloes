@@ -3,7 +3,8 @@
 // must see: adding a route (or a whole controller) to the list below is a change of this file, and
 // the build fails until it is. The set is what an account must reach without having accepted the
 // newest version: who am I, sign out, reading and correcting its own data (BR-010-08, BR-010-12),
-// the two reads of its office and removing a member from it, the legal texts, and the privacy routes
+// the two reads of its office, removing a member from it and asking a colleague to take it over (or
+// cancelling that), the legal texts, and the privacy routes
 // (accepting, the account's acceptances, its consent).
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -18,10 +19,13 @@ const PINNED = [
   'auth/auth.controller.ts#AuthController.getProfile', //     GET  /auth/me
   'auth/auth.controller.ts#AuthController.logout', //         POST /auth/logout
   'auth/auth.controller.ts#AuthController.updateProfile', //  PATCH /auth/profile
-  // SPEC-011: an owner may have to remove the others before the account can be deleted (BR-011-40).
+  // SPEC-011: an owner has to pass the ownership or remove the others before the account can be
+  // deleted (BR-011-40). Accepting, declining and dismissing are not here: no closure waits for them.
+  'offices/offices.controller.ts#OfficesController.cancelOwnerRequest', // DELETE /office/owner-request
   'offices/offices.controller.ts#OfficesController.get', //     GET  /office
   'offices/offices.controller.ts#OfficesController.members', // GET  /office/members
   'offices/offices.controller.ts#OfficesController.removeMember', // DELETE /office/members/:id
+  'offices/offices.controller.ts#OfficesController.requestOwnership', // POST /office/owner-request
   'privacy/legal.controller.ts#LegalController', //           /legal/*
   'privacy/privacy.controller.ts#PrivacyController', //       /privacy/*
   'privacy/rights/privacy-rights.controller.ts#PrivacyRightsController', // /privacy/* (SPEC-010 BR-010-08..14)
@@ -65,7 +69,7 @@ export function exemptions(file: string, source: string): string[] {
 describe('SPEC-010 DL-010-03: the routes exempt from the current-terms guard are pinned', () => {
   const used = sources.flatMap(({ file, text }) => exemptions(file, text));
 
-  it('is exactly auth/me, auth/logout, the profile pair, the office reads and removal, /legal/* and /privacy/*', () => {
+  it('is exactly auth/me, auth/logout, the profile pair, the office reads, removal and ownership request, /legal/* and /privacy/*', () => {
     expect([...used].sort()).toEqual([...PINNED].sort());
   });
 

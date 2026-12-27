@@ -23,7 +23,7 @@ Everything in SES is in **South America (São Paulo), `sa-east-1`**: check the r
 The automatic e-mails (the confirmation of the address, password recovery, payment failed, reminder, daily digest, import alert) name no `Reply-To` and take no answer:
 
 - `EMAIL_FROM` is a no-reply address (`no-reply@…`) on the verified domain: nobody reads it, and what somebody sends there does not reach the support.
-- `SUPPORT_EMAIL` is printed in the confirmation, password-recovery, payment-failed and reminder e-mails as the address to write to, so it must be a mailbox that receives.
+- `SUPPORT_EMAIL` is printed in the confirmation, password-recovery, payment-failed, ownership-request and reminder e-mails as the address to write to, so it must be a mailbox that receives.
 
 The two support e-mails do name one: the confirmation of a request replies to `SUPPORT_EMAIL`, and the notice to that mailbox replies to the requester.
 

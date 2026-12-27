@@ -1,7 +1,8 @@
 // SPEC-011 BR-011-05: what only the owner of an office may do, pinned exactly. The one check is
 // `AccessContext.requireOfficeOwner()`, asked by the service that does the work, so a new owner-only
 // route, or one that stops asking, is a change of this list that a reviewer sees. That a member is
-// refused on each route is in test/integration/offices-changes-api.spec.ts.
+// refused on each route is in test/integration/offices-changes-api.spec.ts and
+// office-ownership-api.spec.ts.
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
@@ -12,6 +13,9 @@ const SRC = join(import.meta.dirname, '..', '..', 'src');
 
 /** `<file>#<Class>.<method>`, with the route it serves. */
 const OWNER_ONLY = [
+  'offices/office-ownership.service.ts#OfficeOwnershipService.cancel', //  DELETE /office/owner-request
+  'offices/office-ownership.service.ts#OfficeOwnershipService.dismiss', // POST …/owner-request/dismiss
+  'offices/office-ownership.service.ts#OfficeOwnershipService.request', // POST   /office/owner-request
   'offices/offices.service.ts#OfficesService.removeMember', // DELETE /office/members/:id
   'offices/offices.service.ts#OfficesService.rename', //       PATCH  /office
 ];

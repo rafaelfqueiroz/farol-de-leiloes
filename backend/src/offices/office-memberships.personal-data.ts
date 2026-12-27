@@ -37,10 +37,12 @@ export class OfficeMembershipsPersonalData implements PersonalDataProvider {
     const memberships = await this.memberships.membershipsOfAccount(ctx.accountId);
     const names = await this.offices.namesAcrossOwners(memberships.map((held) => held.officeId));
     return {
-      items: memberships.map(({ officeId, role, periods }) => ({
+      items: memberships.map(({ officeId, role, periods, ownerRequestEmailAt }) => ({
         officeName: names.get(officeId) ?? null,
         role,
         periods: periods.map(({ joinedAt, endedAt }) => ({ joinedAt, endedAt })),
+        // BR-011-39: when they were asked, not by whom (BR-010-10).
+        lastOwnershipRequestEmailAt: ownerRequestEmailAt,
       })),
     };
   }

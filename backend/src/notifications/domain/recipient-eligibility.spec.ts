@@ -116,7 +116,12 @@ describe('decideRecipient', () => {
 describe('decideRecipient: every account status, confirmed or not, for every kind of event', () => {
   type Answer = 'send' | 'ACCOUNT_NOT_ACTIVE' | 'EMAIL_NOT_CONFIRMED' | 'PREFERENCE_OFF';
 
-  const LOCKED = ['EMAIL_CONFIRMATION', 'PASSWORD_RECOVERY', 'ADVISOR_INVITATION'].map(event);
+  const LOCKED = [
+    'EMAIL_CONFIRMATION',
+    'PASSWORD_RECOVERY',
+    'ADVISOR_INVITATION',
+    'OFFICE_OWNERSHIP_REQUEST',
+  ].map(event);
 
   /** status, address confirmed, the locked events, an optional event on, the same turned off. */
   const MATRIX: readonly (readonly [AccountStanding, boolean, Answer, Answer, Answer])[] = [

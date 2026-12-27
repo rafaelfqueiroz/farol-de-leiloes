@@ -15,6 +15,50 @@ export class OfficeRenameEntity {
 const OfficeRenameSchema = SchemaFactory.createForClass(OfficeRenameEntity);
 
 /**
+ * BR-011-39: the owner's request that a colleague takes the office over, by MEMBERSHIP ids. It stays
+ * after it was declined or ran out, for the owner to see, until it is dismissed or replaced.
+ */
+@Schema({ _id: false })
+export class OwnerRequestEntity {
+  @Prop({ required: true, type: MongooseSchema.Types.ObjectId })
+  to!: Types.ObjectId;
+
+  @Prop({ required: true, type: MongooseSchema.Types.ObjectId })
+  by!: Types.ObjectId;
+
+  @Prop({ required: true, type: Date })
+  askedAt!: Date;
+
+  @Prop({ required: true, type: Date })
+  until!: Date;
+
+  /** Absent unless the colleague said no. */
+  @Prop({ type: Date })
+  declinedAt?: Date;
+}
+
+const OwnerRequestSchema = SchemaFactory.createForClass(OwnerRequestEntity);
+
+/** BR-011-07, BR-011-39: who passed the ownership to whom, by MEMBERSHIP ids, and when. */
+@Schema({ _id: false })
+export class OwnerChangeEntity {
+  @Prop({ required: true, type: MongooseSchema.Types.ObjectId })
+  from!: Types.ObjectId;
+
+  @Prop({ required: true, type: MongooseSchema.Types.ObjectId })
+  to!: Types.ObjectId;
+
+  /** Whoever asked for it. */
+  @Prop({ required: true, type: MongooseSchema.Types.ObjectId })
+  by!: Types.ObjectId;
+
+  @Prop({ required: true, type: Date })
+  at!: Date;
+}
+
+const OwnerChangeSchema = SchemaFactory.createForClass(OwnerChangeEntity);
+
+/**
  * SPEC-011 BR-011-01, BR-011-03: an advisor office. It owns itself (`ownerId` is its own id), so it is
  * read through the same owner filter as everything it owns (AR-11, AR-12). It holds no account id:
  * who its people are is in `officeMemberships`. Never deleted when a member's account is (BR-010-16).
@@ -34,14 +78,23 @@ export class OfficeEntity {
   @Prop({ type: [OfficeRenameSchema], default: [] })
   renames!: OfficeRenameEntity[];
 
+  /** At most one (BR-011-39). How it stands: `ownerRequestState` (domain/owner-request.ts). */
+  @Prop({ type: OwnerRequestSchema })
+  ownerRequest?: OwnerRequestEntity;
+
+  /** Oldest first. */
+  @Prop({ type: [OwnerChangeSchema], default: [] })
+  ownerChanges!: OwnerChangeEntity[];
+
   /** The subscription whose first payment created it (BR-011-02, BR-012-07). */
   @Prop({ required: true, type: String })
   subscriptionRef!: string;
 
   /**
    * A CONFLICT MARKER, so that two changes of one office's members take turns: each counts one here,
-   * first thing in its own transaction (`OfficesRepository.takeMemberTurn`). Removing a member and
-   * leaving do. A number, no personal content.
+   * first thing in its own transaction (`OfficesRepository.takeMemberTurn`). Removing a member,
+   * leaving and everything about the ownership do, and so does the closure of a member's account
+   * (`takeMemberTurnForClosure`). A number, no personal content.
    */
   @Prop({ required: true, type: Number, min: 0, default: 0 })
   memberChangeCount!: number;

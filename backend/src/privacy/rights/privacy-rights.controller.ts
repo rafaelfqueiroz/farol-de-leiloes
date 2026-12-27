@@ -78,11 +78,16 @@ export class PrivacyRightsController {
       'every sign-in method is refused, every session ends, no notification is sent again (BR-010-14). ' +
       'Its personal data is deleted by a scheduled job within 30 days (BR-010-15), never inline. ' +
       'Closing an account that is already closed answers the same success (idempotent). ' +
-      'The only active admin cannot close their account: LAST_ADMIN (409), nothing changes (BR-009-19).',
+      'The only active admin cannot close their account: LAST_ADMIN (409), nothing changes (BR-009-19). ' +
+      'Neither can the owner of an office with other members, a deactivated one included: ' +
+      'ACCOUNT_OWNS_OFFICE_WITH_MEMBERS (409), nothing changes. They pass the ownership or remove the ' +
+      'others first (SPEC-011 BR-011-40), which needs no acceptance of new terms (BR-010-05).',
   })
   @ApiOkResponse({ type: AccountClosureResponseDto })
   @ApiConflictResponse({
-    description: 'LAST_ADMIN: the account is the only active admin',
+    description:
+      'LAST_ADMIN: the account is the only active admin. ACCOUNT_OWNS_OFFICE_WITH_MEMBERS: it owns ' +
+      'an office that has other members',
     type: ErrorResponseDto,
   })
   @ApiTooManyRequestsResponse({

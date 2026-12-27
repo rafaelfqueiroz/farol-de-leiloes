@@ -10,6 +10,7 @@ import {
   brasiliaToday,
   brasiliaWallClockToInstant,
   endOfBrasiliaDay,
+  formatBrasiliaDate,
   formatBrasiliaDateTime,
   isSameBrasiliaDay,
   startOfBrasiliaDay,
@@ -264,6 +265,13 @@ describe('brasiliaMonthBounds', () => {
       end: utc('2018-12-01T02:00:00.000Z'),
     });
     expect((bounds.end.getTime() - bounds.start.getTime()) / 36e5).toBe(30 * 24 - 1);
+  });
+});
+
+describe('formatBrasiliaDate', () => {
+  it('BR-003-20: is the Brasília day, dd/mm/aaaa, on both sides of its midnight', () => {
+    expect(formatBrasiliaDate(utc('2027-01-20T02:59:59.999Z'))).toBe('19/01/2027');
+    expect(formatBrasiliaDate(utc('2027-01-20T03:00:00.000Z'))).toBe('20/01/2027');
   });
 });
 

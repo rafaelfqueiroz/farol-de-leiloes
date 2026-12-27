@@ -91,3 +91,26 @@ export function whyOwnerStays(
 ): 'OFFICE_HANDOVER_REQUIRED' | 'OFFICE_LAST_MEMBER' {
   return otherMembers > 0 ? 'OFFICE_HANDOVER_REQUIRED' : 'OFFICE_LAST_MEMBER';
 }
+
+/**
+ * Why the account of a member cannot be closed yet, or null. `otherAccounts`: the status of the account
+ * of everybody else in the office.
+ *
+ * The holder who owns the office waits while anybody else is there, because they can pass the
+ * ownership or remove the others (BR-011-40, BR-010-13). A deactivated owner can do neither, so an
+ * admin waits only for somebody who could take the office over: a colleague whose account is active
+ * (BR-009-22). One code each: what to do about it is not the same.
+ */
+export function whyClosureWaits(
+  role: OfficeRole,
+  closedBy: 'holder' | 'admin',
+  otherAccounts: readonly string[],
+): 'ACCOUNT_OWNS_OFFICE_WITH_MEMBERS' | 'ACCOUNT_OWNS_OFFICE_WITH_ACTIVE_MEMBER' | null {
+  if (role !== 'owner') return null;
+  if (closedBy === 'admin') {
+    return otherAccounts.includes('active') ? 'ACCOUNT_OWNS_OFFICE_WITH_ACTIVE_MEMBER' : null;
+  }
+  return otherAccounts.some((status) => status !== 'closed')
+    ? 'ACCOUNT_OWNS_OFFICE_WITH_MEMBERS'
+    : null;
+}

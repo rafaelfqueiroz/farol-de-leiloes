@@ -43,8 +43,8 @@ import { PrivacyRightsController } from './privacy-rights.controller.js';
  *
  * Exported for the other specs: `ActorPseudonymService.forPerson` / `detachUser` (SPEC-011, SPEC-016).
  * The closure hooks are not listed here: each registers itself in `AccountClosureHookRegistry`
- * (SPEC-011 ends client links and memberships, SPEC-012 its billing steps; none today). The indexes
- * of `dataExports` and `actorPseudonyms` are built by migration 0009-privacy-rights-indexes (AR-29).
+ * (`offices` ends the membership), as each closure guard does in `AccountClosureGuardRegistry`.
+ * The indexes of `dataExports` and `actorPseudonyms` are built by migration 0009-privacy-rights-indexes (AR-29).
  */
 @Module({
   imports: [

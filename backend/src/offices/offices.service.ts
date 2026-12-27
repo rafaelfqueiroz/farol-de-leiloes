@@ -1,6 +1,6 @@
 // SPEC-011: what a member reads of their own office (BR-011-05, BR-011-14) and changes in it: its name
-// (BR-011-03) and who is in it (BR-011-11). The office is always the one of the caller's current
-// membership (AR-13, BR-002-11).
+// (BR-011-03) and who is in it (BR-011-11). Who owns it is in office-ownership.service.ts. The office
+// is always the one of the caller's current membership (AR-13, BR-002-11).
 //
 // Every change is one transaction (ADR-006) that reads the caller's membership again: what the request
 // knew when it began may be over. A change of the members first takes the office's turn, so that two
@@ -13,20 +13,23 @@ import type { AccessContext } from '../access/access-context.js';
 import type { OfficeRole } from '../access/domain/personas.js';
 import { canonicalObjectId, isObjectIdString } from '../access/owner-filter.js';
 import {
+  type MemberAccounts,
   OfficeMembershipsStore,
+  presentOf,
   type StoredMembership,
 } from '../access/relationships/office-memberships.store.js';
 import { Clock } from '../common/clock/clock.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { pageOfList, type PageRequest, type Paginated } from '../common/pagination/paginated.js';
 import { UsersService } from '../users/users.service.js';
+import { memberNow, ownerNow } from './caller-now.js';
 import {
-  type MemberAccount,
   membersSeenBy,
   type OfficeMemberView,
   ownerNameOf,
   whyOwnerStays,
 } from './domain/office-members.js';
+import { ownerRequestSeenBy, type OwnerRequestView } from './domain/owner-request.js';
 import { OfficesRepository } from './offices.repository.js';
 
 export interface OfficeView {
@@ -35,6 +38,8 @@ export interface OfficeView {
   readonly role: OfficeRole;
   readonly memberSince: Date;
   readonly ownerName: string | null;
+  /** BR-011-39: as the caller may see it; null also for a member it does not concern. */
+  readonly ownerRequest: OwnerRequestView | null;
 }
 
 @Injectable()
@@ -50,19 +55,25 @@ export class OfficesService {
   /** The office the caller is a member of, also while it is read-only (BR-011-38). */
   async view(ctx: AccessContext): Promise<OfficeView> {
     const { officeId, role } = ctx.requireOfficeMembership();
-    const [name, { members, accounts }] = await Promise.all([
-      this.offices.nameOf(ctx, officeId),
+    const [office, { members, accounts }] = await Promise.all([
+      this.offices.headerOf(ctx, officeId),
       this.currentMembers(ctx),
     ]);
     const own = members.find(({ accountId }) => accountId === ctx.accountId);
     // The membership ended after the context was built: answered as on the next request.
-    if (name === null || !own) throw new DomainError('FORBIDDEN');
+    if (office === null || !own) throw new DomainError('FORBIDDEN');
     return {
       id: officeId,
-      name,
+      name: office.name,
       role,
       memberSince: own.since,
       ownerName: ownerNameOf(members, accounts),
+      ownerRequest: ownerRequestSeenBy(
+        own.id,
+        office.ownerRequest,
+        presentOf(members, accounts),
+        this.clock.now(),
+      ),
     };
   }
 
@@ -81,7 +92,7 @@ export class OfficesService {
     const { officeId } = ctx.requireOfficeOwner();
     const at = this.clock.now();
     await this.connection.transaction(async (session) => {
-      const owner = await this.ownerNow(ctx, officeId, session);
+      const owner = await ownerNow(this.memberships, ctx, officeId, session);
       await this.offices.rename(ctx, officeId, { name, by: owner.id, at }, session);
     });
     return this.view(ctx);
@@ -99,12 +110,13 @@ export class OfficesService {
     const at = this.clock.now();
     await this.connection.transaction(async (session) => {
       await this.offices.takeMemberTurn(ctx, officeId, session);
-      const owner = await this.ownerNow(ctx, officeId, session);
+      const owner = await ownerNow(this.memberships, ctx, officeId, session);
       if (owner.id === id) await this.refuseOwner(owner, session);
       const ending = { id, by: owner.id, how: 'removed', at } as const;
       if (!(await this.memberships.endMember(ctx, ending, session))) {
         throw new DomainError('OFFICE_MEMBER_NOT_FOUND');
       }
+      await this.offices.dropOwnerRequestOfMemberAcrossOwners(officeId, id, session); // BR-011-39
     });
   }
 
@@ -116,33 +128,12 @@ export class OfficesService {
     const at = this.clock.now();
     await this.connection.transaction(async (session) => {
       await this.offices.takeMemberTurn(ctx, officeId, session);
-      const own = await this.memberNow(ctx, officeId, session);
+      const own = await memberNow(this.memberships, ctx, officeId, session);
       if (own.role === 'owner') await this.refuseOwner(own, session);
       const ending = { id: own.id, by: own.id, how: 'left', at } as const;
       await this.memberships.endMember(ctx, ending, session);
+      await this.offices.dropOwnerRequestOfMemberAcrossOwners(officeId, own.id, session); // BR-011-39
     });
-  }
-
-  /** The caller's membership of this office now; over, it is answered as on the next request. */
-  private async memberNow(
-    ctx: AccessContext,
-    officeId: string,
-    session: ClientSession,
-  ): Promise<StoredMembership> {
-    const own = await this.memberships.activeMembershipOf(ctx.accountId, session);
-    if (own?.officeId !== officeId) throw new DomainError('FORBIDDEN');
-    return own;
-  }
-
-  /** The same, for what only the owner may do (BR-011-05). */
-  private async ownerNow(
-    ctx: AccessContext,
-    officeId: string,
-    session: ClientSession,
-  ): Promise<StoredMembership> {
-    const own = await this.memberNow(ctx, officeId, session);
-    if (own.role !== 'owner') throw new DomainError('OFFICE_OWNER_REQUIRED');
-    return own;
   }
 
   /** BR-011-11, BR-011-40: always throws. */
@@ -157,7 +148,7 @@ export class OfficesService {
 
   private async currentMembers(
     ctx: AccessContext,
-  ): Promise<{ members: StoredMembership[]; accounts: ReadonlyMap<string, MemberAccount> }> {
+  ): Promise<{ members: StoredMembership[]; accounts: MemberAccounts }> {
     const members = await this.memberships.activeMembers(ctx);
     const accounts = await this.users.memberFactsOf(members.map((m) => m.accountId ?? ''));
     return { members, accounts };
