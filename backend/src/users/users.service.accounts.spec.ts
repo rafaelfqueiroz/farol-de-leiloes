@@ -37,6 +37,9 @@ function aModel(returns: Record<string, unknown> = {}) {
     static updateOne = vi
       .fn()
       .mockReturnValue(new FakeQuery(returns['updateOne'] ?? { matchedCount: 1 }));
+    static findOneAndDelete = vi
+      .fn()
+      .mockReturnValue(new FakeQuery(returns['findOneAndDelete'] ?? null));
     static deleteMany = vi
       .fn()
       .mockReturnValue(new FakeQuery(returns['deleteMany'] ?? { deletedCount: 0 }));
@@ -65,14 +68,11 @@ describe('UsersService.createGoogleAccount', () => {
   it('BR-001-09, BR-001-03, BR-001-31: a confirmed Google-only account with exactly these fields', async () => {
     const { Model, created } = aModel();
 
-    await aService(Model).createGoogleAccount(
-      {
-        googleId: 'g-1',
-        email: ' Ana@Example.test ',
-        name: ' Ana ',
-      },
-      NOW,
-    );
+    await aService(Model).createGoogleAccount({
+      googleId: 'g-1',
+      email: ' Ana@Example.test ',
+      name: ' Ana ',
+    });
 
     // No password, no role, no plan: a new account is a searcher (BR-001-03). The status is
     // `pending` until the consent records exist (SPEC-010 BR-010-01).
@@ -93,14 +93,11 @@ describe('UsersService.createGoogleAccount', () => {
     const { Model, created } = aModel({ findOne: { _id: 'u1' } });
 
     await expect(
-      aService(Model).createGoogleAccount(
-        {
-          googleId: 'g-1',
-          email: 'Ana@Example.test',
-          name: 'Ana',
-        },
-        NOW,
-      ),
+      aService(Model).createGoogleAccount({
+        googleId: 'g-1',
+        email: 'Ana@Example.test',
+        name: 'Ana',
+      }),
     ).rejects.toEqual(new DomainError('EMAIL_ALREADY_REGISTERED'));
     expect(Model.findOne).toHaveBeenCalledWith({ email: { $eq: 'ana@example.test' } });
     expect(created).toEqual([]);
@@ -468,14 +465,11 @@ describe('UsersService.createLocalAccount (BR-001-01, BR-001-03, BR-001-31)', ()
   it('normalises the email, hashes the password and fixes provider and confirmation', async () => {
     const { Model, created } = aModel();
 
-    await aService(Model).createLocalAccount(
-      {
-        email: '  Ana@Example.TEST ',
-        name: '  Ana  ',
-        password: 'secret12',
-      },
-      NOW,
-    );
+    await aService(Model).createLocalAccount({
+      email: '  Ana@Example.TEST ',
+      name: '  Ana  ',
+      password: 'secret12',
+    });
 
     expect(created).toEqual([
       {
@@ -493,10 +487,7 @@ describe('UsersService.createLocalAccount (BR-001-01, BR-001-03, BR-001-31)', ()
     const { Model, created } = aModel({ findOne: { _id: 'u1' } });
 
     await expect(
-      aService(Model).createLocalAccount(
-        { email: 'ANA@example.test', name: 'Ana', password: 'x' },
-        NOW,
-      ),
+      aService(Model).createLocalAccount({ email: 'ANA@example.test', name: 'Ana', password: 'x' }),
     ).rejects.toEqual(new DomainError('EMAIL_ALREADY_REGISTERED'));
     expect(Model.findOne).toHaveBeenCalledWith({ email: { $eq: 'ana@example.test' } });
     expect(created).toEqual([]);
@@ -508,10 +499,7 @@ describe('UsersService.createLocalAccount (BR-001-01, BR-001-03, BR-001-31)', ()
     Model.prototype.save = () => Promise.reject(Object.assign(new Error('dup'), { code: 11000 }));
 
     await expect(
-      aService(Model).createLocalAccount(
-        { email: 'a@example.test', name: 'Ana', password: 'x' },
-        NOW,
-      ),
+      aService(Model).createLocalAccount({ email: 'a@example.test', name: 'Ana', password: 'x' }),
     ).rejects.toEqual(new DomainError('EMAIL_ALREADY_REGISTERED'));
   });
 
@@ -521,10 +509,7 @@ describe('UsersService.createLocalAccount (BR-001-01, BR-001-03, BR-001-31)', ()
     Model.prototype.save = () => Promise.reject(failure);
 
     await expect(
-      aService(Model).createLocalAccount(
-        { email: 'a@example.test', name: 'Ana', password: 'x' },
-        NOW,
-      ),
+      aService(Model).createLocalAccount({ email: 'a@example.test', name: 'Ana', password: 'x' }),
     ).rejects.toBe(failure);
   });
 });
@@ -610,10 +595,10 @@ describe('SPEC-010 BR-010-15: no account under the reserved .invalid domain', ()
       const service = aService(Model);
 
       await expect(
-        service.createLocalAccount({ email, name: 'N', password: 'password-1234' }, NOW),
+        service.createLocalAccount({ email, name: 'N', password: 'password-1234' }),
       ).rejects.toMatchObject({ code: 'VALIDATION_FAILED', context: { fields: ['email'] } });
       await expect(
-        service.createGoogleAccount({ email, name: 'N', googleId: 'g-1' }, NOW),
+        service.createGoogleAccount({ email, name: 'N', googleId: 'g-1' }),
       ).rejects.toMatchObject({ code: 'VALIDATION_FAILED', context: { fields: ['email'] } });
 
       expect(created).toEqual([]);
@@ -642,53 +627,63 @@ describe('UsersService.activateAccount (SPEC-010 BR-010-01)', () => {
 });
 
 describe('UsersService.discardAbandonedPending (SPEC-010 BR-010-01)', () => {
-  it('deletes only pending accounts older than 15 minutes that hold the email or the Google identity', async () => {
-    const { Model } = aModel({ deleteMany: { deletedCount: 2 } });
+  const abandoned = {
+    status: { $eq: 'pending' },
+    createdAt: { $lt: new Date(NOW.getTime() - 15 * 60 * 1000).toISOString() },
+  };
 
-    await expect(
-      aService(Model).discardAbandonedPending(
-        { email: ' Ana@Example.TEST ', googleId: 'g-1' },
-        NOW,
-      ),
-    ).resolves.toBe(2);
+  it.each([
+    ['e-mail', { email: ' Ana@Example.TEST ' }, { email: { $eq: 'ana@example.test' } }],
+    ['Google identity', { googleId: 'g-1' }, { googleId: { $eq: 'g-1' } }],
+  ])(
+    'deletes only a pending account older than 15 minutes that holds the %s, and answers its id',
+    async (_name, key, holder) => {
+      const { Model } = aModel();
+      Model.findOneAndDelete.mockReturnValueOnce(new FakeQuery({ _id: 'u1' }));
 
-    const [filter] = plain(Model.deleteMany.mock.calls[0]) as [Record<string, unknown>];
-    expect(filter).toEqual({
-      status: { $eq: 'pending' },
-      createdAt: { $lt: new Date(NOW.getTime() - 15 * 60 * 1000).toISOString() },
-      $or: [{ email: { $eq: 'ana@example.test' } }, { googleId: { $eq: 'g-1' } }],
-    });
-  });
+      await expect(aService(Model).discardAbandonedPending(key, NOW)).resolves.toBe('u1');
 
-  it('with no key it deletes nothing and does not query', async () => {
+      expect(Model.findOneAndDelete.mock.calls.map((call) => plain(call[0]))).toEqual([
+        { ...abandoned, ...holder },
+      ]);
+    },
+  );
+
+  it('answers null when no abandoned account holds the key', async () => {
     const { Model } = aModel();
-    await expect(aService(Model).discardAbandonedPending({}, NOW)).resolves.toBe(0);
-    expect(Model.deleteMany).not.toHaveBeenCalled();
+    await expect(
+      aService(Model).discardAbandonedPending({ email: 'a@example.test' }, NOW),
+    ).resolves.toBeNull();
   });
 
   it('SC-10: a Google id that is not text is never a query', async () => {
     const { Model } = aModel();
     const forged = { $ne: null } as unknown as string;
-    await expect(aService(Model).discardAbandonedPending({ googleId: forged }, NOW)).resolves.toBe(
-      0,
-    );
-    expect(Model.deleteMany).not.toHaveBeenCalled();
+    await expect(
+      aService(Model).discardAbandonedPending({ googleId: forged }, NOW),
+    ).resolves.toBeNull();
+    expect(Model.findOneAndDelete).not.toHaveBeenCalled();
   });
 });
 
-describe('sign-up deletes an abandoned pending account first (SPEC-010 BR-010-01)', () => {
-  it('createLocalAccount clears an abandoned pending holder of the email before it looks', async () => {
+describe('creating an account removes nothing by itself (SPEC-010 BR-010-01)', () => {
+  // The caller discards an abandoned holder first (AuthService), because its consent rows go too.
+  it('neither createLocalAccount nor createGoogleAccount deletes', async () => {
     const { Model } = aModel();
 
-    await aService(Model).createLocalAccount(
-      { email: 'a@example.test', name: 'Ana', password: 'x' },
-      NOW,
-    );
+    await aService(Model).createLocalAccount({
+      email: 'a@example.test',
+      name: 'Ana',
+      password: 'x',
+    });
+    await aService(Model).createGoogleAccount({
+      googleId: 'g-1',
+      email: 'b@example.test',
+      name: 'Bia',
+    });
 
-    expect(Model.deleteMany).toHaveBeenCalledTimes(1);
-    expect(Model.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
-      Model.findOne.mock.invocationCallOrder[0] ?? 0,
-    );
+    expect(Model.findOneAndDelete).not.toHaveBeenCalled();
+    expect(Model.deleteMany).not.toHaveBeenCalled();
   });
 });
 

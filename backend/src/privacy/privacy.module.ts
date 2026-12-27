@@ -16,6 +16,7 @@ import { ConsentEntity, ConsentSchema } from './schemas/consent.schema.js';
 import { WhatsappConsentEntity, WhatsappConsentSchema } from './schemas/whatsapp-consent.schema.js';
 import { WhatsappConsentRepository } from './whatsapp-consent.repository.js';
 import { WhatsappConsentService } from './whatsapp-consent.service.js';
+import { UnfinishedSignupRecordsService } from './unfinished-signup-records.service.js';
 import { AcceptancesPersonalData } from './acceptances.personal-data.js';
 import { PersonalDataRegistryModule } from './registry/personal-data-registry.module.js';
 
@@ -27,8 +28,9 @@ import { PersonalDataRegistryModule } from './registry/personal-data-registry.mo
  * `UsersService`.
  *
  * Exported for the other specs: `ConsentsService.recordAcceptance` (SPEC-011's invitation),
- * `WhatsappConsentService.hasConsent` (SPEC-008, SPEC-025) and `LegalDocumentsService`. The
- * indexes of both collections are built by migration 0008-consent-indexes (AR-29).
+ * `WhatsappConsentService.hasConsent` (SPEC-008, SPEC-025) and `LegalDocumentsService`, and for
+ * AuthModule `UnfinishedSignupRecordsService` (BR-010-01). The indexes of both collections are built
+ * by migration 0008-consent-indexes (AR-29).
  */
 @Module({
   imports: [
@@ -51,7 +53,13 @@ import { PersonalDataRegistryModule } from './registry/personal-data-registry.mo
     WhatsappConsentService,
     PrivacyAccountThrottlerGuard,
     AcceptancesPersonalData,
+    UnfinishedSignupRecordsService,
   ],
-  exports: [LegalDocumentsService, ConsentsService, WhatsappConsentService],
+  exports: [
+    LegalDocumentsService,
+    ConsentsService,
+    WhatsappConsentService,
+    UnfinishedSignupRecordsService,
+  ],
 })
 export class PrivacyModule {}

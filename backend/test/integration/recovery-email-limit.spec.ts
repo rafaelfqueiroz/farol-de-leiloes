@@ -51,10 +51,7 @@ describe('recovery e-mails per account (BR-001-21, BR-001-22)', () => {
   async function account() {
     counter += 1;
     const email = `recovery-${counter}@example.test`;
-    const user = await users.createLocalAccount(
-      { email, name: 'Ana Teste', password: PASSWORD },
-      ctx.clock.now(),
-    );
+    const user = await users.createLocalAccount({ email, name: 'Ana Teste', password: PASSWORD });
     await users.activateAccount(user._id.toString());
     return { id: user._id.toString(), email };
   }

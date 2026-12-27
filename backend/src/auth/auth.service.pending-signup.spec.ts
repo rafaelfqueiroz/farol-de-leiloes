@@ -34,8 +34,8 @@ import type { NotificationLogsRepository } from '../reminders/notification-logs.
 import { FakeNotificationLogsRepository } from '../../test/fakes/fake-notification-logs.js';
 
 function build() {
-  const users = new FakeUsersService();
   const clock = new FakeClock();
+  const users = new FakeUsersService(clock);
   const email = new FakeEmailSender();
   const tokenRepo = new FakeAccountTokenRepository();
   const sessionRepo = new FakeSessionsRepository();
@@ -58,6 +58,7 @@ function build() {
       new FakeNotificationLogsRepository() as unknown as NotificationLogsRepository,
     ),
     new AccountTakeoverCleanup(users as unknown as UsersService),
+    privacy.unfinishedSignups,
   );
   return { service, users, clock, email, tokenRepo, sessionRepo, privacy };
 }
@@ -216,11 +217,8 @@ describe('BR-010-01: an abandoned pending account does not hold the address', ()
   /** A sign-up that crashed after creating the account: pending, with no consent rows. */
   async function abandoned(ctx: ReturnType<typeof build>, email: string, googleId?: string) {
     const created = googleId
-      ? await ctx.users.createGoogleAccount({ googleId, email, name: 'Crashed' }, ctx.clock.now())
-      : await ctx.users.createLocalAccount(
-          { email, name: 'Crashed', password: 'old-password' },
-          ctx.clock.now(),
-        );
+      ? await ctx.users.createGoogleAccount({ googleId, email, name: 'Crashed' })
+      : await ctx.users.createLocalAccount({ email, name: 'Crashed', password: 'old-password' });
     return typeof created._id === 'string' ? created._id : created._id.toHexString();
   }
 
@@ -330,5 +328,159 @@ describe('BR-010-01: when the activation itself fails', () => {
 
     expect(ctx.users.accounts.size).toBe(0);
     expect(ctx.sessionRepo.stored).toEqual([]);
+  });
+});
+
+// #182: the rows of a sign-up that never completed go with its account.
+describe('BR-010-01: an account that is removed before it completed takes its consent rows', () => {
+  const rowsOf = (ctx: ReturnType<typeof build>) => [
+    ...ctx.privacy.consentsRepo.rows,
+    ...ctx.privacy.whatsappRepo.rows,
+  ];
+  const failActivation = (ctx: ReturnType<typeof build>) => {
+    ctx.users.activateAccount = async () => {
+      throw new Error('activation failed');
+    };
+  };
+  /** A sign-up that crashed after writing its rows: still pending, older than the window. */
+  async function abandonedWithRows(ctx: ReturnType<typeof build>, googleId?: string) {
+    const email = googleId ? 'ana@example.test' : registration.email;
+    const created = googleId
+      ? await ctx.users.createGoogleAccount({ googleId, email, name: 'Crashed' })
+      : await ctx.users.createLocalAccount({ email, name: 'Crashed', password: 'old-password' });
+    const id = typeof created._id === 'string' ? created._id : created._id.toHexString();
+    await ctx.privacy.consents.recordAcceptance(
+      id,
+      { terms: '0.1', privacy: '0.1' },
+      'signup_email',
+    );
+    await ctx.privacy.whatsapp.recordAtSignup(id, false);
+    ctx.clock.advance(PENDING_SIGNUP_TTL_MS + MINUTE);
+    return id;
+  }
+
+  it('the rollback of a sign-up whose activation failed leaves no row', async () => {
+    const ctx = build();
+    spyOnLogger();
+    failActivation(ctx);
+
+    expect(await error(ctx.service.register(registration))).toEqual(new Error('activation failed'));
+
+    expect(ctx.users.accounts.size).toBe(0);
+    expect(rowsOf(ctx)).toEqual([]);
+  });
+
+  it('a WhatsApp write that fails leaves no acceptance behind', async () => {
+    const ctx = build();
+    spyOnLogger();
+    ctx.privacy.whatsappRepo.failInsertsWith = new Error('db down');
+
+    expect(await error(ctx.service.register(registration))).toEqual(new Error('db down'));
+
+    expect(rowsOf(ctx)).toEqual([]);
+  });
+
+  it('a Google sign-up that could not be finished leaves no row', async () => {
+    const ctx = build();
+    spyOnLogger();
+    const code = await ctx.service.beginGoogleSignIn(google());
+    failActivation(ctx);
+
+    expect(await error(ctx.service.completeGoogleSignup(code))).toEqual(
+      new Error('activation failed'),
+    );
+
+    expect(rowsOf(ctx)).toEqual([]);
+  });
+
+  it('an account a later sign-up already removed leaves no row either', async () => {
+    const ctx = build();
+    spyOnLogger();
+    ctx.users.activateAccount = async (id: string) => {
+      ctx.users.accounts.delete(id);
+      return false;
+    };
+
+    await error(ctx.service.register(registration));
+
+    expect(rowsOf(ctx)).toEqual([]);
+  });
+
+  it('when the rollback fails the account stays pending and keeps its rows', async () => {
+    const ctx = build();
+    spyOnLogger();
+    failActivation(ctx);
+    ctx.users.discardUnfinishedSignup = async () => {
+      throw new Error('delete failed');
+    };
+
+    await error(ctx.service.register(registration));
+
+    expect(ctx.users.accounts.size).toBe(1);
+    expect(ctx.privacy.consentsRepo.rows).toHaveLength(2);
+    expect(ctx.privacy.whatsappRepo.rows).toHaveLength(1);
+  });
+
+  it('a row deletion that fails is logged by kind and the original error still surfaces', async () => {
+    const ctx = build();
+    const logged = spyOnLogger();
+    failActivation(ctx);
+    ctx.privacy.consentsRepo.failDeletesWith = new TypeError('secret detail');
+
+    expect(await error(ctx.service.register(registration))).toEqual(new Error('activation failed'));
+
+    expect(logged.loggedText()).toContain('consent records of a removed sign-up');
+    expect(logged.loggedText()).toContain('TypeError');
+    expect(logged.loggedText()).not.toContain('secret detail');
+  });
+
+  it('a sign-up that replaces an abandoned one removes its rows and records its own', async () => {
+    const ctx = build();
+    const oldId = await abandonedWithRows(ctx);
+
+    const result = await ctx.service.register(registration);
+
+    expect(rowsOf(ctx).filter((row) => row.userId === oldId)).toEqual([]);
+    expect(rowsOf(ctx).filter((row) => row.userId === result.user._id)).toHaveLength(3);
+  });
+
+  it('a Google sign-in that replaces an abandoned one removes its rows', async () => {
+    const ctx = build();
+    await abandonedWithRows(ctx, 'g-1');
+
+    await ctx.service.beginGoogleSignIn(google());
+
+    expect(ctx.users.accounts.size).toBe(0);
+    expect(rowsOf(ctx)).toEqual([]);
+  });
+
+  it('a discard that fails on the Google id still removes the rows of the account the email removed', async () => {
+    const ctx = build();
+    const oldId = await abandonedWithRows(ctx);
+    const discard = ctx.users.discardAbandonedPending.bind(ctx.users);
+    ctx.users.discardAbandonedPending = async (key, now) => {
+      if ('googleId' in key) throw new Error('db down');
+      return discard(key, now);
+    };
+
+    expect(
+      await error(ctx.service.beginGoogleSignIn(google({ email: registration.email }))),
+    ).toEqual(new Error('db down'));
+
+    expect(ctx.users.accounts.has(oldId)).toBe(false);
+    expect(rowsOf(ctx).filter((row) => row.userId === oldId)).toEqual([]);
+  });
+
+  it('a row deletion that fails does not fail the sign-up that replaces the account', async () => {
+    const ctx = build();
+    const logged = spyOnLogger();
+    await abandonedWithRows(ctx);
+    ctx.privacy.consentsRepo.failDeletesWith = new Error('db down');
+
+    await expect(ctx.service.register(registration)).resolves.toMatchObject({
+      accessToken: expect.any(String),
+    });
+
+    expect(logged.loggedText()).toContain('consent records of a removed sign-up');
   });
 });

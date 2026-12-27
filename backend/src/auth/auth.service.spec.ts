@@ -28,8 +28,12 @@ import { FakeNotificationLogsRepository } from '../../test/fakes/fake-notificati
 type ServiceDeps = ConstructorParameters<typeof AuthService>;
 
 /** The real auth services over in-memory repositories and a fake clock (TS-03, TS-06). */
-function wire(users: UsersService, email: EmailService, sign: (payload: never) => string) {
-  const clock = new FakeClock();
+function wire(
+  users: UsersService,
+  email: EmailService,
+  sign: (payload: never) => string,
+  clock = new FakeClock(),
+) {
   const tokenRepo = new FakeAccountTokenRepository();
   const sessionRepo = new FakeSessionsRepository();
   const attemptRepo = new FakeLoginAttemptsRepository();
@@ -48,6 +52,7 @@ function wire(users: UsersService, email: EmailService, sign: (payload: never) =
       new FakeNotificationLogsRepository() as unknown as NotificationLogsRepository,
     ),
     new AccountTakeoverCleanup(users),
+    privacy.unfinishedSignups,
   );
   return { service, clock, tokenRepo, sessionRepo, attemptRepo, privacy };
 }
@@ -217,10 +222,16 @@ describe('AuthService with fake collaborators', () => {
   const IP = '203.0.113.7';
 
   function build() {
-    const users = new FakeUsersService();
+    const clock = new FakeClock();
+    const users = new FakeUsersService(clock);
     const email = new FakeEmailSender();
     const sign = vi.fn((payload: { sub: string; jti: string }) => `token-for-${payload.sub}`);
-    const wired = wire(users as unknown as UsersService, email as unknown as EmailService, sign);
+    const wired = wire(
+      users as unknown as UsersService,
+      email as unknown as EmailService,
+      sign,
+      clock,
+    );
     return { ...wired, users, email, sign };
   }
 

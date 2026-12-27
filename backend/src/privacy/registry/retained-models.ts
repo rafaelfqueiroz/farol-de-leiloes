@@ -8,7 +8,8 @@
 // Every record below holds ids and instants only, no name, email or phone (SC-15, SC-25). That is
 // what makes keeping them compatible with "a database search for the account's name, email and phone
 // finds nothing" (SPEC-010 acceptance criteria). The periods are lawyer-set (Q-21); until set, nothing
-// here is deleted (SECURITY §9).
+// here is deleted (SECURITY §9), except the consent rows of a sign-up that never completed, which
+// belong to no account (BR-010-01, unfinished-signup-records.service.ts).
 export interface RetainedModel {
   /** The registered Mongoose model name. */
   readonly model: string;
