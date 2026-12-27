@@ -23,9 +23,10 @@ const PINNED: Record<string, { effectiveAt: string; contentHash: string }> = {
   },
   // #101: a DRAFT not in force. Its date is a far-future placeholder and its text is under legal
   // review: the owner re-pins both when the lawyer approves it, before it ever takes effect.
+  // Re-pinned for #250 (owner-approved, the draft is not in force): the phone's purpose and SMS.
   'privacy@0.2': {
     effectiveAt: '2999-01-01T03:00:00.000Z',
-    contentHash: 'bd431ea17e4c412118af7bb65593724e8a1aadf18e854ade5bf81c23063ff223',
+    contentHash: 'b347d8db57ca93287f4a40934ed3471bb1dc3d0536b2602a641e08b7ec92ca83',
   },
 };
 
@@ -207,5 +208,28 @@ describe('#101, SC-30: privacy 0.2 names the AI provider before it receives data
     for (const bullet of text.split('\n').filter((line) => line.startsWith('- '))) {
       expect(bullet.startsWith('- Tópico:')).toBe(true);
     }
+  });
+});
+
+describe('#250, SPEC-010 BR-010-06: privacy 0.2 states what the phone is for today', () => {
+  const text = LEGAL_REGISTRY.find((document) => keyOf(document) === 'privacy@0.2')?.content ?? '';
+  const lineStartingWith = (start: string) =>
+    text.split('\n').find((line) => line.startsWith(start)) ?? '';
+
+  it('names no SMS: there is no SMS channel', () => {
+    expect(text).not.toBe('');
+    expect(text).not.toContain('SMS');
+  });
+
+  it('gives the phone no reminder purpose and says nothing is sent to it today', () => {
+    const phoneRow = lineStartingWith('| `phone` |');
+    expect(phoneRow).not.toMatch(/lembrete/i);
+    expect(phoneRow).toContain('Hoje a plataforma não envia mensagens a esse número');
+  });
+
+  it('lists WhatsApp among the operators only for when the channel is launched', () => {
+    expect(lineStartingWith('- Tópico: operadores')).toContain(
+      'e-mail, WhatsApp (quando o canal for lançado)',
+    );
   });
 });
