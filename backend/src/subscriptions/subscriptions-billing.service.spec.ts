@@ -2189,10 +2189,12 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       expect(t.gateway.cancelAtPeriodEndChanges).toEqual([]);
     });
 
-    it('somebody else is still the payer: refused as a release that is not finished', async () => {
+    it('somebody else is stored as the payer: refused when it could not be marked as owed', async () => {
       const { row, owner } = await passed();
       row.payerAccountId = BUYER;
       addCard();
+      // Something wrote on the record at that moment: the next request marks it.
+      t.subscriptions.markReleaseOwedIfUnchanged = () => Promise.resolve();
 
       await expect(t.billing.undoCancel(owner)).rejects.toEqual(
         new DomainError('PAYER_RELEASE_PENDING'),
@@ -2246,7 +2248,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       );
 
       expect(failed).toHaveBeenCalledTimes(1);
-      expect(failed.mock.calls[0]?.[0]).toContain(`Subscription ${ref} may renew`);
+      expect(failed.mock.calls[0]?.[0]).toContain(`Subscription ${ref} may charge`);
       expect(failed.mock.calls[0]?.[0]).not.toContain('4242');
       failed.mockRestore();
     });

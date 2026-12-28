@@ -41,6 +41,10 @@ export class SubscriptionEntity {
   @Prop({ type: Date })
   releaseOwedSince?: Date;
 
+  /** When that release last did not finish: the repair takes it after the others. Gone with the mark. */
+  @Prop({ type: Date })
+  releaseFailedAt?: Date;
+
   /** The lease of the release: one at a time for this document, like the sync's below. */
   @Prop({ type: String })
   releaseLeaseToken?: string;
@@ -158,6 +162,9 @@ export class SubscriptionEntity {
 
   /** Set by `timestamps: true`; the checkout guard and the purge of abandoned checkouts read it. */
   createdAt!: Date;
+
+  /** The same; a release is marked as owed only on a record not written on since it was read. */
+  updatedAt!: Date;
 }
 
 export type SubscriptionDocument = HydratedDocument<SubscriptionEntity>;

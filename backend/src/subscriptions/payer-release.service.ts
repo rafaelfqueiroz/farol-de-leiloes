@@ -2,10 +2,12 @@
 // one stops paying its plan. That is owed from the instant of the change: a mark on every subscription of
 // the office, written in the same transaction. The release then works on each marked record, in four steps:
 //
-//   1. a plan in effect stops renewing at the end of the paid period, and a scheduled change is dropped;
+//   1. a plan in effect stops renewing at the end of the paid period, a scheduled change is dropped, and
+//      the invoice of an upgrade that was not paid is voided;
 //   2. a checkout still open is closed at the provider and its record removed;
-//   3. the payment methods of the former owner are detached from the customer, for good, and the present
-//      owner's name, e-mail and account id take the place of theirs;
+//   3. every payment method is detached from the customer, for good, and the present owner's name, e-mail
+//      and account id take the place of the former one's. While this is owed the new owner cannot add one
+//      (SubscriptionsBillingService), so whatever is there is the former owner's, whatever its date;
 //   4. the record says that nobody pays, and that nothing is owed.
 //
 // Steps 1 and 3 ask only for what a fresh read of the provider shows is left, and step 4 comes only when
@@ -13,6 +15,10 @@
 // is still there, and the next run (SubscriptionsReconcileJob, every 10 minutes) goes on. Step 3 is what
 // protects the former owner, because a detached method can never be charged again, so it is done also when
 // step 1 fails.
+//
+// A card must not slip in between two records of an office: every run cleans every customer the office
+// has, and step 4 waits until no checkout of the office is left, since closing one says nothing of the
+// customer. So the run that finishes last has just seen every customer with nothing on it.
 //
 // Two runs never work on a record at once: each holds a lease of the record, and looks at it again before
 // every write to the provider. A run that lost it, or whose office changed owner again, stops there.
@@ -32,6 +38,7 @@ import { OfficeOwnerChangeRegistry } from '../offices/office-owner-change.regist
 import { PaymentGateway } from '../payments/payment-gateway.js';
 import { classifyOpenCheckout } from './domain/checkout-guard.js';
 import {
+  isLive,
   isNothingLeft,
   isOverdue,
   isStoredCopyBehind,
@@ -47,8 +54,10 @@ import { SubscriptionsService } from './subscriptions.service.js';
 export const PAYER_RELEASE_JOB = 'subscriptions-payer-release';
 
 /**
- * How long a run holds a record from its last look at it. Longer than one call of the payment port can
- * last: at most three requests of STRIPE_WORST_CASE_MS each. A spec holds the two together.
+ * How long a run holds a record from its last look at it. Longer than any one call that writes to the
+ * provider can last: at most three requests of STRIPE_WORST_CASE_MS each. A spec holds the two together.
+ * The reads between two looks may take longer. Then another run may take the record over, and this one
+ * stops at its next look, before it writes.
  */
 export const RELEASE_LEASE_MS = 2 * 60 * 1000;
 /** Reads in one run: a checkout, the work, what the provider left behind, and the one that confirms. */
@@ -60,7 +69,7 @@ const MAX_ROUNDS = 4;
  * transaction lives for one minute at most.
  */
 const STRAY_CHECKOUT_MS = 2 * 60 * 1000;
-/** Bounds one repair: the ones owed for longest first. */
+/** Bounds one repair, in offices. The ones that failed last come last, so they keep nobody waiting. */
 export const RELEASE_BATCH_SIZE = 100;
 
 /** The run no longer holds the record, or the office changed owner again: it stops. Not a failure. */
@@ -87,14 +96,29 @@ interface Run {
   readonly since: Date;
 }
 
+/** A checkout of the office is still owed: this record is finished after it. Not a failure. */
+class CheckoutFirstError extends Error {}
+
+/** What is left on one customer; the first is the record's own, with its subscription. */
+interface Part {
+  readonly customerId: string | null;
+  readonly work: ReleaseWork;
+}
+
 /** What a read of the provider shows. */
 interface Left {
-  readonly work: ReleaseWork;
+  readonly parts: readonly Part[];
   /** Our own record does not say yet what the provider does. */
   readonly behind: boolean;
-  /** Why the subscription or the customer could not be read; undefined when both were. */
+  /** Why the subscription, its invoices or a customer could not be read; undefined when all were. */
   readonly unread: unknown;
 }
+
+/** One write to the provider, after a look at the lease; its failure does not stop the next one. */
+type Step = (act: () => Promise<unknown>) => Promise<void>;
+
+/** A checkout that is no subscription yet. */
+const isCheckout = ({ stripeSubscriptionId }: StoredSubscription) => stripeSubscriptionId === null;
 
 export interface ReleaseRepair {
   /** Offices whose release was owed and is finished. */
@@ -119,8 +143,8 @@ export class PayerReleaseService implements OfficeOwnerChangeListener {
   }
 
   /**
-   * The instant is read here, at the end of the transaction, and not when the request came: a payment
-   * method saved while the transaction waited is still the former owner's.
+   * The instant tells this change from any other of the office, and says since when the release is owed.
+   * It says nothing of whose a payment method is.
    */
   async ownerChanging(officeId: string, session: ClientSession): Promise<void> {
     await this.subscriptions.markReleaseOwed(officeId, this.clock.now(), session);
@@ -130,13 +154,19 @@ export class PayerReleaseService implements OfficeOwnerChangeListener {
   async ownerChanged(officeId: string): Promise<boolean> {
     try {
       const tried = new Set<string>();
+      const waiting = new Set<string>();
       for (let round = 0; round < MAX_ROUNDS; round += 1) {
         // Read again each time: a run may mark one more record, or meet a newer change.
         const owed = await this.subscriptions.findReleaseOwed(officeId);
         if (owed.length === 0) return true;
-        const next = owed.filter(({ id }) => !tried.has(id));
+        const checkoutOwed = owed.some(isCheckout);
+        const next = owed.filter(({ id }) => !tried.has(id) && !(checkoutOwed && waiting.has(id)));
         if (next.length === 0) return false;
-        for (const { id } of next) if (!(await this.release(id))) tried.add(id);
+        for (const { id } of next) {
+          const outcome = await this.release(id);
+          if (outcome === 'tried') tried.add(id);
+          if (outcome === 'waits') waiting.add(id);
+        }
       }
       return (await this.subscriptions.findReleaseOwed(officeId)).length === 0;
     } catch (error) {
@@ -162,8 +192,8 @@ export class PayerReleaseService implements OfficeOwnerChangeListener {
     return { finished, owed };
   }
 
-  /** One run over one record. True when the office changed owner again meanwhile. */
-  private async release(id: string): Promise<boolean> {
+  /** One run over one record: whether it is worth another one now. */
+  private async release(id: string): Promise<'tried' | 'overtaken' | 'waits'> {
     const token = randomUUID();
     const record = await this.subscriptions.takeReleaseLease(
       id,
@@ -172,15 +202,20 @@ export class PayerReleaseService implements OfficeOwnerChangeListener {
       this.leaseEnd(),
     );
     // Somebody else is releasing it, or it is done.
-    if (record === null || record.releaseOwedSince === null) return false;
+    if (record === null || record.releaseOwedSince === null) return 'tried';
     const run: Run = { id, token, since: record.releaseOwedSince };
     try {
       await this.carryOut(run, record);
-      return false;
+      return 'tried';
     } catch (error) {
-      if (error instanceof ReleaseOvertakenError) return true;
+      if (error instanceof ReleaseOvertakenError) return 'overtaken';
+      if (error instanceof CheckoutFirstError) return 'waits';
       this.report(run, error);
-      return false;
+      // Without it (our own database away) the office only keeps its place in the repair.
+      await this.subscriptions
+        .markReleaseFailed(id, run.since, this.clock.now())
+        .catch(() => undefined);
+      return 'tried';
     } finally {
       // Without it the lease ends by itself.
       await this.subscriptions.returnReleaseLease(id, token).catch(() => undefined);
@@ -209,19 +244,23 @@ export class PayerReleaseService implements OfficeOwnerChangeListener {
         if (await this.closeCheckout(run, record)) return;
         continue;
       }
-      const left = await this.whatIsLeft(run, record, owner?.accountId ?? null);
-      const hopeless = left.work.legacySource
+      const customerIds = await this.subscriptions.findCustomerIdsOfOffice(officeId);
+      const left = await this.whatIsLeft(record, customerIds, owner?.accountId ?? null);
+      const hopeless = left.parts.some(({ work }) => work.legacySource)
         ? new ReleaseNotFinishedError('LEGACY_SOURCE') // only a person can remove it
         : left.unread;
       if (hopeless !== undefined) {
         await this.doWhatIsLeft(run, record, left, owner);
         throw hopeless;
       }
-      if (isNothingLeft(left.work) && !left.behind) break;
+      if (left.parts.every(({ work }) => isNothingLeft(work)) && !left.behind) break;
       if (pass === MAX_PASSES) throw failure ?? new ReleaseNotFinishedError('NOT_CONFIRMED');
       failure = await this.doWhatIsLeft(run, record, left, owner);
     }
 
+    if ((await this.subscriptions.findReleaseOwed(officeId)).some(isCheckout)) {
+      throw new CheckoutFirstError();
+    }
     // Step 4. After a newer change this matches nothing, and that change stays owed.
     if (!(await this.subscriptions.finishRelease(run.id, run.token, run.since))) {
       throw new ReleaseOvertakenError();
@@ -230,12 +269,13 @@ export class PayerReleaseService implements OfficeOwnerChangeListener {
   }
 
   /**
-   * What the provider still shows of the former payer. The subscription and the customer are read apart:
-   * one that cannot be read does not keep the other's part from being done, and the release stays owed.
+   * What the provider still shows of the former payer. The subscription, its invoices and the customer
+   * are read apart: one that cannot be read does not keep the part of the others from being done, and the
+   * release stays owed.
    */
   private async whatIsLeft(
-    run: Run,
-    { stripeSubscriptionId, stripeCustomerId, firstPaidAt, ...record }: StoredSubscription,
+    { stripeSubscriptionId, stripeCustomerId, ...record }: StoredSubscription,
+    customerIds: readonly string[],
     ownerId: string | null,
   ): Promise<Left> {
     let unread: unknown;
@@ -254,17 +294,25 @@ export class PayerReleaseService implements OfficeOwnerChangeListener {
     if (subscription?.status === 'incomplete') {
       throw new ReleaseNotFinishedError('CHECKOUT_UNDER_WAY');
     }
-    const customer = await read(stripeCustomerId, (id) => this.gateway.retrieveCustomer(id));
+    const invoices =
+      subscription !== null && isLive(subscription)
+        ? await read(stripeSubscriptionId, (id) => this.gateway.listSubscriptionInvoices(id))
+        : null;
+    const partOf = async (customerId: string | null, own: boolean): Promise<Part> => ({
+      customerId,
+      work: leftToRelease({
+        subscription: own ? subscription : null,
+        invoices: own ? (invoices ?? []) : [],
+        customer: await read(customerId, (id) => this.gateway.retrieveCustomer(id)),
+        ownerId,
+      }),
+    });
+    const parts = [await partOf(stripeCustomerId, true)];
+    for (const id of customerIds) if (id !== stripeCustomerId) parts.push(await partOf(id, false));
     return {
       unread,
       behind: subscription !== null && isStoredCopyBehind(record, subscription),
-      work: leftToRelease({
-        subscription,
-        customer,
-        ownerId,
-        changedAt: run.since,
-        firstPaidAt,
-      }),
+      parts,
     };
   }
 
@@ -299,8 +347,8 @@ export class PayerReleaseService implements OfficeOwnerChangeListener {
    */
   private async doWhatIsLeft(
     run: Run,
-    record: StoredSubscription,
-    { work, behind }: Left,
+    { id, stripeSubscriptionId }: StoredSubscription,
+    { parts, behind }: Left,
     owner: PresentOwner | null,
   ): Promise<unknown> {
     let failure: unknown;
@@ -312,38 +360,55 @@ export class PayerReleaseService implements OfficeOwnerChangeListener {
         failure ??= error;
       }
     };
-    const { stripeSubscriptionId: subscriptionId, stripeCustomerId: customerId } = record;
-    if (subscriptionId !== null) {
-      if (work.stopRenewal) {
-        // The provider refuses to stop a subscription that a schedule still manages. A key that repeats
-        // would answer what an earlier attempt answered, so every call has its own.
-        await step(() =>
-          this.gateway.releaseScheduledChange(subscriptionId, `release:${randomUUID()}`),
-        );
-        await step(() =>
-          this.gateway.setCancelAtPeriodEnd({
-            subscriptionId,
-            cancel: true,
-            idempotencyKey: `release:${randomUUID()}`,
-          }),
-        );
-      }
-      if (work.clearSubscriptionDefault) {
-        await step(() => this.gateway.clearSubscriptionPaymentMethod(subscriptionId));
-      }
-    }
-    for (const methodId of work.detach)
-      await step(() => this.gateway.detachPaymentMethod(methodId));
-    if (customerId !== null) {
-      if (work.clearCustomerDefault) {
-        await step(() => this.gateway.updateCustomer(customerId, { defaultPaymentMethodId: null }));
-      }
-      if (work.writeOwner)
-        await step(() => this.gateway.updateCustomer(customerId, { holder: owner }));
+    for (const { customerId, work } of parts) {
+      if (stripeSubscriptionId !== null) await this.stopCharging(stripeSubscriptionId, work, step);
+      if (customerId !== null) await this.cleanCustomer(customerId, work, owner, step);
     }
     // Our record must say what the provider does now: the plan page and the next request read it.
-    if (work.stopRenewal || behind) await step(() => this.sync.refresh(record.id));
+    if (behind || parts.some(({ work }) => work.stopRenewal))
+      await step(() => this.sync.refresh(id));
     return failure;
+  }
+
+  /** Step 1. */
+  private async stopCharging(subscriptionId: string, work: ReleaseWork, step: Step): Promise<void> {
+    if (work.stopRenewal) {
+      // The provider refuses to stop a subscription that a schedule still manages. A key that repeats
+      // would answer what an earlier attempt answered, so every call has its own.
+      await step(() =>
+        this.gateway.releaseScheduledChange(subscriptionId, `release:${randomUUID()}`),
+      );
+      await step(() =>
+        this.gateway.setCancelAtPeriodEnd({
+          subscriptionId,
+          cancel: true,
+          idempotencyKey: `release:${randomUUID()}`,
+        }),
+      );
+    }
+    for (const invoiceId of work.voidInvoices) {
+      await step(() => this.gateway.voidInvoice(invoiceId));
+    }
+    if (work.clearSubscriptionDefault) {
+      await step(() => this.gateway.clearSubscriptionPaymentMethod(subscriptionId));
+    }
+  }
+
+  /** Step 3. */
+  private async cleanCustomer(
+    customerId: string,
+    work: ReleaseWork,
+    owner: PresentOwner | null,
+    step: Step,
+  ): Promise<void> {
+    for (const methodId of work.detach) {
+      await step(() => this.gateway.detachPaymentMethod(methodId));
+    }
+    if (work.clearCustomerDefault) {
+      await step(() => this.gateway.updateCustomer(customerId, { defaultPaymentMethodId: null }));
+    }
+    if (work.writeOwner)
+      await step(() => this.gateway.updateCustomer(customerId, { holder: owner }));
   }
 
   /** Before every write: the lease is ours and nobody changed the owner again. It then lasts longer. */

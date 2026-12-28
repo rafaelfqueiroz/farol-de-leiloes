@@ -4,6 +4,7 @@ import {
   type AttachOfficeOutcome,
   OpenCheckoutExistsError,
   type OfficeSubscriptionRow,
+  type PaidByAnother,
   type SubscriptionsRepository,
   type SyncWriteResult,
 } from '../../src/subscriptions/subscriptions.repository.js';
@@ -34,6 +35,8 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
   readonly reconcileFailures = new Map<string, Date>();
   /** The lease of each release that somebody holds (BR-012-31). */
   private readonly releaseLeases = new Map<string, { token: string; until: Date }>();
+  /** When each release that is owed last did not finish (BR-012-31). */
+  private readonly releaseFailures = new Map<string, Date>();
   private sequence = 0;
 
   /** `now` stamps `createdAt`; a spec passes its clock. */
@@ -394,7 +397,28 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
 
   async markReleaseOwed(officeId: string, since: Date): Promise<void> {
     for (const row of this.rows.values()) {
-      if (row.officeId === officeId) row.releaseOwedSince = since;
+      if (row.officeId !== officeId) continue;
+      row.releaseOwedSince = since;
+      this.releaseFailures.delete(row.id);
+    }
+  }
+
+  async findPaidByAnother(officeId: string, accountId: string): Promise<PaidByAnother[]> {
+    return [...this.rows.values()]
+      .filter((row) => row.officeId === officeId && row.releaseOwedSince === null)
+      .filter(({ payerAccountId }) => payerAccountId !== null && payerAccountId !== accountId)
+      .map(({ id, createdAt }) => ({ id, readAt: createdAt }));
+  }
+
+  /** That nothing was written meanwhile is proven on MongoDB (payer-release.spec.ts). */
+  async markReleaseOwedIfUnchanged({ id }: PaidByAnother, since: Date): Promise<void> {
+    const row = this.rows.get(id);
+    if (row && row.releaseOwedSince === null) row.releaseOwedSince = since;
+  }
+
+  async markReleaseFailed(id: string, since: Date, now: Date): Promise<void> {
+    if (this.rows.get(id)?.releaseOwedSince?.getTime() === since.getTime()) {
+      this.releaseFailures.set(id, now);
     }
   }
 
@@ -413,18 +437,29 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
   }
 
   async findReleaseOwed(officeId: string): Promise<StoredSubscription[]> {
+    const turn = ({ status, stripeSubscriptionId }: StoredSubscription) =>
+      isInEffect(status) ? 0 : stripeSubscriptionId === null ? 1 : 2;
     return [...this.rows.values()]
       .filter((row) => row.officeId === officeId && row.releaseOwedSince !== null)
-      .sort((a, b) => Number(isInEffect(b.status)) - Number(isInEffect(a.status)))
+      .sort((a, b) => turn(a) - turn(b))
       .map((row) => ({ ...row }));
+  }
+
+  async findCustomerIdsOfOffice(officeId: string): Promise<string[]> {
+    const ofOffice = [...this.rows.values()].filter((row) => row.officeId === officeId);
+    return [...new Set(ofOffice.flatMap((row) => row.stripeCustomerId ?? []))];
   }
 
   async findOfficesOwingRelease(limit: number): Promise<string[]> {
     const owed = [...this.rows.values()]
       .filter((row) => row.releaseOwedSince !== null)
-      .sort((a, b) => Number(a.releaseOwedSince) - Number(b.releaseOwedSince))
-      .slice(0, limit);
-    return [...new Set(owed.flatMap((row) => row.officeId ?? []))];
+      .sort(
+        (a, b) =>
+          Number(this.releaseFailures.get(a.id) ?? 0) -
+            Number(this.releaseFailures.get(b.id) ?? 0) ||
+          Number(a.releaseOwedSince) - Number(b.releaseOwedSince),
+      );
+    return [...new Set(owed.flatMap((row) => row.officeId ?? []))].slice(0, limit);
   }
 
   async takeReleaseLease(
@@ -459,6 +494,7 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
     if (!row || !this.holdsRelease(id, token, since)) return false;
     row.payerAccountId = null;
     row.releaseOwedSince = null;
+    this.releaseFailures.delete(id);
     this.releaseLeases.delete(id);
     return true;
   }

@@ -3,7 +3,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   type CustomerFacts,
-  formerPayerMethods,
   isNothingLeft,
   isOverdue,
   isReleaseOwed,
@@ -13,6 +12,7 @@ import {
   methodForRenewal,
   needsPaymentMethod,
   type SubscriptionFacts,
+  unpaidUpgrades,
 } from './payer-release.js';
 
 const CHANGED = new Date('2026-03-10T12:00:00.000Z');
@@ -45,12 +45,12 @@ const left = (over: Partial<Parameters<typeof leftToRelease>[0]> = {}) =>
     subscription: subscription(),
     customer: customer(),
     ownerId: BIA,
-    changedAt: CHANGED,
-    firstPaidAt: PAID_BEFORE,
+    invoices: [],
     ...over,
   });
 const NOTHING = {
   stopRenewal: false,
+  voidInvoices: [],
   detach: [],
   clearSubscriptionDefault: false,
   clearCustomerDefault: false,
@@ -87,39 +87,33 @@ describe('BR-012-31: what is owed, and who may charge', () => {
   });
 });
 
-describe('BR-012-31: the payment methods of the former payer', () => {
-  it('are those made until the change, and 5 s after it: the two clocks may differ', () => {
-    const methods = [
-      card('before', at('11:59:59.000')),
-      card('same', CHANGED),
-      card('tolerated', at('12:00:05.000')),
-      card('after', at('12:00:06.000')),
+describe('BR-012-31: the unpaid invoices of an upgrade', () => {
+  it('are the open ones of a change of plan, and never the one of a renewal', () => {
+    const invoices = [
+      { id: 'in_upgrade', reason: 'subscription_update', status: 'open' },
+      { id: 'in_upgrade_paid', reason: 'subscription_update', status: 'paid' },
+      { id: 'in_upgrade_void', reason: 'subscription_update', status: 'void' },
+      { id: 'in_renewal', reason: 'subscription_cycle', status: 'open' },
+      { id: 'in_first', reason: 'subscription_create', status: 'paid' },
     ];
 
-    expect(formerPayerMethods(methods, { changedAt: CHANGED, firstPaidAt: PAID_BEFORE })).toEqual([
-      'before',
-      'same',
-      'tolerated',
-    ]);
-    expect(formerPayerMethods(methods, { changedAt: CHANGED, firstPaidAt: null })).toEqual([
-      'before',
-      'same',
-      'tolerated',
-    ]);
+    expect(unpaidUpgrades(invoices)).toEqual(['in_upgrade']);
+    expect(unpaidUpgrades([])).toEqual([]);
   });
 
-  it('a checkout of theirs paid AFTER the change was paid with theirs, made meanwhile', () => {
-    const methods = [card('typed at the checkout', at('12:07:58.000')), BIAS];
+  it('keep the release from being done', () => {
+    const work = left({
+      invoices: [{ id: 'in_upgrade', reason: 'subscription_update', status: 'open' }],
+    });
 
-    expect(
-      formerPayerMethods(methods, { changedAt: CHANGED, firstPaidAt: at('12:08:00.000') }),
-    ).toEqual(['typed at the checkout']);
+    expect(work).toEqual({ ...NOTHING, voidInvoices: ['in_upgrade'] });
+    expect(isNothingLeft(work)).toBe(false);
   });
 });
 
 describe('BR-012-31: what is left, by what the provider says now', () => {
-  it('nothing: renewal stopped, no old method, the present owner on the customer', () => {
-    expect(left({ customer: customer({ paymentMethods: [BIAS] }) })).toEqual(NOTHING);
+  it('nothing: renewal stopped, no payment method, the present owner on the customer', () => {
+    expect(left()).toEqual(NOTHING);
     expect(isNothingLeft(left())).toBe(true);
   });
 
@@ -138,17 +132,18 @@ describe('BR-012-31: what is left, by what the provider says now', () => {
     expect(isNothingLeft(work)).toBe(!stopRenewal);
   });
 
-  it('the former payer’s methods, and never the new owner’s', () => {
-    const work = left({ customer: customer({ paymentMethods: [ANAS, BIAS] }) });
+  it('every payment method, whatever its date: one made after the change came from a page left open', () => {
+    const later = card('pm_later', at('12:30:00.000'));
+    const work = left({ customer: customer({ paymentMethods: [ANAS, later] }) });
 
-    expect(work).toEqual({ ...NOTHING, detach: ['pm_ana'] });
+    expect(work).toEqual({ ...NOTHING, detach: ['pm_ana', 'pm_later'] });
     expect(isNothingLeft(work)).toBe(false);
   });
 
-  it('a default that points to a method that is gone; one that is still there is not touched', () => {
+  it('a default that points to a method that is gone; one that still points to a method waits for it', () => {
     const gone = left({
       subscription: subscription({ defaultPaymentMethodId: 'pm_ana' }),
-      customer: customer({ paymentMethods: [BIAS], defaultPaymentMethodId: 'pm_ana' }),
+      customer: customer({ defaultPaymentMethodId: 'pm_ana' }),
     });
     expect(gone).toEqual({
       ...NOTHING,
@@ -160,10 +155,10 @@ describe('BR-012-31: what is left, by what the provider says now', () => {
 
     expect(
       left({
-        subscription: subscription({ defaultPaymentMethodId: 'pm_bia' }),
-        customer: customer({ paymentMethods: [BIAS], defaultPaymentMethodId: 'pm_bia' }),
+        subscription: subscription({ defaultPaymentMethodId: 'pm_ana' }),
+        customer: customer({ paymentMethods: [ANAS], defaultPaymentMethodId: 'pm_ana' }),
       }),
-    ).toEqual(NOTHING);
+    ).toEqual({ ...NOTHING, detach: ['pm_ana'] });
   });
 
   it('a default of a subscription that ended is left alone: it charges nothing', () => {

@@ -5,7 +5,9 @@
 // the fake that behaves as documented (test/fakes/fake-payment-gateway.ts). The same through the API is
 // in office-plan-owner.spec.ts. Every name and address is fake (TS-27).
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { Types } from 'mongoose';
 import { DomainError } from '../../src/common/errors/domain-error.js';
+import { RELEASE_BATCH_SIZE } from '../../src/subscriptions/payer-release.service.js';
 import { DAY, HOUR, MINUTE, SECOND } from '../fakes/fake-clock.js';
 import {
   ANA,
@@ -60,7 +62,12 @@ describe('SPEC-012 BR-012-31: the payer after a change of owner', () => {
   ): Promise<void> {
     expect(await t.owed()).toBe(0);
     const row = await t.raw(id);
-    for (const field of ['payerAccountId', 'releaseOwedSince', 'releaseLeaseToken']) {
+    for (const field of [
+      'payerAccountId',
+      'releaseOwedSince',
+      'releaseLeaseToken',
+      'releaseFailedAt',
+    ]) {
       expect(row).not.toHaveProperty(field);
     }
     const provider = t.gateway.current(providerId);
@@ -311,11 +318,13 @@ describe('SPEC-012 BR-012-31: the payer after a change of owner', () => {
             expect(stopped.cancelAtPeriodEnd || stopped.status === 'canceled', where).toBe(true);
           }
 
-          // Bia adds her card on the provider's page before anything is repaired.
-          t.addCard(sub.customerId, 'pm_bia');
+          // Before anything is repaired, Ana saves another card on a page she still has open. Once the
+          // release is finished a card is Bia's: only she can open a page then.
+          const finished = (await t.owed()) === 0;
+          t.addCard(sub.customerId, finished ? 'pm_bia' : 'pm_ana_open_page');
           await t.job.runPayerReleases();
 
-          await named(where, expectReleased(sub, { methods: [bias()] }));
+          await named(where, expectReleased(sub, { methods: finished ? [bias()] : [] }));
           expect(t.gateway.charges.length, where).toBe(paidByAna);
           expect(t.gateway.refundRequests, where).toEqual([]);
           if (state.startsWith('a lapsed')) {
@@ -350,6 +359,46 @@ describe('SPEC-012 BR-012-31: the payer after a change of owner', () => {
 
       await expectReleased(sub);
       expect(t.runs[3]).toBe('subscriptions-payer-release ok');
+    });
+
+    it('a card saved on a page the former owner still has open, while the provider does not answer us', async () => {
+      t = h.scenario();
+      const sub = await t.subscribed();
+      let down = true;
+      t.listeners.push({
+        pass: () => (down ? Promise.reject(new Error('unreachable')) : Promise.resolve()),
+      });
+      await t.passTo(BIA);
+      expect(await t.release.ownerChanged(t.officeId)).toBe(false);
+      t.addCard(sub.customerId, 'pm_ana_open_page');
+      down = false;
+
+      await t.job.runPayerReleases();
+
+      await expectReleased(sub);
+      await expect(t.undo(BIA)).rejects.toEqual(METHOD_REQUIRED);
+      expect(t.gateway.renew(sub.providerId)).toBe('ended');
+      expect(t.gateway.charges).toEqual([]);
+    });
+
+    it('the same, with the plan released already and an old record on another customer still owed', async () => {
+      t = h.scenario();
+      const old = await t.subscribed({ status: 'canceled' }, { customerId: `old_${t.officeId}` });
+      const sub = await t.subscribed();
+      let failing = true;
+      t.gateway.onRetrieve = (id) => {
+        if (failing && id === old.providerId) throw new Error('refused');
+      };
+      await t.passTo(BIA);
+      expect(await t.release.ownerChanged(t.officeId)).toBe(false);
+      expect(await t.record(sub.id)).toMatchObject({ releaseOwedSince: null });
+      t.addCard(sub.customerId, 'pm_ana_open_page');
+      failing = false;
+
+      await t.job.runPayerReleases();
+
+      await expectReleased(sub);
+      await expectReleased(old);
     });
 
     it('the renewal cannot be stopped: the card goes all the same, so nobody is charged', async () => {
@@ -392,6 +441,12 @@ describe('SPEC-012 BR-012-31: the payer after a change of owner', () => {
       const sub = await without('retrieveSubscription');
       expect(t.gateway.paymentMethodsOf(sub.customerId)).toEqual([]);
       expect(t.gateway.renew(sub.providerId)).toBe('failed');
+    });
+
+    it('the invoices cannot be read: the renewal stops and the card goes', async () => {
+      const sub = await without('listSubscriptionInvoices');
+      expect(t.gateway.current(sub.providerId).cancelAtPeriodEnd).toBe(true);
+      expect(t.gateway.paymentMethodsOf(sub.customerId)).toEqual([]);
     });
 
     it('the customer cannot be read (a key without that permission): the renewal stops', async () => {
@@ -562,7 +617,7 @@ describe('SPEC-012 BR-012-31: the payer after a change of owner', () => {
       t.listeners.push(dead);
       void process.release.ownerChanged(t.officeId);
       await dead.arrived;
-      t.addCard(sub.customerId, 'pm_bia'); // Bia's, before she passes the office on
+      t.addCard(sub.customerId, 'pm_ana_open_page'); // on a page Ana still has open
       t.clock.advance(MINUTE);
       await t.passTo(next);
       t.clock.advance(10 * MINUTE);
@@ -609,7 +664,7 @@ describe('SPEC-012 BR-012-31: the payer after a change of owner', () => {
         const first = t.watchedProcess().release.ownerChanged(t.officeId);
         await hold.arrived;
         t.clock.advance(MINUTE);
-        t.addCard(sub.customerId, 'pm_bia'); // Bia's, and she passes the office on
+        t.addCard(sub.customerId, 'pm_ana_open_page'); // on a page Ana still has open
         t.clock.advance(MINUTE);
         await t.passTo(next);
 
@@ -652,6 +707,191 @@ describe('SPEC-012 BR-012-31: the payer after a change of owner', () => {
       expect(await t.release.ownerChanged(t.officeId)).toBe(true);
 
       await expectReleased(sub, { owner: CAIO });
+    });
+  });
+
+  // ---- The invoices of the former owner ---------------------------------------------------------
+
+  describe('an upgrade of the former owner that was not paid', () => {
+    it('does not reach the new owner’s card, and its price never applies', async () => {
+      t = h.scenario();
+      const sub = await t.subscribed();
+      await (
+        await t.upgrade(ANA, 'escritorio-10')
+      )(); // her card was refused: the invoice stays open
+      await t.passTo(BIA);
+
+      expect(await t.release.ownerChanged(t.officeId)).toBe(true);
+
+      await expectReleased(sub);
+      t.addCard(sub.customerId, 'pm_bia');
+      await t.undo(BIA);
+      t.gateway.retryOpenInvoices(sub.providerId);
+      expect(t.gateway.charges).toEqual([]);
+      expect(t.gateway.current(sub.providerId).priceId).toBe('price_5');
+    });
+
+    it('the same, when it was already on its way and arrived after the release', async () => {
+      t = h.scenario();
+      t.gateway.chargesUpgrades = true;
+      const sub = await t.subscribed();
+      const upgrade = await t.upgrade(ANA, 'escritorio-10');
+      const hold = new Hold('before changeSubscriptionPrice');
+      t.listeners.push(hold);
+      const answer = upgrade().catch((error: unknown) => error);
+      await hold.arrived;
+      await t.passTo(BIA);
+      expect(await t.release.ownerChanged(t.officeId)).toBe(true);
+      hold.letGo();
+      expect(await answer).toEqual(OWNER_REQUIRED);
+
+      t.addCard(sub.customerId, 'pm_bia');
+      await t.undo(BIA);
+      t.gateway.retryOpenInvoices(sub.providerId);
+
+      expect(t.gateway.charges).toEqual([]);
+      expect(t.gateway.current(sub.providerId).priceId).toBe('price_5');
+    });
+
+    it('the release is not done while one that cannot be voided is open', async () => {
+      t = h.scenario();
+      const sub = await t.subscribed();
+      await (
+        await t.upgrade(ANA, 'escritorio-10')
+      )();
+      let refusing = true;
+      t.listeners.push({
+        pass: (point) =>
+          refusing && point === 'before voidInvoice'
+            ? Promise.reject(new Error('refused'))
+            : Promise.resolve(),
+      });
+      await t.passTo(BIA);
+
+      expect(await t.release.ownerChanged(t.officeId)).toBe(false);
+      expect(t.gateway.paymentMethodsOf(sub.customerId)).toEqual([]); // the rest was done
+      refusing = false;
+      await t.job.runPayerReleases();
+
+      await expectReleased(sub);
+      expect(t.gateway.voidedInvoices).toHaveLength(1);
+    });
+
+    it('the unpaid invoice of a renewal stays open: the new owner pays the period with their card', async () => {
+      t = h.scenario();
+      const sub = await t.subscribed({ defaultPaymentMethodId: 'pm_expired' });
+      expect(t.gateway.renew(sub.providerId)).toBe('failed');
+      await t.sync.refresh(sub.id);
+      await t.passTo(BIA);
+
+      expect(await t.release.ownerChanged(t.officeId)).toBe(true);
+
+      expect(t.gateway.voidedInvoices).toEqual([]);
+      t.addCard(sub.customerId, 'pm_bia');
+      await t.undo(BIA);
+      t.gateway.retryOpenInvoices(sub.providerId);
+      expect(t.gateway.charges).toEqual([
+        { subscriptionId: sub.providerId, paymentMethodId: bias() },
+      ]);
+      expect(t.gateway.current(sub.providerId).status).toBe('active');
+    });
+  });
+
+  // ---- A payer who is not the owner, with nothing owed --------------------------------------------
+
+  describe('somebody who does not own the office is still the payer, and nothing is owed', () => {
+    /** Ana pays the plan of Bia's office, and no change of owner says so. */
+    async function misplaced(): Promise<Subscribed> {
+      t = h.scenario();
+      const sub = await t.subscribed();
+      t.members.owns(t.officeId, BIA);
+      expect(await t.record(sub.id)).toMatchObject({ payerAccountId: ANA, releaseOwedSince: null });
+      return sub;
+    }
+
+    it.each([
+      ['undoes a cancellation', () => t.undo(BIA)],
+      ['changes the plan', () => t.change(BIA, 'escritorio-2')],
+    ])('the present owner %s: she is released, and a card is asked for', async (_case, ask) => {
+      const sub = await misplaced();
+
+      // The renewal has stopped by then, so a change of plan is refused for that reason.
+      await expect(ask()).rejects.toEqual(
+        _case.startsWith('undoes') ? METHOD_REQUIRED : refused('SUBSCRIPTION_NOT_CHANGEABLE'),
+      );
+
+      await expectReleased(sub);
+      await expectNewOwnerContinues(sub);
+    });
+
+    it('the present owner opens the provider’s page: it does not show her card', async () => {
+      const sub = await misplaced();
+
+      await t.portal(BIA);
+
+      expect(t.gateway.portalSessions).toHaveLength(1);
+      await expectReleased(sub);
+    });
+
+    it('a request of the former owner releases nobody', async () => {
+      const sub = await misplaced();
+      t.gateway.addPaymentMethod(sub.customerId, { id: bias(), createdAt: t.clock.now() });
+      await h.rows.updateOne({}, { $set: { payerAccountId: new Types.ObjectId(BIA) } });
+
+      await expect(t.undo(ANA)).rejects.toEqual(OWNER_REQUIRED);
+
+      expect(await t.record(sub.id)).toMatchObject({ payerAccountId: BIA, releaseOwedSince: null });
+      expect(t.gateway.paymentMethodsOf(sub.customerId)).toContain(bias());
+    });
+
+    it('the office passes back to her meanwhile, and she continues: she is not released', async () => {
+      const sub = await misplaced();
+      const hold = new Hold('before markReleaseOwedIfUnchanged');
+      t.listeners.push(hold);
+      const { billing } = t.watchedProcess();
+      const { as } = t;
+      const answer = (async () => billing.undoCancel(await as(BIA)))().catch(
+        (error: unknown) => error,
+      );
+      await hold.arrived;
+      await t.passTo(ANA);
+      expect(await t.release.ownerChanged(t.officeId)).toBe(true);
+      t.addCard(sub.customerId, 'pm_ana_again');
+      await t.undo(ANA);
+
+      hold.letGo();
+
+      expect(await answer).toEqual(OWNER_REQUIRED);
+      expect(await t.record(sub.id)).toMatchObject({ payerAccountId: ANA, releaseOwedSince: null });
+      expect(t.gateway.renew(sub.providerId)).toBe('charged');
+    });
+  });
+
+  // ---- The provider's page ------------------------------------------------------------------------
+
+  describe('the provider’s page, asked for by the former owner', () => {
+    it('the office passed before the call: no page is made', async () => {
+      t = h.scenario();
+      await t.subscribed();
+      await t.passTo(BIA);
+
+      await expect(t.portal(ANA)).rejects.toEqual(OWNER_REQUIRED);
+
+      expect(t.gateway.portalSessions).toEqual([]);
+    });
+
+    it('the office passes while the call is on its way: the page is never handed out', async () => {
+      t = h.scenario();
+      await t.subscribed();
+      const hold = new Hold('before createBillingPortalSession');
+      t.listeners.push(hold);
+      const answer = t.portal(ANA).catch((error: unknown) => error);
+      await hold.arrived;
+      await t.passTo(BIA);
+      hold.letGo();
+
+      expect(await answer).toEqual(OWNER_REQUIRED);
+      expect(t.gateway.portalSessions).toHaveLength(1); // made, and shown to nobody
     });
   });
 
@@ -786,6 +1026,10 @@ describe('SPEC-012 BR-012-31: the payer after a change of owner', () => {
         expect(await answer).toEqual(OWNER_REQUIRED);
         expect(t.gateway.checkoutSessions.get('cs_fake_1')?.state).toBe('expired');
         expect(await t.records()).toHaveLength(1);
+        // The plan before it waited for the checkout, so that it is the last to look at the customer.
+        expect(await t.owed()).toBe(1);
+        t.addCard(old.customerId, 'pm_ana_open_page');
+        await t.job.runPayerReleases();
         await expectReleased(old);
       });
 
@@ -800,7 +1044,7 @@ describe('SPEC-012 BR-012-31: the payer after a change of owner', () => {
         await t.madeAt(creating?.id ?? '', t.clock.now());
         await t.passTo(BIA);
         expect(await t.release.ownerChanged(t.officeId)).toBe(false);
-        t.clock.advance(10 * MINUTE);
+        t.addCard(old.customerId, 'pm_ana_open_page'); // 10 minutes later, on a page still open
 
         await t.job.runPayerReleases();
 
@@ -1037,6 +1281,73 @@ describe('SPEC-012 BR-012-31: the payer after a change of owner', () => {
 
       await expectReleased(sub);
       expect(t.runs).toEqual(['subscriptions-payer-release ok']);
+    });
+
+    it('offices that can never be finished do not keep the others waiting', async () => {
+      t = h.scenario();
+      const sub = await t.subscribed();
+      // Two records each, whose subscription the provider does not know, owed since the day before.
+      const yesterday = new Date(NOW.getTime() - DAY);
+      const stuck = Array.from({ length: RELEASE_BATCH_SIZE }, () => new Types.ObjectId());
+      const template = await t.raw(sub.id);
+      await h.rows.insertMany(
+        stuck.flatMap((officeId) =>
+          [1, 2].map((n) => ({
+            ...template,
+            _id: new Types.ObjectId(),
+            officeId,
+            stripeSubscriptionId: `sub_unknown_${officeId.toHexString()}_${n}`,
+            stripeCustomerId: `cus_unknown_${officeId.toHexString()}`,
+            status: 'LAPSED',
+            releaseOwedSince: yesterday,
+          })),
+        ),
+      );
+      let down = true;
+      t.listeners.push({
+        pass: () => (down ? Promise.reject(new Error('unreachable')) : Promise.resolve()),
+      });
+      await t.passTo(BIA);
+      expect(await t.release.ownerChanged(t.officeId)).toBe(false); // it failed once
+      down = false;
+
+      for (let tick = 0; tick < 2; tick += 1) {
+        t.clock.advance(10 * MINUTE);
+        await t.job.runPayerReleases();
+      }
+
+      await expectReleased(sub);
+      expect(await h.rows.countDocuments({ releaseOwedSince: { $exists: true } })).toBe(
+        2 * RELEASE_BATCH_SIZE,
+      );
+    });
+
+    it('many records of one office count as one', async () => {
+      t = h.scenario();
+      const sub = await t.subscribed();
+      const template = await t.raw(sub.id);
+      await h.rows.insertMany(
+        Array.from({ length: 3 }, (_, n) => ({
+          ...template,
+          _id: new Types.ObjectId(),
+          stripeSubscriptionId: `sub_old_${n}`,
+          status: 'LAPSED',
+        })),
+      );
+      await t.passTo(BIA);
+      const other = new Types.ObjectId();
+      await h.rows.insertOne({
+        ...template,
+        _id: new Types.ObjectId(),
+        officeId: other,
+        stripeSubscriptionId: 'sub_other',
+        releaseOwedSince: new Date(NOW.getTime() + HOUR),
+      });
+
+      expect(await h.repository.findOfficesOwingRelease(2)).toEqual([
+        t.officeId,
+        other.toHexString(),
+      ]);
     });
 
     it('the daily run does it too, and what it cannot finish counts as failed', async () => {

@@ -303,6 +303,7 @@ export async function payerReleaseHarness(db: TestDatabase) {
       checkout: async (accountId: string, planCode = PLAN_5.code) =>
         billing.checkout(await as(accountId), buyerOf(accountId), { planCode }),
       undo: async (accountId: string) => billing.undoCancel(await as(accountId)),
+      portal: async (accountId: string) => billing.billingPortal(await as(accountId)),
       cancel: async (accountId: string) => billing.cancel(await as(accountId)),
       view: async (accountId: string) => billing.view(await as(accountId)),
       change: async (accountId: string, planCode: string) =>
@@ -313,7 +314,10 @@ export async function payerReleaseHarness(db: TestDatabase) {
         if (!quote) throw new Error('not an upgrade');
         return () => billing.changePlan(ctx, { planCode, quote });
       },
-      /** The new owner saves a card on the provider's page, some time after the office passed. */
+      /**
+       * Somebody saves a card on the provider's page, some time later: the new owner once the release
+       * is finished, or the former one on a page they still have open.
+       */
       addCard(customerId: string, id: string): void {
         clock.advance(10 * MINUTE);
         gateway.addPaymentMethod(customerId, { id: `${id}_${officeId}`, createdAt: clock.now() });

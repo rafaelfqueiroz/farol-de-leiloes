@@ -359,7 +359,10 @@ export abstract class PaymentGateway {
    */
   abstract refundInvoice(input: RefundInvoiceInput): Promise<RefundResult>;
 
-  /** Voids an unpaid invoice so it can never be paid after a refund and cancel. Idempotent. */
+  /**
+   * Voids an unpaid invoice, so it can never be paid: after a refund and cancel, or when an upgrade was
+   * not paid and the office passed to another owner (BR-012-31). Idempotent.
+   */
   abstract voidInvoice(invoiceId: string): Promise<void>;
 
   /** Where a checkout session stands, and the subscription it created if the buyer paid. */

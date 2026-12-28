@@ -61,8 +61,9 @@ export interface FakeCharge {
  *
  * It is never kinder than the provider where money depends on it (BR-012-31): a detached method cannot
  * be used or attached again, the defaults that pointed to it stay, a renewal (`renew`) charges the
- * first default it finds and nothing else, and a repeated idempotency key answers what it answered the
- * first time and does nothing.
+ * first default it finds and nothing else, an invoice that was not paid stays open and is tried again
+ * with whatever the default is by then (`retryOpenInvoices`), and a repeated idempotency key answers what
+ * it answered the first time and does nothing.
  */
 export class FakePaymentGateway extends PaymentGateway {
   readonly customers: CreateCustomerInput[] = [];
@@ -207,7 +208,8 @@ export class FakePaymentGateway extends PaymentGateway {
   private readonly people = new Map<string, FakeCustomer>();
   private readonly methods = new Map<string, FakePaymentMethod>();
   private readonly answers = new Map<string, unknown>();
-  private readonly pendingPriceChanges = new Map<string, string>();
+  private readonly pendingPriceChanges = new Map<string, { priceId: string; invoiceId: string }>();
+  private invoiceNumber = 0;
   private readonly refundKeys = new Map<string, Decimal>();
   private readonly subscriptions = new Map<string, ProviderSubscription>();
 
@@ -276,6 +278,7 @@ export class FakePaymentGateway extends PaymentGateway {
       return 'ended';
     }
     const charged = this.charge(subscriptionId);
+    if (!charged) this.leaveOpen(subscriptionId, 'subscription_cycle');
     this.apply(subscriptionId, {
       priceId: scheduledPriceId ?? priceId,
       scheduledPriceId: null,
@@ -285,6 +288,34 @@ export class FakePaymentGateway extends PaymentGateway {
       status: charged ? 'active' : 'past_due',
     });
     return charged ? 'charged' : 'failed';
+  }
+
+  private leaveOpen(subscriptionId: string, reason: SubscriptionInvoice['reason']): string {
+    const id = `in_open_${(this.invoiceNumber += 1)}`;
+    const nothing = new Decimal(0);
+    this.invoicesOf(subscriptionId).unshift({
+      id,
+      reason,
+      status: 'open',
+      amountPaid: nothing,
+      amountRefunded: nothing,
+    });
+    return id;
+  }
+
+  /**
+   * The provider tries the unpaid invoices of a subscription again, with the default of this moment: a
+   * card that was added since pays them too. An upgrade that waited for its invoice then applies.
+   */
+  retryOpenInvoices(subscriptionId: string): void {
+    for (const invoice of this.invoicesOf(subscriptionId)) {
+      if (invoice.status !== 'open' || !this.charge(subscriptionId)) continue;
+      invoice.status = 'paid';
+      if (this.pendingPriceChanges.get(subscriptionId)?.invoiceId === invoice.id) {
+        this.payPendingChange(subscriptionId);
+      }
+      if (invoice.reason === 'subscription_cycle') this.apply(subscriptionId, { status: 'active' });
+    }
   }
 
   /** Charges the first default it finds, the subscription's, else the customer's, else a legacy source. */
@@ -453,15 +484,20 @@ export class FakePaymentGateway extends PaymentGateway {
       const paid = this.chargesUpgrades && this.charge(input.subscriptionId);
       if (this.payUpgradesAtOnce || paid)
         this.apply(input.subscriptionId, { priceId: input.priceId });
-      else this.pendingPriceChanges.set(input.subscriptionId, input.priceId);
+      else {
+        const invoiceId = this.leaveOpen(input.subscriptionId, 'subscription_update');
+        this.pendingPriceChanges.set(input.subscriptionId, { priceId: input.priceId, invoiceId });
+      }
     });
   }
 
   /** The prorated invoice of a pending upgrade was paid: the provider bills the new price. */
   payPendingChange(subscriptionId: string): void {
-    const priceId = this.pendingPriceChanges.get(subscriptionId);
-    if (priceId === undefined) throw new Error('no pending change');
+    const pending = this.pendingPriceChanges.get(subscriptionId);
+    if (pending === undefined) throw new Error('no pending change');
+    const { priceId, invoiceId } = pending;
     this.pendingPriceChanges.delete(subscriptionId);
+    this.findInvoice(invoiceId).status = 'paid';
     this.apply(subscriptionId, { priceId });
   }
 
@@ -527,7 +563,9 @@ export class FakePaymentGateway extends PaymentGateway {
   }
 
   async listSubscriptionInvoices(subscriptionId: string): Promise<SubscriptionInvoice[]> {
-    return this.invoicesOf(subscriptionId).map((invoice) => ({ ...invoice }));
+    return this.call('listSubscriptionInvoices', undefined, () =>
+      this.invoicesOf(subscriptionId).map((invoice) => ({ ...invoice })),
+    );
   }
 
   async refundInvoice(input: RefundInvoiceInput): Promise<RefundResult> {
@@ -555,8 +593,15 @@ export class FakePaymentGateway extends PaymentGateway {
   }
 
   async voidInvoice(invoiceId: string): Promise<void> {
-    this.voidedInvoices.push(invoiceId);
-    this.findInvoice(invoiceId).status = 'void';
+    await this.call('voidInvoice', undefined, () => {
+      const invoice = this.findInvoice(invoiceId);
+      if (invoice.status === 'paid') throw new Error('a paid invoice cannot be voided');
+      invoice.status = 'void';
+      this.voidedInvoices.push(invoiceId);
+      for (const [id, pending] of this.pendingPriceChanges) {
+        if (pending.invoiceId === invoiceId) this.pendingPriceChanges.delete(id);
+      }
+    });
   }
 
   async retrieveCheckoutSession(sessionId: string): Promise<ProviderCheckoutSession> {
@@ -582,8 +627,10 @@ export class FakePaymentGateway extends PaymentGateway {
     input: CreateBillingPortalSessionInput,
   ): Promise<{ url: string }> {
     if (this.failPortal) throw new Error('provider unreachable');
-    this.portalSessions.push(input);
-    return { url: `https://billing.example.test/session_${this.portalSessions.length}` };
+    return this.call('createBillingPortalSession', undefined, () => {
+      this.portalSessions.push(input);
+      return { url: `https://billing.example.test/session_${this.portalSessions.length}` };
+    });
   }
 
   async getPrice(priceId: string): Promise<ProviderPrice | null> {

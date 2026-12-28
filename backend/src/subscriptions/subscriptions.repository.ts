@@ -27,6 +27,7 @@ interface Row {
   releaseOwedSince?: Date;
   releaseLeaseToken?: string;
   releaseLeaseUntil?: Date;
+  updatedAt: Date;
   planId: Types.ObjectId;
   planCode: string;
   activeJourneyLimit: number;
@@ -88,6 +89,12 @@ function toStored(row: Row): StoredSubscription {
     lastSyncedAt: row.lastSyncedAt ?? null,
     createdAt: row.createdAt,
   });
+}
+
+/** A subscription as it was when it was read, for a write that must find it unchanged (BR-012-31). */
+export interface PaidByAnother {
+  readonly id: string;
+  readonly readAt: Date;
 }
 
 /** What the office plan source reads of a subscription (BR-012-21, BR-012-28). */
@@ -716,8 +723,40 @@ export class SubscriptionsRepository {
     await this.model
       .updateMany(
         { officeId: { $eq: new Types.ObjectId(officeId) } },
-        { $set: { releaseOwedSince: since } },
+        // A newer change is tried as if it never failed.
+        { $set: { releaseOwedSince: since }, $unset: { releaseFailedAt: '' } },
         { session },
+      )
+      .exec();
+  }
+
+  /**
+   * The subscriptions of the office that somebody other than `accountId` pays, with no release owed.
+   * There is none, unless a payment was attached to an office that had already passed on.
+   */
+  async findPaidByAnother(officeId: string, accountId: string): Promise<PaidByAnother[]> {
+    if (!isObjectIdString(officeId) || !isObjectIdString(accountId)) return [];
+    const rows = await this.model
+      .find({
+        officeId: { $eq: new Types.ObjectId(officeId) },
+        releaseOwedSince: null,
+        payerAccountId: serverOperators({ $exists: true, $ne: new Types.ObjectId(accountId) }),
+      })
+      .select('updatedAt')
+      .lean<Pick<Row, '_id' | 'updatedAt'>[]>()
+      .exec();
+    return rows.map(({ _id, updatedAt }) => ({ id: _id.toHexString(), readAt: updatedAt }));
+  }
+
+  /**
+   * Marks one of them, only if nothing at all was written on it since it was read. Every change of owner
+   * writes on it, so an account that got the office back, and pays the plan again, is never hit.
+   */
+  async markReleaseOwedIfUnchanged({ id, readAt }: PaidByAnother, since: Date): Promise<void> {
+    await this.model
+      .updateOne(
+        { _id: { $eq: id }, updatedAt: { $eq: readAt }, releaseOwedSince: null },
+        { $set: { releaseOwedSince: since } },
       )
       .exec();
   }
@@ -749,7 +788,7 @@ export class SubscriptionsRepository {
       .exec();
   }
 
-  /** The office's subscriptions whose release is owed, those in effect first. */
+  /** The office's subscriptions whose release is owed: those in effect, then checkouts, then the rest. */
   async findReleaseOwed(officeId: string): Promise<StoredSubscription[]> {
     if (!isObjectIdString(officeId)) return [];
     const rows = await this.model
@@ -761,25 +800,51 @@ export class SubscriptionsRepository {
       .lean<Row[]>()
       .exec();
     const stored = rows.map(toStored);
-    return [
-      ...stored.filter(({ status }) => isInEffect(status)),
-      ...stored.filter(({ status }) => !isInEffect(status)),
-    ];
+    const turn = ({ status, stripeSubscriptionId }: StoredSubscription) =>
+      isInEffect(status) ? 0 : stripeSubscriptionId === null ? 1 : 2;
+    return stored.sort((a, b) => turn(a) - turn(b));
   }
 
-  /** The offices with a release owed, the one owed for longest first. Bounded. */
-  async findOfficesOwingRelease(limit: number): Promise<string[]> {
-    const rows = await this.model
-      .find({
-        releaseOwedSince: serverOperators({ $exists: true }),
-        officeId: serverOperators({ $exists: true }),
-      })
-      .sort({ releaseOwedSince: 1, _id: 1 })
-      .limit(limit)
-      .select('officeId')
-      .lean<Pick<Row, '_id' | 'officeId'>[]>()
+  /** Every customer that the office's subscriptions have at the provider; one, but for old ones. */
+  async findCustomerIdsOfOffice(officeId: string): Promise<string[]> {
+    if (!isObjectIdString(officeId)) return [];
+    const ids = await this.model
+      .distinct('stripeCustomerId', { officeId: { $eq: new Types.ObjectId(officeId) } })
       .exec();
-    return [...new Set(rows.flatMap((row) => row.officeId?.toHexString() ?? []))];
+    return ids.filter((id): id is string => typeof id === 'string');
+  }
+
+  /**
+   * At most `limit` offices with a release owed: those that never failed first, the one owed for longest
+   * before the others, and then those that failed, the one that failed longest ago first. So offices
+   * that can never be finished take turns with the others instead of keeping them out.
+   */
+  async findOfficesOwingRelease(limit: number): Promise<string[]> {
+    const offices = await this.model
+      .aggregate<{ _id: Types.ObjectId }>([
+        { $match: { releaseOwedSince: { $exists: true }, officeId: { $exists: true } } },
+        {
+          $group: {
+            _id: '$officeId',
+            failedAt: { $max: '$releaseFailedAt' },
+            owedSince: { $min: '$releaseOwedSince' },
+          },
+        },
+        { $sort: { failedAt: 1, owedSince: 1, _id: 1 } },
+        { $limit: limit },
+      ])
+      .exec();
+    return offices.map(({ _id }) => _id.toHexString());
+  }
+
+  /** The release for this mark did not finish at `now`. */
+  async markReleaseFailed(id: string, since: Date, now: Date): Promise<void> {
+    await this.model
+      .updateOne(
+        { _id: { $eq: id }, releaseOwedSince: { $eq: since } },
+        { $set: { releaseFailedAt: now } },
+      )
+      .exec();
   }
 
   /**
@@ -834,6 +899,7 @@ export class SubscriptionsRepository {
           $unset: {
             payerAccountId: '',
             releaseOwedSince: '',
+            releaseFailedAt: '',
             releaseLeaseToken: '',
             releaseLeaseUntil: '',
           },

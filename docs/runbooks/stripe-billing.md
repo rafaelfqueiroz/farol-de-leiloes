@@ -50,20 +50,20 @@ The former owner stops paying at once (SPEC-012 BR-012-31, [ADR-005](../adr/005-
 
 | Step | What is asked | Done when a new read shows |
 |---|---|---|
-| 1. The renewal (plan in effect only) | Release the subscription schedule, then `cancel_at_period_end: true`. Never a refund | `cancel_at_period_end` true (or canceled) and no schedule |
+| 1. The renewal (plan in effect only) | Release the subscription schedule, then `cancel_at_period_end: true`; void the open invoices of a plan change (`billing_reason: subscription_update`). The open invoice of a renewal stays. Never a refund | `cancel_at_period_end` true (or canceled), no schedule, and no such invoice open |
 | 2. An open checkout | Expire the Checkout session, then remove our record. One that was paid at that moment is read as a normal payment and goes to step 1 | The session is `expired` |
-| 3. The card | Detach every payment method made before the change; clear a default that still points to one; put the present owner's name, e-mail and account id on the customer, with no phone, address or shipping | None of those methods, no such default, and the present owner |
-| 4. Our record | Nothing at Stripe: `payerAccountId` and `releaseOwedSince` go | |
+| 3. The card | On every customer the office's subscriptions have: detach every payment method, whatever its date; clear a default that still points to one; put the present owner's name, e-mail and account id on the customer, with no phone, address or shipping | No payment method, no such default, and the present owner |
+| 4. Our record | Nothing at Stripe: `payerAccountId` and `releaseOwedSince` go. It waits while a checkout of the office is still owed | |
 
 ### Find one that keeps failing
 
 - **`jobexecutions`**, `jobName: "subscriptions-payer-release"`: `PARTIAL_FAILURE` every 10 minutes means that at least one is still owed. No row means that nothing was owed. The daily `subscriptions-reconcile` is `PARTIAL_FAILURE` too.
 - **The log:** `Subscription <id>: the release of the former payer is not finished: <code>`. A warning during the first hour, and then an **error** at each try, with `Owed since`. With `SENTRY_DSN` set, Sentry also gets `PayerReleaseOverdueError`. Nobody is paged.
-- **The records:** `subscriptions` with `releaseOwedSince`. `stripeSubscriptionId` and `stripeCustomerId` are what to look for in Stripe.
+- **The records:** `subscriptions` with `releaseOwedSince`. `releaseFailedAt` is when it last failed; the repair takes 100 offices at a time, those that failed last after the others. `stripeSubscriptionId` and `stripeCustomerId` are what to look for in Stripe.
 
 | Code | What it means | What to do |
 |---|---|---|
-| A Stripe or network code | Stripe refused or did not answer | Check Stripe's status and the key. A restricted key (`rk_...`) needs write access to Customers, Payment Methods, Subscriptions, Subscription Schedules and Checkout Sessions |
+| A Stripe or network code | Stripe refused or did not answer | Check Stripe's status and the key. A restricted key (`rk_...`) needs write access to Customers, Payment Methods, Subscriptions, Subscription Schedules, Invoices and Checkout Sessions |
 | `CHECKOUT_UNDER_WAY` | The former owner's checkout is being created, or its first payment is being decided | Wait: it ends in minutes, or in about a day for a payment that waits for the buyer |
 | `CHECKOUT_NOT_CLOSED`, `CHECKOUT_NOT_READ` | The session did not expire, or the payment made in it could not be read yet | Look at the session in Stripe; expire it there |
 | `LEGACY_SOURCE` | The customer has a card of the old kind (a *source*), which our code never makes and does not remove | Remove it by hand (below) |
@@ -71,10 +71,10 @@ The former owner stops paying at once (SPEC-012 BR-012-31, [ADR-005](../adr/005-
 
 ### Finish it by hand
 
-**About one hour after a renewal invoice is made, Stripe charges it**, so do it before the end of the paid period. In the Stripe dashboard, for the customer in `stripeCustomerId`:
+**About one hour after a renewal invoice is made, Stripe charges it**, so do it before the end of the paid period. In the Stripe dashboard, for the customer in `stripeCustomerId` (old subscriptions of the office may have another one: do the same there):
 
-1. **Payment methods:** remove every one that is older than `releaseOwedSince`. This alone makes it impossible to charge the former owner. Keep a newer one: it is the new owner's.
-2. **The subscription:** cancel its schedule without cancelling the subscription (*release*), then *Cancel subscription* → *at the end of the current period*. **No refund**, also inside the first 7 days.
+1. **Payment methods:** look first that the record still has `releaseOwedSince`, and then remove **every** one, whatever its date. This alone makes it impossible to charge the former owner. While the field is there the new owner cannot add a card, so none of them is theirs. **Once the field is gone, remove none:** any card is the new owner's.
+2. **The subscription:** cancel its schedule without cancelling the subscription (*release*), then *Cancel subscription* → *at the end of the current period*. **No refund**, also inside the first 7 days. Void an open invoice of a plan change; leave the one of a renewal.
 3. **The customer:** put the present owner's name and e-mail, set the metadata `userId` to their account id, and remove phone, address and shipping.
 4. **Do not edit our record.** The next run (10 minutes) finds nothing left to do, and removes the mark by itself.
 
@@ -92,7 +92,8 @@ Stripe's documentation does not say these. The code is safe either way, except w
 - What the subscription's and the customer's **default** say after the card is detached. The code clears a default that still names it.
 - Whether a card added in the **portal** becomes the customer's default. The code makes it the default when the new owner continues the plan. Until then, a renewal invoice or a failed charge can only use it if Stripe made it a default.
 - **`cancel_at_period_end` right after the release of a schedule** is accepted.
-- An **upgrade that was not paid** (`pending_if_incomplete`) and then the new owner's card: whether Stripe tries that invoice again with it. If it does, void open proration invoices when an office passes.
+- What **voiding the invoice of an upgrade that was not paid** (`pending_if_incomplete`) does to the pending change of price. It must drop it: the plan keeps its price, and nothing is charged for the change.
+- How long a **page of the billing portal** works after it was opened, and what it still allows. We cannot take it back, so for that time a former owner with one open sees the customer's cards and invoices, and can add or remove a card or pay an open invoice.
 
 ## A customer says the plan is wrong
 
