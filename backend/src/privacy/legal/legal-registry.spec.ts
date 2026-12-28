@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { getMetadataStorage } from 'class-validator';
 import { PROFILE_EDITABLE } from '../../../test/support/profile-fields.js';
 import { RegisterDto } from '../../auth/dto/register.dto.js';
-import { VERSION_PATTERN } from '../domain/legal-versions.js';
+import { currentVersion, VERSION_PATTERN } from '../domain/legal-versions.js';
 import { contentHashOf, DRAFT_BANNER, publish } from './legal-document.js';
 import { LEGAL_REGISTRY } from './registry.js';
 
@@ -21,8 +21,8 @@ const PINNED: Record<string, { effectiveAt: string; contentHash: string }> = {
     effectiveAt: '2026-11-19T03:00:00.000Z',
     contentHash: '7a51bfbd0cf9cf21ebd96aaadbaf34291101ac880163166c29960b8760072e14',
   },
-  // #101: a DRAFT not in force. Its date is a far-future placeholder and its text is under legal
-  // review: the owner re-pins both when the lawyer approves it, before it ever takes effect.
+  // #101: a DRAFT that never took effect: 0.3 superseded it (#269). Its date stays the far-future
+  // placeholder, so it is never current or served.
   // Re-pinned for #250 (owner-approved, the draft is not in force): the phone's purpose and SMS.
   // Re-pinned for #381 (owner-approved, the draft is not in force): section 6, the WhatsApp consent
   // is not asked until the channel exists.
@@ -30,10 +30,35 @@ const PINNED: Record<string, { effectiveAt: string; contentHash: string }> = {
     effectiveAt: '2999-01-01T03:00:00.000Z',
     contentHash: 'ff736c906480aea323e38461ff0010c7b40601543abbba66460c47dbfd3f80f6',
   },
+  // #269: published without the draft mark, by the owner's decision of 2026-12-27; it takes effect
+  // at 00:00 in Brasília of 30/12/2026.
+  'privacy@0.3': {
+    effectiveAt: '2026-12-30T03:00:00.000Z',
+    contentHash: 'f1853009f1ad5bfead299506c84d8373c27b8c3757fdfba2966dd2ba8648a8c0',
+  },
 };
 
 const keyOf = (document: { type: string; version: string }) =>
   `${document.type}@${document.version}`;
+const contentOf = (key: string) =>
+  LEGAL_REGISTRY.find((document) => keyOf(document) === key)?.content ?? '';
+
+/**
+ * Every privacy text that is or will be in force: each version with a real date (the far-future
+ * placeholder of 0.2 is not one). Taken from the registry and not from the clock, so a later
+ * version is checked when it is added, not on the day it takes effect (TS-06).
+ */
+const PRIVACY_DATED = LEGAL_REGISTRY.filter(
+  (document) =>
+    document.type === 'privacy' && document.effectiveAt.getTime() < Date.UTC(2900, 0, 1),
+).map((document) => [keyOf(document), document.content] as const);
+
+/**
+ * The versions published without the draft mark. Every other version is held as a draft outline:
+ * a new one is a draft unless it is added here.
+ */
+const NOT_DRAFT: readonly string[] = ['privacy@0.3'];
+const DRAFTS = LEGAL_REGISTRY.filter((document) => !NOT_DRAFT.includes(keyOf(document)));
 
 describe('BR-010-04: a published legal text is never edited', () => {
   it('pins the effective instant and the hash of every published version', () => {
@@ -76,7 +101,7 @@ describe('BR-010-04: a published legal text is never edited', () => {
 });
 
 describe('BR-010-26: the placeholder texts say so', () => {
-  it.each(LEGAL_REGISTRY.map((document) => [keyOf(document), document] as const))(
+  it.each(DRAFTS.map((document) => [keyOf(document), document] as const))(
     '%s is marked as a draft pending legal review, in the banner and in the text',
     (_key, document) => {
       expect(document.draft).toBe(true);
@@ -87,10 +112,33 @@ describe('BR-010-26: the placeholder texts say so', () => {
   );
 
   it('is an outline of topics, not legal prose: every bullet is a topic', () => {
-    for (const document of LEGAL_REGISTRY) {
+    expect(DRAFTS.map(keyOf)).toEqual(
+      expect.arrayContaining(['terms@0.1', 'privacy@0.1', 'privacy@0.2']),
+    );
+    for (const document of DRAFTS) {
       const bullets = document.content.split('\n').filter((line) => line.startsWith('- '));
       expect(bullets.length).toBeGreaterThan(5);
       for (const bullet of bullets) expect(bullet.startsWith('- Tópico:')).toBe(true);
+    }
+  });
+});
+
+describe('BR-010-26: a version published without the draft mark carries none of it', () => {
+  it.each(NOT_DRAFT)('%s has no draft flag, banner or draft wording', (key) => {
+    const document = LEGAL_REGISTRY.find((candidate) => keyOf(candidate) === key);
+    expect(document?.draft).toBe(false);
+    expect(document?.banner).toBeNull();
+    for (const wording of [
+      'RASCUNHO',
+      'rascunho',
+      'esqueleto',
+      'pendente de revisão',
+      'Tópico:',
+      '[a definir',
+      '[conferir',
+      '[prazo',
+    ]) {
+      expect(document?.content).not.toContain(wording);
     }
   });
 });
@@ -115,58 +163,163 @@ describe('BR-010-07: what the terms state (as topics)', () => {
   });
 });
 
-describe('BR-010-02: the purposes the privacy policy lists (SECURITY.md §9)', () => {
-  const privacy = LEGAL_REGISTRY.find((document) => document.type === 'privacy')?.content ?? '';
+describe.each(PRIVACY_DATED)(
+  'BR-010-02: the purposes %s lists (SECURITY.md §9)',
+  (_key, privacy) => {
+    it.each([
+      'conta e acesso',
+      'comprovação de aceite e de consentimentos',
+      'funcionalidades usadas pela conta',
+      'perfil de investidor',
+      'gestão de aquisições',
+      'documentos e fotos de jornadas',
+      'terceiros presentes em documentos',
+      'assinaturas de escritórios',
+      'suporte',
+      'registro de acesso administrativo',
+      'sessões e segurança',
+    ])('lists the purpose "%s"', (purpose) => {
+      expect(privacy.toLowerCase()).toContain(purpose);
+    });
 
-  it.each([
-    'conta e acesso',
-    'comprovação de aceite e de consentimentos',
-    'funcionalidades usadas pela conta',
-    'perfil de investidor',
-    'gestão de aquisições',
-    'documentos e fotos de jornadas',
-    'terceiros presentes em documentos',
-    'assinaturas de escritórios',
-    'suporte',
-    'registro de acesso administrativo',
-    'sessões e segurança',
-  ])('lists the purpose "%s"', (purpose) => {
-    expect(privacy.toLowerCase()).toContain(purpose);
+    it('BR-010-27: states the WhatsApp consent as separate, optional, unticked and revocable', () => {
+      // 0.1 words it for "o consentimento", 0.3 for "a escolha"
+      expect(privacy).toMatch(
+        /(separado dos termos e não marcado|separada dos termos e não marcada) por padrão/,
+      );
+      expect(privacy).toMatch(/retirar o consentimento a qualquer momento/);
+    });
+  },
+);
+
+describe.each(PRIVACY_DATED)(
+  'BR-010-06: every field collected at sign-up and in the profile has a purpose in %s',
+  (_key, privacy) => {
+    /** The fields named in the first column of the policy's field-to-purpose table. */
+    const tableFields = [...privacy.matchAll(/^\| `(\w+)` \|/gm)].map((match) => match[1]);
+
+    /** What a sign-up request carries that is not data about the person (consent artefacts). */
+    const CONSENT_ARTEFACTS = ['acceptTerms', 'termsVersion', 'privacyVersion', 'whatsappConsent'];
+
+    const signUpFields = [
+      ...new Set(
+        getMetadataStorage()
+          .getTargetValidationMetadatas(RegisterDto, '', true, false)
+          .map((metadata) => metadata.propertyName),
+      ),
+    ].filter((field) => !CONSENT_ARTEFACTS.includes(field));
+
+    it('maps every field of the sign-up request to a row of the table', () => {
+      expect(signUpFields.sort()).toEqual(['email', 'name', 'password']);
+      for (const field of signUpFields) expect(tableFields).toContain(field);
+    });
+
+    it('maps every field the account holder edits in the profile to a row of the table', () => {
+      for (const field of PROFILE_EDITABLE) expect(tableFields).toContain(field);
+    });
+
+    it('has no row for a field that is not collected, and each field once', () => {
+      expect([...tableFields].sort()).toEqual(['email', 'name', 'password', 'phone']);
+    });
+  },
+);
+
+describe('#269, SPEC-010 BR-010-05: privacy 0.3 takes effect at 00:00 in Brasília of 30/12/2026', () => {
+  const inForceAt = (instant: string) =>
+    currentVersion('privacy', LEGAL_REGISTRY, new Date(instant))?.version;
+
+  it('leaves 0.1 in force until the last millisecond before', () => {
+    expect(inForceAt('2026-12-30T02:59:59.999Z')).toBe('0.1');
   });
 
-  it('BR-010-27: states the WhatsApp consent as separate, optional, unticked and revocable', () => {
-    expect(privacy).toMatch(/separado dos termos e não marcado por padrão/);
-    expect(privacy).toMatch(/retirar o consentimento a qualquer momento/);
+  it('is in force from that instant', () => {
+    expect(inForceAt('2026-12-30T03:00:00.000Z')).toBe('0.3');
   });
 });
 
-describe('BR-010-06: every field collected at sign-up and in the profile has a purpose', () => {
-  const privacy = LEGAL_REGISTRY.find((document) => document.type === 'privacy')?.content ?? '';
-  /** The fields named in the first column of the policy's field-to-purpose table. */
-  const tableFields = [...privacy.matchAll(/^\| `(\w+)` \|/gm)].map((match) => match[1]);
+describe('#269, SC-30: what privacy 0.3 says', () => {
+  const text = contentOf('privacy@0.3');
+  const lineStartingWith = (start: string) =>
+    text.split('\n').find((line) => line.startsWith(start)) ?? '';
 
-  /** What a sign-up request carries that is not data about the person (consent artefacts). */
-  const CONSENT_ARTEFACTS = ['acceptTerms', 'termsVersion', 'privacyVersion', 'whatsappConsent'];
-
-  const signUpFields = [
-    ...new Set(
-      getMetadataStorage()
-        .getTargetValidationMetadatas(RegisterDto, '', true, false)
-        .map((metadata) => metadata.propertyName),
-    ),
-  ].filter((field) => !CONSENT_ARTEFACTS.includes(field));
-
-  it('maps every field of the sign-up request to a row of the table', () => {
-    expect(signUpFields.sort()).toEqual(['email', 'name', 'password']);
-    for (const field of signUpFields) expect(tableFields).toContain(field);
+  it('names the AI and e-mail operators, the e-mail region and the availability monitor', () => {
+    const operators = lineStartingWith('- Operadores —');
+    expect(operators).toContain('Google Cloud — Vertex AI');
+    expect(operators).toContain('Amazon SES');
+    expect(lineStartingWith('- Envio de e-mail pelo Amazon SES')).toContain('`sa-east-1`');
+    expect(lineStartingWith('- Monitoramento de disponibilidade')).toContain('UptimeRobot');
   });
 
-  it('maps every field the account holder edits in the profile to a row of the table', () => {
-    for (const field of PROFILE_EDITABLE) expect(tableFields).toContain(field);
+  it('says Stripe receives the name, e-mail and id of the account that subscribes', () => {
+    expect(lineStartingWith('- Cobrança das assinaturas —')).toContain(
+      'o Stripe recebe o nome, o e-mail e o identificador da conta que contrata',
+    );
   });
 
-  it('has no row for a field that is not collected, and each field once', () => {
-    expect([...tableFields].sort()).toEqual(['email', 'name', 'password', 'phone']);
+  const section = (number: number) =>
+    text.split('\n## ').find((part) => part.startsWith(`${number}. `)) ?? '';
+
+  it('BR-010-02, SPEC-009 BR-009-17: states the account status history, its reason and how long', () => {
+    expect(section(2)).toContain(
+      '- Situação da conta — quando um administrador desativa, reativa ou encerra uma conta, ficam registrados qual administrador, a ação, quando e o motivo escrito por ele. Base proposta: legítimo interesse (art. 7º, IX).',
+    );
+    expect(section(5)).toContain(
+      '- Situação da conta — o histórico (quem fez, qual ação e quando) é mantido depois da exclusão da conta, com prazo ainda não definido; o motivo escrito é apagado com os dados da conta.',
+    );
+  });
+
+  it('BR-010-09: does not call the export complete, and says what it leaves out', () => {
+    expect(text).not.toContain('exportação completa');
+    expect(section(7)).toContain(
+      'o histórico de situação da conta e os motivos registrados não fazem parte da exportação.',
+    );
+  });
+
+  it('BR-002-27: covers the account lookups of an admin, which need no support grant', () => {
+    expect(lineStartingWith('- Registro de acesso administrativo —')).toContain(
+      'qual administrador pesquisou contas (sem guardar o texto pesquisado) ou leu qual conta ou registro, sob qual concessão de suporte, quando houver, e quando',
+    );
+  });
+
+  it('SPEC-004 BR-004-22: says copies of the matrículas are kept, and that only the analysis is off', () => {
+    const matriculas = lineStartingWith('- Matrículas publicadas pela Caixa —');
+    expect(matriculas).toContain('a plataforma guarda cópia da matrícula');
+    expect(matriculas).toContain('contas com e-mail confirmado podem abri-la');
+    expect(matriculas).toContain('enquanto existir o registro do imóvel');
+    expect(lineStartingWith('- Terceiros presentes em documentos')).toContain(
+      'análise desligada em produção até a validação jurídica',
+    );
+  });
+
+  it('names neither OpenAI nor SMS', () => {
+    expect(text).not.toBe('');
+    expect(text).not.toMatch(/openai/i);
+    expect(text).not.toContain('SMS');
+  });
+
+  it.each([
+    ['offices and their members', '- Escritórios de assessoria e seus membros —'],
+    ['what members see of each other', '- O que os membros de um escritório veem uns dos outros —'],
+    ['invitations to an office', '- Convites para um escritório —'],
+    ['the clients of an office', '- Clientes de um escritório —'],
+    ['what an office sees of its client', '- O que um escritório vê do seu cliente —'],
+  ])('has the topic of %s', (_what, start) => {
+    expect(lineStartingWith(start)).not.toBe('');
+  });
+
+  it('BR-010-27: states section 6 as approved', () => {
+    expect(
+      section(6)
+        .split('\n')
+        .filter((line) => line !== ''),
+    ).toEqual([
+      '6. Consentimento para WhatsApp (BR-010-27)',
+      '- A plataforma ainda não envia mensagens por WhatsApp e, enquanto o canal não existir, não pede este consentimento.',
+      '- Respostas registradas antes do lançamento do canal não serão usadas para envio; são guardadas como comprovação e constam da exportação dos dados.',
+      '- No lançamento, o consentimento será pedido como escolha própria, opcional, separada dos termos e não marcada por padrão; recusar não impedirá criar nem usar a conta.',
+      '- O titular poderá retirar o consentimento a qualquer momento e, desde a retirada, nenhuma mensagem será enviada.',
+      '- Consentir não liga nenhuma mensagem por si só; continuam necessários a escolha por evento e o telefone verificado.',
+    ]);
   });
 });
 
@@ -180,9 +333,9 @@ describe('#101, SC-30: privacy 0.2 names the AI provider before it receives data
     expect(v02?.banner).toBe(DRAFT_BANNER);
   });
 
-  it('is not in force: its date is a placeholder in the future, set when the lawyer approves', () => {
-    // A draft in force would be the version a sign-up records (BR-010-04) and would close the
-    // privacy-policy gate (legal-validation.md); the owner sets the real instant at approval.
+  it('never takes effect: 0.3 superseded it, and its date stays in the far future', () => {
+    // Dating this draft would make it the version in force and the one a sign-up records
+    // (BR-010-04), in place of 0.3.
     expect(v02?.effectiveAt.getTime()).toBeGreaterThan(Date.UTC(2900, 0, 1));
   });
 

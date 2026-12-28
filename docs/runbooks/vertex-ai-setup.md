@@ -23,7 +23,7 @@ Production runs Gemini on Google Cloud Vertex AI and refuses to boot with any ot
 
 - **The transfer.** Processing happens in the US multi-region (no current Gemini model is processed in São Paulo, SECURITY.md). Confirm with the lawyer the LGPD art. 33 mechanism and record it in SECURITY.md before real searches reach Google.
 - **Zero data retention.** Google may log prompts for abuse monitoring by default; ask your Google account team whether a project-level exception fits ([data governance](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/data-governance)).
-- **The privacy policy.** `privacy` 0.2 (a draft outline) names Google Cloud (Vertex AI); the lawyer reviews it before it takes effect (legal-validation.md).
+- **The privacy policy.** `privacy` 0.3 names Google Cloud (Vertex AI) and takes effect on 30/12/2026. The lawyer's review is recorded separately ([legal-validation.md](legal-validation.md)).
 
 ## Rotating the key
 

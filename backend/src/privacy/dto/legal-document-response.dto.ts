@@ -33,7 +33,7 @@ export class LegalDocumentResponseDto {
 
   @ApiProperty({
     type: Boolean,
-    description: 'True while the text is a placeholder not yet reviewed by a lawyer (BR-010-26)',
+    description: 'True while the text is a draft placeholder (BR-010-26)',
   })
   draft: boolean;
 
