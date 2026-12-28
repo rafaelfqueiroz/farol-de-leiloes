@@ -462,6 +462,9 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | 2026-12-28 | The unpaid invoice of the former owner's upgrade is voided, and the one of a renewal stays | Leaving both open: the new owner's card could be charged for a change they did not ask for | This session, while building T6 |
 | 2026-12-28 | The index of the repair's query (a partial one on `releaseOwedSince`) comes with T8's migration. No office can exist before T18, so until then nothing can be owed and the collection is small | A migration in T6 only for it | This session, while building T6 |
 | 2026-12-28 | When the office of a first payment already has another owner by the time it is attached, and that owner has not added a payment method yet, T12 marks the release of the payer as owed there | Leaving it to the new owner's next request, which finds and repairs it: until then the buyer's card stays in place and could pay a renewal | This session, while building T6 |
+| 2026-12-28 | The two texts of the payer's release, `PAYER_RELEASE_PENDING` and `PAYMENT_METHOD_REQUIRED`, are approved as written | None proposed | Owner, before T6's merge |
+| 2026-12-28 | The limits of the payer's release are accepted as built (ADR-005 and `docs/runbooks/stripe-billing.md`) | None proposed | Owner, before T6's merge |
+| 2026-12-28 | A page of the payment provider that the former owner already has open cannot be closed by us: this limit is accepted (ADR-005) | None known: the provider offers no way to end it | Owner, before T6's merge |
 | 2026-12-27 | A word in the office's name counts as a link when a dot is followed by two or more letters, whatever they are. So "Cia.Ltda" needs a space | A list of the real domain endings, which changes all the time | This session, while building T3 |
 
 ## 8. Others
