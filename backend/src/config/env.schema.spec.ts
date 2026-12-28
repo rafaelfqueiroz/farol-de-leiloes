@@ -777,6 +777,21 @@ describe('the detail-collection budget (SPEC-004 BR-004-18, SC-24)', () => {
   });
 });
 
+describe('BR-010-27 (#379): the WhatsApp key is optional until the channel exists (SPEC-025)', () => {
+  it('boots without it, or with it empty, in every environment', () => {
+    for (const NODE_ENV of ['development', 'test', 'production']) {
+      for (const value of [undefined, '']) {
+        // testEnv() runs validateEnv and adds the provider production requires (SC-30).
+        expect(testEnv({ NODE_ENV, WHATSAPP_API_KEY: value }).WHATSAPP_API_KEY).toBeUndefined();
+      }
+    }
+  });
+
+  it('reads a key unchanged', () => {
+    expect(testEnv({ WHATSAPP_API_KEY: 'chave-ficticia' }).WHATSAPP_API_KEY).toBe('chave-ficticia');
+  });
+});
+
 describe('SPEC-008 (#8): the mail settings, both optional', () => {
   it('are unset by default: no configuration set and no send-rate limit', () => {
     expect(testEnv().MAIL_CONFIGURATION_SET).toBeUndefined();

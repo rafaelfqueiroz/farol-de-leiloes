@@ -162,7 +162,7 @@ describe('RemindersProvider', () => {
     const onError = vi.fn();
     answers = [
       () => page([], 0, 1),
-      () => ({ status: 422, body: { code: 'PHONE_REQUIRED', context: { channel: 'sms' } } }),
+      () => ({ status: 409, body: { code: 'REMINDER_LIMIT_REACHED', context: { limit: 50 } } }),
     ];
     render(
       <RemindersProvider>
@@ -179,9 +179,9 @@ describe('RemindersProvider', () => {
     const error = onError.mock.calls[0]?.[0] as ApiError;
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({
-      code: 'PHONE_REQUIRED',
-      context: { channel: 'sms' },
-      status: 422,
+      code: 'REMINDER_LIMIT_REACHED',
+      context: { limit: 50 },
+      status: 409,
     });
   });
 

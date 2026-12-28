@@ -1,5 +1,5 @@
 // SC-15 / AR-46: the reminder channels never log the recipient, the user's name or the reminder
-// text, in the development simulation or on the real path. Fake values only (TS-27).
+// text, with no provider configured (nothing is sent) or with one. Fake values only (TS-27).
 import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WhatsAppService } from './whatsapp.service.js';
@@ -20,7 +20,7 @@ const payload = {
 };
 const PERSONAL = [PHONE, NAME, NOTE];
 
-// Only the provider key matters here: absent means development mode.
+// Only the provider key matters here: absent means no provider is configured.
 const configOf = (values: object) =>
   ({ get: (key: string) => (values as Record<string, unknown>)[key] }) as unknown as ConfigService<
     never,
@@ -38,9 +38,13 @@ describe.each([
 ] as const)('%s logging', (_name, build, keyName) => {
   const send = (service: WhatsAppService) => service.sendReminderWhatsApp(PHONE, payload);
 
-  it('logs no personal data in development mode (no provider configured)', async () => {
+  it('answers failure and warns with no personal data when no provider is configured', async () => {
     const logger = spyOnLogger();
-    await send(build({ [keyName]: undefined }));
+    const result = await send(build({ [keyName]: undefined }));
+    expect(result).toEqual({ success: false, errorMessage: 'WHATSAPP_NOT_CONFIGURED' });
+    expect(vi.mocked(Logger.prototype.warn).mock.calls).toEqual([
+      ['WhatsApp reminder NOT sent, no provider is configured: auction A-1'],
+    ]);
     expectNoneLogged(logger.loggedText(), PERSONAL);
   });
 
