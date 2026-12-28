@@ -238,7 +238,7 @@ export class StripePaymentGateway extends PaymentGateway {
         // is paid (a pending update): the plan and the limit follow the paid price.
         proration_behavior: 'always_invoice',
         payment_behavior: 'pending_if_incomplete',
-        // the date of the quote the member confirmed, so the charge equals what was shown
+        // the date of the quote the owner confirmed, so the charge equals what was shown
         ...(prorationDate === undefined ? {} : { proration_date: toUnixSeconds(prorationDate) }),
       },
       { idempotencyKey },
