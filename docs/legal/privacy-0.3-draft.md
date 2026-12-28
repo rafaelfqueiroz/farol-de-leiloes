@@ -28,8 +28,8 @@ This file is a proposal for the next version of the privacy policy. The applicat
 - Tópico: terceiros presentes em documentos (proprietários anteriores, ocupantes) — análise jurídica e processual (SPEC-015, SPEC-024); recurso desligado em produção até a validação jurídica (BR-010-25).
 - Tópico: busca por linguagem natural — o texto que o titular digita na descrição da busca é enviado ao operador de inteligência artificial para ser convertido em filtros; nada da conta (nome, e-mail, identificador) é enviado, e a plataforma não guarda o texto nem a resposta. Base proposta: execução de contrato.
 - Tópico: assinaturas de escritórios — identificadores do escritório, da conta compradora e do provedor de pagamentos; sem valores e sem dados de cartão (SPEC-012).
-- Tópico: escritórios de assessoria e seus membros — nome do escritório, qual conta é membro, o papel (titular ou membro), as datas de entrada e saída, como a saída aconteceu e qual membro a fez, e qual membro mudou o nome do escritório e quando (SPEC-011). Base proposta: execução de contrato.
-- Tópico: o que os membros de um escritório veem uns dos outros — nome, e-mail, papel e data de entrada; o titular vê também se a conta de um membro está desativada.
+- Tópico: escritórios de assessoria e seus membros — nome do escritório, qual conta é membro, o papel (titular ou membro), as datas de entrada e saída, como a saída aconteceu e qual membro a fez, qual membro mudou o nome do escritório e quando, o pedido para passar a titularidade (de qual membro, a qual membro, quando, até quando e a recusa), quando foi enviado a um membro o último e-mail desse pedido, e cada troca de titular (de quem, para quem, a pedido de qual membro e quando) (SPEC-011). Base proposta: execução de contrato.
+- Tópico: o que os membros de um escritório veem uns dos outros — nome, e-mail, papel e data de entrada; o titular vê também se a conta de um membro está desativada; um pedido para passar a titularidade é visto só pelo titular e por quem o recebeu, e o e-mail do pedido diz a quem o recebe o nome do titular e o do escritório.
 - Tópico: suporte — solicitações e mensagens enviadas ao suporte (SPEC-009).
 - Tópico: registro de acesso administrativo — qual administrador leu qual registro, sob qual concessão de suporte e quando (BR-002-27).
 - Tópico: sessões e segurança — sessões, vínculos de confirmação e recuperação de conta, contadores de tentativas de acesso por e-mail e origem.
@@ -63,7 +63,7 @@ Cada campo coletado no cadastro e no perfil tem uma finalidade declarada; um cam
 - Tópico: dados da conta — até a exclusão da conta e até 30 dias depois (BR-010-15).
 - Tópico: documentos de jornadas encerradas — 5 anos após o encerramento (BR-010-18); a exclusão da conta não encurta esse prazo (BR-010-20).
 - Tópico: registros de aceite, cobrança e acesso administrativo — prazos definidos com o advogado (Q-21); até lá não são apagados.
-- Tópico: membros de escritórios — com a exclusão da conta, o vínculo com a pessoa é apagado; ficam o papel, as datas e um código aleatório, que distingue as ações de quem saiu sem dizer quem é; o nome do escritório não é apagado [prazo e base legal a definir com o advogado].
+- Tópico: membros de escritórios — com a exclusão da conta, o vínculo com a pessoa e a data do último e-mail sobre a titularidade são apagados; ficam o papel, as datas, as trocas de titular e um código aleatório, que distingue as ações de quem saiu sem dizer quem é; o nome do escritório não é apagado [prazo e base legal a definir com o advogado].
 - Tópico: lista de endereços bloqueados do Amazon SES — o endereço permanece na lista até ser removido, e a exclusão da conta na plataforma não o remove [prazo e tratamento de pedidos de exclusão a definir com o advogado].
 
 ## 6. Consentimento para WhatsApp (BR-010-27)

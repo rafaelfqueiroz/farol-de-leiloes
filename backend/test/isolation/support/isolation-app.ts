@@ -24,7 +24,8 @@ import { FakeSupportRequests } from '../../fakes/fake-support-requests.js';
 import { createAuthTestApp, type AuthTestApp } from '../../support/auth-test-app.js';
 import type { TestDatabase } from '../../support/test-database.js';
 
-const PASSWORD = 'correct horse battery';
+/** Of every account of `signUp`: a spec that moves the clock past a session's end signs in again. */
+export const PASSWORD = 'correct horse battery';
 
 export interface TestAccount {
   readonly id: string;

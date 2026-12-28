@@ -1,5 +1,5 @@
 // SPEC-011 BR-011-01, SPEC-002 BR-002-11, BR-002-12 (TS-13, TS-15..TS-18): an office is read only by
-// its own members and renamed only by its own owner. Offices A and B through /api/office, with the real membership source.
+// its own members, and renamed and handed over only by its own people. Offices A and B through /api/office, with the real membership source.
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { getConnectionToken } from '@nestjs/mongoose';
 import { type Connection, Types } from 'mongoose';
@@ -121,6 +121,56 @@ isolationSpecFor('OfficeEntity', () => {
     expect(renamed.body).toMatchObject({ id: officeA, name: 'Alfa Renomeada' });
     expect(await rowB()).toEqual(before);
     await app.as(ownerA).patch('/api/office').send({ name: 'Alfa Assessoria' }).expect(200);
+  });
+
+  it('BR-011-39: nobody of A asks, answers, cancels or sees anything of the ownership of B', async () => {
+    const memberB = await app.signUp('mb');
+    const { id: idB } = await app.offices.join(officeB, memberB);
+    const collection = app.harness.moduleRef
+      .get<Connection>(getConnectionToken())
+      .collection('offices');
+    const rowOf = (id: string) => collection.findOne({ _id: new Types.ObjectId(id) });
+    const ROUTE = '/api/office/owner-request';
+    const ask = (who: TestAccount, memberId: string) =>
+      answerOf(app.as(who).post(ROUTE).send({ memberId }));
+    const before = await rowOf(officeB);
+
+    // A member of B is, for the owner of A, the same nobody as an id that does not exist.
+    const missing = await ask(ownerA, RANDOM_ID);
+    expect(missing).toEqual({
+      status: 404,
+      body: { code: 'OFFICE_MEMBER_NOT_FOUND', context: {} },
+    });
+    expect(await ask(ownerA, idB)).toEqual(missing);
+    expect(await rowOf(officeB)).toEqual(before);
+
+    await ask(ownerB, idB);
+    const open = await rowOf(officeB);
+    for (const who of [ownerA, memberA]) {
+      const { body } = await app.as(who).get('/api/office').expect(200);
+      expect(body).toMatchObject({ id: officeA, ownerRequest: null });
+    }
+    const calls = [
+      answerOf(app.as(ownerA).delete(`${ROUTE}?officeId=${officeB}`).set('X-Office-Id', officeB)),
+      answerOf(app.as(ownerA).post(`${ROUTE}/dismiss`).send({ officeId: officeB })),
+      answerOf(app.as(memberA).post(`${ROUTE}/accept`).send({ officeId: officeB, memberId: idB })),
+      answerOf(app.as(memberA).post(`${ROUTE}/decline`).set('X-Office-Id', officeB)),
+      answerOf(app.as(outsider).post(`${ROUTE}/accept`)),
+    ];
+    expect((await Promise.all(calls)).map(({ status }) => status)).toEqual([
+      404, // no open request in A
+      204, // nothing to dismiss in A
+      404,
+      404,
+      403,
+    ]);
+    expect(await rowOf(officeB)).toEqual(open);
+
+    await app.as(memberB).post(`${ROUTE}/accept`).expect(204);
+    expect((await app.as(ownerA).get('/api/office').expect(200)).body).toMatchObject({
+      role: 'owner',
+    });
+    expect(await rowOf(officeA)).toMatchObject({ ownerChanges: [] });
   });
 
   it('TS-17: an account in no office is refused, whatever office it names', async () => {

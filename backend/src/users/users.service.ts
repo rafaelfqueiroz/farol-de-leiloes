@@ -1346,15 +1346,21 @@ export class UsersService {
   /**
    * `closeAccount`, refused (`last_admin`, nothing written) when it would close the platform's last
    * active admin (BR-009-19, #194).
+   *
+   * `mayClose` runs in the same transaction once the account is closed in it: what it throws is
+   * rethrown, and nothing of the closure stays (BR-010-13).
    */
   closeAccountKeepingAnAdmin(
     userId: string,
     now: Date,
     expectedCredentialVersion: number,
+    mayClose: (session: ClientSession) => Promise<void>,
   ): Promise<Awaited<ReturnType<UsersService['closeAccount']>> | 'last_admin'> {
-    return this.keepingAnActiveAdmin(userId, (session) =>
-      this.closeAccount(userId, now, expectedCredentialVersion, { session }),
-    );
+    return this.keepingAnActiveAdmin(userId, async (session) => {
+      const outcome = await this.closeAccount(userId, now, expectedCredentialVersion, { session });
+      if (outcome === 'closed') await mayClose(session);
+      return outcome;
+    });
   }
 
   /**

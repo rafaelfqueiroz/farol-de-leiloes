@@ -2,10 +2,10 @@
 // in `access` because authorization reads it on every request (StoredMembershipSource), and
 // `npm run grant-admin`, which loads no feature module, must read the same facts (BR-002-21).
 //
-// It answers plain values, never a stored document. Except `activeMembers` and `endMember`, its
-// methods take no AccessContext: they serve the source the context is built from, transactions that
-// make a person a member, and jobs. An office or account id given to them comes from the server's own
-// state, never from a request (BR-002-11).
+// It answers plain values, never a stored document. Except the ones whose first argument is an
+// AccessContext, its methods serve the source the context is built from, transactions that change who
+// is in the office or who owns it, the closure of an account, and jobs. An office or account id given
+// to them comes from the server's own state, never from a request (BR-002-11).
 import { randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { ClientSession } from 'mongoose';
@@ -49,6 +49,20 @@ export interface StoredMembership {
   readonly periods: readonly MembershipPeriod[];
   /** When the last period began: "member since", while active. */
   readonly since: Date;
+  /**
+   * BR-011-39: when the last e-mail asking them to take the office over went out, or was about to; null
+   * when none counts.
+   */
+  readonly ownerRequestEmailAt: Date | null;
+}
+
+/** What is read of the members' accounts, by account id. */
+export type MemberAccounts = Awaited<ReturnType<UsersService['memberFactsOf']>>;
+
+/** A current member whose account is not closed, with that account. */
+export interface PresentMembership extends StoredMembership {
+  readonly accountId: string;
+  readonly account: NonNullable<ReturnType<MemberAccounts['get']>>;
 }
 
 export interface JoinOffice {
@@ -67,7 +81,7 @@ export class RelationshipRefusedError extends Error {
   override readonly name = 'RelationshipRefusedError';
 
   constructor() {
-    super('The account is not active or is an admin: it may not join an office (BR-002-21)');
+    super('The account is not active or is an admin: it may not join or own an office (BR-002-21)');
   }
 }
 
@@ -110,6 +124,49 @@ export class OfficeMembershipsStore {
     return this.memberships.endMemberEvenReadOnly(ctx, ending, session);
   }
 
+  /**
+   * BR-010-14: ends the current membership of a closed account, whatever its role, and answers whether
+   * there was one. Inside the caller's transaction, which has taken the office's turn.
+   */
+  endOfClosedAccount(accountId: string, at: Date, session: ClientSession): Promise<boolean> {
+    return this.memberships.endOfClosedAccountAcrossOwners(accountId, at, session);
+  }
+
+  /**
+   * BR-011-39: `from`, the owner of the office, becomes a member and `to`, a member, the owner. Inside
+   * the caller's transaction, which has taken the office's turn and read both after it, so a role that
+   * is another by now is a fault of its code: it throws, and the transaction aborts.
+   */
+  async passOwnership(
+    { officeId, from, to }: { officeId: string; from: string; to: string },
+    session: ClientSession,
+  ): Promise<void> {
+    const steps = [
+      { id: from, from: 'owner', to: 'member' },
+      { id: to, from: 'member', to: 'owner' },
+    ] as const;
+    for (const step of steps) {
+      if (!(await this.memberships.changeRoleAcrossOwners({ officeId, ...step }, session))) {
+        throw new Error(`No active ${step.from} to make the ${step.to} (BR-011-39)`);
+      }
+    }
+  }
+
+  /** BR-011-39: an e-mail asking the member `id` to take the office over is about to go out. */
+  markOwnerRequestEmail(
+    ctx: AccessContext,
+    id: string,
+    at: Date,
+    session: ClientSession,
+  ): Promise<void> {
+    return this.memberships.markOwnerRequestEmailEvenReadOnly(ctx, id, at, session);
+  }
+
+  /** BR-011-39: that e-mail was surely not accepted by the mail server, so it does not count. */
+  clearOwnerRequestEmail(ctx: AccessContext, id: string, at: Date): Promise<void> {
+    return this.memberships.clearOwnerRequestEmailEvenReadOnly(ctx, id, at);
+  }
+
   /** AR-12: the current members of the office of the request. */
   async activeMembers(ctx: AccessContext): Promise<StoredMembership[]> {
     return (await this.memberships.find(ctx, { status: { $eq: 'active' } })).map(toMembership);
@@ -139,31 +196,45 @@ export class OfficeMembershipsStore {
   }
 
   /**
-   * The office's current members other than this account whose own account is not closed. A
-   * deactivated colleague counts: the account can come back (BR-009-16).
+   * The office's current members whose account is not closed. A deactivated one counts: the account can
+   * come back (BR-009-16).
    */
+  async presentMembers(officeId: string, session?: ClientSession): Promise<PresentMembership[]> {
+    const members = await this.activeMembersOf(officeId, session);
+    const accounts = await this.users.memberFactsOf(
+      members.map(({ accountId }) => accountId ?? ''),
+      session,
+    );
+    return presentOf(members, accounts);
+  }
+
+  /** The same, without this account. */
   async otherMembersNotClosed(
     officeId: string,
     accountId: string,
     session?: ClientSession,
-  ): Promise<StoredMembership[]> {
-    const others = (await this.activeMembersOf(officeId, session)).filter(
-      (member) => member.accountId !== null && member.accountId !== accountId,
-    );
-    const accounts = await this.users.memberFactsOf(
-      others.map(({ accountId: id }) => id ?? ''),
-      session,
-    );
-    return others.filter(({ accountId: id }) => {
-      const account = accounts.get(id ?? '');
-      return account !== undefined && account.status !== 'closed';
-    });
+  ): Promise<PresentMembership[]> {
+    const present = await this.presentMembers(officeId, session);
+    return present.filter((member) => member.accountId !== accountId);
   }
 
   /** BR-010-16: for the purge of a closed account; the rows stay. Answers how many it cleared. */
   detachAccount(accountId: string, at: Date): Promise<number> {
     return this.memberships.detachAccountByJob(accountId, at);
   }
+}
+
+/** The members whose account is not closed, with it. */
+export function presentOf(
+  members: readonly StoredMembership[],
+  accounts: MemberAccounts,
+): PresentMembership[] {
+  return members.flatMap((member) => {
+    const { accountId } = member;
+    const account = accounts.get(accountId ?? '');
+    if (accountId === null || account === undefined || account.status === 'closed') return [];
+    return [{ ...member, accountId, account }];
+  });
 }
 
 function toMembership(record: OfficeMembershipRecord): StoredMembership {
@@ -184,5 +255,6 @@ function toMembership(record: OfficeMembershipRecord): StoredMembership {
     active: record.status === 'active',
     periods,
     since: last.joinedAt,
+    ownerRequestEmailAt: record.ownerRequestEmailAt ?? null,
   };
 }

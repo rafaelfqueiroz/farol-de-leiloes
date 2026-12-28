@@ -698,6 +698,11 @@ describe('BR-009-22: the confirmation (DS-27)', () => {
     ],
     ['ACCOUNT_EMAIL_MISMATCH', 400, 'O e-mail digitado não é o desta conta.'],
     [
+      'ACCOUNT_OWNS_OFFICE_WITH_ACTIVE_MEMBER',
+      409,
+      'Esta conta é titular de um escritório em que outra pessoa da equipe tem a conta ativa. Antes de encerrar, a titularidade precisa passar para uma pessoa ativa da equipe. Quem faz essa troca é o operador da plataforma, depois que o suporte confirma o pedido.',
+    ],
+    [
       'VALIDATION_FAILED',
       400,
       'Alguns campos estão inválidos. Revise os dados informados e tente novamente.',

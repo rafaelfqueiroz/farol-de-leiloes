@@ -10,7 +10,8 @@ import {
 import { NotificationChannel } from './schemas/notification-log.schema.js';
 
 /** BR-008-08, BR-008-33: the e-mails to an account that deliver no reminder. */
-export type AccountEmailEvent = 'EMAIL_CONFIRMATION' | 'PASSWORD_RECOVERY' | 'DAILY_DIGEST';
+export type AccountEmailEvent =
+  'EMAIL_CONFIRMATION' | 'PASSWORD_RECOVERY' | 'OFFICE_OWNERSHIP_REQUEST' | 'DAILY_DIGEST';
 
 /** One attempt: never the link, the token or the body of the message (SC-15). */
 export type AccountEmailSend = {
@@ -51,7 +52,7 @@ export class NotificationLogService {
   }
 
   /**
-   * AR-12: records one confirmation, recovery or digest send attempt. Called by the server with an
+   * AR-12: records one send attempt of an e-mail of `AccountEmailEvent`. Called by the server with an
    * account's own id (that of the record the e-mail went to), never one from a request; the marker
    * keeps controllers off it. It never rejects: a log that cannot be written is reported by kind
    * only and changes nothing for the e-mail or its caller.

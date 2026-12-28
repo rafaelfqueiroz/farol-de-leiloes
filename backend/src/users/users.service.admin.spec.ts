@@ -158,10 +158,53 @@ describe('an active admin remains (BR-009-19, #194)', () => {
   it('closing and revoking the only active admin answer last_admin and write nothing', async () => {
     const { service, updateOne } = guarded(true, 0);
 
-    expect(await service.closeAccountKeepingAnAdmin(ID, CREATED, 0)).toBe('last_admin');
+    const mayClose = vi.fn();
+    expect(await service.closeAccountKeepingAnAdmin(ID, CREATED, 0, mayClose)).toBe('last_admin');
+    expect(mayClose).not.toHaveBeenCalled();
     expect(await service.revokeAdminCapabilityKeepingAnAdmin(ID)).toBe('last_admin');
     // Only the two checks: no revoke write followed (the close is a findOneAndUpdate, not faked).
     expect(updateOne).toHaveBeenCalledTimes(2);
+  });
+
+  describe('BR-010-13: whoever may refuse a closure is asked inside its transaction', () => {
+    const closing = (closed: boolean, status = 'closed') => {
+      const findOneAndUpdate = vi.fn().mockReturnValue(new FakeQuery(closed ? { _id: ID } : null));
+      const findOne = vi
+        .fn()
+        .mockReturnValueOnce(new FakeQuery(null)) // no active admin: nothing to keep
+        .mockReturnValue(new FakeQuery({ status }));
+      return build({
+        findOne,
+        findOneAndUpdate,
+        db: { transaction: (work: (s: unknown) => Promise<unknown>) => work(session) },
+      });
+    };
+
+    it('once the account is closed in it, with its session; a refusal is thrown out of it', async () => {
+      const mayClose = vi.fn().mockResolvedValue(undefined);
+      expect(await closing(true).closeAccountKeepingAnAdmin(ID, CREATED, 0, mayClose)).toBe(
+        'closed',
+      );
+      expect(mayClose).toHaveBeenCalledExactlyOnceWith(session);
+
+      mayClose.mockRejectedValue(new Error('wait'));
+      await expect(
+        closing(true).closeAccountKeepingAnAdmin(ID, CREATED, 0, mayClose),
+      ).rejects.toThrow('wait');
+    });
+
+    it.each([
+      ['closed', 'already_closed'],
+      ['active', 'stale_credentials'],
+    ])('and not when nothing was closed (%s: %s)', async (status, outcome) => {
+      const mayClose = vi.fn();
+
+      expect(
+        await closing(false, status).closeAccountKeepingAnAdmin(ID, CREATED, 0, mayClose),
+      ).toBe(outcome);
+
+      expect(mayClose).not.toHaveBeenCalled();
+    });
   });
 
   it.each([

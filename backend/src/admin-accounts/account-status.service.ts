@@ -15,8 +15,9 @@
 // conflict in MongoDB (a transient write conflict) and the driver retries the loser, which then meets
 // the winner's state: so two admins deactivating each other cannot both succeed.
 //
-// A closure on the holder's request (BR-009-22) is the same transaction with a third action; its effects
-// run after the commit through the closure service the holder's own closure uses.
+// A closure on the holder's request (BR-009-22) is the same transaction with a third action, in which the
+// registered closure guards may refuse (SPEC-011: a deactivated owner with an active colleague); its
+// effects run after the commit through the closure service the holder's own closure uses.
 //
 // After the commit: a deactivated account's open support grants end (BR-002-26) and its sessions are
 // revoked through the auth module's exported API (both tidy-ups on top of what already refuses them, so
@@ -35,6 +36,7 @@ import { AuthService } from '../auth/auth.service.js';
 import { Clock } from '../common/clock/clock.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { logSafeError } from '../common/errors/log-safe-error.js';
+import { AccountClosureGuardRegistry } from '../privacy/registry/account-closure-guard-registry.js';
 import { AccountClosureService } from '../privacy/rights/account-closure.service.js';
 import { RemindersService } from '../reminders/reminders.service.js';
 import { UsersService } from '../users/users.service.js';
@@ -68,6 +70,7 @@ export class AccountStatusService {
     private readonly clock: Clock, // AR-24
     private readonly reasons: AccountStatusReasonsRepository,
     private readonly closure: AccountClosureService,
+    private readonly guards: AccountClosureGuardRegistry,
   ) {}
 
   /**
@@ -142,10 +145,12 @@ export class AccountStatusService {
    * account's e-mail typed in full, checked HERE and not in the screen. A malformed id and an unknown
    * account are NOT_FOUND; an account that is not deactivated is ACCOUNT_STATE_CONFLICT (an active one
    * is deactivated first: nothing here closes it); an e-mail that is not the account's is
-   * ACCOUNT_EMAIL_MISMATCH. Then ONE transaction does the conditional update (it decides a race with
-   * another admin's closure or a reactivation: exactly one matches), the write on the ACTING admin
-   * (still an active admin at commit, BR-009-19) and the history entry with its text. The target is
-   * not an active admin (it is deactivated), so closing it can never take the last one away.
+   * ACCOUNT_EMAIL_MISMATCH; the owner of an office where another account is active is
+   * ACCOUNT_OWNS_OFFICE_WITH_ACTIVE_MEMBER, from the closure guards. Then ONE transaction does the
+   * conditional update (it decides a race with another admin's closure or a reactivation: exactly
+   * one matches), the write on the ACTING admin (still an active admin at commit, BR-009-19) and the
+   * history entry with its text. The target is not an active admin (it is deactivated), so closing
+   * it can never take the last one away.
    *
    * After the commit the effects of a closure run, the same as for a holder closing their own account
    * (sessions and links, exports, reminders, the registered hooks). A failing step is logged by name and
@@ -204,6 +209,7 @@ export class AccountStatusService {
       if (!(await this.users.recordAdminAction(admin.accountId, { session }))) {
         throw new DomainError('FORBIDDEN');
       }
+      if (action === 'closed') await this.guards.check({ userId: accountId, by: 'admin' }, session);
       const hasReason = reason !== '';
       const eventId = await this.events.append(
         { userId: accountId, action, adminUserId: admin.accountId, hasReason, at },

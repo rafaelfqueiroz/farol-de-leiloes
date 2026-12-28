@@ -164,7 +164,10 @@ export class AdminAccountsController {
       'full (a different one is ACCOUNT_EMAIL_MISMATCH). The account is closed at once and for good: ' +
       'no sign-in, no session, reminders and exports cancelled, links removed; its personal data is ' +
       'deleted by the purge within 30 days (SPEC-010 BR-010-14, BR-010-15). The history keeps who ' +
-      'closed it and when. It cannot be undone and no e-mail is sent to the person.',
+      'closed it and when. It cannot be undone and no e-mail is sent to the person. An account that ' +
+      'owns an office where another member’s account is active is ' +
+      'ACCOUNT_OWNS_OFFICE_WITH_ACTIVE_MEMBER, and nothing changes, until the ownership is passed ' +
+      '(SPEC-011 BR-011-43); with only deactivated colleagues it is closed.',
   })
   @ApiOkResponse({ type: AccountStatusChangedDto })
   @ApiBadRequestResponse({
@@ -176,7 +179,10 @@ export class AdminAccountsController {
     type: ErrorResponseDto,
   })
   @ApiNotFoundResponse({ description: 'NOT_FOUND', type: ErrorResponseDto })
-  @ApiConflictResponse({ description: 'ACCOUNT_STATE_CONFLICT', type: ErrorResponseDto })
+  @ApiConflictResponse({
+    description: 'ACCOUNT_STATE_CONFLICT or ACCOUNT_OWNS_OFFICE_WITH_ACTIVE_MEMBER',
+    type: ErrorResponseDto,
+  })
   @ApiTooManyRequestsResponse({ description: 'TOO_MANY_REQUESTS', type: ErrorResponseDto })
   async close(
     @Access() admin: AccessContext,

@@ -87,6 +87,7 @@ describe('SPEC-011: renaming the office, removing a member and leaving', () => {
           role: 'owner',
           memberSince: JAN.toISOString(),
           ownerName: 'Ana Titular',
+          ownerRequest: null,
         },
       });
       expect((await app.as(ana).get('/api/office').expect(200)).body).toEqual(answer.body);
@@ -171,8 +172,9 @@ describe('SPEC-011: renaming the office, removing a member and leaving', () => {
         mongoose.set('debug', false);
       }
 
+      const page = { name: 1, ownerRequest: 1 };
       // The GET, the rename's own look at the name, the answer of the rename, and the names.
-      expect(projections).toEqual([{ name: 1 }, { name: 1 }, { name: 1 }, { name: 1 }]);
+      expect(projections).toEqual([page, { name: 1 }, page, { name: 1 }]);
     });
 
     it('BR-011-38: a read-only office keeps its name, also for the name it has', async () => {
@@ -400,10 +402,12 @@ describe('SPEC-011: renaming the office, removing a member and leaving', () => {
       expect(await remove(ana, ids.caio)).toEqual(DONE);
     });
 
-    it('AR-33: every route of the office and its people is documented, and is one of these', () => {
+    // The routes about the ownership are in office-ownership-api.spec.ts.
+    it('AR-33: every other route of the office and its people is documented, and is one of these', () => {
       const { paths } = createOpenApiDocument(app.harness.app);
       const documented = Object.entries(paths)
         .filter(([path]) => path === '/api/office' || path.startsWith('/api/office/'))
+        .filter(([path]) => !path.startsWith('/api/office/owner-request'))
         .flatMap(([path, item]) =>
           Object.keys(item).map((method) => `${method.toUpperCase()} ${path}`),
         );

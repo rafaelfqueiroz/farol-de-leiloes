@@ -22,11 +22,12 @@ const SEARCHER_TYPES: EventType[] = [
 ];
 
 describe('the event table (BR-008-13)', () => {
-  it('BR-008-13: holds exactly the eleven events of the spec, each type once', () => {
+  it('BR-008-13: holds exactly the twelve events of the spec, each type once', () => {
     expect(NOTIFICATION_EVENTS.map((event) => event.type)).toEqual([
       'EMAIL_CONFIRMATION',
       'PASSWORD_RECOVERY',
       'ADVISOR_INVITATION',
+      'OFFICE_OWNERSHIP_REQUEST',
       'SAVED_FILTER_NEW_PROPERTIES',
       'RADAR_NEW_OPPORTUNITIES',
       'FOLLOWED_PROPERTY_CHANGE',
@@ -38,10 +39,15 @@ describe('the event table (BR-008-13)', () => {
     ]);
   });
 
-  it('BR-008-07 / BR-008-08: the three account events are not optional; every other one is', () => {
+  it('BR-008-07 / BR-008-08: the four account events are not optional; every other one is', () => {
     const locked = NOTIFICATION_EVENTS.filter((event) => !event.optional).map((e) => e.type);
 
-    expect(locked).toEqual(['EMAIL_CONFIRMATION', 'PASSWORD_RECOVERY', 'ADVISOR_INVITATION']);
+    expect(locked).toEqual([
+      'EMAIL_CONFIRMATION',
+      'PASSWORD_RECOVERY',
+      'ADVISOR_INVITATION',
+      'OFFICE_OWNERSHIP_REQUEST',
+    ]);
     for (const event of NOTIFICATION_EVENTS) {
       expect(event.delivery === 'ACCOUNT').toBe(!event.optional);
     }
@@ -56,6 +62,7 @@ describe('the event table (BR-008-13)', () => {
       EMAIL_CONFIRMATION: 'ACCOUNT/F1',
       PASSWORD_RECOVERY: 'ACCOUNT/F1',
       ADVISOR_INVITATION: 'ACCOUNT/F1',
+      OFFICE_OWNERSHIP_REQUEST: 'ACCOUNT/F1',
       SAVED_FILTER_NEW_PROPERTIES: 'DIGEST/F1',
       RADAR_NEW_OPPORTUNITIES: 'DIGEST/F1',
       FOLLOWED_PROPERTY_CHANGE: 'DIGEST/F1',
@@ -82,18 +89,21 @@ describe('offeredEvents (BR-008-05)', () => {
     expect(offeredEvents(['searcher']).map((event) => event.type)).toEqual(SEARCHER_TYPES);
   });
 
-  it('BR-008-05: an advisor adds the Radar and the overdue phase; a self-advised investor the Radar', () => {
+  it('BR-008-05: an advisor adds the request to take over an office, the Radar and the overdue phase; a self-advised investor the Radar', () => {
     const advisor = offeredEvents(['searcher', 'advisor']).map((event) => event.type);
     const selfAdvised = offeredEvents(['searcher', 'self_advised']).map((event) => event.type);
 
     expect(advisor).toEqual([
-      ...SEARCHER_TYPES.slice(0, 4),
+      ...SEARCHER_TYPES.slice(0, 3),
+      'OFFICE_OWNERSHIP_REQUEST',
+      ...SEARCHER_TYPES.slice(3, 4),
       'RADAR_NEW_OPPORTUNITIES',
       ...SEARCHER_TYPES.slice(4),
       'JOURNEY_PHASE_OVERDUE',
     ]);
     expect(selfAdvised).toContain('RADAR_NEW_OPPORTUNITIES');
     expect(selfAdvised).not.toContain('JOURNEY_PHASE_OVERDUE');
+    expect(selfAdvised).not.toContain('OFFICE_OWNERSHIP_REQUEST');
   });
 
   it('BR-008-05: an investor is offered the four journey events', () => {

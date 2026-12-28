@@ -34,7 +34,14 @@ export const MAIL_WAIT_EXCEEDED = 'MAIL_WAIT_EXCEEDED';
  * address, no reply text, no `cause`.
  */
 export abstract class MailError extends Error {
-  constructor(readonly code: string) {
+  /**
+   * `notAccepted`: the failure proves that the server did not accept the message. False when that is
+   * not known: it may have been accepted, so it may arrive.
+   */
+  constructor(
+    readonly code: string,
+    readonly notAccepted = false,
+  ) {
     super(`The e-mail was not sent (${code})`);
   }
 }

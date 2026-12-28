@@ -12,12 +12,13 @@ describe('the mail types (SPEC-008, #8)', () => {
       'payment-failed',
       'import-alert',
       'digest',
+      'ownership-request',
     ]);
     for (const type of MAIL_TYPES) expect(type).toMatch(/^[A-Za-z0-9_-]+$/);
   });
 
   it('puts account e-mails first and batch ones last', () => {
-    const account = ['verification', 'password-recovery'] as const;
+    const account = ['verification', 'password-recovery', 'ownership-request'] as const;
     const batch = ['reminder', 'digest'] as const;
     const others = [
       'support-confirmation',

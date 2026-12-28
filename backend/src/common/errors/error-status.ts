@@ -69,6 +69,21 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   OFFICE_HANDOVER_REQUIRED: HttpStatus.CONFLICT,
   // BR-011-11: the last member can neither leave nor be removed.
   OFFICE_LAST_MEMBER: HttpStatus.CONFLICT,
+  // BR-011-39: the account of the colleague is deactivated, so they could not accept.
+  OFFICE_HANDOVER_TARGET_INACTIVE: HttpStatus.CONFLICT,
+  // BR-011-39: one request at a time; the owner cancels the open one to ask somebody else.
+  OFFICE_HANDOVER_REQUEST_OPEN: HttpStatus.CONFLICT,
+  // BR-011-39: such an e-mail to this colleague was tried in the last 24 hours, and was accepted or may
+  // have been; the context says from when another may go (`availableAt`).
+  OFFICE_HANDOVER_EMAIL_LIMITED: HttpStatus.TOO_MANY_REQUESTS,
+  // AR-14: one answer for a request that expired, was cancelled or replaced, or is not the caller's.
+  OFFICE_HANDOVER_REQUEST_NOT_FOUND: HttpStatus.NOT_FOUND,
+  // BR-011-40, BR-010-13: the holder owns an office with other members. It is about their own office,
+  // so it reveals nothing.
+  ACCOUNT_OWNS_OFFICE_WITH_MEMBERS: HttpStatus.CONFLICT,
+  // BR-009-22: the deactivated account an admin closes owns an office where another account is
+  // active. Only an admin sees it. A code of its own: what to do is not what the holder does.
+  ACCOUNT_OWNS_OFFICE_WITH_ACTIVE_MEMBER: HttpStatus.CONFLICT,
 
   // SPEC-010 BR-010-05: a new version of the terms or the policy is in force and the account has not
   // accepted it; the context lists the documents. A 403 involves no record (AR-14).

@@ -97,6 +97,11 @@ export function brasiliaMonthBounds(instant: Date): BrasiliaMonthBounds {
   return { start: new Date(start.getTime()), end: new Date(end.getTime()) };
 }
 
+/** `dd/mm/aaaa`, the Brasília day of `instant`, whatever the server's zone (BR-003-20, BR-003-23). */
+export function formatBrasiliaDate(instant: Date): string {
+  return format(instant, 'dd/MM/yyyy', { in: inBrasilia });
+}
+
 /**
  * `dd/mm/aaaa HH:mm` in Brasília time, whatever the server's zone (BR-003-20, BR-003-23). Where it
  * is shown it says which clock it is: the sentence it goes into does (email/email-text.ts).

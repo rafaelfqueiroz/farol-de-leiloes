@@ -10,6 +10,7 @@ type EmailPort = Pick<
   | 'sendReminderEmail'
   | 'sendPaymentFailedEmail'
   | 'sendImportAlertEmail'
+  | 'sendOwnershipRequestEmail'
 >;
 
 export type RecordedEmail = { kind: keyof EmailPort; to: string };
@@ -49,6 +50,11 @@ export class E2eEmailSender implements EmailPort {
 
   async sendPaymentFailedEmail(email: string): Promise<void> {
     this.sent.push({ kind: 'sendPaymentFailedEmail', to: email });
+  }
+
+  async sendOwnershipRequestEmail(email: string): Promise<MailReceipt> {
+    this.sent.push({ kind: 'sendOwnershipRequestEmail', to: email });
+    return {};
   }
 
   async sendImportAlertEmail(email: string): Promise<void> {

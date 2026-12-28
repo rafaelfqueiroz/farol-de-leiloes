@@ -41,7 +41,11 @@ export const PROPERTY_EVENTS = ['SAVED_FILTER_NEW_PROPERTIES', 'FOLLOWED_PROPERT
 export const REMINDER_EVENTS = ['PROPERTY_DATE_REMINDER'] as const;
 export type SwitchEvent = (typeof PROPERTY_EVENTS | typeof REMINDER_EVENTS)[number];
 
-/** BR-008-07, BR-008-08: the account notices, in the order of the event table. */
+/**
+ * BR-008-07, BR-008-08: the account notices the page shows, in the order of the event table. The request
+ * to take over an office (BR-011-39), which the API lists for an advisor, is not here yet: it comes with
+ * the office's screens.
+ */
 export const ACCOUNT_EVENTS = [
   'EMAIL_CONFIRMATION',
   'PASSWORD_RECOVERY',

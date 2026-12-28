@@ -13,7 +13,11 @@ import {
   type SupportConfirmationInput,
   type SupportNoticeInput,
 } from './templates/support.template.js';
-import { PREFERENCES_PATH } from './site-paths.js';
+import {
+  getOwnershipRequestEmail,
+  type OwnershipRequestInput,
+} from './templates/ownership-request.template.js';
+import { OFFICE_PATH, PREFERENCES_PATH } from './site-paths.js';
 import {
   getReminderEmail,
   type ReminderEmailPayload,
@@ -218,6 +222,33 @@ export class EmailService {
     });
 
     this.logger.log('Payment failed email sent');
+  }
+
+  /**
+   * SPEC-011 BR-011-39: asks a member to take over their office. An account notification (SPEC-008
+   * BR-008-08): no preference turns it off. Rejects with the sender's `MailError`. SC-15: no address,
+   * no name and no office is logged.
+   */
+  async sendOwnershipRequestEmail(
+    email: string,
+    request: OwnershipRequestInput,
+  ): Promise<MailReceipt> {
+    if (!this.mailer.configured) {
+      this.logSimulatedEmail('Ownership request email');
+      return {};
+    }
+
+    const frontendUrl = this.configService.get('FRONTEND_URL', { infer: true });
+    const receipt = await this.mailer.send({
+      type: 'ownership-request',
+      to: email,
+      ...this.render(
+        getOwnershipRequestEmail(request, `${frontendUrl}${OFFICE_PATH}`, this.supportAddress()),
+      ),
+    });
+
+    this.logger.log('Ownership request email sent');
+    return receipt;
   }
 
   /**

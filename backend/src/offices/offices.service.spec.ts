@@ -21,12 +21,15 @@ const OWN: StoredMembership = {
   active: true,
   periods: [{ joinedAt: JAN, endedAt: null, endedBy: null, endedHow: null }],
   since: JAN,
+  ownerRequestEmailAt: null,
 };
 
 /** What the database holds by the time the service reads it. */
 function serviceOver(name: string | null, members: StoredMembership[]) {
   return new OfficesService(
-    { nameOf: () => Promise.resolve(name) } as unknown as Deps[0],
+    {
+      headerOf: () => Promise.resolve(name === null ? null : { name, ownerRequest: null }),
+    } as unknown as Deps[0],
     { activeMembers: () => Promise.resolve(members) } as unknown as Deps[1],
     { memberFactsOf: () => Promise.resolve(new Map()) } as unknown as Deps[2],
     {} as Deps[3],

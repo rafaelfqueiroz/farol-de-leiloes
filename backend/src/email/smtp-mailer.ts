@@ -63,8 +63,8 @@ export function smtpTransportOptions(account: {
 
 function toMailError(failure: MailFailure): MailError {
   return failure.kind === 'permanent'
-    ? new PermanentMailError(failure.code)
-    : new TemporaryMailError(failure.code);
+    ? new PermanentMailError(failure.code, failure.notAccepted)
+    : new TemporaryMailError(failure.code, failure.notAccepted);
 }
 
 @Injectable()
@@ -129,7 +129,7 @@ export class SmtpMailer extends Mailer {
 
   private async sendWithinBound(message: MailMessage): Promise<MailReceipt> {
     const transporter = this.transporter;
-    if (!transporter) throw new PermanentMailError('MAIL_NOT_CONFIGURED');
+    if (!transporter) throw new PermanentMailError('MAIL_NOT_CONFIGURED', true);
     const priority = sendPriorityOf(message.type);
     const deadlineMs = this.clock.now().getTime() + MAX_SEND_WAIT_MS;
     const mail = this.compose(message);
@@ -137,7 +137,8 @@ export class SmtpMailer extends Mailer {
 
     for (let retries = 0; ; retries += 1) {
       if (!(await this.limiter.acquire(priority, deadlineMs))) {
-        throw new TemporaryMailError(refusal?.code ?? MAIL_WAIT_EXCEEDED);
+        // Never handed over, or refused for the rate: either way not accepted.
+        throw new TemporaryMailError(refusal?.code ?? MAIL_WAIT_EXCEEDED, true);
       }
       try {
         const info = (await transporter.sendMail(mail)) as { response?: unknown } | undefined;

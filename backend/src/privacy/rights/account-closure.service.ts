@@ -12,7 +12,9 @@
 //      version, so a sign-in that passed its checks a moment before cannot keep one), and a second
 //      closure is not a transition. Of two closures at once exactly one wins this update;
 //      The last active admin is refused instead (LAST_ADMIN, BR-009-19): the check that another one
-//      remains and that update are one transaction (UsersService.closeAccountKeepingAnAdmin);
+//      remains and that update are one transaction (UsersService.closeAccountKeepingAnAdmin). The
+//      registered `AccountClosureGuard`s run in it too, and one that refuses undoes it all
+//      (SPEC-011: the owner of an office with other members, BR-011-40);
 //   3. the effects, each attempted, idempotent and repeatable: every session revoked and the
 //      outstanding one-time links removed, the account's queued or ready exports cancelled, its
 //      pending reminders cancelled, and the
@@ -30,6 +32,7 @@ import { Clock } from '../../common/clock/clock.js';
 import { DomainError } from '../../common/errors/domain-error.js';
 import { RemindersService } from '../../reminders/reminders.service.js';
 import { UsersService } from '../../users/users.service.js';
+import { AccountClosureGuardRegistry } from '../registry/account-closure-guard-registry.js';
 import { AccountClosureHookRegistry } from '../registry/account-closure-hook-registry.js';
 import { DataExportsRepository } from './data-exports.repository.js';
 
@@ -62,6 +65,7 @@ export class AccountClosureService {
     private readonly reminders: RemindersService,
     private readonly closureHooks: AccountClosureHookRegistry,
     private readonly clock: Clock, // AR-24
+    private readonly guards: AccountClosureGuardRegistry,
   ) {}
 
   /** Closes the account of the session (see the header). `ip` is the origin the attempt counts for. */
@@ -89,6 +93,7 @@ export class AccountClosureService {
       userId,
       this.clock.now(),
       proven.credentialVersion,
+      (session) => this.guards.check({ userId, by: 'holder' }, session),
     );
     if (outcome === 'last_admin') throw new DomainError('LAST_ADMIN');
     if (outcome === 'already_closed') return; // lost the race: the winner runs the effects

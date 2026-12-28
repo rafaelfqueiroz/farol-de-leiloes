@@ -13,6 +13,8 @@ const FILES = [
   'import-alert-failed.eml',
   'import-alert-no-new-list.eml',
   'import-alert-rejected-list.eml',
+  'ownership-request-plan-ended.eml',
+  'ownership-request.eml',
   'password-recovery-unconfirmed.eml',
   'password-recovery.eml',
   'payment-failed.eml',
@@ -114,6 +116,17 @@ describe('writeEmailSamples', () => {
     [
       'payment-failed.eml',
       ['Não conseguimos cobrar a renovação do plano', 'https://farol.example.test/office/plan'],
+    ],
+    [
+      'ownership-request.eml',
+      [
+        'Ana Souza quer passar a titularidade a você',
+        'Ver pedido: https://farol.example.test/office',
+      ],
+    ],
+    [
+      'ownership-request-plan-ended.eml',
+      ['O plano do escritório terminou. Se você aceitar, pode assinar um novo com o seu cartão.'],
     ],
   ])('%s holds the e-mail its name says', async (name, lines) => {
     await writeEmailSamples({ out: dir });

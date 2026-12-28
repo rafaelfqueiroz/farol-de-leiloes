@@ -304,6 +304,61 @@ const COPY: Copy[] = [
   },
 ];
 
+// SPEC-011 BR-011-39: the approved text (issue #11, frame M3, 2026-12-27), with the frame's own example.
+const OFFICE_PAGE = `${SITE}/office`;
+const HANDOVER = {
+  ownerName: 'Ana Souza',
+  officeName: 'Assessoria Horizonte Leste',
+  // 23:59 in Brasília: already the 20th in UTC.
+  until: new Date('2027-01-20T02:59:00Z'),
+  planEnded: false,
+};
+const HANDOVER_SUBJECT =
+  'Pedido para assumir a titularidade de Assessoria Horizonte Leste - Farol dos Leilões';
+const HANDOVER_PLAN =
+  'Se você aceitar, o cartão atual é removido e a renovação para. O plano vale até o fim do período já pago, e você cadastra o seu cartão para continuar.';
+const HANDOVER_PLAN_ENDED =
+  'O plano do escritório terminou. Se você aceitar, pode assinar um novo com o seu cartão.';
+
+for (const [kind, planEnded, plan] of [
+  ['ownership request', false, HANDOVER_PLAN],
+  ['ownership request, plan ended', true, HANDOVER_PLAN_ENDED],
+] as const) {
+  COPY.push({
+    kind,
+    send: (service) => service.sendOwnershipRequestEmail(ADDRESS, { ...HANDOVER, planEnded }),
+    subject: HANDOVER_SUBJECT,
+    html: [
+      'Ana Souza quer passar a titularidade a você',
+      'Olá.',
+      'Ana Souza pediu para passar a você a titularidade do escritório Assessoria Horizonte Leste. Quem é titular cuida da equipe e do plano.',
+      plan,
+      'Ver pedido',
+      'O pedido vale até 19/01/2027. Se você não responder, nada muda.',
+      'Você recebe este aviso porque faz parte do escritório.',
+      SUPPORT_LINE,
+    ],
+    links: [OFFICE_PAGE],
+    text: [
+      'Ana Souza quer passar a titularidade a você',
+      '',
+      'Olá.',
+      '',
+      'Ana Souza pediu para passar a você a titularidade do escritório Assessoria Horizonte Leste. Quem é titular cuida da equipe e do plano.',
+      '',
+      plan,
+      '',
+      `Ver pedido: ${OFFICE_PAGE}`,
+      '',
+      'O pedido vale até 19/01/2027. Se você não responder, nada muda.',
+      '',
+      'Você recebe este aviso porque faz parte do escritório.',
+      SUPPORT_LINE,
+      '',
+    ],
+  });
+}
+
 describe.each(COPY)('the $kind email (#136, BR-003-22, boards E3 to E8)', (copy) => {
   it('has the approved subject, which is also the title of a pt-BR UTF-8 document', async () => {
     const mail = await sent(copy.send);
@@ -340,12 +395,93 @@ describe('the greeting of a payment failure with no name (board E8)', () => {
   });
 });
 
+describe('the names in the ownership request email (SPEC-011)', () => {
+  const mailOf = (over: Partial<typeof HANDOVER>) =>
+    sent((service) => service.sendOwnershipRequestEmail(ADDRESS, { ...HANDOVER, ...over }));
+
+  it.each(['', ' \n ', '\u200B\u3164'])(
+    'with no name to show (%j), says "O titular" in both parts',
+    async (ownerName) => {
+      const { html = '', text = '', subject } = await mailOf({ ownerName });
+
+      expect(subject).toBe(HANDOVER_SUBJECT);
+      expect(blocks(html)[0]).toBe('O titular quer passar a titularidade a você');
+      expect(blocks(html)[2]).toBe(
+        'O titular pediu para passar a você a titularidade do escritório Assessoria Horizonte Leste. Quem é titular cuida da equipe e do plano.',
+      );
+      expect(text.split('\n')[0]).toBe('O titular quer passar a titularidade a você');
+      expect(text.split('\n')[4]).toBe(blocks(html)[2]);
+    },
+  );
+
+  // BR-011-03, BR-011-39: like the office's name, it is printed to another person.
+  it.each([
+    ['Ana https://conta.example/entrar', 'conta.example'],
+    ['Ana www.conta.example', 'conta.example'],
+    ['Ana conta.example', 'conta.example'],
+    ['Ana conta\u200B.example', 'conta'],
+    ['ana@conta.example', 'conta.example'],
+    ['Ana 192.0.2.10', '192.0.2.10'],
+    ['Ana (84) 90000-0000', '90000-0000'],
+    ['Ana M.Souza', 'M.Souza'], // the shape of an address: with no space after the dot
+  ])('says "O titular" in both parts for a name with a contact, %j', async (ownerName, part) => {
+    const { html = '', text = '' } = await mailOf({ ownerName });
+
+    for (const body of [blocks(html).join('\n'), text]) {
+      expect(body).not.toContain(part);
+      expect(body).toContain(
+        'O titular pediu para passar a você a titularidade do escritório Assessoria Horizonte Leste.',
+      );
+    }
+    expect(blocks(html)[0]).toBe('O titular quer passar a titularidade a você');
+    expect(text.split('\n')[0]).toBe('O titular quer passar a titularidade a você');
+  });
+
+  it.each([
+    'Ana M. Souza',
+    'Ana Souza Jr.',
+    "José d'Ávila",
+    'A.B. Souza',
+    'Dra. Ana Souza-Lima',
+    'Ana Souza 2',
+  ])('prints an ordinary name as it was typed, %j', async (ownerName) => {
+    const { html = '', text = '' } = await mailOf({ ownerName });
+
+    expect(blocks(html)[0]).toBe(`${ownerName} quer passar a titularidade a você`);
+    expect(text.split('\n')[0]).toBe(`${ownerName} quer passar a titularidade a você`);
+    expect(text.split('\n')[4]).toMatch(`${ownerName} pediu para passar a você`);
+  });
+
+  it('holds a name to one line of 120 characters, and reads no markup or placeholder in it', async () => {
+    const { html = '', text = '' } = await mailOf({
+      ownerName: `Ana\r\nBcc: x\u202E <b>{office}</b> ${'a'.repeat(200)}`,
+    });
+
+    const shown = `Ana Bcc: x <b>{office}</b> ${'a'.repeat(93)}`;
+    expect(Array.from(shown)).toHaveLength(120);
+    const heading = `${shown} quer passar a titularidade a você`;
+    expect(text.split('\n')[0]).toBe(heading);
+    expect(blocks(html)[0]).toBe(heading);
+    expect(html).not.toContain('<b>');
+    expect(text.split('\n')[4]).toBe(
+      `${shown} pediu para passar a você a titularidade do escritório Assessoria Horizonte Leste. Quem é titular cuida da equipe e do plano.`,
+    );
+  });
+
+  it('puts no line break of the office’s name in the subject', async () => {
+    expect((await mailOf({ officeName: 'Azul\r\nBcc: x' })).subject).toBe(
+      'Pedido para assumir a titularidade de Azul Bcc: x - Farol dos Leilões',
+    );
+  });
+});
+
 // The address of the line is the deployment's setting, a value like any other: escaped in the html.
 describe.each([
   ['verification', (s: EmailService) => s.sendVerificationEmail(ADDRESS, TOKEN, NAME)],
   ['password recovery', (s: EmailService) => s.sendPasswordResetEmail(ADDRESS, TOKEN, NAME, true)],
   ['payment failed', (s: EmailService) => s.sendPaymentFailedEmail(ADDRESS, NAME, true)],
   ['reminder', (s: EmailService) => s.sendReminderEmail(ADDRESS, reminder)],
+  ['ownership request', (s: EmailService) => s.sendOwnershipRequestEmail(ADDRESS, HANDOVER)],
 ])('the support address of the %s email', (_kind, send) => {
   it('is SUPPORT_EMAIL, as text in both parts and never a link', async () => {
     const mailer = new FakeMailer();
@@ -493,6 +629,13 @@ const WIRE: [string, (service: EmailService) => Promise<unknown>, string, string
     'Falha no pagamento do plano - Farol dos Leilões',
     ['text/plain', 'text/html'],
     'Todos os membros do escritório recebem este aviso.',
+  ],
+  [
+    'ownership request',
+    (service) => service.sendOwnershipRequestEmail(ADDRESS, HANDOVER),
+    HANDOVER_SUBJECT,
+    ['text/plain', 'text/html'],
+    'Se você não responder, nada muda.',
   ],
   [
     'import alert',

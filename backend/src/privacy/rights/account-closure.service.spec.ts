@@ -1,13 +1,16 @@
 // SPEC-010 BR-010-13, BR-010-14: the closure's orchestration over hand-written collaborators (TS-03).
 // The real races on MongoDB are in test/integration/account-closure.spec.ts.
+import type { ClientSession } from 'mongoose';
 import { describe, expect, it, vi } from 'vitest';
 import { DomainError } from '../../common/errors/domain-error.js';
 import { FakeClock } from '../../../test/fakes/fake-clock.js';
 import type { AccountClosureHook } from '../contracts/account-closure-hook.js';
+import { AccountClosureGuardRegistry } from '../registry/account-closure-guard-registry.js';
 import { AccountClosureHookRegistry } from '../registry/account-closure-hook-registry.js';
 import { AccountClosureService } from './account-closure.service.js';
 
 const ID = '64b000000000000000000001';
+const SESSION = { id: 'session' } as unknown as ClientSession;
 
 function build(hooks: AccountClosureHook[] = []) {
   const state = {
@@ -22,13 +25,25 @@ function build(hooks: AccountClosureHook[] = []) {
   const users = {
     findById: vi.fn(() => Promise.resolve({ status: state.status })),
     // BR-009-19 / #194: answers 'last_admin' when the account is the only active admin.
-    closeAccountKeepingAnAdmin: vi.fn(() => Promise.resolve(state.closeOutcome)),
+    // The transaction asks `mayClose` once the account is closed in it; what it throws aborts it.
+    closeAccountKeepingAnAdmin: vi.fn(
+      async (
+        _userId: string,
+        _now: Date,
+        _version: number,
+        mayClose: (session: ClientSession) => Promise<void>,
+      ) => {
+        if (state.closeOutcome === 'closed') await mayClose(SESSION);
+        return state.closeOutcome;
+      },
+    ),
   };
   const exports = { cancelLiveOf: vi.fn().mockResolvedValue(1) };
   const reminders = { cancelPendingOfAccount: vi.fn().mockResolvedValue(2) };
   const clock = new FakeClock();
   const registry = new AccountClosureHookRegistry();
   for (const hook of hooks) registry.register(hook);
+  const guards = new AccountClosureGuardRegistry();
   const service = new AccountClosureService(
     auth as never,
     users as never,
@@ -36,8 +51,9 @@ function build(hooks: AccountClosureHook[] = []) {
     reminders as never,
     registry,
     clock,
+    guards,
   );
-  return { service, state, auth, users, exports, reminders, clock, registry };
+  return { service, state, auth, users, exports, reminders, clock, registry, guards };
 }
 
 describe('closeOwnAccount', () => {
@@ -56,6 +72,23 @@ describe('closeOwnAccount', () => {
     expect(hook.onAccountClosed).not.toHaveBeenCalled();
   });
 
+  it('BR-010-13: a guard that refuses is the answer, and no effect runs', async () => {
+    const hook = { name: 'links', onAccountClosed: vi.fn() };
+    const { service, guards, auth, exports, reminders } = build([hook]);
+    const check = vi.fn().mockRejectedValue(new DomainError('ACCOUNT_OWNS_OFFICE_WITH_MEMBERS'));
+    guards.register({ name: 'offices', check });
+
+    await expect(service.closeOwnAccount(ID, { password: 'p' }, 'ip')).rejects.toMatchObject({
+      code: 'ACCOUNT_OWNS_OFFICE_WITH_MEMBERS',
+    });
+
+    expect(check).toHaveBeenCalledExactlyOnceWith({ userId: ID, by: 'holder' }, SESSION);
+    expect(auth.endAllSessionsAndLinks).not.toHaveBeenCalled();
+    expect(exports.cancelLiveOf).not.toHaveBeenCalled();
+    expect(reminders.cancelPendingOfAccount).not.toHaveBeenCalled();
+    expect(hook.onAccountClosed).not.toHaveBeenCalled();
+  });
+
   it('re-authenticates, closes at the Clock instant and runs the effects once', async () => {
     const hook = { name: 'links', onAccountClosed: vi.fn().mockResolvedValue(undefined) };
     const { service, auth, users, exports, reminders, clock } = build([hook]);
@@ -64,7 +97,12 @@ describe('closeOwnAccount', () => {
 
     expect(auth.reauthenticate).toHaveBeenCalledWith(ID, { password: 'p' }, '203.0.113.1');
     // Fenced on the version the proof was given for.
-    expect(users.closeAccountKeepingAnAdmin).toHaveBeenCalledWith(ID, clock.now(), 3);
+    expect(users.closeAccountKeepingAnAdmin).toHaveBeenCalledWith(
+      ID,
+      clock.now(),
+      3,
+      expect.any(Function),
+    );
     expect(auth.endAllSessionsAndLinks).toHaveBeenCalledWith(ID);
     expect(exports.cancelLiveOf).toHaveBeenCalledWith(ID);
     expect(reminders.cancelPendingOfAccount).toHaveBeenCalledWith(ID);
@@ -154,6 +192,16 @@ describe('closeOwnAccount', () => {
 });
 
 describe('applyClosureEffects', () => {
+  it('the purge repeats the effects and never asks a guard', async () => {
+    const { service, guards } = build();
+    const check = vi.fn();
+    guards.register({ name: 'offices', check });
+
+    await service.applyClosureEffects(ID);
+
+    expect(check).not.toHaveBeenCalled();
+  });
+
   it('answers the built-in steps and the hooks that failed, separately', async () => {
     const failing = { name: 'links', onAccountClosed: vi.fn().mockRejectedValue(new Error('x')) };
     const { service, exports, reminders } = build([failing]);
