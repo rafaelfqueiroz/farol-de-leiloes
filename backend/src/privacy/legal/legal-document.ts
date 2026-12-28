@@ -15,10 +15,13 @@ export interface LegalDocumentSource {
   readonly version: string;
   /** The first instant the version is in force (BR-010-05). */
   readonly effectiveAt: Date;
-  /** True while the text is a placeholder not yet reviewed by a lawyer (BR-010-26). */
+  /**
+   * True while the text is a draft placeholder. False does not record a lawyer's review: that is a
+   * validation record (BR-010-26).
+   */
   readonly draft: boolean;
   readonly title: string;
-  /** Shown above the text; the draft marker for a placeholder, null for a reviewed text. */
+  /** Shown above the text; the draft marker for a placeholder, null otherwise. */
   readonly banner: string | null;
   /** The text, in Markdown. */
   readonly content: string;

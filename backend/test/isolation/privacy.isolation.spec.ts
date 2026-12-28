@@ -56,7 +56,8 @@ describe('BR-002-11 / TS-17: acceptances and WhatsApp consent belong to the sign
     for (const account of [a, b]) {
       const { items } = await acceptancesOf(account);
       expect(items.map((i) => [i.documentType, i.version, i.method]).sort()).toEqual([
-        ['privacy', '0.1', 'signup_email'],
+        // the harness clock is in 2099: privacy 0.3 is in force (BR-010-05)
+        ['privacy', '0.3', 'signup_email'],
         ['terms', '0.1', 'signup_email'],
       ]);
     }
@@ -104,12 +105,12 @@ describe('BR-002-11 / TS-17: acceptances and WhatsApp consent belong to the sign
     await app
       .as(a)
       .post('/api/privacy/accept')
-      .send({ termsVersion: '0.1', privacyVersion: '0.1', userId: b.id })
+      .send({ termsVersion: '0.1', privacyVersion: '0.3', userId: b.id })
       .expect(400);
     await app
       .as(a)
       .post(`/api/privacy/accept?userId=${b.id}`)
-      .send({ termsVersion: '0.1', privacyVersion: '0.1' })
+      .send({ termsVersion: '0.1', privacyVersion: '0.3' })
       .expect(200);
 
     expect((await acceptancesOf(b)).items).toHaveLength(2);
