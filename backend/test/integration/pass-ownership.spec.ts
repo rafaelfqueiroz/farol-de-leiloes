@@ -308,7 +308,9 @@ describe('BR-011-43: npm run offices:pass-ownership', () => {
       const { code, text } = await pass(bia);
 
       expect(code).toBe(0);
-      expect(text).toContain(`Done: "Bia Colega" now owns "Azul Assessoria" (${officeId}).\n`);
+      expect(text).toContain(
+        `Done: "Bia Colega" is now the owner.\n  Office:        "Azul Assessoria" (${officeId})\n`,
+      );
       expect(await roles()).toEqual(biaOwns());
       expect((await officeRow())?.['ownerChanges']).toEqual([
         { from: oid(ids.ana), to: oid(ids.bia), byOperator: true, at: now() },
@@ -511,6 +513,50 @@ describe('BR-011-43: npm run offices:pass-ownership', () => {
         await refused(() => run(bia, code), 'CODE_OUT_OF_DATE');
       });
 
+      it('after the present owner’s account was reactivated: it was shown as deactivated', async () => {
+        await setStatus(ana, 'deactivated');
+        const code = await codeFor(bia);
+        await setStatus(ana, 'active');
+
+        await refused(() => run(bia, code), 'CODE_OUT_OF_DATE');
+      });
+
+      it('after the office got another name', async () => {
+        app.sources.plans = {
+          [officeId]: { advisorPlanActive: true, readOnly: false, entitlements: ['advisor'] },
+        };
+        const code = await codeFor(bia);
+        await app.as(ana).patch('/api/office').send({ name: 'Verde Assessoria' }).expect(200);
+
+        await refused(() => run(bia, code), 'CODE_OUT_OF_DATE');
+      });
+
+      it('after a charge of the plan failed', async () => {
+        const { providerId } = await subscribe();
+        const code = await codeFor(bia);
+        gateway.setSubscription({ ...gateway.current(providerId), status: 'past_due' });
+        await sync.handleProviderEvent({
+          id: `evt_due_${providerId}`,
+          type: 'subscription.changed',
+          subscriptionId: providerId,
+        });
+
+        await refused(() => run(bia, code), 'CODE_OUT_OF_DATE');
+        expect(asked).toEqual([]);
+      });
+
+      it('after the request that was shown ran out', async () => {
+        await ask(ana, ids.caio);
+        const code = await codeFor(bia);
+        const before = now();
+        app.harness.clock.advance(7 * DAY);
+        try {
+          await refused(() => run(bia, code), 'CODE_OUT_OF_DATE');
+        } finally {
+          app.harness.clock.set(before);
+        }
+      });
+
       it('the code of another person, of another office, and one that was used', async () => {
         const forCaio = await codeFor(caio);
         await refused(() => run(bia, forCaio), 'CODE_OUT_OF_DATE');
@@ -572,7 +618,7 @@ describe('BR-011-43: npm run offices:pass-ownership', () => {
       const { code, text } = await pass(bia);
 
       expect(code).toBe(0);
-      expect(text).toMatch(/Done: .*\n\nNow removing .*\n.*\n\nFinished: /);
+      expect(text).toMatch(/Done: .*\n {2}Office: .*\n\nNow removing .*\n.*\n\nFinished: /);
       expect(gateway.paymentMethodsOf(customerId)).toEqual([]);
       expect(gateway.customer(customerId).holder).toEqual({
         accountId: bia.id,
@@ -636,7 +682,9 @@ describe('BR-011-43: npm run offices:pass-ownership', () => {
       const again = await run(bia, code);
 
       expect(again.code).toBe(0);
-      expect(again.text).toMatch(/^Nothing to pass: .*\n\nNow removing [^]*Finished: /);
+      expect(again.text).toMatch(
+        /^Nothing to pass: .*\n.*\nNothing was changed\.\n\nNow removing [^]*Finished: /,
+      );
       expect(await officeRow()).toEqual(before);
       expect(gateway.paymentMethodsOf(customerId)).toEqual([]);
     });
@@ -655,7 +703,7 @@ describe('BR-011-43: npm run offices:pass-ownership', () => {
       expect(gateway.paymentMethodsOf(customerId)).toEqual([]);
       const again = await writesNothing(() => run(bia, code));
       expect(again).toMatchObject({ code: 0 });
-      expect(again.text).toMatch(/^Nothing to pass: .*\n$/);
+      expect(again.text).toMatch(/^Nothing to pass: .*\n.*\nNothing was changed\.\n$/);
     });
   });
 

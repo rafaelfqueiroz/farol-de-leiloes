@@ -21,7 +21,7 @@
 `offices:pass-ownership` makes the same change as an acceptance inside the product: the person becomes the owner, and the present owner, if there is one, becomes a plain member. The office records who had it, who took it over, when, and that the operator did it. It then removes the former owner's payment method and stops the renewal.
 
 - **Without `--confirm` it is a dry run.** It writes nothing and asks Stripe nothing. It shows what would be done, and a code.
-- **With `--confirm <code>` it makes the change,** only if the office still stands as it was shown. The code protects from mistakes. It is not a secret.
+- **With `--confirm <code>` it makes the change,** only if every line is still what the dry run showed: the names, the state of both accounts, the open request, the plan and its date, and a release that is owed. The code stands for all of them, and for the changes of the office's members since. It protects from mistakes. It is not a secret.
 
 ## Do not
 
@@ -92,7 +92,7 @@ Who: the platform's owner, for the names. An agent can check the rest: the state
 |---|---|
 | Office | It is the office of the request. Write down its id |
 | Owner now | It is the person of the request. `none` is right only for an office left with no owner. `account active` stops nothing: it is there so that you notice, and decide |
-| Takes over | It is the person support confirmed. A name is what that person typed, so rely on the e-mail address you passed too |
+| Takes over | It is the person support confirmed. A name is what that person typed, so rely on the e-mail address you passed too. A long name is cut, and ends in `…` |
 | Open request | The present owner already asked somebody inside the product. If it is `to another member`, ask support why before going on: that request is dropped |
 | Plan | What the new owner has to be told: until when it stays, and that they need a card of their own to continue |
 | Release | Only there when an earlier change of owner is not finished yet. This change finishes both |
@@ -109,7 +109,8 @@ echo "exit code: $?"
 ```
 
 ```text
-Done: "Bia Colega" now owns "Azul Assessoria" (64b7f0000000000000000c01).
+Done: "Bia Colega" is now the owner.
+  Office:        "Azul Assessoria" (64b7f0000000000000000c01)
 
 Now removing the former owner’s payment method. This can take a few minutes.
 It is safe to interrupt: the ownership stays as it is, and the platform goes on with the removal every 10 minutes.
@@ -125,7 +126,14 @@ Finished: no payment method of a former owner is left, and nothing more is charg
 
 ### 5. Check the result
 
-1. Who: the platform's owner. Run step 2 again. It must answer `Nothing to pass: "Bia Colega" already owns "Azul Assessoria" (…). Nothing was changed.`, with no line about a payment method that is still being removed.
+1. Who: the platform's owner. Run step 2 again. It must answer as below, with no line about a payment method that is still being removed.
+
+   ```text
+   Nothing to pass: "Bia Colega" is already the owner.
+     Office:        "Azul Assessoria" (64b7f0000000000000000c01)
+   Nothing was changed.
+   ```
+
 2. Who: support, with the new owner. Inside the product, they open the office's team page, which must show them as "titular", and the plan page, which only the owner sees. No new sign-in is needed.
 
 Neither needs the database.
@@ -147,7 +155,7 @@ Who: support, by e-mail. The product sends nothing.
 | `OFFICE_MEMBER_NOT_FOUND` | The account is not a current member of an office (never was, left, was removed, or is closed), or not of the one in `--office` | Ask support for the right person. Only a member can receive the office: the command adds nobody to it |
 | `OFFICE_HANDOVER_TARGET_INACTIVE` | The account that would take over is deactivated | An admin reactivates it first, if that is right; or choose another member |
 | `ADMIN_ACCOUNT` | The account is an admin of the platform, which may not own an office (BR-002-21) | Choose another member |
-| `CODE_OUT_OF_DATE` | A member joined, left or was removed, or the ownership or a request for it changed, since the dry run; or the code is of another person or office | Go back to step 2 and read it all again. Never guess a code |
+| `CODE_OUT_OF_DATE` | Something that the dry run showed is different now: a name, the state of an account, the open request (also one that ran out), the plan or its date, a release that finished or became owed. Or a member joined, left or was removed, or the ownership passed, even if it came back. Or the code is of another person | Go back to step 2 and read it all again. Never guess a code |
 | `unknown or repeated argument`, `… needs a value`, `… takes …` | The command was typed wrong | Compare it with the steps. A `--confirm` with no code is refused too: it is never a dry run |
 
 `--office <id>` is optional. An account is a member of one office at most, so it only makes the command refuse when the office is not the one you mean.

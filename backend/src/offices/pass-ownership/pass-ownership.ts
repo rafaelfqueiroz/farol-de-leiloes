@@ -5,8 +5,8 @@
 //   npm run offices:pass-ownership -- --to <e-mail> [--office <id>] [--confirm <code>]
 //
 // Without --confirm it only shows what would be done, and a code. The code is NOT a secret and proves
-// nothing about who runs the command: it is a digest of what was shown, so that a person cannot confirm
-// something other than what they checked.
+// nothing about who runs the command: it is a digest of all that was shown (`codeOf`), so that a person
+// cannot confirm something other than what they read.
 //
 // SC-15: the texts here have the names of the office and of two people, so they go to the standard
 // output only, never to the Logger. None has an e-mail address, and no argument is echoed.
@@ -19,6 +19,7 @@ import {
   type StoredMembership,
 } from '../../access/relationships/office-memberships.store.js';
 import { formatBrasiliaDate } from '../../common/clock/brasilia-time.js';
+import { hasVisibleCharacter } from '../../users/contracts/person-name.js';
 import type { OfficePlanOutlook } from '../contracts/office-owner-change.listener.js';
 import { ownerRequestState, whyCannotReceive } from '../domain/owner-request.js';
 import type { OfficeForOperator } from '../offices.repository.js';
@@ -79,27 +80,6 @@ export function parsePassOwnershipArgs(argv: readonly string[]): PassOwnershipAr
   };
 }
 
-/** What the code stands for. */
-export interface CodeFacts {
-  readonly officeId: string;
-  /** The present owner's membership; null for an office with none. */
-  readonly ownerId: string | null;
-  /** The receiving membership. */
-  readonly toId: string;
-  /**
-   * `offices.memberChangeCount`. It only grows, by one with every change of the members or of the
-   * ownership, so a code is never right again after one, also when the ownership passed and came back.
-   */
-  readonly turns: number;
-}
-
-export function codeOf({ officeId, ownerId, toId, turns }: CodeFacts): string {
-  return createHash('sha256')
-    .update(JSON.stringify([officeId, ownerId, toId, turns]))
-    .digest('hex')
-    .slice(0, CODE_LENGTH);
-}
-
 /** The first three are the answers of the product's own rules, `whyCannotReceive` and BR-002-21. */
 export type Refusal =
   | 'OFFICE_MEMBER_NOT_FOUND'
@@ -123,7 +103,11 @@ export interface Standing {
   readonly alreadyOwner: boolean;
   /** The request open inside the product: to this person, to another member, or none. */
   readonly request: 'none' | 'same' | 'another';
-  readonly code: string;
+  /**
+   * `offices.memberChangeCount`. It only grows, by one with every change of the members or of the
+   * ownership, so a code is never right again after one, also when the ownership passed and came back.
+   */
+  readonly turns: number;
 }
 
 export function standingOf(input: {
@@ -157,38 +141,71 @@ export function standingOf(input: {
     to,
     alreadyOwner,
     request: open ? sameOrAnother : 'none',
-    code: codeOf({
-      officeId: office.id,
-      ownerId: owner?.id ?? null,
-      toId: to.id,
-      turns: office.memberChangeCount,
-    }),
+    turns: office.memberChangeCount,
   };
 }
 
-const MAX_NAME = 100;
-/** Controls, direction marks, characters that are not drawn, and line breaks of every kind. */
+/**
+ * The columns of a name, so that every line with one fits in the 80 of a terminal: a longer line would
+ * go on in the next row, where the name could look like a line of its own. The office's is the longest:
+ * its label, two quotes and the id take 46.
+ */
+const NAME_COLUMNS = 34;
+/** All that can take two columns starts at U+1100. The narrow ones after it count as two as well. */
+const MAYBE_WIDE = /[\u1100-\u{10FFFF}]/u;
+
+/** Controls, direction marks, line breaks of every kind, and what Unicode says to leave undrawn. */
 const NOT_TEXT = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]+/gu;
+/** Some of these draw nothing either. Which ones is the rule of a name (BR-001-25), not a list of ours. */
+const LETTER_OR_SIGN = /[\p{L}\p{N}\p{P}\p{S}]/gu;
+/** With the signs of the full-width and small forms. */
+const ADDRESS = /\S*[@\uFE6B\uFF20]\S*/gu;
+/** A mark with no letter before it stands alone, and some look like a quote. */
+const LOOSE_MARKS = /(^|\s)\p{M}+/gu;
+/** Every character that closes the quotes around a name, or looks as if it did. */
+const DOUBLE_QUOTES =
+  /["\u201C-\u201F\u2033\u2034\u2036\u2037\u2057\uFF02\u02BA\u02DD\u02EE\u02F5\u02F6\u05F4\u275D\u275E\u2E42\u301D-\u301F\u3003\u{1F676}-\u{1F678}]/gu;
+/** Two single ones in a row look like a double one. */
+const SINGLE_QUOTES_IN_A_ROW =
+  /['`\u00B4\u02B9\u02BB-\u02BD\u02C8\u02CA\u02CB\u02F4\u05F3\u2018-\u201B\u2032\u2035\u275B\u275C\uFF07\uFF40]{2,}/gu;
+
+/** `text`, cut with an ellipsis when it takes more than NAME_COLUMNS. */
+function cut(text: string): string {
+  const columnsOf = (letter: string) => (MAYBE_WIDE.test(letter) ? 2 : 1);
+  const letters = [...text];
+  const total = letters.reduce((columns, letter) => columns + columnsOf(letter), 0);
+  if (total <= NAME_COLUMNS) return text;
+  let columns = 1; // the ellipsis
+  const end = letters.findIndex((letter) => (columns += columnsOf(letter)) > NAME_COLUMNS);
+  return `${letters.slice(0, end).join('')}…`;
+}
 
 /**
  * A name as its owner typed it, made safe for a terminal: it can neither move the cursor, nor start a
- * line, nor close its quotes, so it never passes for another line of what the person checks.
+ * line, nor reach the next one, nor seem to close its quotes. So it never passes for another line, or
+ * for another part of its own, of what the person checks.
  */
 function quoted(name: string | null): string {
   const text = (name ?? '')
     .replace(NOT_TEXT, ' ')
-    .replace(/\S+@\S+/g, '[address]')
-    .replace(/["“”]/g, "'")
+    .replace(LETTER_OR_SIGN, (letter) => (hasVisibleCharacter(letter) ? letter : ' '))
+    .replace(ADDRESS, '[address]')
+    .replace(LOOSE_MARKS, '$1')
+    .replace(DOUBLE_QUOTES, "'")
+    .replace(SINGLE_QUOTES_IN_A_ROW, "'")
     .replace(/\s+/g, ' ')
     .trim();
-  if (text === '') return '(no name)';
-  const letters = [...text];
-  return `"${letters.slice(0, MAX_NAME).join('')}${letters.length > MAX_NAME ? '…' : ''}"`;
+  return text === '' ? '(no name)' : `"${cut(text)}"`;
 }
 
-const officeText = ({ office }: Standing) => `${quoted(office.name)} (${office.id})`;
-const confirmWith = ({ code }: Standing) =>
-  `run the same command again with this at the end:\n\n  --confirm ${code}\n`;
+/** One line of what the person checks: its label and its text. */
+type Row = readonly [label: string, text: string];
+
+const lineOf = ([label, text]: Row) => `  ${`${label}:`.padEnd(15)}${text}`;
+const officeRow = ({ office }: Standing): Row => [
+  'Office',
+  `${quoted(office.name)} (${office.id})`,
+];
 
 const REQUEST_TEXT: Record<Standing['request'], string> = {
   none: 'none',
@@ -219,44 +236,71 @@ function planText({ plan, paidUntil, openCheckout }: OfficePlanOutlook): string 
   return `${text}${plan === 'none' ? '.' : ''} A checkout that is open is closed.`;
 }
 
-/** The dry run. The person decides on this, so it says all that will change. */
-export function outlookText(standing: Standing, plan: OfficePlanOutlook): string {
-  const { owner, to, request, alreadyOwner } = standing;
-  if (alreadyOwner) {
-    if (!plan.releaseOwed) return alreadyOwnerText(standing);
-    return (
-      alreadyOwnerText(standing) +
-      'A former owner’s payment method is still being removed. The platform tries every 10 minutes.\n' +
-      `To try now, ${confirmWith(standing)}`
-    );
-  }
+/** Every line the person checks. The dry run prints them, and the code is of them: there is no other list. */
+function rowsOf(standing: Standing, plan: OfficePlanOutlook): Row[] {
+  const { owner, to, request } = standing;
   const person = (name: string | null, status: string) => `${quoted(name)}, account ${status}`;
-  const rows = [
-    ['Office', officeText(standing)],
+  return [
+    officeRow(standing),
     ['Owner now', owner ? person(owner.name, owner.status) : 'none'],
     ['Takes over', person(to.account.name, to.account.status)],
     ['Open request', REQUEST_TEXT[request]],
     ['Plan', planText(plan)],
     ...(plan.releaseOwed
-      ? [['Release', 'the one of an earlier change is not finished. This change also finishes it']]
+      ? [
+          [
+            'Release',
+            'the one of an earlier change is not finished. This change also finishes it',
+          ] as const,
+        ]
       : []),
-  ].map(([label, text]) => `  ${`${label}:`.padEnd(15)}${text}`);
+  ];
+}
+
+/**
+ * The digest of every line shown, and of what a line cannot say in full: the ids, the turns, the names
+ * before they were cleaned and cut, and the instant of a date. JSON of a list keeps each value apart,
+ * so two different views never make the same text.
+ */
+export function codeOf(standing: Standing, plan: OfficePlanOutlook): string {
+  const { office, owner, to, turns } = standing;
+  const shown = [
+    [office.id, owner?.id ?? null, to.id, turns],
+    [office.name, owner?.name ?? null, to.account.name],
+    plan.paidUntil?.toISOString() ?? null,
+    rowsOf(standing, plan),
+  ];
+  return createHash('sha256').update(JSON.stringify(shown)).digest('hex').slice(0, CODE_LENGTH);
+}
+
+/** The dry run. The person decides on this, so it says all that will change. */
+export function outlookText(standing: Standing, plan: OfficePlanOutlook): string {
+  const confirm = `run the same command again with this at the end:\n\n  --confirm ${codeOf(standing, plan)}\n`;
+  if (standing.alreadyOwner) {
+    if (!plan.releaseOwed) return alreadyOwnerText(standing);
+    return (
+      alreadyOwnerText(standing) +
+      'A former owner’s payment method is still being removed. The platform tries every 10 minutes.\n' +
+      `To try now, ${confirm}`
+    );
+  }
   return [
     'Dry run: nothing was changed. This is what would be done.',
     '',
-    ...rows,
+    ...rowsOf(standing, plan).map(lineOf),
     '',
-    `Check every line. To do it, ${confirmWith(standing)}`,
+    `Check every line. To do it, ${confirm}`,
   ].join('\n');
 }
 
 export function alreadyOwnerText(standing: Standing): string {
-  const { name } = standing.to.account;
-  return `Nothing to pass: ${quoted(name)} already owns ${officeText(standing)}. Nothing was changed.\n`;
+  const name = quoted(standing.to.account.name);
+  return `Nothing to pass: ${name} is already the owner.\n${lineOf(officeRow(standing))}\nNothing was changed.\n`;
 }
 
 export function passedText(standing: Standing): string {
-  return `Done: ${quoted(standing.to.account.name)} now owns ${officeText(standing)}.\n`;
+  const name = quoted(standing.to.account.name);
+  return `Done: ${name} is now the owner.\n${lineOf(officeRow(standing))}\n`;
 }
 
 export const RELEASING_TEXT =
@@ -281,7 +325,7 @@ const REFUSAL_TEXT: Record<Refusal, string> = {
   OFFICE_HANDOVER_TARGET_INACTIVE: 'this account is not active, so it cannot own an office.',
   ADMIN_ACCOUNT: 'this account is an admin of the platform, so it cannot own an office.',
   CODE_OUT_OF_DATE:
-    'the code does not match how the office stands now. Run the command without --confirm and check again.',
+    'something that the dry run showed is different now, or the code is not of this person. Run the command without --confirm and check again.',
 };
 
 export function refusalText(refusal: Refusal): string {

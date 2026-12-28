@@ -93,28 +93,6 @@ describe('the arguments', () => {
   });
 });
 
-describe('the code', () => {
-  const shown = { officeId: OFFICE, ownerId: ANA_ROW, toId: BIA_ROW, turns: 7 };
-
-  it('is ten characters, and the same for the same facts', () => {
-    expect(codeOf(shown)).toMatch(/^[0-9a-f]{10}$/);
-    expect(codeOf({ ...shown })).toBe(codeOf(shown));
-  });
-
-  it('is another one when any of the four is another', () => {
-    const codes = [
-      shown,
-      { ...shown, officeId: CAIO },
-      { ...shown, ownerId: CAIO_ROW },
-      { ...shown, ownerId: null },
-      { ...shown, toId: CAIO_ROW },
-      { ...shown, turns: 8 },
-    ].map(codeOf);
-
-    expect(new Set(codes).size).toBe(6);
-  });
-});
-
 const member = (
   id: string,
   accountId: string,
@@ -144,6 +122,7 @@ function office(
     ana?: ReturnType<typeof account> | null;
     bia?: ReturnType<typeof account>;
     request?: { to: string; by?: string; until?: Date; declinedAt?: Date };
+    name?: string;
   } = {},
 ): Parameters<typeof standingOf>[0] {
   const { ana = account('Ana Titular', 'active'), bia = account('Bia Colega', 'active') } = over;
@@ -151,7 +130,7 @@ function office(
   return {
     office: {
       id: OFFICE,
-      name: 'Azul Assessoria',
+      name: over.name ?? 'Azul Assessoria',
       memberChangeCount: 7,
       ownerRequest: request
         ? {
@@ -178,6 +157,90 @@ function office(
   };
 }
 
+describe('the code, as the dry run shows it', () => {
+  type Office = Parameters<typeof office>[0];
+  const codeOfView = (over: Office = {}, plan: Partial<OfficePlanOutlook> = {}, turns = 7) => {
+    const input = office(over);
+    const standing = standingOf({
+      ...input,
+      office: input.office && { ...input.office, memberChangeCount: turns },
+    });
+    if (typeof standing === 'string') throw new Error(standing);
+    return /--confirm (\w+)/.exec(outlookText(standing, { ...PLAN, ...plan }))?.[1] ?? '';
+  };
+
+  it('is ten characters, and the same for the same view', () => {
+    expect(codeOfView()).toMatch(/^[0-9a-f]{10}$/);
+    expect(codeOfView()).toBe(codeOfView());
+  });
+
+  const rows = (ana: string, bia: string) => [
+    member(ana, ANA, 'owner'),
+    member(bia, BIA, 'member'),
+    member(CAIO_ROW, CAIO, 'member'),
+  ];
+  it.each<[string, Office, Partial<OfficePlanOutlook>?, number?]>([
+    ['the name of the office', { name: 'Verde Assessoria' }],
+    ['the end of a long name, which is cut', { name: `${'Azul '.repeat(20)}2` }],
+    ['the present owner’s membership', { members: rows(CAIO, BIA_ROW) }],
+    ['the present owner’s name', { ana: account('Ana Outra', 'active') }],
+    ['the present owner’s account, deactivated', { ana: account('Ana Titular', 'deactivated') }],
+    ['the present owner’s account, closed', { ana: account('Ana Titular', 'closed') }],
+    ['no owner', { members: rows(ANA_ROW, BIA_ROW).slice(1) }],
+    ['the membership of who takes over', { members: rows(ANA_ROW, CAIO) }],
+    ['the name of who takes over', { bia: account('Bia Outra', 'active') }],
+    ['a request to the same person', { request: { to: BIA_ROW } }],
+    ['a request to another member', { request: { to: CAIO_ROW } }],
+    ['a plan that is cancelled', {}, { plan: 'cancelled' }],
+    ['a plan with a charge that failed', {}, { plan: 'charge_failed' }],
+    ['a plan that ended', {}, { plan: 'ended' }],
+    ['no plan', {}, { plan: 'none' }],
+    ['the date of the plan', {}, { paidUntil: new Date('2099-05-02T01:00:00.000Z') }],
+    ['the same day at another hour', {}, { paidUntil: new Date('2099-04-02T01:00:01.000Z') }],
+    ['no date', {}, { paidUntil: null }],
+    ['a checkout that is open', {}, { openCheckout: true }],
+    ['a release that is owed', {}, { releaseOwed: true }],
+    ['one more turn', {}, {}, 8],
+  ])('is another one for %s', (_label, over, plan, turns) => {
+    const long = { name: `${'Azul '.repeat(20)}1` };
+
+    expect([codeOfView(), codeOfView(long)]).not.toContain(codeOfView(over, plan, turns));
+  });
+
+  it('is another one when the state of who takes over is another', () => {
+    const [active, other] = (['active', 'pending'] as const).map((status) => {
+      const standing = shown();
+      const to = { ...standing.to, account: account('Bia Colega', status) };
+      return /--confirm (\w+)/.exec(outlookText({ ...standing, to }, PLAN))?.[1];
+    });
+
+    expect(other).not.toBe(active);
+  });
+
+  it('is of the values apart: a text that moves from one to the next makes another one', () => {
+    const one = { name: 'Azul","Ana', ana: account('Titular', 'active') };
+    const two = { name: 'Azul', ana: account('Ana","Titular', 'active') };
+
+    expect(codeOfView(one)).not.toBe(codeOfView(two));
+    // Also between two names that are cut, so that the lines are the same.
+    const [azul, ana] = ['A'.repeat(60), 'M'.repeat(50)];
+    expect(codeOfView({ name: azul, ana: account(`${ana},${ana}`, 'active') })).not.toBe(
+      codeOfView({ name: `${azul},${ana}`, ana: account(ana, 'active') }),
+    );
+  });
+
+  it('is not the one of a request that ran out meanwhile', () => {
+    const until = new Date(NOW.getTime() + 1);
+    const later = { ...office({ request: { to: BIA_ROW, until } }), now: until };
+    const standing = standingOf(later);
+    if (typeof standing === 'string') throw new Error(standing);
+
+    expect(outlookText(standing, PLAN)).not.toContain(
+      codeOfView({ request: { to: BIA_ROW, until } }),
+    );
+  });
+});
+
 describe('how the office stands', () => {
   const standing = (input: Parameters<typeof standingOf>[0]): Standing => {
     const answer = standingOf(input);
@@ -185,14 +248,14 @@ describe('how the office stands', () => {
     return answer;
   };
 
-  it('is what the dry run shows, with the code of it', () => {
+  it('is what the dry run shows', () => {
     expect(standing(office())).toMatchObject({
       office: { id: OFFICE, name: 'Azul Assessoria' },
       owner: { id: ANA_ROW, name: 'Ana Titular', status: 'active' },
       to: { id: BIA_ROW },
       request: 'none',
       alreadyOwner: false,
-      code: codeOf({ officeId: OFFICE, ownerId: ANA_ROW, toId: BIA_ROW, turns: 7 }),
+      turns: 7,
     });
   });
 
@@ -219,10 +282,7 @@ describe('how the office stands', () => {
   it('an office with no owner', () => {
     const members = [member(BIA_ROW, BIA, 'member')];
 
-    expect(standing(office({ members }))).toMatchObject({
-      owner: null,
-      code: codeOf({ officeId: OFFICE, ownerId: null, toId: BIA_ROW, turns: 7 }),
-    });
+    expect(standing(office({ members }))).toMatchObject({ owner: null, to: { id: BIA_ROW } });
   });
 
   it('whoever already owns it, also with a deactivated account', () => {
@@ -268,7 +328,7 @@ const NO_PLAN: OfficePlanOutlook = { ...PLAN, plan: 'none', paidUntil: null };
 function shown(over: Partial<Standing> = {}): Standing {
   const answer = standingOf(office());
   if (typeof answer === 'string') throw new Error(answer);
-  return { ...answer, code: CODE, ...over };
+  return { ...answer, ...over };
 }
 
 describe('what the dry run says', () => {
@@ -286,7 +346,7 @@ describe('what the dry run says', () => {
         '',
         'Check every line. To do it, run the same command again with this at the end:',
         '',
-        `  --confirm ${CODE}`,
+        `  --confirm ${codeOf(shown(), PLAN)}`,
         '',
       ].join('\n'),
     );
@@ -353,13 +413,17 @@ describe('what the dry run says', () => {
 
   it('whoever already owns it: nothing to pass, and how to finish a release that is owed', () => {
     const already = shown({ alreadyOwner: true });
-    const start = `Nothing to pass: "Bia Colega" already owns "Azul Assessoria" (${OFFICE}). Nothing was changed.\n`;
+    const owed = { ...PLAN, releaseOwed: true };
+    const start =
+      'Nothing to pass: "Bia Colega" is already the owner.\n' +
+      `  Office:        "Azul Assessoria" (${OFFICE})\n` +
+      'Nothing was changed.\n';
 
     expect(outlookText(already, PLAN)).toBe(start);
-    expect(outlookText(already, { ...PLAN, releaseOwed: true })).toBe(
+    expect(outlookText(already, owed)).toBe(
       start +
         'A former owner’s payment method is still being removed. The platform tries every 10 minutes.\n' +
-        `To try now, run the same command again with this at the end:\n\n  --confirm ${CODE}\n`,
+        `To try now, run the same command again with this at the end:\n\n  --confirm ${codeOf(already, owed)}\n`,
     );
     expect(alreadyOwnerText(already)).toBe(start);
   });
@@ -381,22 +445,60 @@ describe('a name, which its owner typed', () => {
     ],
     ['cannot turn the text around', 'Ana\u202Eanib\u2028x', '"Ana anib x"'],
     ['cannot close its own quotes', 'Ana", account active "', '"Ana\', account active \'"'],
+    [
+      'cannot do it with one that looks the same',
+      'Ana\u2033, account active',
+      '"Ana\', account active"',
+    ],
+    ['nor a full-width one', 'Ana\uFF02, account active', '"Ana\', account active"'],
+    ['nor a low, an ornamental or a modifier one', '\u201EA\u{1F676}B\u02BAC\u275D', "\"'A'B'C'\""],
+    ['nor two single ones', "Ana'\u2019, account active", '"Ana\', account active"'],
+    ['nor a mark on nothing', 'Ana \u030E, account active', '"Ana , account active"'],
+    [
+      'cannot pass for another line with blanks',
+      `Ana${'\u2800'.repeat(40)}Owner now: none`,
+      '"Ana Owner now: none"',
+    ],
+    ['nor with the other blanks', 'Ana\u{1D159}\u{13441}\u{13442}\u3164\u3000none', '"Ana none"'],
     ['SC-15: shows no address', 'Ana ana.titular@example.test', '"Ana [address]"'],
+    ['SC-15: nor one with a full-width sign', 'ana\uFF20example.test', '"[address]"'],
     ['is not left empty', ' \u200b ', '(no name)'],
   ])('%s', (_label, name, expected) => {
     expect(nameShown(name)).toBe(`${expected}, account active`);
   });
 
-  it('is cut at 100 characters', () => {
-    expect(nameShown('á'.repeat(100))).toBe(`"${'á'.repeat(100)}", account active`);
-    expect(nameShown('á'.repeat(101))).toBe(`"${'á'.repeat(100)}…", account active`);
+  it('is cut at 34 columns, the last one an ellipsis', () => {
+    expect(nameShown('á'.repeat(34))).toBe(`"${'á'.repeat(34)}", account active`);
+    expect(nameShown('á'.repeat(35))).toBe(`"${'á'.repeat(33)}…", account active`);
+    // A wide character takes two.
+    expect(nameShown('東'.repeat(17))).toBe(`"${'東'.repeat(17)}", account active`);
+    expect(nameShown('東'.repeat(18))).toBe(`"${'東'.repeat(16)}…", account active`);
+  });
+
+  it('leaves every line it is on within 80 columns, with the state of the account', () => {
+    const name = 'M'.repeat(120);
+    const standing = shown({
+      office: { id: OFFICE, name },
+      owner: { id: ANA_ROW, name, status: 'deactivated' },
+      to: { ...shown().to, account: account(name, 'active') },
+    });
+    const texts = [
+      outlookText(standing, PLAN),
+      outlookText({ ...standing, alreadyOwner: true }, PLAN),
+      passedText(standing),
+    ];
+
+    const lines = texts.flatMap((text) => text.split('\n')).filter((row) => row.includes('MMM'));
+    expect(lines).toHaveLength(3 + 2 + 2);
+    expect(lines.filter((row) => row.length > 80)).toEqual([]);
+    expect(lines[1]).toMatch(/…", account deactivated$/);
   });
 });
 
 describe('what the change says', () => {
   it('word for word', () => {
     expect(passedText(shown())).toBe(
-      `Done: "Bia Colega" now owns "Azul Assessoria" (${OFFICE}).\n`,
+      `Done: "Bia Colega" is now the owner.\n  Office:        "Azul Assessoria" (${OFFICE})\n`,
     );
     expect(RELEASING_TEXT).toBe(
       'Now removing the former owner’s payment method. This can take a few minutes.\n' +
@@ -425,7 +527,7 @@ describe('what the change says', () => {
     ['ADMIN_ACCOUNT', 'this account is an admin of the platform, so it cannot own an office.'],
     [
       'CODE_OUT_OF_DATE',
-      'the code does not match how the office stands now. Run the command without --confirm and check again.',
+      'something that the dry run showed is different now, or the code is not of this person. Run the command without --confirm and check again.',
     ],
   ])('%s', (refusal, reason) => {
     expect(refusalText(refusal)).toBe(`Refused (${refusal}): ${reason}\nNothing was changed.\n`);

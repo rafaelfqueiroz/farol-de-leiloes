@@ -3,8 +3,9 @@
 // refuse it are the product's own rules. The decisions and the words are in pass-ownership.ts.
 //
 // With a code, everything is read again inside the transaction that took the office's turn (ADR-006),
-// and the code is computed again: another one means that something changed since the person looked, and
-// nothing is written. Whatever ends the callback early must throw, so that the turn is not kept either.
+// and the code, which is of everything the person read, is computed again: another one means that some of
+// it changed since, and nothing is written. Whatever ends the callback early must throw, so that the turn
+// is not kept either.
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import type { ClientSession, Connection } from 'mongoose';
@@ -18,6 +19,7 @@ import { OfficeOwnerChange } from '../office-owner-change.js';
 import { type OfficeForOperator, OfficesRepository, OPERATOR } from '../offices.repository.js';
 import {
   alreadyOwnerText,
+  codeOf,
   EXIT,
   type ExitCode,
   outlookText,
@@ -117,6 +119,12 @@ export class PassOwnershipCommand {
     code: string,
   ): Promise<{ made: boolean; standing: Standing | Refusal }> {
     const at = this.clock.now();
+    // Just before the transaction, because the port reads the plan with no session. That instant is
+    // enough: the plan decides nothing here. It is in the code so that the person knows what they stop,
+    // and the release asks the provider again for what is really left (BR-012-31). In the same way the
+    // accounts are read inside the transaction, but only the one that takes over is written by it: the
+    // state of the present owner's can still change in the milliseconds until the commit.
+    const plan = await this.ownerChange.outlook(target.officeId);
     try {
       const standing = await this.connection.transaction(async (session) => {
         const office = await this.offices.takeMemberTurnForOperatorAcrossOwners(
@@ -125,7 +133,7 @@ export class PassOwnershipCommand {
         );
         const found = await this.standing(target, office, session);
         if (typeof found === 'string' || found.alreadyOwner) throw new NothingToWrite(found);
-        if (found.code !== code) throw new NothingToWrite('CODE_OUT_OF_DATE');
+        if (codeOf(found, plan) !== code) throw new NothingToWrite('CODE_OUT_OF_DATE');
         const from = found.owner?.id ?? null;
         await this.ownerChange.make(
           { officeId: target.officeId, from, to: found.to, by: OPERATOR, at },
