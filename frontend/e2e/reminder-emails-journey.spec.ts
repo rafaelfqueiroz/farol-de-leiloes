@@ -146,8 +146,6 @@ async function state(page: Page, testInfo: TestInfo, name: string) {
     await settled(page);
     const { violations } = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-      // the sidebar's count names itself by aria-label (issue #262)
-      .exclude('nav[aria-label="Principal"] a[href="/reminders"]')
       // a busy button's spinner and a toast on its way out are not this state's
       .exclude('[role="progressbar"]')
       .analyze();

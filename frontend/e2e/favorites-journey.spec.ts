@@ -52,30 +52,12 @@ async function check(page: Page) {
   await page.waitForFunction(() =>
     document.getAnimations().every((a) => a.playState !== 'running'),
   );
-  const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
-  // Issue #262: the sidebar item names itself "Favoritos, 2" by aria-label while its visible text is
-  // "Favoritos" and an aria-hidden count, which axe reports as label-content-name-mismatch as soon
-  // as the count shows (the seeded accounts had none). The item is left out of the main analysis
-  // and checked on its own below with only that rule off. Both go when #262 lands.
-  const FAVORITES_LINK = 'nav[aria-label="Principal"] a[href="/favorites"]';
   const { violations } = await new AxeBuilder({ page })
-    .withTags(TAGS)
-    .exclude(FAVORITES_LINK)
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
   expect(
     violations.map(({ id, nodes }) => ({ id, at: nodes.map((n) => [n.target, n.html]) })),
   ).toEqual([]);
-  // the phone keeps the item in a drawer that is closed, so it may not be on the page
-  if ((await page.locator(FAVORITES_LINK).count()) > 0) {
-    const link = await new AxeBuilder({ page })
-      .withTags(TAGS)
-      .include(FAVORITES_LINK)
-      .disableRules(['label-content-name-mismatch'])
-      .analyze();
-    expect(
-      link.violations.map(({ id, nodes }) => ({ id, at: nodes.map((n) => [n.target, n.html]) })),
-    ).toEqual([]);
-  }
   const { scrollWidth, innerWidth } = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     innerWidth: window.innerWidth,
@@ -167,6 +149,30 @@ test.describe('the favourites list', () => {
       // the server has it again too
       await page.reload();
       await expect(card(page, PAIR.active)).toBeVisible();
+      await check(page);
+    });
+
+    // #262: the other journeys check the desktop sidebar with a count showing; this one opens the
+    // phone's drawer and narrows the desktop to the rail, in a browser that lays them out
+    test(`names the counted menu item by what it shows, in the drawer or the rail, in ${colorScheme}`, async ({
+      page,
+      isMobile,
+    }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.goto('/favorites');
+      // the account is shared by the projects, so the number is not fixed
+      const counted = page
+        .getByRole('navigation', { name: 'Principal' })
+        .getByRole('link', { name: /^Favoritos, \d+$/ });
+      if (isMobile) {
+        await page.getByRole('button', { name: 'Abrir menu' }).click();
+      } else {
+        await expect(counted).toBeVisible();
+        await check(page);
+        await page.setViewportSize({ width: 1000, height: 800 });
+        await expect(page.getByRole('button', { name: 'Expandir menu' })).toBeVisible();
+      }
+      await expect(counted).toBeVisible();
       await check(page);
     });
   }

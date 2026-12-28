@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Button } from '@mui/material';
-import { axe, renderWithProviders } from '@/test/render';
+import { axe as runAxe, renderWithProviders } from '@/test/render';
 import ShellBanner from './ShellBanner';
 import RequireAuthentication from '@/app/components/RequireAuthentication';
 import AppShell, { MAIN_CONTENT_ID, RAIL_PINNED_STORAGE_KEY } from './AppShell';
@@ -65,6 +65,15 @@ vi.mock('@/app/contexts/RemindersContext', async (importOriginal) => ({
 }));
 
 const logout = vi.fn(async () => signOut());
+
+// A test that times out leaves its axe run going, and axe refuses a second one meanwhile ("Axe is
+// already running"): the afterEach below waits for it, so one slow test fails only itself.
+let lastAxeRun: Promise<unknown> = Promise.resolve();
+const axe: typeof runAxe = (...args) => {
+  const run = runAxe(...args);
+  lastAxeRun = run.catch(() => undefined);
+  return run;
+};
 
 // TS-27: obviously fake people. `isAdmin` is the SPEC-002 capability.
 function signIn(isAdmin = false, personas: string[] = ['searcher']) {
@@ -153,10 +162,14 @@ const groupLabels = (scope: HTMLElement) =>
   within(scope)
     .queryAllByText(/^(Busca|Acompanhamento|Escritório|Conta|Administração)$/)
     .map((element) => element.textContent);
+// for items with no count: their text is their name
 const linkNames = (scope: HTMLElement) =>
   within(scope)
     .getAllByRole('link')
-    .map((link) => link.getAttribute('aria-label') ?? link.textContent);
+    .map((link) => link.textContent);
+// by its own exact text: the hidden name ("Favoritos, 24") holds the number too, and never matches
+const expectPill = (link: HTMLElement, pill: string) =>
+  expect(within(link).getByText(pill)).toHaveAttribute('aria-hidden', 'true');
 
 beforeEach(() => {
   env.pathname = '/search';
@@ -170,7 +183,8 @@ beforeEach(() => {
   window.localStorage.clear();
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await lastAxeRun; // first: the run still needs the viewport and the canvas
   window.matchMedia = originalMatchMedia;
   vi.restoreAllMocks();
 });
@@ -470,9 +484,8 @@ describe('AppShell — counts', () => {
     renderShell();
 
     const nav = mainNav();
-    expect(within(nav).getByRole('link', { name: 'Favoritos, 24' })).toHaveTextContent('24');
-    const reminders = within(nav).getByRole('link', { name: 'Lembretes, 150 próximos' });
-    expect(within(reminders).getByText('99+')).toBeInTheDocument();
+    expectPill(within(nav).getByRole('link', { name: 'Favoritos, 24' }), '24');
+    expectPill(within(nav).getByRole('link', { name: 'Lembretes, 150 próximos' }), '99+');
   });
 
   it('shows no pill for zero (also what a failed load leaves)', () => {
@@ -486,8 +499,100 @@ describe('AppShell — counts', () => {
   });
 });
 
+// WCAG 2.5.3 (label in name, BR-003-14, #262): a counted item's name must contain what it shows.
+// axe draws on a canvas to tell icon fonts from text, and jsdom has none: without this stand-in
+// (every character is ordinary text) the rule errors into "incomplete" and passes without looking.
+function giveAxeACanvas() {
+  const pixels = { data: new Uint8ClampedArray([0, 0, 0, 255]) };
+  const context = {
+    canvas: document.createElement('canvas'),
+    measureText: (text: string) => ({ width: 30 * text.length }),
+    fillText: () => undefined,
+    clearRect: () => undefined,
+    getImageData: () => pixels,
+  };
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+    context as unknown as ReturnType<HTMLCanvasElement['getContext']>,
+  );
+}
+
+describe('AppShell — the name of a counted item (#262)', () => {
+  beforeEach(giveAxeACanvas);
+
+  // above 99 the pill reads "99+" while the name keeps the exact count
+  const SHOWN = [
+    ['Favoritos, 2', 'Favoritos', '2'],
+    ['Lembretes, 150 próximos', 'Lembretes', '99+'],
+  ] as const;
+
+  async function expectCountedItems({ labelled }: { labelled: boolean }) {
+    const nav = mainNav();
+    for (const [name, label, pill] of SHOWN) {
+      const link = within(nav).getByRole('link', { name });
+      expectPill(link, pill);
+      // the rail shows icons only
+      if (labelled) expect(within(link).getByText(label)).toBeInTheDocument();
+      // named by its content: in the drawer axe finds nothing on screen (jsdom has no layout), so
+      // this is what holds there; the favourites journey runs axe on the drawer in a browser
+      expect(link).not.toHaveAttribute('aria-label');
+    }
+    // this rule, on the menu only: every other rule runs over each whole layout further up
+    const result = await axe(nav, {
+      runOnly: { type: 'rule', values: ['label-content-name-mismatch'] },
+    });
+    expect(result).toHaveNoViolations();
+    expect(result.incomplete).toEqual([]);
+  }
+
+  it.each([
+    ['sidebar', 'light', DESKTOP],
+    ['sidebar', 'dark', DESKTOP],
+    ['rail', 'light', RAIL],
+    ['rail', 'dark', RAIL],
+  ] as const)('contains the text it shows, in the %s (%s)', async (_, scheme, width) => {
+    setViewport(width);
+    setCounts({ favorites: 2, reminders: 150 });
+    renderShell(scheme);
+
+    await expectCountedItems({ labelled: width === DESKTOP });
+  });
+
+  it.each(['light', 'dark'] as const)(
+    'contains the text it shows, in the phone drawer (%s)',
+    async (scheme) => {
+      setViewport(PHONE);
+      setCounts({ favorites: 2, reminders: 150 });
+      const user = userEvent.setup();
+      renderShell(scheme);
+
+      await user.click(screen.getByRole('button', { name: 'Abrir menu' }));
+      await screen.findByRole('dialog', { name: 'Menu' });
+      await expectCountedItems({ labelled: true });
+    },
+  );
+
+  it('keeps the count in a rail item name while its tooltip is open', async () => {
+    setViewport(RAIL);
+    setCounts({ favorites: 2 });
+    const user = userEvent.setup();
+    renderShell();
+
+    const favorites = within(mainNav()).getByRole('link', { name: 'Favoritos, 2' });
+    await user.hover(favorites);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Favoritos');
+    expect(favorites).toHaveAccessibleName('Favoritos, 2');
+  });
+
+  it('names an uncounted rail item by its label', () => {
+    setViewport(RAIL);
+    renderShell();
+
+    expect(within(mainNav()).getByRole('link', { name: 'Favoritos' })).toBeInTheDocument();
+  });
+});
+
 describe('AppShell — rail (md–lg)', () => {
-  it('shows icons named by aria-label, with no group labels, and a tooltip on hover', async () => {
+  it('shows icons named by hidden text, with no group labels, and a tooltip on hover', async () => {
     setViewport(RAIL);
     setCounts({ favorites: 3 });
     const user = userEvent.setup();
