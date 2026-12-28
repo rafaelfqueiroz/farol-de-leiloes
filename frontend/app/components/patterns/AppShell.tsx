@@ -148,9 +148,9 @@ function NavLists({ groups, currentId, counts, variant, onNavigate }: NavListsPr
           const current = item.id === currentId;
           const label = t(`items.${item.labelKey}`);
           const count = item.count ? formatCount(counts[item.count]) : null;
-          // WCAG 2.5.3 (BR-003-14, #262): the name is text inside the link, never an aria-label,
-          // which cannot contain what the item shows ("99+" for 150). The rail shows no label,
-          // so there it is always this hidden text.
+          // WCAG 2.5.3 (BR-003-14, #262): hidden text that starts with the visible label and keeps
+          // the exact count. Not an aria-label, which axe compares with everything on screen, label
+          // and "99+" pill run together. The rail shows no label, so there it is always this text.
           const spokenName = itemName(label, item.count) ?? (variant === 'rail' ? label : null);
           const Icon = current ? item.CurrentIcon : item.Icon;
           const button = (
