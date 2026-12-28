@@ -6,6 +6,11 @@
 // and the code, which is of everything the person read, is computed again: another one means that some of
 // it changed since, and nothing is written. Whatever ends the callback early must throw, so that the turn
 // is not kept either.
+//
+// The code is not compared for somebody who is already the owner. That is harmless: nothing passes and
+// nothing is recorded. All that can follow is the release of a former owner that is already owed, which
+// the platform repeats every 10 minutes with no code at all. So the command of a change can be run again
+// to finish it, although its code is out of date by then.
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import type { ClientSession, Connection } from 'mongoose';
@@ -98,8 +103,9 @@ export class PassOwnershipCommand {
       print(passedText(standing));
     } else {
       this.logger.log(`offices:pass-ownership: already the owner, office ${office.id}`);
-      print(alreadyOwnerText(standing));
-      if (!(await this.ownerChange.outlook(office.id)).releaseOwed) return EXIT.done;
+      const { releaseOwed } = await this.ownerChange.outlook(office.id);
+      print(alreadyOwnerText(standing, releaseOwed ? 'release' : 'nothing'));
+      if (!releaseOwed) return EXIT.done;
     }
     return this.release(office.id, print);
   }

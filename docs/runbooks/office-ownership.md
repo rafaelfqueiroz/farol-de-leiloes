@@ -75,7 +75,7 @@ Dry run: nothing was changed. This is what would be done.
   Owner now:     "Ana Titular", account deactivated
   Takes over:    "Bia Colega", account active
   Open request:  none
-  Plan:          in effect, paid until 01/04/2099 (Brasília). Its payment method is removed and its renewal stops. The plan stays until that date.
+  Plan:          in effect, paid until 01/04/2099 (Brasília). Its payment method is removed and its renewal stops. Any scheduled change of plan or unpaid upgrade is dropped. The plan stays until that date.
 
 Check every line. To do it, run the same command again with this at the end:
 
@@ -94,7 +94,7 @@ Who: the platform's owner, for the names. An agent can check the rest: the state
 | Owner now | It is the person of the request. `none` is right only for an office left with no owner. `account active` stops nothing: it is there so that you notice, and decide |
 | Takes over | It is the person support confirmed. A name is what that person typed, so rely on the e-mail address you passed too. A long name is cut, and ends in `…` |
 | Open request | The present owner already asked somebody inside the product. If it is `to another member`, ask support why before going on: that request is dropped |
-| Plan | What the new owner has to be told: until when it stays, and that they need a card of their own to continue |
+| Plan | What the new owner has to be told: until when it stays, that they need a card of their own to continue, and that a scheduled change of plan or an unpaid upgrade, if there is one, is dropped |
 | Release | Only there when an earlier change of owner is not finished yet. This change finishes both |
 
 **If any line is not what you expect, stop.** Nothing was changed.
@@ -112,21 +112,23 @@ echo "exit code: $?"
 Done: "Bia Colega" is now the owner.
   Office:        "Azul Assessoria" (64b7f0000000000000000c01)
 
-Now removing the former owner’s payment method. This can take a few minutes.
+Now removing any payment method that a former owner left. This can take a few minutes.
 It is safe to interrupt: the ownership stays as it is, and the platform goes on with the removal every 10 minutes.
 
 Finished: no payment method of a former owner is left, and nothing more is charged to one.
 ```
 
+The lines that begin with `[Nest]`, before and between these parts, are the log: `passed`, with the ids of the office and of the two memberships, and `released`, or `release still owed` with exit code 2. A line of the release itself can be there too, with the id of a subscription and a stable code. None has a name, an address or the code you typed.
+
 | Exit code | Meaning | What to do |
 |---|---|---|
 | 0 | Done | Go on with step 5 |
 | 1 | Refused or failed | See [When it is refused](#when-it-is-refused). After `Refused`, nothing was changed |
-| 2 | The ownership passed, and the payment method is not removed yet | See [The payment method is still there](#the-payment-method-is-still-there) |
+| 2 | The ownership passed, and a payment method, a renewal or a checkout of a former owner is still there | See [The payment method is still there](#the-payment-method-is-still-there) |
 
 ### 5. Check the result
 
-1. Who: the platform's owner. Run step 2 again. It must answer as below, with no line about a payment method that is still being removed.
+1. Who: the platform's owner. Run step 2 again. It must answer as below, with no line that something is still being removed.
 
    ```text
    Nothing to pass: "Bia Colega" is already the owner.
@@ -156,7 +158,7 @@ Who: support, by e-mail. The product sends nothing.
 | `OFFICE_HANDOVER_TARGET_INACTIVE` | The account that would take over is deactivated | An admin reactivates it first, if that is right; or choose another member |
 | `ADMIN_ACCOUNT` | The account is an admin of the platform, which may not own an office (BR-002-21) | Choose another member |
 | `CODE_OUT_OF_DATE` | Something that the dry run showed is different now: a name, the state of an account, the open request (also one that ran out), the plan or its date, a release that finished or became owed. Or a member joined, left or was removed, or the ownership passed, even if it came back. Or the code is of another person | Go back to step 2 and read it all again. Never guess a code |
-| `unknown or repeated argument`, `… needs a value`, `… takes …` | The command was typed wrong | Compare it with the steps. A `--confirm` with no code is refused too: it is never a dry run |
+| `unknown or repeated argument`, `--to is required`, `… needs a value`, `… takes …` | The command was typed wrong | Compare it with the steps. A `--confirm` with no code is refused too: it is never a dry run |
 
 `--office <id>` is optional. An account is a member of one office at most, so it only makes the command refuse when the office is not the one you mean.
 
@@ -166,7 +168,7 @@ Who: support, by e-mail. The product sends nothing.
 
 Exit code 2: Stripe did not answer, or something is left there. **The ownership did pass.**
 
-1. Run the same command again, with the same code. It answers `Nothing to pass`, changes no owner, and tries the removal at once. It ends with exit code 0 when it is finished.
+1. Run the same command again, with the same code. It answers `Nothing to pass` and `The ownership was not changed.`, and tries the removal at once. It ends with exit code 0 when it is finished.
 2. If you do nothing, the platform tries again every 10 minutes, while `SUBSCRIPTIONS_RECONCILE_ENABLED` is not `false`. The command and that repair can meet: then one of them says "not finished" while the other finishes it. Try again a few minutes later.
 3. If it still fails after an hour, follow [An office passed to another owner](stripe-billing.md#an-office-passed-to-another-owner). A renewal may be charged about an hour after its invoice is made, so do not leave it for the next day.
 

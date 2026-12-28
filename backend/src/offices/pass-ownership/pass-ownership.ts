@@ -219,15 +219,16 @@ function planText({ plan, paidUntil, openCheckout }: OfficePlanOutlook): string 
   const stays = date
     ? ' The plan stays until that date.'
     : ' The plan stays until the end of the paid period.';
+  const dropped = ' Any scheduled change of plan or unpaid upgrade is dropped.';
   const text = {
     in_effect:
       `in effect${date ? `, paid until ${date}` : ''}. ` +
-      `Its payment method is removed and its renewal stops.${stays}`,
+      `Its payment method is removed and its renewal stops.${dropped}${stays}`,
     cancelled:
       `cancelled, ${date ? `in effect until ${date}` : 'still in effect'}. ` +
-      `Its payment method is removed.${stays}`,
+      `Its payment method is removed.${dropped}${stays}`,
     charge_failed:
-      'in effect, with a charge that failed. Its payment method is removed and its renewal stops. ' +
+      `in effect, with a charge that failed. Its payment method is removed and its renewal stops.${dropped} ` +
       'The charge stays due: the new owner pays it, or the plan ends.',
     ended: 'ended. A payment method that is still there is removed.',
     none: 'none',
@@ -277,10 +278,10 @@ export function codeOf(standing: Standing, plan: OfficePlanOutlook): string {
 export function outlookText(standing: Standing, plan: OfficePlanOutlook): string {
   const confirm = `run the same command again with this at the end:\n\n  --confirm ${codeOf(standing, plan)}\n`;
   if (standing.alreadyOwner) {
-    if (!plan.releaseOwed) return alreadyOwnerText(standing);
+    if (!plan.releaseOwed) return alreadyOwnerText(standing, 'nothing');
     return (
-      alreadyOwnerText(standing) +
-      'A former owner’s payment method is still being removed. The platform tries every 10 minutes.\n' +
+      alreadyOwnerText(standing, 'nothing') +
+      'Something of a former owner’s payment is still being removed. The platform tries every 10 minutes.\n' +
       `To try now, ${confirm}`
     );
   }
@@ -293,9 +294,11 @@ export function outlookText(standing: Standing, plan: OfficePlanOutlook): string
   ].join('\n');
 }
 
-export function alreadyOwnerText(standing: Standing): string {
+/** `next`: what this run still does, the release of a former owner that is owed or nothing at all. */
+export function alreadyOwnerText(standing: Standing, next: 'nothing' | 'release'): string {
   const name = quoted(standing.to.account.name);
-  return `Nothing to pass: ${name} is already the owner.\n${lineOf(officeRow(standing))}\nNothing was changed.\n`;
+  const unchanged = next === 'release' ? 'The ownership was not changed.' : 'Nothing was changed.';
+  return `Nothing to pass: ${name} is already the owner.\n${lineOf(officeRow(standing))}\n${unchanged}\n`;
 }
 
 export function passedText(standing: Standing): string {
@@ -304,7 +307,7 @@ export function passedText(standing: Standing): string {
 }
 
 export const RELEASING_TEXT =
-  'Now removing the former owner’s payment method. This can take a few minutes.\n' +
+  'Now removing any payment method that a former owner left. This can take a few minutes.\n' +
   'It is safe to interrupt: the ownership stays as it is, and the platform goes on with the removal every 10 minutes.\n';
 
 export function releasedText(finished: boolean): string {
@@ -312,7 +315,7 @@ export function releasedText(finished: boolean): string {
     return 'Finished: no payment method of a former owner is left, and nothing more is charged to one.\n';
   }
   return (
-    'Not finished: the payment method is not removed yet. The ownership stays as it is.\n' +
+    'Not finished: a payment method, a renewal or a checkout of a former owner is still there. The ownership stays as it is.\n' +
     'The platform tries again every 10 minutes. To try now, run the same command again.\n' +
     'If it goes on, see "An office passed to another owner" in docs/runbooks/stripe-billing.md.\n'
   );

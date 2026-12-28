@@ -683,7 +683,7 @@ describe('BR-011-43: npm run offices:pass-ownership', () => {
 
       expect(again.code).toBe(0);
       expect(again.text).toMatch(
-        /^Nothing to pass: .*\n.*\nNothing was changed\.\n\nNow removing [^]*Finished: /,
+        /^Nothing to pass: .*\n.*\nThe ownership was not changed\.\n\nNow removing [^]*Finished: /,
       );
       expect(await officeRow()).toEqual(before);
       expect(gateway.paymentMethodsOf(customerId)).toEqual([]);

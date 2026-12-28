@@ -342,7 +342,7 @@ describe('what the dry run says', () => {
         '  Takes over:    "Bia Colega", account active',
         '  Open request:  none',
         '  Plan:          in effect, paid until 01/04/2099 (Brasília). Its payment method is removed and' +
-          ' its renewal stops. The plan stays until that date.',
+          ' its renewal stops. Any scheduled change of plan or unpaid upgrade is dropped. The plan stays until that date.',
         '',
         'Check every line. To do it, run the same command again with this at the end:',
         '',
@@ -378,19 +378,19 @@ describe('what the dry run says', () => {
 
   it.each<[string, Partial<OfficePlanOutlook>]>([
     [
-      'in effect. Its payment method is removed and its renewal stops. The plan stays until the end of the paid period.',
+      'in effect. Its payment method is removed and its renewal stops. Any scheduled change of plan or unpaid upgrade is dropped. The plan stays until the end of the paid period.',
       { paidUntil: null },
     ],
     [
-      'cancelled, in effect until 01/04/2099 (Brasília). Its payment method is removed. The plan stays until that date.',
+      'cancelled, in effect until 01/04/2099 (Brasília). Its payment method is removed. Any scheduled change of plan or unpaid upgrade is dropped. The plan stays until that date.',
       { plan: 'cancelled' },
     ],
     [
-      'cancelled, still in effect. Its payment method is removed. The plan stays until the end of the paid period.',
+      'cancelled, still in effect. Its payment method is removed. Any scheduled change of plan or unpaid upgrade is dropped. The plan stays until the end of the paid period.',
       { plan: 'cancelled', paidUntil: null },
     ],
     [
-      'in effect, with a charge that failed. Its payment method is removed and its renewal stops. The charge stays due: the new owner pays it, or the plan ends.',
+      'in effect, with a charge that failed. Its payment method is removed and its renewal stops. Any scheduled change of plan or unpaid upgrade is dropped. The charge stays due: the new owner pays it, or the plan ends.',
       { plan: 'charge_failed', paidUntil: null },
     ],
     ['ended. A payment method that is still there is removed.', { plan: 'ended', paidUntil: null }],
@@ -422,10 +422,14 @@ describe('what the dry run says', () => {
     expect(outlookText(already, PLAN)).toBe(start);
     expect(outlookText(already, owed)).toBe(
       start +
-        'A former owner’s payment method is still being removed. The platform tries every 10 minutes.\n' +
+        'Something of a former owner’s payment is still being removed. The platform tries every 10 minutes.\n' +
         `To try now, run the same command again with this at the end:\n\n  --confirm ${codeOf(already, owed)}\n`,
     );
-    expect(alreadyOwnerText(already)).toBe(start);
+    // With the code: nothing at all, or the release that is owed.
+    expect(alreadyOwnerText(already, 'nothing')).toBe(start);
+    expect(alreadyOwnerText(already, 'release')).toBe(
+      start.replace('Nothing was changed.', 'The ownership was not changed.'),
+    );
   });
 });
 
@@ -501,14 +505,14 @@ describe('what the change says', () => {
       `Done: "Bia Colega" is now the owner.\n  Office:        "Azul Assessoria" (${OFFICE})\n`,
     );
     expect(RELEASING_TEXT).toBe(
-      'Now removing the former owner’s payment method. This can take a few minutes.\n' +
+      'Now removing any payment method that a former owner left. This can take a few minutes.\n' +
         'It is safe to interrupt: the ownership stays as it is, and the platform goes on with the removal every 10 minutes.\n',
     );
     expect(releasedText(true)).toBe(
       'Finished: no payment method of a former owner is left, and nothing more is charged to one.\n',
     );
     expect(releasedText(false)).toBe(
-      'Not finished: the payment method is not removed yet. The ownership stays as it is.\n' +
+      'Not finished: a payment method, a renewal or a checkout of a former owner is still there. The ownership stays as it is.\n' +
         'The platform tries again every 10 minutes. To try now, run the same command again.\n' +
         'If it goes on, see "An office passed to another owner" in docs/runbooks/stripe-billing.md.\n',
     );

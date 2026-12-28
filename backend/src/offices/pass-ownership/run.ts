@@ -6,7 +6,7 @@
 // used, and each step: docs/runbooks/office-ownership.md.
 //
 // Exit code 0: done, already so, or a dry run that found no obstacle. 1: refused or failed. 2: the
-// ownership passed, and a former owner's payment method is still being removed.
+// ownership passed, and something of a former owner's payment is still there.
 //
 // SC-15: what the person checks has names, so it is written to the standard output and never through the
 // Logger, which gets ids, outcomes and stable codes. Neither gets an address.
