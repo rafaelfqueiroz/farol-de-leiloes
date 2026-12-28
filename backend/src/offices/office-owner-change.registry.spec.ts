@@ -4,6 +4,8 @@ import type { OfficeOwnerChangeListener } from './contracts/office-owner-change.
 import { OfficeOwnerChangeRegistry } from './office-owner-change.registry.js';
 
 const LISTENER: OfficeOwnerChangeListener = {
+  outlook: () =>
+    Promise.resolve({ plan: 'none', paidUntil: null, openCheckout: false, releaseOwed: false }),
   ownerChanging: () => Promise.resolve(),
   ownerChanged: () => Promise.resolve(true),
 };
