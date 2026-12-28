@@ -30,14 +30,14 @@ export class WhatsAppService {
   ): Promise<WhatsAppResult> {
     if (!this.isConfigured()) {
       // SC-15 / AR-46: the recipient, the user's name and the reminder text are personal data.
-      this.logger.log(
-        `WhatsApp reminder simulated (development mode, no provider configured): auction ${payload.auctionCode}`,
+      this.logger.warn(
+        `WhatsApp reminder NOT sent, no provider is configured: auction ${payload.auctionCode}`,
       );
-      return { success: true };
+      return { success: false, errorMessage: 'WHATSAPP_NOT_CONFIGURED' };
     }
 
     try {
-      // TODO: Implement WhatsApp Business API integration (e.g., Twilio, Meta)
+      // The provider call arrives with SPEC-025.
       this.logger.log(`WhatsApp reminder sent for auction ${payload.auctionCode}`);
       return { success: true };
     } catch (error) {

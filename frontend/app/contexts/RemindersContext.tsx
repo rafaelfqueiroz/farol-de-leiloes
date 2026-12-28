@@ -167,7 +167,7 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
         // the session ended (apiFetch told the app)
         router.push('/login');
       } else {
-        // AR-39: the caller turns the code into text (PHONE_REQUIRED, REMINDER_DATE_IN_PAST...)
+        // AR-39: the caller turns the code into text (REMINDER_DUPLICATE, REMINDER_DATE_IN_PAST...)
         throw await readApiError(response);
       }
     } catch (error) {
