@@ -22,11 +22,13 @@ import { createOpenApiDocument } from '../../src/openapi.js';
 import { PaymentGateway } from '../../src/payments/payment-gateway.js';
 import { PlansService } from '../../src/plans/plans.service.js';
 import { ACTIVE_JOURNEYS_KEY } from '../../src/subscriptions/journey-slots.service.js';
+import { OFFICE_MEMBERS_SOURCE } from '../../src/subscriptions/ports/office-members.source.js';
 import { OFFICE_PROVISIONER } from '../../src/subscriptions/ports/office-provisioner.js';
 import { SubscriptionsBillingModule } from '../../src/subscriptions/subscriptions-billing.module.js';
 import { SubscriptionsRepository } from '../../src/subscriptions/subscriptions.repository.js';
 import { SubscriptionsService } from '../../src/subscriptions/subscriptions.service.js';
 import { aProviderSubscription } from '../builders/provider-subscription.builder.js';
+import { FakeOfficeMembers } from '../fakes/fake-office-members.js';
 import { FakeOfficeProvisioner } from '../fakes/fake-office-provisioner.js';
 import { FakePaymentGateway } from '../fakes/fake-payment-gateway.js';
 import { useTestDatabase } from '../support/test-database.js';
@@ -72,6 +74,7 @@ const NOT_FOUND = { status: 404, body: { code: 'NOT_FOUND', context: {} } };
 describe('office subscription isolation through the API (SPEC-012 BR-012-11, TS-15..TS-18)', () => {
   const db = useTestDatabase();
   const gateway = new FakePaymentGateway();
+  const members = new FakeOfficeMembers();
   let app: IsolationApp;
   let ownerA: TestAccount;
   let colleagueA: TestAccount;
@@ -117,7 +120,9 @@ describe('office subscription isolation through the API (SPEC-012 BR-012-11, TS-
         .overrideProvider(PaymentGateway)
         .useValue(gateway)
         .overrideProvider(OFFICE_PROVISIONER)
-        .useValue(new FakeOfficeProvisioner()),
+        .useValue(new FakeOfficeProvisioner())
+        .overrideProvider(OFFICE_MEMBERS_SOURCE)
+        .useValue(members),
     );
     [ownerA, colleagueA, ownerB, outsider, removed, admin] = await app.signUpAll(
       'owner-a',
@@ -128,6 +133,7 @@ describe('office subscription isolation through the API (SPEC-012 BR-012-11, TS-
       'admin',
     );
     await app.makeAdmin(admin);
+    members.owns(OFFICE_A, ownerA.id).owns(OFFICE_B, ownerB.id);
     app.sources.plans = { [OFFICE_A]: WRITABLE, [OFFICE_B]: WRITABLE };
     app.sources
       .forAccount(ownerA.id, { memberships: [{ officeId: OFFICE_A, role: 'owner' }] })

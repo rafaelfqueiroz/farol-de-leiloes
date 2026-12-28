@@ -26,6 +26,47 @@ export class SubscriptionEntity {
   @Prop({ required: true, type: MongooseSchema.Types.ObjectId })
   buyerUserId!: Types.ObjectId;
 
+  /**
+   * BR-012-31: the account whose payment method pays. The buyer, until the office passes to another
+   * owner; then nobody, until the new owner has added a method of their own and continues the plan.
+   */
+  @Prop({ type: MongooseSchema.Types.ObjectId })
+  payerAccountId?: Types.ObjectId;
+
+  /**
+   * BR-012-31: the mark of a release that is owed: the instant at which the office passed to another
+   * owner, written in the transaction that made the change, or at which a former owner's late request was
+   * seen. It is there until the former payer is out of the provider, and a newer mark replaces it.
+   */
+  @Prop({ type: Date })
+  releaseOwedSince?: Date;
+
+  /**
+   * BR-012-31: when the office last passed to another owner while it had this subscription. Written with
+   * the mark, and kept once the release is done: a request that read the record before a change must not
+   * store its account as the payer after it.
+   */
+  @Prop({ type: Date })
+  ownerChangedAt?: Date;
+
+  /**
+   * BR-012-31: when the release was last owed again because of a request of a former owner that reached
+   * the provider late. Kept like `ownerChangedAt`, and for the same reason.
+   */
+  @Prop({ type: Date })
+  lateRequestAt?: Date;
+
+  /** When that release last did not finish: the repair takes it after the others. Gone with the mark. */
+  @Prop({ type: Date })
+  releaseFailedAt?: Date;
+
+  /** The lease of the release: one at a time for this document, like the sync's below. */
+  @Prop({ type: String })
+  releaseLeaseToken?: string;
+
+  @Prop({ type: Date })
+  releaseLeaseUntil?: Date;
+
   @Prop({ required: true, type: MongooseSchema.Types.ObjectId })
   planId!: Types.ObjectId;
 
@@ -136,6 +177,9 @@ export class SubscriptionEntity {
 
   /** Set by `timestamps: true`; the checkout guard and the purge of abandoned checkouts read it. */
   createdAt!: Date;
+
+  /** The same; a release is marked as owed only on a record not written on since it was read. */
+  updatedAt!: Date;
 }
 
 export type SubscriptionDocument = HydratedDocument<SubscriptionEntity>;

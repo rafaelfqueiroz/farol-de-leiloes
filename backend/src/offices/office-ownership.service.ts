@@ -17,6 +17,7 @@ import {
   RelationshipRefusedError,
 } from '../access/relationships/office-memberships.store.js';
 import { Clock } from '../common/clock/clock.js';
+import { settledWithin } from '../common/clock/settled-within.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { logSafeError } from '../common/errors/log-safe-error.js';
 import { wasNotAccepted } from '../email/contracts/mail-failure.js';
@@ -33,6 +34,9 @@ import {
 } from './domain/owner-request.js';
 import { OfficeOwnerChange } from './office-owner-change.js';
 import { OfficesRepository } from './offices.repository.js';
+
+/** The most a colleague who accepts waits for the plan to leave the former owner's card (BR-012-31). */
+export const PLAN_WAIT_MS = 10_000;
 
 /** A request just made: what its e-mail needs. */
 interface MadeRequest {
@@ -128,9 +132,12 @@ export class OfficeOwnershipService {
   /**
    * The colleague takes the office over, and the former owner becomes a member. An account that by now
    * is not active, or is an admin, is answered as on its next request.
+   *
+   * Once that is stored, the former owner stops paying the plan (SPEC-012 BR-012-31). It is done at once
+   * and never fails the acceptance: it can take longer than the person waits, and it is tried again.
    */
   async accept(ctx: AccessContext): Promise<void> {
-    await this.answer(ctx, async ({ officeId, request, to, at }, session) => {
+    const officeId = await this.answer(ctx, async ({ officeId, request, to, at }, session) => {
       const change = { officeId, from: request.by, to, by: request.by, at };
       try {
         await this.ownerChange.make(change, session);
@@ -139,6 +146,7 @@ export class OfficeOwnershipService {
         throw error;
       }
     });
+    await settledWithin(this.ownerChange.settle(officeId), PLAN_WAIT_MS, false);
   }
 
   /** The colleague says no: nothing changes, and the owner sees it on the office's page. */
@@ -149,8 +157,8 @@ export class OfficeOwnershipService {
   }
 
   /**
-   * What accepting and declining share. One answer for a request that ran out, was cancelled, replaced
-   * or declined, or was made to somebody else: OFFICE_HANDOVER_REQUEST_NOT_FOUND.
+   * What accepting and declining share. It answers the office. One refusal for a request that ran out,
+   * was cancelled, replaced or declined, or was made to somebody else: OFFICE_HANDOVER_REQUEST_NOT_FOUND.
    */
   private async answer(
     ctx: AccessContext,
@@ -158,7 +166,7 @@ export class OfficeOwnershipService {
       open: { officeId: string; request: OwnerRequest; to: PresentMembership; at: Date },
       session: ClientSession,
     ) => Promise<void>,
-  ): Promise<void> {
+  ): Promise<string> {
     const { officeId } = ctx.requireOfficeMembership();
     // BR-002-25: the support view of the account reads, and never acts for it.
     if (ctx.readOnly) throw new DomainError('FORBIDDEN');
@@ -171,6 +179,7 @@ export class OfficeOwnershipService {
       if (!to || request.to !== own.id) throw new DomainError('OFFICE_HANDOVER_REQUEST_NOT_FOUND');
       await act({ officeId, request, to, at }, session);
     });
+    return officeId;
   }
 
   private async openRequest(

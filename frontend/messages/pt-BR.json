@@ -241,6 +241,8 @@
     "QUOTE_STALE": "O valor mudou. Confira o novo valor e confirme de novo.",
     "BILLING_HISTORY_UNAVAILABLE": "Não foi possível carregar o histórico de cobranças agora. Tente novamente em instantes.",
     "CANCEL_IN_PROGRESS": "Outro membro já está cancelando este plano. Aguarde alguns instantes e confira o resultado.",
+    "PAYER_RELEASE_PENDING": "Ainda estamos retirando deste plano a forma de pagamento do titular anterior. Nada foi cobrado. Tente novamente em alguns minutos.",
+    "PAYMENT_METHOD_REQUIRED": "Para continuar com o plano, adicione a sua forma de pagamento. Nada foi cobrado nem alterado.",
     "BILLING_PORTAL_FAILED": "Não foi possível abrir a página de pagamento. Tente novamente em instantes.",
     "JOURNEY_LIMIT_REACHED": "O escritório atingiu o limite de jornadas em andamento ({inProgress} de {limit}). Encerre uma jornada ou mude de plano para iniciar outra.",
     "SAVED_FILTER_LIMIT_REACHED": "Você atingiu o limite de {limit, plural, one {# filtro salvo} other {# filtros salvos}}. Remova um filtro para salvar outro.",

@@ -133,6 +133,11 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   BILLING_HISTORY_UNAVAILABLE: HttpStatus.BAD_GATEWAY,
   // BR-012-29: another request to cancel is refunding this subscription right now; retry shortly.
   CANCEL_IN_PROGRESS: HttpStatus.CONFLICT,
+  // BR-012-31: the office passed to this owner and the former one's payment method is still being
+  // removed at the provider; nothing was charged. It is tried again by itself: ask later.
+  PAYER_RELEASE_PENDING: HttpStatus.CONFLICT,
+  // BR-012-31: nobody pays this plan: its owner adds a payment method first. Nothing was charged.
+  PAYMENT_METHOD_REQUIRED: HttpStatus.CONFLICT,
   // BR-012-23 / BR-012-25: the office is at its active-journey limit.
   JOURNEY_LIMIT_REACHED: HttpStatus.CONFLICT,
 

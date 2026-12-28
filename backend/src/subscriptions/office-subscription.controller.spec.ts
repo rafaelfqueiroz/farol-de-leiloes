@@ -53,6 +53,7 @@ const VIEW: OfficeSubscriptionView = {
   readOnly: false,
   firstPaidAt: new Date('2026-03-01T12:00:00.000Z'),
   refundEligibleUntil: new Date('2026-03-08T12:00:00.000Z'),
+  paymentMethodRequired: true,
 };
 
 describe('OfficeSubscriptionController over HTTP', () => {
@@ -125,6 +126,7 @@ describe('OfficeSubscriptionController over HTTP', () => {
       readOnly: false,
       firstPaidAt: '2026-03-01T12:00:00.000Z',
       refundEligibleUntil: '2026-03-08T12:00:00.000Z',
+      paymentMethodRequired: true,
     });
   });
 

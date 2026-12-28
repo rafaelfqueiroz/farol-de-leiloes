@@ -51,6 +51,12 @@ const NOT_YOURS = 'NOT_FOUND: `officeId` is no office of the caller, or does not
 const NO_PLAN = 'SUBSCRIPTION_NOT_FOUND: the office has never had a paid plan';
 const BAD_REQUEST = 'VALIDATION_FAILED ({ fields })';
 const PLAN_NOT_OFFERED = 'INVALID_PLAN: not a plan that can be chosen now';
+const RELEASE_PENDING =
+  'PAYER_RELEASE_PENDING: the office passed to this owner and the former one’s payment method is ' +
+  'still being removed; nothing was charged, ask again in some minutes (BR-012-31)';
+const METHOD_REQUIRED =
+  'PAYMENT_METHOD_REQUIRED: nobody pays the plan since the office passed; the owner adds a payment ' +
+  'method first (billing-portal). Nothing was charged or changed (BR-012-31)';
 const BUSY =
   'WEBHOOK_BUSY: the payment provider was asked, but our record is being updated at this moment; ' +
   'read the plan again';
@@ -134,7 +140,8 @@ export class OfficeSubscriptionController {
   )
   @ApiConflictResponse(
     refusal(
-      'SUBSCRIPTION_ALREADY_ACTIVE: a plan is in effect. CHECKOUT_IN_PROGRESS: a payment is under way',
+      'SUBSCRIPTION_ALREADY_ACTIVE: a plan is in effect. CHECKOUT_IN_PROGRESS: a payment is under way. ' +
+        RELEASE_PENDING,
     ),
   )
   @ApiBadGatewayResponse(
@@ -171,7 +178,8 @@ export class OfficeSubscriptionController {
   @ApiConflictResponse(
     refusal(
       'SUBSCRIPTION_NOT_CHANGEABLE: nothing is in effect, or the plan stops at the period end. ' +
-        'QUOTE_STALE: an upgrade needs a quote that is still true; nothing was charged',
+        'QUOTE_STALE: an upgrade needs a quote that is still true; nothing was charged. ' +
+        `${RELEASE_PENDING}. ${METHOD_REQUIRED}`,
     ),
   )
   @ApiBadGatewayResponse(refusal('CHANGE_PLAN_FAILED: the payment provider refused the change'))
@@ -248,11 +256,16 @@ export class OfficeSubscriptionController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Undo a cancellation before the paid period ends',
-    description: 'BR-012-19.',
+    description:
+      'BR-012-19. Also how a new owner of the office continues the plan, with a payment method of ' +
+      'their own (BR-012-31).',
   })
   @ApiOkResponse({ type: OfficeSubscriptionResponseDto })
   @ApiConflictResponse(
-    refusal('SUBSCRIPTION_NOT_CHANGEABLE: nothing is in effect, or the paid period has ended'),
+    refusal(
+      'SUBSCRIPTION_NOT_CHANGEABLE: nothing is in effect, or the paid period has ended. ' +
+        `${RELEASE_PENDING}. ${METHOD_REQUIRED}`,
+    ),
   )
   @ApiServiceUnavailableResponse(refusal(BUSY))
   async undoCancel(
@@ -270,6 +283,7 @@ export class OfficeSubscriptionController {
   })
   @ApiOkResponse({ type: RedirectUrlResponseDto })
   @ApiNotFoundResponse(refusal(`${NOT_YOURS}. ${NO_PLAN}`))
+  @ApiConflictResponse(refusal(RELEASE_PENDING))
   @ApiBadGatewayResponse(
     refusal('BILLING_PORTAL_FAILED: the payment provider could not open the page'),
   )

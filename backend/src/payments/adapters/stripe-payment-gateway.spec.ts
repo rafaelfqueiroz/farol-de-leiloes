@@ -205,8 +205,23 @@ describe('StripePaymentGateway', () => {
         subscriptionRef: 'ref_1',
         canceledAt: null,
         endedAt: null,
+        defaultPaymentMethodId: null,
       });
       expect(retrieve).toHaveBeenCalledWith('sub_1', { expand: ['latest_invoice', 'schedule'] });
+    });
+
+    it('BR-012-31: reads the method its renewals use, of the present kind before the old one', async () => {
+      for (const [over, defaultPaymentMethodId] of [
+        [{ default_payment_method: 'pm_1', default_source: 'card_1' }, 'pm_1'],
+        [{ default_payment_method: { id: 'pm_2' } }, 'pm_2'],
+        [{ default_payment_method: null, default_source: 'card_1' }, 'card_1'],
+      ] as const) {
+        const { gateway } = build(stripeSubscription(over));
+
+        await expect(gateway.retrieveSubscription('sub_1')).resolves.toMatchObject({
+          defaultPaymentMethodId,
+        });
+      }
     });
 
     it('BR-012-17: reads the next phase of the schedule as the scheduled downgrade', async () => {

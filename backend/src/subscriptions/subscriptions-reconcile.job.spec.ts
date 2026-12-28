@@ -8,6 +8,7 @@ import type { PlansService } from '../plans/plans.service.js';
 import { aPlan } from '../../test/builders/plan.builder.js';
 import { aProviderSubscription } from '../../test/builders/provider-subscription.builder.js';
 import { DAY, FakeClock, HOUR } from '../../test/fakes/fake-clock.js';
+import { FakeOfficeMembers } from '../../test/fakes/fake-office-members.js';
 import { FakeOfficeProvisioner } from '../../test/fakes/fake-office-provisioner.js';
 import { FakePaymentEventsRepository } from '../../test/fakes/fake-payment-events-repository.js';
 import { FakePaymentFailedNotifier } from '../../test/fakes/fake-payment-failed-notifier.js';
@@ -20,7 +21,9 @@ import { FakeCoupons } from '../../test/fakes/fake-coupons.js';
 import { FakeOwnerCounters } from '../../test/fakes/fake-owner-counters.js';
 import type { OwnerCounterRepository } from '../access/owner-counter.repository.js';
 import type { CouponsService } from '../coupons/coupons.service.js';
+import { OfficeOwnerChangeRegistry } from '../offices/office-owner-change.registry.js';
 import { JourneySlotsService } from './journey-slots.service.js';
+import { PayerReleaseService } from './payer-release.service.js';
 import { SubscriptionsBillingService } from './subscriptions-billing.service.js';
 import type { PaymentEventsRepository } from './payment-events.repository.js';
 import {
@@ -69,6 +72,15 @@ function build(enabled = true) {
   );
   const config = { subscriptionsReconcile: { enabled } } as unknown as SchedulerConfig;
   const plans = new InMemoryPlans([PLAN]);
+  const members = new FakeOfficeMembers();
+  const release = new PayerReleaseService(
+    new OfficeOwnerChangeRegistry(),
+    subscriptions as unknown as SubscriptionsRepository,
+    sync,
+    gateway,
+    members,
+    clock,
+  );
   const billing = new SubscriptionsBillingService(
     subscriptions as unknown as SubscriptionsRepository,
     sync,
@@ -83,6 +95,8 @@ function build(enabled = true) {
     provisioner,
     testBusinessConfig(),
     testConfigService(),
+    members,
+    release,
   );
   const job = new SubscriptionsReconcileJob(
     subscriptions as unknown as SubscriptionsRepository,
@@ -92,6 +106,7 @@ function build(enabled = true) {
     jobs as unknown as JobExecutionService,
     clock,
     config,
+    release,
   );
 
   let sequence = 0;
@@ -136,7 +151,7 @@ function build(enabled = true) {
     );
     return created.id;
   }
-  return { clock, gateway, subscriptions, jobs, job, known, ledger, provisioner };
+  return { clock, gateway, subscriptions, jobs, job, known, ledger, provisioner, members, release };
 }
 
 describe('SubscriptionsReconcileJob', () => {
@@ -153,6 +168,7 @@ describe('SubscriptionsReconcileJob', () => {
       purged: 0,
       refundsFinished: 0,
       recovered: 0,
+      releasesFinished: 0,
     });
     expect(t.subscriptions.get(id)).toMatchObject({ status: 'LAPSED', lapsedAt: NOW });
   });
@@ -269,6 +285,7 @@ describe('SubscriptionsReconcileJob', () => {
       purged: 0,
       refundsFinished: 0,
       recovered: 0,
+      releasesFinished: 0,
     });
     expect(t.subscriptions.get(lost).lastSyncedAt).not.toEqual(NOW);
     expect(t.jobs.failures).toEqual([
@@ -309,6 +326,7 @@ describe('SubscriptionsReconcileJob', () => {
       purged: 0,
       refundsFinished: 0,
       recovered: 0,
+      releasesFinished: 0,
     });
   });
 
@@ -559,6 +577,100 @@ describe('SubscriptionsReconcileJob', () => {
       expect(t.jobs.failures).toEqual([
         { job: SUBSCRIPTIONS_RECONCILE_JOB, mode: RunMode.AUTO, code: 'TypeError' },
       ]);
+    });
+  });
+
+  describe('BR-012-31: the releases of former payers', () => {
+    const OFFICE_ONE = '64b7f00000000000000c0001';
+
+    /** An office that passed to another owner, whose former payer's card is still at the provider. */
+    async function owing(enabled = true) {
+      const t = build(enabled);
+      const id = await t.known({ syncedHoursAgo: 1 });
+      const { customerId } = t.gateway.current('sub_1');
+      const row = t.subscriptions.rows.get(id);
+      if (row) row.stripeCustomerId = customerId;
+      t.gateway.addPaymentMethod(customerId, { id: 'pm_former', createdAt: new Date(0) });
+      t.members.owns(OFFICE_ONE, '64b7f00000000000000000d2');
+      await t.subscriptions.markReleaseOwed(OFFICE_ONE, NOW);
+      return { ...t, id, cards: () => t.gateway.paymentMethodsOf(customerId) };
+    }
+
+    it('the 10-minute run finishes them and records it under its own name', async () => {
+      const t = await owing();
+
+      await t.job.releasePayers();
+
+      expect(t.cards()).toEqual([]);
+      expect(t.subscriptions.get(t.id).releaseOwedSince).toBeNull();
+      expect(t.jobs.successes).toEqual([
+        { job: 'subscriptions-payer-release', mode: RunMode.AUTO },
+      ]);
+    });
+
+    it('with nothing owed it writes nothing, not even its lock', async () => {
+      const t = build();
+      await t.known({ syncedHoursAgo: 1 });
+
+      expect(await t.job.runPayerReleases()).toBeNull();
+
+      expect(t.jobs.successes.length + t.jobs.failures.length).toBe(0);
+      expect(t.ledger.ledger.size).toBe(0);
+    });
+
+    it('what it cannot finish is a partial failure, on both runs', async () => {
+      const t = await owing();
+      t.gateway.onCall = () => Promise.reject(new Error('unreachable'));
+
+      expect(await t.job.runPayerReleases()).toEqual({ finished: 0, owed: 1 });
+      expect(await t.job.run()).toMatchObject({ releasesFinished: 0, failed: 1 });
+
+      expect(t.jobs.failures.map(({ job, code }) => `${job} ${code}`)).toEqual([
+        'subscriptions-payer-release PARTIAL_FAILURE',
+        'subscriptions-reconcile PARTIAL_FAILURE',
+      ]);
+    });
+
+    it('it does nothing while another replica holds its lock, and begins no office once that ended', async () => {
+      const t = await owing();
+      const until = new Date(NOW.getTime() + 9 * 60 * 1000);
+      await t.ledger.record('job:subscriptions-payer-release', 'job-lock', NOW);
+      await t.ledger.claimProcessing('job:subscriptions-payer-release', 'other', NOW, until);
+
+      expect(await t.job.runPayerReleases()).toBeNull();
+      expect(await t.release.repair(NOW)).toEqual({ finished: 0, owed: 1 });
+
+      expect(t.cards()).toEqual(['pm_former']);
+      expect(t.jobs.successes.length + t.jobs.failures.length).toBe(0);
+    });
+
+    it('a run that cannot read what is owed is a failed run', async () => {
+      const t = build();
+      t.subscriptions.findOfficesOwingRelease = () => Promise.reject(new Error('down'));
+
+      expect(await t.job.runPayerReleases()).toBeNull();
+
+      expect(t.jobs.failures).toMatchObject([{ job: 'subscriptions-payer-release' }]);
+    });
+
+    it('SUBSCRIPTIONS_RECONCILE_ENABLED=false turns it off with the daily one', async () => {
+      const t = await owing(false);
+
+      await t.job.releasePayers();
+
+      expect(t.cards()).toEqual(['pm_former']);
+    });
+
+    it('AR-25: it runs every 10 minutes in Brazilian time, never at the minute of the daily run', () => {
+      const options: unknown = Reflect.getMetadata(
+        'SCHEDULE_CRON_OPTIONS',
+        SubscriptionsReconcileJob.prototype.releasePayers,
+      );
+
+      expect(options).toMatchObject({
+        cronTime: '5-59/10 * * * *',
+        timeZone: 'America/Sao_Paulo',
+      });
     });
   });
 });

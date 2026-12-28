@@ -12,7 +12,8 @@ import type { Model } from 'mongoose';
 import { AccessModule } from '../../src/access/access.module.js';
 import { GrantAdminCommand } from '../../src/access/grant-admin/grant-admin.command.js';
 import { applyMongooseDefaults } from '../../src/common/mongo/query-safety.js';
-import { UserEntity, UserSchema, type UserDocument } from '../../src/users/schemas/user.schema.js';
+import { UserEntity, type UserDocument } from '../../src/users/schemas/user.schema.js';
+import { UsersModule } from '../../src/users/users.module.js';
 import { UsersService } from '../../src/users/users.service.js';
 import { useTestDatabase } from '../support/test-database.js';
 import { testEnv } from '../support/test-env.js';
@@ -44,15 +45,15 @@ describe('grant-admin (integration, SPEC-002 DL-002-05)', () => {
     moduleRef = await Test.createTestingModule({
       imports: [
         // The shape of GrantAdminModule (src/access/grant-admin/grant-admin.module.ts): the
-        // validated configuration and the connection, UsersModule's models and AccessModule. Since
+        // validated configuration and the connection, UsersModule and AccessModule. Since
         // SPEC-012 AccessModule loads the subscriptions module (the real OFFICE_PLAN_SOURCE),
         // which needs both, so this also proves it resolves in the script's context.
         ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, validate: () => testEnv() }),
         MongooseModule.forRoot(db.uri),
-        MongooseModule.forFeature([{ name: UserEntity.name, schema: UserSchema }]),
+        UsersModule, // as there, so the command and these specs share the one UsersService
         AccessModule,
       ],
-      providers: [UsersService, GrantAdminCommand],
+      providers: [GrantAdminCommand],
     }).compile();
     command = moduleRef.get(GrantAdminCommand);
     service = moduleRef.get(UsersService);
