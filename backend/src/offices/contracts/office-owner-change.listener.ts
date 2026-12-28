@@ -3,7 +3,23 @@
 // registers itself with `OfficeOwnerChangeRegistry` (from OfficesCoreModule) in its constructor.
 import type { ClientSession } from 'mongoose';
 
+/** How the plan of an office stands, for who is about to change its owner. No price and no plan name. */
+export interface OfficePlanOutlook {
+  /**
+   * `charge_failed`: in effect, and the last renewal is not paid. `cancelled`: in effect until the end of
+   * the paid period, and not renewing. `none`: nothing that was ever paid.
+   */
+  readonly plan: 'in_effect' | 'charge_failed' | 'cancelled' | 'ended' | 'none';
+  /** The end of the period that is paid; null when it is not known, or nothing paid is in effect. */
+  readonly paidUntil: Date | null;
+  readonly openCheckout: boolean;
+  /** What an earlier change of owner left to do is not finished. */
+  readonly releaseOwed: boolean;
+}
+
 export interface OfficeOwnerChangeListener {
+  /** From what is stored: it writes nothing and asks the payment provider nothing. */
+  outlook(officeId: string): Promise<OfficePlanOutlook>;
   /**
    * Inside the transaction that changes the owner: writes down what the change leaves to do, so that
    * the change and what it owes are stored together or not at all. It uses `session`, may run more than

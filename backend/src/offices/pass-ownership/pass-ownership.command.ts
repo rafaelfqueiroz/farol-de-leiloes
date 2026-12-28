@@ -1,0 +1,169 @@
+// SPEC-011 BR-011-43: the operator passes the ownership of an office to another of its members, also of
+// an office with no owner. It is the change made inside the product (`OfficeOwnerChange`), and what may
+// refuse it are the product's own rules. The decisions and the words are in pass-ownership.ts.
+//
+// With a code, everything is read again inside the transaction that took the office's turn (ADR-006),
+// and the code is computed again: another one means that something changed since the person looked, and
+// nothing is written. Whatever ends the callback early must throw, so that the turn is not kept either.
+import { Injectable, Logger } from '@nestjs/common';
+import { InjectConnection } from '@nestjs/mongoose';
+import type { ClientSession, Connection } from 'mongoose';
+import {
+  OfficeMembershipsStore,
+  RelationshipRefusedError,
+} from '../../access/relationships/office-memberships.store.js';
+import { Clock } from '../../common/clock/clock.js';
+import { UsersService } from '../../users/users.service.js';
+import { OfficeOwnerChange } from '../office-owner-change.js';
+import { type OfficeForOperator, OfficesRepository, OPERATOR } from '../offices.repository.js';
+import {
+  alreadyOwnerText,
+  EXIT,
+  type ExitCode,
+  outlookText,
+  passedText,
+  type PassOwnershipRequest,
+  type Refusal,
+  refusalText,
+  releasedText,
+  RELEASING_TEXT,
+  type Standing,
+  standingOf,
+} from './pass-ownership.js';
+
+/** Who takes over which office. */
+interface Target {
+  readonly officeId: string;
+  readonly accountId: string;
+}
+
+/** Ends the transaction with nothing written. */
+class NothingToWrite extends Error {
+  constructor(readonly why: Refusal | Standing) {
+    super('Nothing was written');
+  }
+}
+
+@Injectable()
+export class PassOwnershipCommand {
+  private readonly logger = new Logger(PassOwnershipCommand.name);
+
+  constructor(
+    private readonly users: UsersService,
+    private readonly memberships: OfficeMembershipsStore,
+    private readonly offices: OfficesRepository,
+    private readonly ownerChange: OfficeOwnerChange,
+    @InjectConnection() private readonly connection: Connection,
+    private readonly clock: Clock, // AR-24
+  ) {}
+
+  /** `print` gets what the person reads, which has names (SC-15): never the Logger. */
+  async run(request: PassOwnershipRequest, print: (text: string) => void): Promise<ExitCode> {
+    const { email, officeId, code } = request;
+    const refuse = (refusal: Refusal): ExitCode => {
+      this.logger.warn(`offices:pass-ownership: refused, ${refusal}`);
+      print(refusalText(refusal));
+      return EXIT.refused;
+    };
+
+    const account = await this.users.findByEmail(email);
+    if (!account) return refuse('ACCOUNT_NOT_FOUND');
+    const accountId = account._id.toHexString();
+    // BR-011-04: at most one, by a unique index. --office only says which one is meant.
+    const membership = await this.memberships.activeMembershipOf(accountId);
+    if (!membership || (officeId ?? membership.officeId) !== membership.officeId) {
+      return refuse('OFFICE_MEMBER_NOT_FOUND');
+    }
+    const target = { officeId: membership.officeId, accountId };
+
+    if (code === undefined) {
+      const standing = await this.look(target);
+      if (typeof standing === 'string') return refuse(standing);
+      const plan = await this.ownerChange.outlook(target.officeId);
+      this.logger.log(`offices:pass-ownership: dry run, office ${target.officeId}`);
+      print(outlookText(standing, plan)); // last: it ends with the code
+      return EXIT.done;
+    }
+
+    const { made, standing } = await this.change(target, code);
+    if (typeof standing === 'string') return refuse(standing);
+    const { office, owner, to } = standing;
+    if (made) {
+      const from = owner?.id ?? 'none';
+      this.logger.log(
+        `offices:pass-ownership: passed, office ${office.id}, from ${from} to ${to.id}`,
+      );
+      print(passedText(standing));
+    } else {
+      this.logger.log(`offices:pass-ownership: already the owner, office ${office.id}`);
+      print(alreadyOwnerText(standing));
+      if (!(await this.ownerChange.outlook(office.id)).releaseOwed) return EXIT.done;
+    }
+    return this.release(office.id, print);
+  }
+
+  /** The dry run: only reads. */
+  private async look(target: Target): Promise<Standing | Refusal> {
+    // The turns are read first: a change between the two reads makes the code wrong, never right.
+    const office = await this.offices.forOperatorAcrossOwners(target.officeId);
+    const standing = await this.standing(target, office);
+    if (typeof standing === 'string' || standing.alreadyOwner) return standing;
+    // The change asks the same with a write (OfficeOwnerChange.make).
+    return (await this.users.mayHaveRelationship(target.accountId)) ? standing : 'ADMIN_ACCOUNT';
+  }
+
+  private async change(
+    target: Target,
+    code: string,
+  ): Promise<{ made: boolean; standing: Standing | Refusal }> {
+    const at = this.clock.now();
+    try {
+      const standing = await this.connection.transaction(async (session) => {
+        const office = await this.offices.takeMemberTurnForOperatorAcrossOwners(
+          target.officeId,
+          session,
+        );
+        const found = await this.standing(target, office, session);
+        if (typeof found === 'string' || found.alreadyOwner) throw new NothingToWrite(found);
+        if (found.code !== code) throw new NothingToWrite('CODE_OUT_OF_DATE');
+        const from = found.owner?.id ?? null;
+        await this.ownerChange.make(
+          { officeId: target.officeId, from, to: found.to, by: OPERATOR, at },
+          session,
+        );
+        return found;
+      });
+      return { made: true, standing };
+    } catch (error) {
+      if (error instanceof NothingToWrite) return { made: false, standing: error.why };
+      // BR-002-21. `standing` has just found the account active, so it is an admin.
+      if (error instanceof RelationshipRefusedError) {
+        return { made: false, standing: 'ADMIN_ACCOUNT' };
+      }
+      throw error;
+    }
+  }
+
+  private async standing(
+    { officeId, accountId }: Target,
+    office: OfficeForOperator | null,
+    session?: ClientSession,
+  ): Promise<Standing | Refusal> {
+    const members = await this.memberships.activeMembersOf(officeId, session);
+    const accounts = await this.users.memberFactsOf(
+      members.map((member) => member.accountId ?? ''),
+      session,
+    );
+    return standingOf({ office, members, accounts, accountId, now: this.clock.now() });
+  }
+
+  /** BR-012-31, after the commit. It waits for as long as the payment provider takes. */
+  private async release(officeId: string, print: (text: string) => void): Promise<ExitCode> {
+    print(RELEASING_TEXT);
+    const finished = await this.ownerChange.settle(officeId);
+    if (finished) this.logger.log(`offices:pass-ownership: released, office ${officeId}`);
+    else this.logger.warn(`offices:pass-ownership: release still owed, office ${officeId}`);
+    print(releasedText(finished));
+    return finished ? EXIT.done : EXIT.releaseOwed;
+  }
+}

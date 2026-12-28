@@ -57,8 +57,8 @@ export default defineConfig({
       provider: 'v8',
       include: ['src/**/*.ts'],
       // The process entry points: they only wire a Nest context and exit (main.ts, the run.ts of
-      // the migrations and of grant-admin and of legal:record-validation), or initialise Sentry before it (instrument.ts, whose
-      // options are unit-tested).
+      // the migrations and of the operators' scripts), or initialise Sentry before it
+      // (instrument.ts, whose options are unit-tested).
       exclude: [
         'src/**/*.spec.ts',
         'src/main.ts',
@@ -66,6 +66,7 @@ export default defineConfig({
         'src/migrations/run.ts',
         'src/access/grant-admin/run.ts',
         'src/privacy/legal-validation/record/run.ts',
+        'src/offices/pass-ownership/run.ts',
       ],
       reporter: ['text-summary', 'text', 'lcov'],
       thresholds: {

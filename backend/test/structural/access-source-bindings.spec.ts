@@ -140,6 +140,10 @@ describe('BR-002-21: the access sources are bound in AccessModule only', () => {
   it.each([
     ['the API (AppModule imports AuthModule)', join('auth', 'auth.module.ts')],
     ['npm run grant-admin', join('access', 'grant-admin', 'grant-admin.module.ts')],
+    [
+      'npm run offices:pass-ownership',
+      join('offices', 'pass-ownership', 'pass-ownership.module.ts'),
+    ],
   ])('%s imports AccessModule, so it resolves the same bindings', (_label, file) => {
     expect(moduleImports(file)).toContain('AccessModule');
   });

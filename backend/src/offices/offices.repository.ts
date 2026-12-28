@@ -35,6 +35,18 @@ export interface OfficeHeader {
   readonly ownerRequest: OwnerRequest | null;
 }
 
+/** What the operator's command reads of an office (BR-011-43). */
+export interface OfficeForOperator extends OfficeHeader {
+  readonly id: string;
+  /** Before the turn that the command takes. */
+  readonly memberChangeCount: number;
+}
+
+/** In place of a member, as who changed the owner of an office (BR-011-43). */
+export const OPERATOR = 'operator';
+
+const FOR_OPERATOR = { name: 1, ownerRequest: 1, memberChangeCount: 1 } as const;
+
 @Injectable()
 export class OfficesRepository extends OwnerScopedRepository<OfficeRecord> {
   private readonly offices: Model<OfficeEntity>;
@@ -154,6 +166,38 @@ export class OfficesRepository extends OwnerScopedRepository<OfficeRecord> {
   }
 
   /**
+   * AR-12, BR-011-43: an office as the operator's command shows it. There is no context: the platform's
+   * operator is nobody in the office, whose id comes from a stored membership.
+   */
+  async forOperatorAcrossOwners(officeId: string): Promise<OfficeForOperator | null> {
+    const office = await this.offices
+      .findOne({ _id: { $eq: officeId } }, FOR_OPERATOR)
+      .lean()
+      .exec();
+    return office && toOfficeForOperator(office);
+  }
+
+  /**
+   * AR-12, ADR-006, BR-011-43: the same turn as `takeMemberTurn`, for that command. It answers the office
+   * as it was just before, in the same operation: nobody changes its members after that. Null, and no
+   * turn, when it is gone.
+   */
+  async takeMemberTurnForOperatorAcrossOwners(
+    officeId: string,
+    session: ClientSession,
+  ): Promise<OfficeForOperator | null> {
+    const office = await this.offices
+      .findOneAndUpdate(
+        { _id: { $eq: officeId } },
+        { $inc: { memberChangeCount: 1 } },
+        { projection: FOR_OPERATOR, returnDocument: 'before', timestamps: false, session },
+      )
+      .lean()
+      .exec();
+    return office && toOfficeForOperator(office);
+  }
+
+  /**
    * AR-12, BR-011-39, BR-011-38: the owner's new request, in place of the last one, in an office the
    * account conducts, read-only or not. This method and the next two run inside the transaction that
    * took the office's turn and decided on what is stored.
@@ -228,19 +272,21 @@ export class OfficesRepository extends OwnerScopedRepository<OfficeRecord> {
   }
 
   /**
-   * AR-12, BR-011-07, BR-011-39: who passed the ownership to whom, and when. The request, if any, goes:
+   * AR-12, BR-011-07, BR-011-39, BR-011-43: who passed the ownership to whom, and when. `from` is null
+   * when the office had no owner; `by` is the member who asked, or OPERATOR. The request, if any, goes:
    * it was the former owner's. For `OfficeOwnerChange` only.
    */
   async recordOwnerChangeAcrossOwners(
     officeId: string,
-    change: { from: string; to: string; by: string; at: Date },
+    change: { from: string | null; to: string; by: string; at: Date },
     session: ClientSession,
   ): Promise<void> {
-    const entry = {
-      from: new Types.ObjectId(change.from),
-      to: new Types.ObjectId(change.to),
-      by: new Types.ObjectId(change.by),
-      at: change.at,
+    const { from, to, by, at } = change;
+    const entry: OwnerChangeEntity = {
+      ...(from === null ? {} : { from: new Types.ObjectId(from) }),
+      to: new Types.ObjectId(to),
+      ...(by === OPERATOR ? { byOperator: true } : { by: new Types.ObjectId(by) }),
+      at,
     };
     await this.offices
       .updateOne(
@@ -262,6 +308,17 @@ export class OfficesRepository extends OwnerScopedRepository<OfficeRecord> {
       .exec();
     return new Map(offices.map((office) => [office._id.toHexString(), office.name]));
   }
+}
+
+function toOfficeForOperator(
+  office: Pick<OfficeRecord, '_id' | 'name' | 'ownerRequest' | 'memberChangeCount'>,
+): OfficeForOperator {
+  return {
+    id: office._id.toHexString(),
+    name: office.name,
+    ownerRequest: toOwnerRequest(office.ownerRequest),
+    memberChangeCount: office.memberChangeCount,
+  };
 }
 
 function toOwnerRequest(stored: OwnerRequestEntity | undefined): OwnerRequest | null {

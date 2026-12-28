@@ -80,10 +80,16 @@ const START_SCRIPTS = ['start', 'start:dev', 'start:debug', 'start:prod', 'dev']
 /** The compiled or source entry point of the API: what its start scripts run. */
 const API_ENTRY_POINT = /(?:^|\/)(?:dist|src)\/main(?:\.[jt]s)?$/;
 /** Backend scripts that load the env file and write to the database it names. */
-const DATABASE_SCRIPTS = ['migrate', 'grant-admin', 'plans:upsert', 'legal:record-validation'];
+const DATABASE_SCRIPTS = [
+  'migrate',
+  'grant-admin',
+  'plans:upsert',
+  'legal:record-validation',
+  'offices:pass-ownership',
+];
 /** What those scripts run. */
 const DATABASE_ENTRY_POINT =
-  /(?:^|\/)(?:dist|src)\/(?:migrations|access\/grant-admin|plans\/upsert|privacy\/legal-validation\/record)\/run(?:\.[jt]s)?$/;
+  /(?:^|\/)(?:dist|src)\/(?:migrations|access\/grant-admin|plans\/upsert|privacy\/legal-validation\/record|offices\/pass-ownership)\/run(?:\.[jt]s)?$/;
 const MONGO_CLIENTS = 'mongosh mongo mongodump mongorestore mongoexport mongoimport'.split(' ');
 const LOCAL_MONGO_HOST = String.raw`mongodb(?:\+srv)?:\/\/(?:[^\/\s]*[@,])?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|host\.docker\.internal)(?![\w.-])`;
 /** The whole argument, or the value in `NAME=` and `--name=`; not a sentence that mentions one. */

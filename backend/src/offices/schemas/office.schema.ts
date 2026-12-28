@@ -39,18 +39,26 @@ export class OwnerRequestEntity {
 
 const OwnerRequestSchema = SchemaFactory.createForClass(OwnerRequestEntity);
 
-/** BR-011-07, BR-011-39: who passed the ownership to whom, by MEMBERSHIP ids, and when. */
+/**
+ * BR-011-07, BR-011-39, BR-011-43: who passed the ownership to whom, by MEMBERSHIP ids, and when. Each
+ * has either `by` or `byOperator`.
+ */
 @Schema({ _id: false })
 export class OwnerChangeEntity {
-  @Prop({ required: true, type: MongooseSchema.Types.ObjectId })
-  from!: Types.ObjectId;
+  /** Absent when the office had no owner (BR-011-43). */
+  @Prop({ type: MongooseSchema.Types.ObjectId })
+  from?: Types.ObjectId;
 
   @Prop({ required: true, type: MongooseSchema.Types.ObjectId })
   to!: Types.ObjectId;
 
-  /** Whoever asked for it. */
-  @Prop({ required: true, type: MongooseSchema.Types.ObjectId })
-  by!: Types.ObjectId;
+  /** The member who asked for it, inside the product. */
+  @Prop({ type: MongooseSchema.Types.ObjectId })
+  by?: Types.ObjectId;
+
+  /** BR-011-43: the platform's operator did it, with `npm run offices:pass-ownership`. Never false. */
+  @Prop({ type: Boolean })
+  byOperator?: true;
 
   @Prop({ required: true, type: Date })
   at!: Date;
