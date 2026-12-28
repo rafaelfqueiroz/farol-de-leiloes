@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import type { LegalDocumentType } from '../domain/legal-versions.js';
 
-/** The banner of every placeholder text, until the lawyer's review is recorded (Q-21, BR-010-26). */
+/** The banner of every draft placeholder (Q-21, BR-010-26). A text without it is not thereby reviewed. */
 export const DRAFT_BANNER = 'RASCUNHO — pendente de revisão jurídica';
 
 /** A text as written in the repository. */

@@ -11,7 +11,7 @@
 1. The check of the digest in real Gmail and Apple Mail accounts has passed (SPEC-008 part L; [email-sending.md](email-sending.md#samples-and-the-check-in-real-mail-programs)). The owner sends the samples `digest.eml` (full) and `digest-minimal.eml` through the real sender and checks:
    - light and dark, phone and computer, in Gmail and in Apple Mail: readable, links right, nothing cut, the footer with its two links at the end;
    - in the received message's source, DKIM passes for our domain and the signature's `h=` list holds both `List-Unsubscribe` and `List-Unsubscribe-Post` (it counts only when sent through Amazon SES).
-2. The privacy policy that is published says the digest is sent and names the e-mail provider (SC-30, [legal-validation.md](legal-validation.md)).
+2. The privacy policy in force says the digest is sent and names the e-mail provider (SC-30, [legal-validation.md](legal-validation.md)).
 3. The e-mail quota check below passes: Amazon SES has production access, its quota fits the digests with room left for confirmation and password-recovery e-mails, and `MAIL_MAX_PER_SECOND` is set below the account's rate.
 4. The daily Caixa import is running and completing ([caixa-import.md](caixa-import.md)): a digest is sent only after a completed update.
 5. `UNSUBSCRIBE_SECRET` is set ([deploy-and-rollback.md](deploy-and-rollback.md)). The API refuses to start with the digest on and no secret.

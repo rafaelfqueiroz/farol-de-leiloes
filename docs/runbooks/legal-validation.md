@@ -89,6 +89,6 @@ It is the gate working. Read the checklist; if `third-party-processing` is not v
 
 ## Known gaps
 
-- The legal text is a placeholder until the lawyer writes it (Q-21); every gate is closed until then.
+- The terms are a placeholder outline until the lawyer writes them (Q-21), and a privacy policy without the draft mark records no review: each gate stays closed until its validation is recorded.
 - The periods for billing records, the admin access log and account status records are not set: nothing is deleted.
 - The file count logged for a journey whose deletion had to be repeated after a crash is 0, not the real number (the repeat found nothing left).

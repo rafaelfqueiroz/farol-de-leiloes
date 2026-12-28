@@ -44,15 +44,14 @@ const contentOf = (key: string) =>
   LEGAL_REGISTRY.find((document) => keyOf(document) === key)?.content ?? '';
 
 /**
- * The privacy text in force at two instants: the day the suite runs, and the instant 0.3 takes
- * effect, so that 0.3 is checked before that day too. Both hold whatever the day is (TS-06).
+ * Every privacy text that is or will be in force: each version with a real date (the far-future
+ * placeholder of 0.2 is not one). Taken from the registry and not from the clock, so a later
+ * version is checked when it is added, not on the day it takes effect (TS-06).
  */
-const PRIVACY_IN_FORCE = [
-  ['today', new Date()],
-  ['from 30/12/2026', new Date('2026-12-30T03:00:00.000Z')],
-] as const;
-const privacyInForceAt = (instant: Date) =>
-  currentVersion('privacy', LEGAL_REGISTRY, instant)?.content ?? '';
+const PRIVACY_DATED = LEGAL_REGISTRY.filter(
+  (document) =>
+    document.type === 'privacy' && document.effectiveAt.getTime() < Date.UTC(2900, 0, 1),
+).map((document) => [keyOf(document), document.content] as const);
 
 /**
  * The versions published without the draft mark. Every other version is held as a draft outline:
@@ -164,11 +163,9 @@ describe('BR-010-07: what the terms state (as topics)', () => {
   });
 });
 
-describe.each(PRIVACY_IN_FORCE)(
-  'BR-010-02: the purposes the privacy policy in force lists, %s (SECURITY.md §9)',
-  (_when, instant) => {
-    const privacy = privacyInForceAt(instant);
-
+describe.each(PRIVACY_DATED)(
+  'BR-010-02: the purposes %s lists (SECURITY.md §9)',
+  (_key, privacy) => {
     it.each([
       'conta e acesso',
       'comprovação de aceite e de consentimentos',
@@ -195,10 +192,9 @@ describe.each(PRIVACY_IN_FORCE)(
   },
 );
 
-describe.each(PRIVACY_IN_FORCE)(
-  'BR-010-06: every field collected at sign-up and in the profile has a purpose, %s',
-  (_when, instant) => {
-    const privacy = privacyInForceAt(instant);
+describe.each(PRIVACY_DATED)(
+  'BR-010-06: every field collected at sign-up and in the profile has a purpose in %s',
+  (_key, privacy) => {
     /** The fields named in the first column of the policy's field-to-purpose table. */
     const tableFields = [...privacy.matchAll(/^\| `(\w+)` \|/gm)].map((match) => match[1]);
 
@@ -312,8 +308,11 @@ describe('#269, SC-30: what privacy 0.3 says', () => {
   });
 
   it('BR-010-27: states section 6 as approved', () => {
-    const section = text.split('\n## ').find((part) => part.startsWith('6. ')) ?? '';
-    expect(section.split('\n').filter((line) => line !== '')).toEqual([
+    expect(
+      section(6)
+        .split('\n')
+        .filter((line) => line !== ''),
+    ).toEqual([
       '6. Consentimento para WhatsApp (BR-010-27)',
       '- A plataforma ainda não envia mensagens por WhatsApp e, enquanto o canal não existir, não pede este consentimento.',
       '- Respostas registradas antes do lançamento do canal não serão usadas para envio; são guardadas como comprovação e constam da exportação dos dados.',
