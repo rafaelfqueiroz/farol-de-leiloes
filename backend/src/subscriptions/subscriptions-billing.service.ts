@@ -93,8 +93,9 @@ export const MAX_CACHED_ENTRIES = 500;
 /**
  * A key for one request to stop or resume the renewal, or to release a schedule before a stop. The
  * provider answers a repeated key with its first answer for at least 24 hours, even if the subscription
- * changed since, so a key made of facts would lose the second of two equal requests. Asking twice does
- * no harm, and the provider's client repeats its own network retries with the key it was given.
+ * changed since, so a key made of facts would lose the second of two equal requests. Asking twice in a
+ * row does no harm; one that arrives late can reverse a newer one (ADR-005). The provider's client
+ * repeats its own network retries with the key it was given.
  */
 const newKey = (action: string) => `${action}:${randomUUID()}`;
 
