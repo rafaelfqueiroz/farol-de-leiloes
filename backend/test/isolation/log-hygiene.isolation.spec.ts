@@ -232,12 +232,12 @@ describe('BR-002-28 / SC-15: no client or personal data in logs or error answers
       await call(
         consentSession
           .post('/api/privacy/accept')
-          .send({ termsVersion: '0.1', privacyVersion: '0.1' }),
+          .send({ termsVersion: '0.1', privacyVersion: '0.3' }),
       );
       await call(
         consentSession
           .post('/api/privacy/accept')
-          .send({ termsVersion: '0.0', privacyVersion: '0.1' }),
+          .send({ termsVersion: '0.0', privacyVersion: '0.3' }),
       );
       await call(
         consentSession
@@ -557,7 +557,7 @@ describe('BR-002-28 / SC-15: no client or personal data in logs or error answers
       context: {
         documents: [
           { type: 'terms', version: '0.1' },
-          { type: 'privacy', version: '0.1' },
+          { type: 'privacy', version: '0.3' },
         ],
       },
     });

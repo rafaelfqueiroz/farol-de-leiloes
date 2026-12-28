@@ -46,7 +46,7 @@ So before launch, while nothing is validated, the job deletes at most 25 journey
 
 ### Record the lawyer's validation
 
-1. Publish the reviewed texts first when the opinion is about them: the lawyer reviews a final text, which is published as a **new version** of `terms` or `privacy` (`backend/src/privacy/legal/`, `draft: false`, no banner). A version still marked draft ("RASCUNHO — pendente de revisão jurídica") **cannot be validated**: the script refuses it.
+1. When the opinion is about the texts, it names a published version of `terms` or `privacy` (`backend/src/privacy/legal/`) that is not a draft (`draft: false`, no banner). A version still marked draft ("RASCUNHO — pendente de revisão jurídica") **cannot be validated**: the script refuses it. If the lawyer asks for changes, publish them first as a **new version** and validate that one. `draft: false` records no review by itself: only the record made by this script does.
 2. Build and run the script against production (inside the production image, so it reaches the production database with the validated environment):
 
    ```text
@@ -89,6 +89,6 @@ It is the gate working. Read the checklist; if `third-party-processing` is not v
 
 ## Known gaps
 
-- The legal text is a placeholder until the lawyer writes it (Q-21); every gate is closed until then.
+- The terms are a placeholder outline until the lawyer writes them (Q-21), and a privacy policy without the draft mark records no review: each gate stays closed until its validation is recorded.
 - The periods for billing records, the admin access log and account status records are not set: nothing is deleted.
 - The file count logged for a journey whose deletion had to be repeated after a crash is 0, not the real number (the repeat found nothing left).

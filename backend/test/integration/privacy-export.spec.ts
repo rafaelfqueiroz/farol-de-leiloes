@@ -140,7 +140,8 @@ describe('SPEC-010 data access and portability (BR-010-08..11)', () => {
       expect(
         data.acceptances.items.map((i) => [i['documentType'], i['version'], i['method']]).sort(),
       ).toEqual([
-        ['privacy', '0.1', 'signup_email'],
+        // the harness clock is in 2099: privacy 0.3 is in force (BR-010-05)
+        ['privacy', '0.3', 'signup_email'],
         ['terms', '0.1', 'signup_email'],
       ]);
       expect(data.acceptances.whatsappConsent?.answers.map((a) => a['action'])).toEqual([

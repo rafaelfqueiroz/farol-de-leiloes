@@ -7,8 +7,8 @@
 //
 // Validated in full with Zod before anything reaches the database (DEVELOPMENT §1). A version must
 // exist in the legal registry and must not be a draft placeholder: a text still marked
-// "RASCUNHO — pendente de revisão jurídica" cannot be validated, so a validation always names a text
-// that is final. SC-15: no message here echoes the validator's name, the reference or a rejected value.
+// "RASCUNHO — pendente de revisão jurídica" cannot be validated, so a validation never names a
+// draft. SC-15: no message here echoes the validator's name, the reference or a rejected value.
 import { z } from 'zod';
 import {
   documentTypeOfScope,

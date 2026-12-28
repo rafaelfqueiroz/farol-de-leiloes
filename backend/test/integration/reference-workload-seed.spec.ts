@@ -3,7 +3,7 @@
 // changes nothing.
 import * as bcrypt from 'bcrypt';
 import { createConnection, type Connection } from 'mongoose';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SEED_ACCOUNTS } from '../../scripts/reference-workload/accounts.js';
 import { FIXTURE_AUCTIONS } from '../../scripts/reference-workload/catalog.js';
 import { SEED_IMPORT_RUNS } from '../../scripts/reference-workload/import-runs.js';
@@ -26,11 +26,15 @@ const options = {
 let connection: Connection;
 
 beforeAll(async () => {
+  // The seed records the documents in force on the day it runs: the day is pinned, so the versions
+  // expected below do not depend on when the suite runs (TS-06).
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-15T12:00:00.000Z') });
   await seedReferenceWorkload(options);
   connection = await createConnection(db.uri).asPromise();
 });
 
 afterAll(async () => {
+  vi.useRealTimers();
   await connection.close();
 });
 
@@ -134,7 +138,7 @@ describe('BR-003-08: seedReferenceWorkload', () => {
         .find({ userId: user?._id })
         .toArray();
       expect(accepted.map((row) => [row.documentType, row.version, row.method]).sort()).toEqual([
-        ['privacy', '0.1', 'signup_email'],
+        ['privacy', '0.3', 'signup_email'],
         ['terms', '0.1', 'signup_email'],
       ]);
     }

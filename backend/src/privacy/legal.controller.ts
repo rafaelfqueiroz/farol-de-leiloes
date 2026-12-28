@@ -49,8 +49,8 @@ export class LegalController {
     summary: 'The terms of use and the privacy policy in force now, with their texts (public)',
     description:
       'The version of each document with the latest effective date not in the future ' +
-      '(BR-010-05). Sign-up sends back the versions it shows (BR-010-01). A placeholder text says ' +
-      'so in `banner` and `draft` until the lawyer reviews it (BR-010-26).',
+      '(BR-010-05). Sign-up sends back the versions it shows (BR-010-01). A draft placeholder ' +
+      'says so in `banner` and `draft` (BR-010-26).',
   })
   @ApiOkResponse({ type: CurrentLegalDocumentsResponseDto })
   current(@Res({ passthrough: true }) res: Response): CurrentLegalDocumentsResponseDto {

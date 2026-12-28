@@ -2,8 +2,8 @@
 // the text of a natural-language search to Google Cloud (Vertex AI) only. Today nothing reaches it
 // because no account is an office member (access.module.ts binds NoMembershipSource, SC-22). The
 // PR that binds a real membership source opens the search to real people, so by then the privacy
-// policy IN FORCE must name the provider: this fails that PR until the lawyer-approved text
-// (privacy 0.2 or later) has taken effect.
+// policy IN FORCE must name the provider: this fails that PR until a text that names it has taken
+// effect (privacy 0.3, from 30/12/2026, or a later one).
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
