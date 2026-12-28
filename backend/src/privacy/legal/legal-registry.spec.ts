@@ -21,8 +21,8 @@ const PINNED: Record<string, { effectiveAt: string; contentHash: string }> = {
     effectiveAt: '2026-11-19T03:00:00.000Z',
     contentHash: '7a51bfbd0cf9cf21ebd96aaadbaf34291101ac880163166c29960b8760072e14',
   },
-  // #101: a DRAFT not in force. Its date is a far-future placeholder and its text is under legal
-  // review: the owner re-pins both when the lawyer approves it, before it ever takes effect.
+  // #101: a DRAFT that never took effect: 0.3 superseded it (#269). Its date stays the far-future
+  // placeholder, so it is never current or served.
   // Re-pinned for #250 (owner-approved, the draft is not in force): the phone's purpose and SMS.
   // Re-pinned for #381 (owner-approved, the draft is not in force): section 6, the WhatsApp consent
   // is not asked until the channel exists.
@@ -299,9 +299,9 @@ describe('#101, SC-30: privacy 0.2 names the AI provider before it receives data
     expect(v02?.banner).toBe(DRAFT_BANNER);
   });
 
-  it('is not in force: its date is a placeholder in the future, set when the lawyer approves', () => {
-    // A draft in force would be the version a sign-up records (BR-010-04) and would close the
-    // privacy-policy gate (legal-validation.md); the owner sets the real instant at approval.
+  it('never takes effect: 0.3 superseded it, and its date stays in the far future', () => {
+    // Dating this draft would make it the version in force and the one a sign-up records
+    // (BR-010-04), in place of 0.3.
     expect(v02?.effectiveAt.getTime()).toBeGreaterThan(Date.UTC(2900, 0, 1));
   });
 
