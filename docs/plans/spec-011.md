@@ -452,6 +452,7 @@ Whichever side is first, the other one sees it. The read runs outside the sessio
 | 2026-12-28 | An office may have a name that imitates the platform or the Caixa. "O escritório" before the name and the footer of the invitations are the only guard | Refuse both names (this session's recommendation); decide at T8 | Owner |
 | 2026-12-27 | The plan's routes ask for the owner with a second method of the access context, `resolveOwnedOffice()`, which takes the office a request may name and lets the support view of an owner read | `requireOfficeOwner()` alone, which takes no office and refuses that view, against BR-002-25 | This session, while building T5 |
 | 2026-12-27 | An office whose plan is not known counts as lapsed for its members and in the ownership request's e-mail, with no date | Saying nothing of the plan while the office is read-only | This session, while building T5 |
+| 2026-12-28 | An e-mail of a failed payment whose outcome is unknown counts as sent, as the ownership one does | Sending again when the provider repeats the event, which could give the owner two e-mails for one charge (BR-008-31) | This session, after T5's security review |
 | 2026-12-27 | A word in the office's name counts as a link when a dot is followed by two or more letters, whatever they are. So "Cia.Ltda" needs a space | A list of the real domain endings, which changes all the time | This session, while building T3 |
 
 ## 8. Others

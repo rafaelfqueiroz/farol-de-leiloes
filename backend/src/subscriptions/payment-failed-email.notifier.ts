@@ -4,10 +4,12 @@
 // sends once); this decides HOW.
 //
 // SC-15: the log carries the office id only, never an address or a name. A send that fails throws,
-// which releases the claim so the provider's retry sends the email. With no owner whose account is
+// which releases the claim so the provider's retry sends the email. One whose outcome is not known
+// counts as told: the owner gets at most one email per event (BR-008-31). With no owner whose account is
 // active (BR-009-15) nobody is told in their place: it answers 0, which releases the claim and is no
 // failure.
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { mayHaveBeenAccepted } from '../email/contracts/mail-failure.js';
 import { EmailService } from '../email/email.service.js';
 import type { OfficeMembersSource } from '../offices/contracts/office-members.source.js';
 import { OFFICE_MEMBERS_SOURCE } from './ports/office-members.source.js';
@@ -31,7 +33,13 @@ export class EmailPaymentFailedNotifier implements PaymentFailedNotifier {
     }
     try {
       await this.email.sendPaymentFailedEmail(owner.email, owner.name, owner.emailVerified);
-    } catch {
+    } catch (error) {
+      if (mayHaveBeenAccepted(error)) {
+        this.logger.warn(
+          `Payment failed email may have been sent, not repeated (office ${officeId})`,
+        );
+        return 1;
+      }
       // The error may quote the address: only the fact is kept (SC-15).
       this.logger.warn(`Payment failed email could not be sent (office ${officeId})`);
       throw new Error('The payment failed email could not be sent');
