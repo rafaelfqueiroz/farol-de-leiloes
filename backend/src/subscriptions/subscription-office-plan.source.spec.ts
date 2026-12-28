@@ -56,7 +56,9 @@ describe('SubscriptionOfficePlanSource', () => {
 
     expect(plans.get(OFFICE)).toEqual({
       advisorPlanActive: true,
+      lapsed: false,
       readOnly: false,
+      readOnlyAt: null,
       entitlements: ['advisor'],
     });
   });
@@ -68,7 +70,9 @@ describe('SubscriptionOfficePlanSource', () => {
 
     expect((await source.officePlans([OFFICE])).get(OFFICE)).toMatchObject({
       advisorPlanActive: true,
+      lapsed: true,
       readOnly: false,
+      readOnlyAt: new Date('2026-03-11T12:00:00.000Z'),
     });
   });
 
@@ -104,7 +108,10 @@ describe('SubscriptionOfficePlanSource', () => {
       testBusinessConfig({ SUBSCRIPTION_GRACE_DAYS: '3' }),
     );
 
-    expect((await source.officePlans([OFFICE])).get(OFFICE)?.readOnly).toBe(true);
+    expect((await source.officePlans([OFFICE])).get(OFFICE)).toMatchObject({
+      readOnly: true,
+      readOnlyAt: new Date('2026-03-04T12:00:00.000Z'),
+    });
   });
 
   it('BR-012-28: a new subscription in effect beats the lapsed one and lifts read-only at once', async () => {

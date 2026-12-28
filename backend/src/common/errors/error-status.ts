@@ -131,7 +131,7 @@ export const ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   QUOTE_STALE: HttpStatus.CONFLICT,
   // The provider could not list the invoices (BR-012-11): the plan page works without them.
   BILLING_HISTORY_UNAVAILABLE: HttpStatus.BAD_GATEWAY,
-  // BR-012-29: another member's cancel is refunding this subscription right now; retry shortly.
+  // BR-012-29: another request to cancel is refunding this subscription right now; retry shortly.
   CANCEL_IN_PROGRESS: HttpStatus.CONFLICT,
   // BR-012-23 / BR-012-25: the office is at its active-journey limit.
   JOURNEY_LIMIT_REACHED: HttpStatus.CONFLICT,

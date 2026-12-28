@@ -576,9 +576,9 @@ export class SubscriptionsService {
   }
 
   /**
-   * BR-012-20: tells the office its renewal payment failed, once per event. The claim comes
-   * before the send, so a replay of the event sends nothing; a send that failed gives the claim
-   * back and the error, so the provider's retry sends it.
+   * BR-012-20: tells the owner of the office that its renewal payment failed, once per event. The
+   * claim comes before the send, so a replay of the event sends nothing; a send that failed gives the
+   * claim back and the error, so the provider's retry sends it.
    */
   private async notifyPaymentFailed(eventId: string, record: StoredSubscription): Promise<void> {
     // A first payment that fails never reaches PAST_DUE (it stays pending): no office, no one.
@@ -593,7 +593,8 @@ export class SubscriptionsService {
       await this.events.releaseEmailClaim(eventId);
       throw error;
     }
-    // Nobody was told (no member known yet): the claim goes back so a retry can tell them.
+    // Nobody was told (no owner whose account is active). That is no failure: the event is done, so
+    // the provider does not deliver it again, and each later attempt to charge is an event of its own.
     if (told === 0) await this.events.releaseEmailClaim(eventId);
     else await this.events.markEmailSent(eventId, this.clock.now());
   }

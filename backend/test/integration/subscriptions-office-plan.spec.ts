@@ -452,7 +452,9 @@ describe('office subscriptions over MongoDB (integration, SPEC-012)', () => {
       expect(await officeState()).toMatchObject({
         officeId: OFFICE,
         advisorPlanActive: true,
+        planLapsed: false,
         readOnly: false,
+        readOnlyAtMs: null,
       });
     });
 
@@ -482,7 +484,13 @@ describe('office subscriptions over MongoDB (integration, SPEC-012)', () => {
         status: 'LAPSED',
         lapsedAt: lapse,
       });
-      expect(await officeState()).toMatchObject({ advisorPlanActive: true, readOnly: false });
+      const readOnlyAtMs = lapse.getTime() + 10 * DAY;
+      expect(await officeState()).toMatchObject({
+        advisorPlanActive: true,
+        planLapsed: true, // from the lapse on
+        readOnly: false,
+        readOnlyAtMs,
+      });
 
       harness.clock.set(new Date(lapse.getTime() + 9 * DAY));
       expect(await officeState()).toMatchObject({ advisorPlanActive: true, readOnly: false });
@@ -494,7 +502,12 @@ describe('office subscriptions over MongoDB (integration, SPEC-012)', () => {
       expect(await officeState()).toMatchObject({ advisorPlanActive: true, readOnly: true });
 
       harness.clock.set(new Date(lapse.getTime() + 11 * DAY));
-      expect(await officeState()).toMatchObject({ advisorPlanActive: true, readOnly: true });
+      expect(await officeState()).toMatchObject({
+        advisorPlanActive: true,
+        planLapsed: true,
+        readOnly: true,
+        readOnlyAtMs,
+      });
     });
 
     it('BR-012-28: a new subscription in effect lifts read-only at once, beating the lapsed one', async () => {
@@ -526,7 +539,11 @@ describe('office subscriptions over MongoDB (integration, SPEC-012)', () => {
         subscriptionId: 'sub_1',
       });
 
-      expect(await officeState()).toMatchObject({ readOnly: false });
+      expect(await officeState()).toMatchObject({
+        planLapsed: false,
+        readOnly: false,
+        readOnlyAtMs: null,
+      });
       expect(await repository.findById(active.id)).toMatchObject({
         status: 'ACTIVE',
         lapsedAt: null,

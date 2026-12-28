@@ -6,15 +6,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getConnectionToken } from '@nestjs/mongoose';
 import mongoose, { type Connection, Types } from 'mongoose';
 import request from 'supertest';
-import type { OfficePlanState } from '../../src/access/sources/office-plan.source.js';
 import { FavoritesModule } from '../../src/favorites/favorites.module.js';
 import { createOpenApiDocument } from '../../src/openapi.js';
 import { answerOf, RANDOM_ID, type TestAccount } from '../isolation/support/isolation-app.js';
 import { createOfficesApp, type OfficesApp } from '../support/offices-app.js';
 import { useTestDatabase } from '../support/test-database.js';
+import type { FakeOfficePlan } from '../fakes/fake-access-sources.js';
 
 const JAN = new Date('2099-01-10T12:00:00.000Z');
-const PLAN: OfficePlanState = {
+const PLAN: FakeOfficePlan = {
   advisorPlanActive: true,
   readOnly: false,
   entitlements: ['advisor'],
@@ -88,6 +88,8 @@ describe('SPEC-011: renaming the office, removing a member and leaving', () => {
           memberSince: JAN.toISOString(),
           ownerName: 'Ana Titular',
           ownerRequest: null,
+          planLapsed: false,
+          readOnlyAt: null,
         },
       });
       expect((await app.as(ana).get('/api/office').expect(200)).body).toEqual(answer.body);

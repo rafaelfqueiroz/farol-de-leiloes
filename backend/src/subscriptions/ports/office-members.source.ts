@@ -1,6 +1,7 @@
-// SPEC-012 BR-012-20 seam: who is told when a renewal payment fails. The interface and what it
-// promises are in offices/contracts/office-members.source.ts; the real implementation is
-// StoredOfficeMembersSource (offices/).
+// SPEC-012 BR-012-20 seam: who is in an office and how to write to them. Its owner is told when a
+// renewal payment fails. The interface and what it promises are in
+// offices/contracts/office-members.source.ts; the real implementation is StoredOfficeMembersSource
+// (offices/).
 //
 // Until the PR that opens offices binds it to OFFICE_MEMBERS_SOURCE (in SubscriptionsModule), the
 // default knows no member: nobody is emailed, and the loss is logged as a count (SC-15).

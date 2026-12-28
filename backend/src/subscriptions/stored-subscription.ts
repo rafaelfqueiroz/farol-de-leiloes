@@ -28,7 +28,7 @@ export interface StoredSubscription {
   /** The lease on the refund (BR-012-29): released on failure, retakeable after 5 minutes. */
   readonly refundClaimedAt: Date | null;
   /**
-   * The instant a member's in-window cancel was FIRST accepted: the right of withdrawal is judged
+   * The instant the owner's in-window cancel was FIRST accepted: the right of withdrawal is judged
    * at it, so a retry after the window still completes. Set by the first successful claim.
    */
   readonly refundRequestedAt: Date | null;

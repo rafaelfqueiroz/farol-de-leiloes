@@ -141,7 +141,7 @@ describe('EmailService logging', () => {
     expect(logger.loggedText()).not.toContain(EMAIL);
   });
 
-  it('SPEC-012 BR-012-20: the payment-failed email links to the plan page, greets by name (escaped) and goes to the member', async () => {
+  it('SPEC-012 BR-012-20: the payment-failed email links to the plan page, greets by name (escaped) and goes to the owner', async () => {
     const { service, mailer } = build();
 
     await service.sendPaymentFailedEmail(EMAIL, '<b>Fulana</b>', true);

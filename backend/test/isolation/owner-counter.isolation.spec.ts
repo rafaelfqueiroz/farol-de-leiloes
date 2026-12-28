@@ -3,7 +3,6 @@
 // proven through the PROBE routes (support/probe.module.ts), which count their records with
 // OwnerCounterRepository. The collection joins the API with SPEC-016; the gate then requires this.
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import type { OfficePlanState } from '../../src/access/sources/office-plan.source.js';
 import { useTestDatabase } from '../support/test-database.js';
 import {
   answerOf,
@@ -14,11 +13,12 @@ import {
 } from './support/isolation-app.js';
 import { isolationSpecFor } from './support/isolation-spec.js';
 import { PROBE_ENTITLEMENT, PROBE_LIMIT, ProbeModule } from './support/probe.module.js';
+import type { FakeOfficePlan } from '../fakes/fake-access-sources.js';
 
 const OFFICE_P = '64b7f0000000000000010101';
 const OFFICE_Q = '64b7f0000000000000020202';
 const OFFICE_S = '64b7f0000000000000030303';
-const WRITABLE: OfficePlanState = {
+const WRITABLE: FakeOfficePlan = {
   advisorPlanActive: true,
   readOnly: false,
   entitlements: [PROBE_ENTITLEMENT],

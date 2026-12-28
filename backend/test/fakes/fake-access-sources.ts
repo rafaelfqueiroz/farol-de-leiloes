@@ -29,12 +29,19 @@ export interface AccessSources {
 /** A membership of a spec; the role is `member`, the one with fewer rights, unless it says so. */
 export type FakeMembership = Omit<OfficeMembership, 'role'> & Partial<OfficeMembership>;
 
+/**
+ * An office's plan of a spec. One that is read-only has lapsed, and any other has not, unless it says
+ * so; no date is made up.
+ */
+export type FakeOfficePlan = Omit<OfficePlanState, 'lapsed' | 'readOnlyAt'> &
+  Partial<OfficePlanState>;
+
 export interface FakeRelationships {
   memberships?: readonly FakeMembership[];
   clientLinks?: readonly ClientLink[];
   hasJourneyAsInvestor?: boolean;
   selfAdvised?: boolean;
-  officePlans?: Readonly<Record<string, OfficePlanState>>;
+  officePlans?: Readonly<Record<string, FakeOfficePlan>>;
   selfAdvisedEntitlements?: readonly string[];
 }
 
@@ -44,7 +51,7 @@ export class FakeAccessSources
 {
   reads = 0;
   /** Plans every account sees, e.g. offices A and B of an isolation spec. */
-  plans: Record<string, OfficePlanState> = {};
+  plans: Record<string, FakeOfficePlan> = {};
   private readonly byAccount = new Map<string, FakeRelationships>();
 
   constructor(public relationships: FakeRelationships = {}) {}
@@ -86,7 +93,7 @@ export class FakeAccessSources
 
   officePlans(officeIds: readonly string[]): Promise<ReadonlyMap<string, OfficePlanState>> {
     // A plan belongs to the office, not to whoever asks: every relationship's plans are one map.
-    const plans: Record<string, OfficePlanState> = { ...this.relationships.officePlans };
+    const plans: Record<string, FakeOfficePlan> = { ...this.relationships.officePlans };
     for (const relationships of this.byAccount.values()) {
       Object.assign(plans, relationships.officePlans);
     }
@@ -95,7 +102,7 @@ export class FakeAccessSources
       new Map(
         officeIds.flatMap((id) => {
           const plan = plans[id];
-          return plan ? [[id, plan] as const] : [];
+          return plan ? [[id, { lapsed: plan.readOnly, readOnlyAt: null, ...plan }] as const] : [];
         }),
       ),
     );

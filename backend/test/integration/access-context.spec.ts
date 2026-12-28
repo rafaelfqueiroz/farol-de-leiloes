@@ -100,7 +100,7 @@ describe('SPEC-002 access context (integration)', () => {
 
     const me = await request(server()).get('/api/auth/me').set(as(token)).expect(200);
 
-    expect(me.body).toMatchObject({ isAdmin: false, personas: ['searcher'] });
+    expect(me.body).toMatchObject({ isAdmin: false, personas: ['searcher'], officeRole: null });
     expect(me.body).not.toHaveProperty('role');
     expect(me.body).not.toHaveProperty('subscriptionStatus');
   });

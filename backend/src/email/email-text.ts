@@ -136,7 +136,7 @@ export const SUPPORT_NOTICE_TEXT = {
   footer: 'Responder a este e-mail responde ao solicitante.',
 } as const;
 
-// SPEC-012 BR-012-20: every member of an office, when a renewal payment fails.
+// SPEC-012 BR-012-20: the owner of an office, when a renewal payment fails (issue #11, frame M4).
 export const PAYMENT_FAILED_TEXT = {
   subject: 'Falha no pagamento do plano - Farol dos Leilões',
   heading: 'Não conseguimos cobrar a renovação do plano',
@@ -146,7 +146,7 @@ export const PAYMENT_FAILED_TEXT = {
   button: 'Atualizar forma de pagamento',
   meanwhile:
     'Enquanto a cobrança é tentada, o plano continua valendo e as jornadas em andamento seguem normalmente.',
-  footer: 'Todos os membros do escritório recebem este aviso.',
+  footer: 'Você recebe este aviso porque é titular do escritório. A equipe não é avisada.',
 } as const;
 
 // SPEC-011 BR-011-39: the colleague asked to take over an office (issue #11, frame M3).

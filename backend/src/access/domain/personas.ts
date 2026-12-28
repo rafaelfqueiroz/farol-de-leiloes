@@ -19,8 +19,12 @@ export interface MembershipFacts {
   readonly role: OfficeRole;
   /** SPEC-012: the office's advisor plan is active (BR-002-14). */
   readonly advisorPlanActive: boolean;
+  /** SPEC-012 BR-012-21: no subscription is in effect any more. */
+  readonly planLapsed: boolean;
   /** SPEC-012 BR-012-28: lapsed beyond the grace period, writes refused (BR-002-30, D-47). */
   readonly readOnly: boolean;
+  /** SPEC-012 BR-012-28: from when the office is read-only, in epoch ms; null when there is no date. */
+  readonly readOnlyAtMs: number | null;
   /** SPEC-012: the plan entitlements of the office. */
   readonly entitlements: readonly string[];
 }
@@ -46,12 +50,8 @@ export interface AccessFacts {
   readonly selfAdvisedEntitlements: readonly string[];
 }
 
-export interface ResolvedMembership {
-  readonly officeId: string;
-  readonly role: OfficeRole;
-  readonly readOnly: boolean;
-  readonly advisorPlanActive: boolean;
-}
+/** What every member's request keeps of it: nothing of the plan itself (SPEC-012 BR-012-11). */
+export type ResolvedMembership = Omit<MembershipFacts, 'entitlements'>;
 
 export interface ResolvedAccess {
   readonly personas: readonly Persona[];
@@ -123,11 +123,13 @@ export function resolveAccess(facts: AccessFacts): ResolvedAccess {
 
   return {
     personas: derivePersonas({ ...facts, clientLinks }),
-    memberships: facts.memberships.map(({ officeId, role, readOnly, advisorPlanActive }) => ({
-      officeId,
-      role,
-      readOnly,
-      advisorPlanActive,
+    memberships: facts.memberships.map((membership) => ({
+      officeId: membership.officeId,
+      role: membership.role,
+      advisorPlanActive: membership.advisorPlanActive,
+      planLapsed: membership.planLapsed,
+      readOnly: membership.readOnly,
+      readOnlyAtMs: membership.readOnlyAtMs,
     })),
     clientLinks: clientLinks.map((link) => ({ ...link })),
     selfAdvised: facts.selfAdvised,

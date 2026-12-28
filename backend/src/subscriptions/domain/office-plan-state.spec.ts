@@ -11,8 +11,12 @@ import {
 const PAID_AT = new Date('2026-01-01T12:00:00.000Z');
 const LAPSED_AT = new Date('2026-03-01T12:00:00.000Z');
 
-const WRITABLE = { advisorPlanActive: true, readOnly: false, entitlements: [ADVISOR_ENTITLEMENT] };
-const READ_ONLY = { advisorPlanActive: true, readOnly: true, entitlements: [ADVISOR_ENTITLEMENT] };
+const READ_ONLY_AT = new Date('2026-03-11T12:00:00.000Z');
+
+const ADVISOR = { advisorPlanActive: true, entitlements: [ADVISOR_ENTITLEMENT] };
+const IN_EFFECT = { ...ADVISOR, lapsed: false, readOnly: false, readOnlyAt: null };
+const IN_GRACE = { ...ADVISOR, lapsed: true, readOnly: false, readOnlyAt: READ_ONLY_AT };
+const READ_ONLY = { ...ADVISOR, lapsed: true, readOnly: true, readOnlyAt: READ_ONLY_AT };
 
 const inEffect = (status: 'ACTIVE' | 'PAST_DUE' | 'CANCELING'): SubscriptionFacts => ({
   status,
@@ -27,9 +31,9 @@ const lapsed = (lapsedAt: Date | null, firstPaidAt: Date | null = PAID_AT): Subs
 
 describe('BR-012-21: an office with a subscription in effect', () => {
   it.each(['ACTIVE', 'PAST_DUE', 'CANCELING'] as const)(
-    '%s: advisor plan active, writable',
+    '%s: advisor plan active, not lapsed, writable',
     (status) => {
-      expect(deriveOfficePlanState([inEffect(status)], LAPSED_AT, 10)).toEqual(WRITABLE);
+      expect(deriveOfficePlanState([inEffect(status)], LAPSED_AT, 10)).toEqual(IN_EFFECT);
     },
   );
 
@@ -37,16 +41,37 @@ describe('BR-012-21: an office with a subscription in effect', () => {
     const longAgo = new Date('2026-01-01T00:00:00.000Z');
 
     expect(deriveOfficePlanState([lapsed(longAgo), inEffect('ACTIVE')], LAPSED_AT, 10)).toEqual(
-      WRITABLE,
+      IN_EFFECT,
     );
   });
 });
 
 describe('BR-012-21, BR-012-28: an office whose paid subscription lapsed', () => {
+  it('is lapsed from the instant of the lapse, and says from when the office is read-only', () => {
+    expect(deriveOfficePlanState([lapsed(LAPSED_AT)], LAPSED_AT, 10)).toEqual(IN_GRACE);
+  });
+
   it('within the grace period (day 9) everything works', () => {
     expect(
       deriveOfficePlanState([lapsed(LAPSED_AT)], new Date('2026-03-10T12:00:00.000Z'), 10),
-    ).toEqual(WRITABLE);
+    ).toEqual(IN_GRACE);
+  });
+
+  it('the date follows the grace period of the setting (3 days: 2026-03-04)', () => {
+    expect(deriveOfficePlanState([lapsed(LAPSED_AT)], LAPSED_AT, 3)).toEqual({
+      ...IN_GRACE,
+      readOnlyAt: new Date('2026-03-04T12:00:00.000Z'),
+    });
+  });
+
+  it('says nothing of the plan, its charges or the instant of the lapse', () => {
+    expect(Object.keys(deriveOfficePlanState([lapsed(LAPSED_AT)], LAPSED_AT, 10) ?? {})).toEqual([
+      'advisorPlanActive',
+      'lapsed',
+      'readOnly',
+      'readOnlyAt',
+      'entitlements',
+    ]);
   });
 
   it('keeps the advisor persona through the lapse: nothing is hidden, investors keep reading', () => {
@@ -73,18 +98,21 @@ describe('BR-012-21, BR-012-28: an office whose paid subscription lapsed', () =>
 
     // Day 9 after the latest lapse; far past the earlier one's grace.
     const now = new Date('2026-03-10T12:00:00.000Z');
-    expect(deriveOfficePlanState([earlier, latest], now, 10)).toEqual(WRITABLE);
-    expect(deriveOfficePlanState([latest, earlier], now, 10)).toEqual(WRITABLE);
+    expect(deriveOfficePlanState([earlier, latest], now, 10)).toEqual(IN_GRACE);
+    expect(deriveOfficePlanState([latest, earlier], now, 10)).toEqual(IN_GRACE);
   });
 
-  it('fails closed: a lapse with no instant is read-only', () => {
-    expect(deriveOfficePlanState([lapsed(null)], LAPSED_AT, 10)).toEqual(READ_ONLY);
+  it('fails closed: a lapse with no instant is read-only, with no date to tell', () => {
+    expect(deriveOfficePlanState([lapsed(null)], LAPSED_AT, 10)).toEqual({
+      ...READ_ONLY,
+      readOnlyAt: null,
+    });
   });
 
   it('sorts a lapse with no instant as the oldest', () => {
     const now = new Date('2026-03-10T12:00:00.000Z');
 
-    expect(deriveOfficePlanState([lapsed(null), lapsed(LAPSED_AT)], now, 10)).toEqual(WRITABLE);
+    expect(deriveOfficePlanState([lapsed(null), lapsed(LAPSED_AT)], now, 10)).toEqual(IN_GRACE);
   });
 });
 

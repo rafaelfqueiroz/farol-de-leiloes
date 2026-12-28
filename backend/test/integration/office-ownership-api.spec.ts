@@ -6,7 +6,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { getConnectionToken } from '@nestjs/mongoose';
 import { type Connection, Types } from 'mongoose';
 import request from 'supertest';
-import type { OfficePlanState } from '../../src/access/sources/office-plan.source.js';
 import { TemporaryMailError } from '../../src/email/mailer.js';
 import { createOpenApiDocument } from '../../src/openapi.js';
 import {
@@ -19,9 +18,10 @@ import { DAY } from '../fakes/fake-clock.js';
 import { expectNoneLogged, spyOnLogger } from '../support/logger-spy.js';
 import { createOfficesApp, type OfficesApp } from '../support/offices-app.js';
 import { useTestDatabase } from '../support/test-database.js';
+import type { FakeOfficePlan } from '../fakes/fake-access-sources.js';
 
 const JAN = new Date('2099-01-10T12:00:00.000Z');
-const PLAN: OfficePlanState = {
+const PLAN: FakeOfficePlan = {
   advisorPlanActive: true,
   readOnly: false,
   entitlements: ['advisor'],
@@ -144,6 +144,8 @@ describe('SPEC-011: passing the ownership of an office', () => {
           memberSince: JAN.toISOString(),
           ownerName: 'Ana Titular',
           ownerRequest: { ...open, emailSent: true },
+          planLapsed: false,
+          readOnlyAt: null,
         },
       });
       expect((await app.as(ana).get('/api/office').expect(200)).body).toEqual(answer.body);
@@ -192,13 +194,20 @@ describe('SPEC-011: passing the ownership of an office', () => {
       for (const who of [ana, bia]) expect(office).not.toContain(who.id);
     });
 
-    it('BR-012-28: once the plan has ended, the e-mail says so, and asking still works', async () => {
-      setPlan(true);
+    it.each([
+      ['from the lapse on, in the grace period', { ...PLAN, lapsed: true }],
+      ['once the office is read-only', { ...PLAN, readOnly: true }],
+      ['when the plan is not known', undefined],
+    ])(
+      'BR-012-21, BR-012-28: the e-mail says that the plan has ended %s, and asking still works',
+      async (_label, plan) => {
+        app.sources.plans = plan ? { [officeId]: plan } : {};
 
-      expect(await ask(ana, ids.bia)).toMatchObject({ status: 200 });
+        expect(await ask(ana, ids.bia)).toMatchObject({ status: 200 });
 
-      expect(mails()[0]?.request.planEnded).toBe(true);
-    });
+        expect(mails()[0]?.request.planEnded).toBe(true);
+      },
+    );
 
     it('BR-002-12: whoever is not a current colleague is the same 404', async () => {
       await remove(ana, ids.caio);

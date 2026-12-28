@@ -1,6 +1,6 @@
 // SPEC-012 BR-012-21, BR-012-28: what an office's subscriptions say about its plan right now, in
 // the terms SPEC-002 reads (OFFICE_PLAN_SOURCE). Pure: the time is an argument (AR-05).
-import { isReadOnly } from './grace.js';
+import { isReadOnly, readOnlyAtOf } from './grace.js';
 import { isInEffect, type SubscriptionStatus } from './subscription-status.js';
 
 /** The entitlement an advisor plan gives (BR-002-13). */
@@ -17,7 +17,9 @@ export interface SubscriptionFacts {
 /** The shape SPEC-002's `OfficePlanState` has (access/sources/office-plan.source.ts). */
 export interface OfficePlanFacts {
   readonly advisorPlanActive: boolean;
+  readonly lapsed: boolean;
   readonly readOnly: boolean;
+  readonly readOnlyAt: Date | null;
   readonly entitlements: readonly string[];
 }
 
@@ -35,6 +37,9 @@ function lapsedTime(subscription: SubscriptionFacts): number {
  *                                                  lapse (BR-012-21, BR-012-28); read-only once the
  *                                                  grace period is over (a lapse without its
  *                                                  instant is read-only: fail closed)
+ *                                                  Lapsed from its first instant, with the date the
+ *                                                  office is read-only from (none without that
+ *                                                  instant)
  *   anything else (PENDING, never-paid lapse)   → null
  *
  * Example, 10 days of grace, lapsed 2026-03-01T12:00Z: at 2026-03-10T12:00Z (day 9) writable; at
@@ -46,15 +51,24 @@ export function deriveOfficePlanState(
   graceDays: number,
 ): OfficePlanFacts | null {
   if (subscriptions.some((subscription) => isInEffect(subscription.status))) {
-    return { advisorPlanActive: true, readOnly: false, entitlements: [ADVISOR_ENTITLEMENT] };
+    return {
+      advisorPlanActive: true,
+      lapsed: false,
+      readOnly: false,
+      readOnlyAt: null,
+      entitlements: [ADVISOR_ENTITLEMENT],
+    };
   }
   const lapsed = subscriptions
     .filter((subscription) => subscription.status === 'LAPSED' && subscription.firstPaidAt !== null)
     .sort((a, b) => lapsedTime(b) - lapsedTime(a))[0];
   if (!lapsed) return null;
+  const { lapsedAt } = lapsed;
   return {
     advisorPlanActive: true,
-    readOnly: lapsed.lapsedAt === null || isReadOnly(lapsed.lapsedAt, now, graceDays),
+    lapsed: true,
+    readOnly: lapsedAt === null || isReadOnly(lapsedAt, now, graceDays),
+    readOnlyAt: lapsedAt === null ? null : readOnlyAtOf(lapsedAt, graceDays),
     entitlements: [ADVISOR_ENTITLEMENT],
   };
 }
