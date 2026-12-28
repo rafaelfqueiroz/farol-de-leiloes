@@ -11,15 +11,14 @@ import { type Connection, type Model, Types } from 'mongoose';
 import { OwnerCounterRepository } from '../../src/access/owner-counter.repository.js';
 import { OwnerCountersModule } from '../../src/access/owner-counters.module.js';
 import { OwnerCounterEntity } from '../../src/access/schemas/owner-counter.schema.js';
-import type { OfficePlanState } from '../../src/access/sources/office-plan.source.js';
 import { DomainError } from '../../src/common/errors/domain-error.js';
 import { applyMongooseDefaults } from '../../src/common/mongo/query-safety.js';
-import { anAccessContext } from '../fakes/fake-access-sources.js';
+import { anAccessContext, type FakeOfficePlan } from '../fakes/fake-access-sources.js';
 import { useTestDatabase } from '../support/test-database.js';
 
 const OFFICE = '64b7f00000000000000a0a0a';
 const OTHER_OFFICE = '64b7f00000000000000b0b0b';
-const WRITABLE: OfficePlanState = { advisorPlanActive: true, readOnly: false, entitlements: [] };
+const WRITABLE: FakeOfficePlan = { advisorPlanActive: true, readOnly: false, entitlements: [] };
 
 describe('OwnerCounterRepository (integration, SPEC-002 BR-002-13)', () => {
   const db = useTestDatabase();
@@ -27,7 +26,7 @@ describe('OwnerCounterRepository (integration, SPEC-002 BR-002-13)', () => {
   let counters: OwnerCounterRepository;
   let model: Model<OwnerCounterEntity>;
 
-  const member = (plan: OfficePlanState = WRITABLE, officeId = OFFICE) =>
+  const member = (plan: FakeOfficePlan = WRITABLE, officeId = OFFICE) =>
     anAccessContext('64b7f0000000000000000a01', {
       memberships: [{ officeId }],
       officePlans: { [officeId]: plan },

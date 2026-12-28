@@ -9,7 +9,12 @@ import {
 } from '../interfaces/auth.interface.js';
 import type { AccessContext } from '../../access/access-context.js';
 import { MessageResponseDto } from '../../common/dto/message-response.dto.js';
-import { type Persona, PERSONAS } from '../../access/domain/personas.js';
+import {
+  OFFICE_ROLES,
+  type OfficeRole,
+  type Persona,
+  PERSONAS,
+} from '../../access/domain/personas.js';
 import type { LegalDocumentRef } from '../../privacy/domain/legal-versions.js';
 import { LegalDocumentRefDto } from '../../privacy/dto/legal-document-ref.dto.js';
 
@@ -143,6 +148,16 @@ export class CurrentUserResponseDto {
   personas: Persona[];
 
   @ApiProperty({
+    enum: OFFICE_ROLES,
+    enumName: 'OfficeRole',
+    nullable: true,
+    description:
+      'The role in the office the account is a member of, read on this request; null with no office ' +
+      '(SPEC-011 BR-011-05)',
+  })
+  officeRole: OfficeRole | null;
+
+  @ApiProperty({
     type: Boolean,
     description:
       'True when the account has not accepted the current terms of use and privacy policy ' +
@@ -177,6 +192,7 @@ export class CurrentUserResponseDto {
     this.providers = user.providers;
     this.isAdmin = access.isAdmin;
     this.personas = [...access.personas];
+    this.officeRole = access.memberships[0]?.role ?? null; // BR-011-04: one office at most
     this.termsAcceptanceRequired = pendingDocuments.length > 0;
     this.documents = pendingDocuments.map((document) => new LegalDocumentRefDto(document));
     this.whatsappPromptPending = user.whatsappPromptPending;

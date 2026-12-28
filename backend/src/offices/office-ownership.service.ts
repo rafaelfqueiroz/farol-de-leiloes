@@ -65,7 +65,7 @@ export class OfficeOwnershipService {
    * same colleague can be asked again at once; if it may have been, it counts as one that was sent.
    */
   async request(ctx: AccessContext, memberId: string): Promise<void> {
-    const { officeId, readOnly } = ctx.requireOfficeOwner();
+    const { officeId, planLapsed } = ctx.requireOfficeOwner();
     if (!isObjectIdString(memberId)) throw new DomainError('OFFICE_MEMBER_NOT_FOUND');
     const id = canonicalObjectId(memberId);
     const at = this.clock.now();
@@ -95,7 +95,7 @@ export class OfficeOwnershipService {
       const ownerName = present.find((member) => member.id === owner.id)?.account.name ?? '';
       return { to, ownerName, officeName: office.name };
     });
-    await this.sendRequest(ctx, made, { at, until, planEnded: readOnly });
+    await this.sendRequest(ctx, made, { at, until, planEnded: planLapsed });
   }
 
   /** The owner cancels the open request. One that is no longer open is not found. */

@@ -283,6 +283,22 @@ export class AccessContext {
     return membership;
   }
 
+  /**
+   * SPEC-012 BR-012-11: the office whose plan the account manages. The choice, and the answer for an
+   * office that is not the caller's, are those of `resolveActingOwner`; a plain member of the office
+   * gets OFFICE_OWNER_REQUIRED, and a self-advised account, which is no office, FORBIDDEN (BR-012-27).
+   *
+   * Unlike `requireOfficeOwner`, it lets a read-only CONTEXT through: a support view reads what the
+   * account it is for can see (BR-002-25). Whoever changes something refuses that context first.
+   */
+  resolveOwnedOffice(requestedOfficeId?: unknown): ActingOwner {
+    const acting = this.resolveActingOwner(requestedOfficeId);
+    const membership = this.memberships.find(({ officeId }) => officeId === acting.owner.ownerId);
+    if (!membership) throw new DomainError('FORBIDDEN');
+    if (membership.role !== 'owner') throw new DomainError('OFFICE_OWNER_REQUIRED');
+    return acting;
+  }
+
   /** The owners the account may write to: read-only offices removed (BR-002-30); none if readOnly. */
   writableOwners(): readonly Owner[] {
     if (this.readOnly) return Object.freeze([]);
@@ -300,7 +316,9 @@ export class AccessContext {
 /** BR-002-30 fails closed: an office the plan source does not know has no plan at all. */
 const UNKNOWN_PLAN: OfficePlanState = {
   advisorPlanActive: false,
+  lapsed: true,
   readOnly: true,
+  readOnlyAt: null,
   entitlements: [],
 };
 
@@ -348,7 +366,9 @@ export class AccessContextFactory {
         officeId,
         role,
         advisorPlanActive: plan.advisorPlanActive,
+        planLapsed: plan.lapsed,
         readOnly: plan.readOnly,
+        readOnlyAtMs: plan.readOnlyAt?.getTime() ?? null,
         entitlements: plan.entitlements,
       };
     });

@@ -19,7 +19,7 @@ export interface OwnershipRequestInput {
   readonly ownerName: string;
   readonly officeName: string;
   readonly until: Date;
-  /** The office is read-only, because its plan ended (BR-012-28). */
+  /** The plan of the office has ended, from the lapse on (BR-012-21), read-only yet or not. */
   readonly planEnded: boolean;
 }
 

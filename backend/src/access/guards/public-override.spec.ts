@@ -97,7 +97,9 @@ const ACCOUNTS: Record<string, { isAdmin: boolean; emailVerified: boolean }> = {
 
 const ACTIVE: OfficePlanState = {
   advisorPlanActive: true,
+  lapsed: false,
   readOnly: false,
+  readOnlyAt: null,
   entitlements: ['journeys'],
 };
 

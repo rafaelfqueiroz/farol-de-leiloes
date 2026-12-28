@@ -54,7 +54,7 @@ export interface ChangePriceInput {
   subscriptionId: string;
   priceId: string;
   idempotencyKey: string;
-  /** An upgrade: the proration date of the quote the member confirmed (BR-012-16). */
+  /** An upgrade: the proration date of the quote the owner confirmed (BR-012-16). */
   prorationDate?: Date;
 }
 
@@ -138,7 +138,7 @@ export interface PlanChangePreviewLine {
 }
 
 /**
- * The provider's own upcoming-invoice computation for an upgrade: what the member would be charged
+ * The provider's own upcoming-invoice computation for an upgrade: what the owner would be charged
  * now, with nothing changed at the provider (read only).
  */
 export interface PlanChangePreview {

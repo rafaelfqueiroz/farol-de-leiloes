@@ -89,6 +89,25 @@ export class OfficeResponseDto {
   })
   ownerRequest: OfficeOwnerRequestDto | null;
 
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'Whether the plan of the office has ended (SPEC-012 BR-012-21). For any member; the plan ' +
+      'itself is for the owner only, in GET /api/office/subscription (BR-012-11)',
+  })
+  planLapsed: boolean;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'Once the plan has ended: the instant from which the office is read-only, past or future ' +
+      '(SPEC-012 BR-012-28). Null while a plan is in effect. Null with `planLapsed` true: the office ' +
+      'is read-only already, and since when is not known',
+  })
+  readOnlyAt: Date | null;
+
   constructor(office: OfficeView) {
     this.id = office.id;
     this.name = office.name;
@@ -96,6 +115,8 @@ export class OfficeResponseDto {
     this.memberSince = office.memberSince;
     this.ownerName = office.ownerName;
     this.ownerRequest = office.ownerRequest && new OfficeOwnerRequestDto(office.ownerRequest);
+    this.planLapsed = office.planLapsed;
+    this.readOnlyAt = office.readOnlyAt;
   }
 }
 

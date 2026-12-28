@@ -193,7 +193,7 @@ export class EmailService {
   }
 
   /**
-   * SPEC-012 BR-012-20: tells a member of an office that a renewal payment failed, with the link
+   * SPEC-012 BR-012-20: tells the owner of an office that a renewal payment failed, with the link
    * to update the payment method. SC-15: no address and no name is logged.
    */
   async sendPaymentFailedEmail(

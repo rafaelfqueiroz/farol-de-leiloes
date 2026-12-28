@@ -8,3 +8,11 @@ import { MailError } from '../mailer.js';
 export function wasNotAccepted(error: unknown): boolean {
   return error instanceof MailError && error.notAccepted;
 }
+
+/**
+ * Whether the message may have been accepted although the send failed: the mail server had it, or may
+ * have had it, and its answer was lost. False for a failure that is not the mailer's.
+ */
+export function mayHaveBeenAccepted(error: unknown): boolean {
+  return error instanceof MailError && !error.notAccepted;
+}
