@@ -71,9 +71,9 @@ const cellsOf = (date: string) =>
 
 describe('the list of Import Runs', () => {
   it.each(['light', 'dark'] as const)(
-    'BR-004-28: reads page 1, newest first, as cards and as a table, and passes axe (%s)',
+    'BR-004-28: reads page 1, newest first, as cards and as a table (%s)',
     async (scheme) => {
-      const { baseElement } = page(scheme);
+      page(scheme);
 
       const items = within(await cards()).getAllByRole('listitem', { name: /^Importação de/ });
       expect(items.map((item) => item.getAttribute('aria-label'))).toEqual(
@@ -98,9 +98,27 @@ describe('the list of Import Runs', () => {
         'Detalhes coletados / com falha',
         'Bloqueio',
       ]);
-      expect(await axe(baseElement)).toHaveNoViolations();
     },
   );
+
+  // #387: axe is most of this file's time and grows with the DOM, which draws every run twice (cards
+  // and table). All eight runs in one test came too close to the 5 s limit on a loaded runner, so
+  // each pass reads two, and together they are every run in both schemes. jsdom hides the table, so
+  // axe reads the cards here; the table's axe pass is E2E's (TS-23).
+  const pairs = Array.from({ length: Math.ceil(runs.length / 2) }, (_, index) => {
+    const pair = runs.slice(index * 2, index * 2 + 2);
+    return [pair.map((run) => run.brasiliaDate).join(' and '), pair] as const;
+  });
+
+  describe.each(['light', 'dark'] as const)('BR-004-28: the list passes axe (%s)', (scheme) => {
+    it.each(pairs)('with the runs of %s', async (_, pair) => {
+      bff.routes[LIST(1)] = { body: pageOf(pair) };
+      const { baseElement } = page(scheme);
+      await cards();
+
+      expect(await axe(baseElement)).toHaveNoViolations();
+    });
+  });
 
   it('BR-004-27: shows every field of an applied run, in the table and in its card', async () => {
     page();
@@ -260,6 +278,10 @@ describe('the list of Import Runs', () => {
   });
 
   it('BR-004-27: opens and closes the failure reasons, by catalogue text and never by code', async () => {
+    // #387: only the runs that carry the codes looked for below, so the axe pass stays small
+    bff.routes[LIST(1)] = {
+      body: pageOf(runs.filter((run) => ['2026-11-19', '2026-11-16'].includes(run.brasiliaDate))),
+    };
     const user = userEvent.setup();
     const { baseElement } = page();
     const item = await card('19/11/2026');
