@@ -23,4 +23,8 @@ describe('default SPEC-012 ports', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('0 member contacts'));
     warn.mockRestore();
   });
+
+  it('BR-012-31: an office has no owner before SPEC-011, so nobody can start a checkout for one', async () => {
+    await expect(new NoOfficeMembersSource().presentOwner()).resolves.toBeNull();
+  });
 });

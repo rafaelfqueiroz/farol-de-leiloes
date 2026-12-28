@@ -7,11 +7,13 @@ import {
   type CreateCustomerInput,
   type CreateFixedDiscountInput,
   type CreateOfficeCheckoutInput,
+  type CustomerHolder,
   type FixedDiscount,
   PaymentGateway,
   type PaymentEvent,
   type PlanChangePreview,
   type PreviewPlanChangeInput,
+  type ProviderCustomer,
   type ProviderInvoice,
   type ProviderPrice,
   type ProviderSubscription,
@@ -20,9 +22,33 @@ import {
   type RefundResult,
   type SetCancelAtPeriodEndInput,
   type SubscriptionInvoice,
+  type UpdateCustomerInput,
 } from '../../src/payments/payment-gateway.js';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
+/** A customer as the provider holds it. */
+export interface FakeCustomer {
+  holder: CustomerHolder | null;
+  /** A phone or an address somebody left on it. */
+  otherPersonalData: boolean;
+  defaultPaymentMethodId: string | null;
+  hasLegacySource: boolean;
+  deleted: boolean;
+}
+
+/** A payment method; `customerId` is null once it was detached, for good. */
+interface FakePaymentMethod {
+  readonly id: string;
+  readonly createdAt: Date;
+  customerId: string | null;
+}
+
+/** Money taken by a renewal or by a checkout. */
+export interface FakeCharge {
+  readonly subscriptionId: string;
+  readonly paymentMethodId: string;
+}
 
 /**
  * TS-03 / TS-07: a hand-written fake of the PaymentGateway port. It records what services asked
@@ -32,6 +58,11 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
  *   const gateway = new FakePaymentGateway();
  *   gateway.nextWebhookEvent = { id: 'evt_1', type: 'subscription.changed', subscriptionId: 'sub_1' };
  *   gateway.setSubscription(aProviderSubscription({ id: 'sub_1', status: 'active' }));
+ *
+ * It is never kinder than the provider where money depends on it (BR-012-31): a detached method cannot
+ * be used or attached again, the defaults that pointed to it stay, a renewal (`renew`) charges the
+ * first default it finds and nothing else, and a repeated idempotency key answers what it answered the
+ * first time and does nothing.
  */
 export class FakePaymentGateway extends PaymentGateway {
   readonly customers: CreateCustomerInput[] = [];
@@ -155,9 +186,27 @@ export class FakePaymentGateway extends PaymentGateway {
   failInvoices = false;
   /** An upgrade is applied at once (a paid proration) instead of pending until `payPendingChange`. */
   payUpgradesAtOnce = false;
+  /**
+   * An upgrade is paid like a renewal: at once when the default method is there (it is charged, and the
+   * new price applies), else it stays pending.
+   */
+  chargesUpgrades = false;
   /** Runs at the start of every refund request, before it is recorded (concurrency specs). */
   onRefund: ((invoiceId: string) => Promise<void> | void) | undefined;
 
+  /**
+   * Runs before and after every call that changes something or that a release reads (BR-012-31): a
+   * spec makes the call fail (throw), or stops the process in the middle of it (never settle).
+   */
+  onCall: ((moment: 'before' | 'after', call: string) => Promise<void> | void) | undefined;
+  /** Every renewal and paid checkout that took money, in order. */
+  readonly charges: FakeCharge[] = [];
+  /** The provider clears a default whose method is detached. Its documentation does not say. */
+  clearsDefaultsOnDetach = false;
+
+  private readonly people = new Map<string, FakeCustomer>();
+  private readonly methods = new Map<string, FakePaymentMethod>();
+  private readonly answers = new Map<string, unknown>();
   private readonly pendingPriceChanges = new Map<string, string>();
   private readonly refundKeys = new Map<string, Decimal>();
   private readonly subscriptions = new Map<string, ProviderSubscription>();
@@ -165,26 +214,227 @@ export class FakePaymentGateway extends PaymentGateway {
   /** The provider's current state of a subscription; replaces what was there. */
   setSubscription(subscription: ProviderSubscription): void {
     this.subscriptions.set(subscription.id, subscription);
+    if (!this.people.has(subscription.customerId)) this.addCustomer(subscription.customerId);
+  }
+
+  // ---- Who pays (BR-012-31) -------------------------------------------------------------------
+
+  /** A customer the provider has; every subscription has one, empty unless a spec says more. */
+  addCustomer(id: string, over: Partial<FakeCustomer> = {}): void {
+    this.people.set(id, {
+      holder: null,
+      otherPersonalData: false,
+      defaultPaymentMethodId: null,
+      hasLegacySource: false,
+      deleted: false,
+      ...over,
+    });
+  }
+
+  hasCustomer(id: string): boolean {
+    return this.people.has(id);
+  }
+
+  /** The customer as it is now. */
+  customer(id: string): FakeCustomer {
+    const customer = this.people.get(id);
+    if (!customer) throw new Error('resource_missing');
+    return customer;
+  }
+
+  /** Somebody saves a method on the provider's page. It becomes a default only if they say so. */
+  addPaymentMethod(
+    customerId: string,
+    method: { id: string; createdAt: Date; asDefault?: boolean },
+  ): void {
+    if (this.methods.has(method.id)) throw new Error('a method is attached once');
+    // Like the provider: whole seconds.
+    const createdAt = new Date(Math.floor(method.createdAt.getTime() / 1000) * 1000);
+    this.methods.set(method.id, { id: method.id, createdAt, customerId });
+    if (method.asDefault) this.customer(customerId).defaultPaymentMethodId = method.id;
+  }
+
+  /** The methods on the customer now, in the order they were added. */
+  paymentMethodsOf(customerId: string): string[] {
+    return this.attached(customerId).map(({ id }) => id);
+  }
+
+  private attached(customerId: string): FakePaymentMethod[] {
+    return [...this.methods.values()].filter((method) => method.customerId === customerId);
+  }
+
+  /**
+   * The paid period ends. Like the provider, the invoice tries the subscription's default, else the
+   * customer's, and never another method: with none, or with one that was detached, nobody is charged.
+   */
+  renew(subscriptionId: string): 'charged' | 'failed' | 'ended' {
+    const { status, cancelAtPeriodEnd, scheduledPriceId, priceId, currentPeriodEnd } =
+      this.current(subscriptionId);
+    if (status === 'canceled') return 'ended';
+    if (cancelAtPeriodEnd) {
+      this.apply(subscriptionId, { status: 'canceled', endedAt: currentPeriodEnd });
+      return 'ended';
+    }
+    const charged = this.charge(subscriptionId);
+    this.apply(subscriptionId, {
+      priceId: scheduledPriceId ?? priceId,
+      scheduledPriceId: null,
+      scheduledChangeAt: null,
+      currentPeriodStart: currentPeriodEnd,
+      currentPeriodEnd: new Date((currentPeriodEnd?.getTime() ?? 0) + 30 * 24 * 60 * 60 * 1000),
+      status: charged ? 'active' : 'past_due',
+    });
+    return charged ? 'charged' : 'failed';
+  }
+
+  /** Charges the first default it finds, the subscription's, else the customer's, else a legacy source. */
+  private charge(subscriptionId: string): boolean {
+    const { customerId, defaultPaymentMethodId: own } = this.current(subscriptionId);
+    const { defaultPaymentMethodId, hasLegacySource } = this.customer(customerId);
+    const legacy = hasLegacySource ? 'legacy_source' : null;
+    const paymentMethodId = own ?? defaultPaymentMethodId ?? legacy;
+    if (paymentMethodId === null) return false;
+    const usable =
+      paymentMethodId === legacy ||
+      this.attached(customerId).some(({ id }) => id === paymentMethodId);
+    if (usable) this.charges.push({ subscriptionId, paymentMethodId });
+    return usable;
+  }
+
+  /**
+   * The buyer pays an open checkout with a method they type now: it is saved on the customer, is the
+   * subscription's own default, and is charged.
+   */
+  payCheckout(sessionId: string, method: { id: string; createdAt: Date }): string {
+    if (this.checkoutSessions.get(sessionId)?.state !== 'open') throw new Error('session not open');
+    const checkout = this.checkouts[Number(sessionId.replace('cs_fake_', '')) - 1];
+    if (!checkout) throw new Error('no checkout');
+    const subscriptionId = `sub_of_${sessionId}`;
+    this.addPaymentMethod(checkout.customerId, method);
+    this.setSubscription({
+      id: subscriptionId,
+      status: 'active',
+      customerId: checkout.customerId,
+      cancelAtPeriodEnd: false,
+      currentPeriodStart: method.createdAt,
+      currentPeriodEnd: new Date(method.createdAt.getTime() + 30 * 24 * 60 * 60 * 1000),
+      priceId: checkout.priceId,
+      scheduledPriceId: null,
+      scheduledChangeAt: null,
+      firstInvoicePaidAt: method.createdAt,
+      firstInvoiceFree: false,
+      subscriptionRef: checkout.subscriptionRef,
+      canceledAt: null,
+      endedAt: null,
+      defaultPaymentMethodId: method.id,
+    });
+    this.checkoutSessions.set(sessionId, { state: 'complete', subscriptionId });
+    this.completedSessions.add(sessionId);
+    this.charges.push({ subscriptionId, paymentMethodId: method.id });
+    return subscriptionId;
+  }
+
+  /** One call that a spec can stop or make fail. A key used before answers its first result. */
+  private async call<T>(name: string, key: string | undefined, act: () => T): Promise<T> {
+    await this.onCall?.('before', name);
+    let answer: T;
+    if (key !== undefined && this.answers.has(key)) answer = this.answers.get(key) as T;
+    else {
+      answer = act();
+      if (key !== undefined) this.answers.set(key, answer);
+    }
+    await this.onCall?.('after', name);
+    return answer;
+  }
+
+  async retrieveCustomer(customerId: string): Promise<ProviderCustomer | null> {
+    return this.call('retrieveCustomer', undefined, () => {
+      const customer = this.customer(customerId);
+      if (customer.deleted) return null;
+      return {
+        accountId: customer.holder?.accountId ?? null,
+        hasOtherPersonalData: customer.otherPersonalData,
+        paymentMethods: this.attached(customerId).map(({ id, createdAt }) => ({ id, createdAt })),
+        defaultPaymentMethodId: customer.defaultPaymentMethodId,
+        hasLegacySource: customer.hasLegacySource,
+      };
+    });
+  }
+
+  async detachPaymentMethod(paymentMethodId: string): Promise<void> {
+    await this.call('detachPaymentMethod', undefined, () => {
+      const method = this.methods.get(paymentMethodId);
+      if (!method) throw new Error('resource_missing');
+      method.customerId = null;
+      if (!this.clearsDefaultsOnDetach) return;
+      for (const customer of this.people.values()) {
+        if (customer.defaultPaymentMethodId === paymentMethodId) {
+          customer.defaultPaymentMethodId = null;
+        }
+      }
+      for (const [id, { defaultPaymentMethodId }] of this.subscriptions) {
+        if (defaultPaymentMethodId === paymentMethodId) {
+          this.apply(id, { defaultPaymentMethodId: null });
+        }
+      }
+    });
+  }
+
+  async updateCustomer(customerId: string, input: UpdateCustomerInput): Promise<void> {
+    await this.call(
+      'holder' in input ? 'updateCustomer:holder' : 'updateCustomer:default',
+      undefined,
+      () => {
+        const customer = this.customer(customerId);
+        if ('holder' in input) {
+          Object.assign(customer, { holder: input.holder, otherPersonalData: false });
+          return;
+        }
+        const { defaultPaymentMethodId } = input;
+        if (
+          defaultPaymentMethodId !== null &&
+          !this.paymentMethodsOf(customerId).includes(defaultPaymentMethodId)
+        ) {
+          throw new Error('the method is not on the customer');
+        }
+        customer.defaultPaymentMethodId = defaultPaymentMethodId;
+      },
+    );
+  }
+
+  async clearSubscriptionPaymentMethod(subscriptionId: string): Promise<void> {
+    await this.call('clearSubscriptionPaymentMethod', undefined, () =>
+      this.apply(subscriptionId, { defaultPaymentMethodId: null }),
+    );
   }
 
   async createCustomer(input: CreateCustomerInput): Promise<{ id: string }> {
     this.customers.push(input);
-    return { id: `cus_fake_${this.customers.length}` };
+    const { userId: accountId, name, email, idempotencyKey } = input;
+    return this.call('createCustomer', idempotencyKey, () => {
+      const id = `cus_fake_${this.customers.length}`;
+      this.addCustomer(id, { holder: { accountId, name, email } });
+      return { id };
+    });
   }
 
   async createOfficeCheckout(input: CreateOfficeCheckoutInput): Promise<CheckoutSession> {
     if (this.failCheckout) throw new Error('provider unreachable');
-    this.checkouts.push(input);
-    const sessionId = `cs_fake_${this.checkouts.length}`;
-    this.checkoutSessions.set(sessionId, { state: 'open', subscriptionId: null });
-    return { sessionId, url: `https://checkout.example.test/${sessionId}` };
+    return this.call('createOfficeCheckout', input.idempotencyKey, () => {
+      this.checkouts.push(input);
+      const sessionId = `cs_fake_${this.checkouts.length}`;
+      this.checkoutSessions.set(sessionId, { state: 'open', subscriptionId: null });
+      return { sessionId, url: `https://checkout.example.test/${sessionId}` };
+    });
   }
 
   async expireCheckoutSession(sessionId: string): Promise<'expired' | 'completed'> {
-    if (this.completedSessions.has(sessionId)) return 'completed';
-    this.expiredSessions.push(sessionId);
-    this.checkoutSessions.set(sessionId, { state: 'expired', subscriptionId: null });
-    return 'expired';
+    return this.call('expireCheckoutSession', undefined, () => {
+      if (this.completedSessions.has(sessionId)) return 'completed';
+      this.expiredSessions.push(sessionId);
+      this.checkoutSessions.set(sessionId, { state: 'expired', subscriptionId: null });
+      return 'expired';
+    });
   }
 
   /** The provider's subscription as it is now (a spec reads what the port changed). */
@@ -198,9 +448,13 @@ export class FakePaymentGateway extends PaymentGateway {
     if (this.failChanges) throw new Error('the provider rejected the change');
     this.callLog.push('price');
     this.priceChanges.push(input);
-    // BR-012-16: pending until the prorated invoice is paid, unless the spec pays at once.
-    if (this.payUpgradesAtOnce) this.apply(input.subscriptionId, { priceId: input.priceId });
-    else this.pendingPriceChanges.set(input.subscriptionId, input.priceId);
+    await this.call('changeSubscriptionPrice', input.idempotencyKey, () => {
+      // BR-012-16: pending until the prorated invoice is paid, unless the spec pays at once.
+      const paid = this.chargesUpgrades && this.charge(input.subscriptionId);
+      if (this.payUpgradesAtOnce || paid)
+        this.apply(input.subscriptionId, { priceId: input.priceId });
+      else this.pendingPriceChanges.set(input.subscriptionId, input.priceId);
+    });
   }
 
   /** The prorated invoice of a pending upgrade was paid: the provider bills the new price. */
@@ -214,7 +468,11 @@ export class FakePaymentGateway extends PaymentGateway {
   async previewPlanChange(input: PreviewPlanChangeInput): Promise<PlanChangePreview> {
     if (this.failPreview) throw new Error('provider unreachable');
     this.previewRequests.push(input);
-    const answer = this.onPreview?.(input) ?? this.preview;
+    const answer = await this.call(
+      'previewPlanChange',
+      undefined,
+      () => this.onPreview?.(input) ?? this.preview,
+    );
     // like the provider: the figure is as of the date it was asked for
     return { ...answer, prorationDate: input.prorationDate };
   }
@@ -223,23 +481,31 @@ export class FakePaymentGateway extends PaymentGateway {
     if (this.failChanges) throw new Error('the provider rejected the change');
     this.callLog.push('schedule');
     this.scheduledChanges.push(input);
-    const current = this.current(input.subscriptionId);
-    this.apply(input.subscriptionId, {
-      scheduledPriceId: input.priceId,
-      scheduledChangeAt: current.currentPeriodEnd,
-    });
+    await this.call('scheduleSubscriptionPrice', input.idempotencyKey, () =>
+      this.apply(input.subscriptionId, {
+        scheduledPriceId: input.priceId,
+        scheduledChangeAt: this.current(input.subscriptionId).currentPeriodEnd,
+      }),
+    );
   }
 
-  async releaseScheduledChange(subscriptionId: string): Promise<void> {
+  async releaseScheduledChange(subscriptionId: string, idempotencyKey?: string): Promise<void> {
     if (this.failChanges) throw new Error('the provider rejected the change');
     this.callLog.push('release');
     this.releasedSchedules.push(subscriptionId);
-    this.apply(subscriptionId, { scheduledPriceId: null, scheduledChangeAt: null });
+    await this.call('releaseScheduledChange', idempotencyKey, () =>
+      this.apply(subscriptionId, { scheduledPriceId: null, scheduledChangeAt: null }),
+    );
   }
 
   async setCancelAtPeriodEnd(input: SetCancelAtPeriodEndInput): Promise<void> {
     this.cancelAtPeriodEndChanges.push(input);
-    this.apply(input.subscriptionId, { cancelAtPeriodEnd: input.cancel });
+    await this.call(`setCancelAtPeriodEnd:${input.cancel}`, input.idempotencyKey, () => {
+      // Like the provider: an ended subscription, or one a schedule manages, refuses it.
+      const { status, scheduledPriceId } = this.current(input.subscriptionId);
+      if (status === 'canceled' || scheduledPriceId !== null) throw new Error('cannot be changed');
+      this.apply(input.subscriptionId, { cancelAtPeriodEnd: input.cancel });
+    });
   }
 
   /** The invoices of a subscription; the default is one paid create invoice (see `paidAmounts`). */
@@ -295,9 +561,11 @@ export class FakePaymentGateway extends PaymentGateway {
 
   async retrieveCheckoutSession(sessionId: string): Promise<ProviderCheckoutSession> {
     if (this.failSessionLookup) throw new Error('provider unreachable');
-    const known = this.checkoutSessions.get(sessionId);
-    if (known) return known;
-    throw new Error('resource_missing');
+    return this.call('retrieveCheckoutSession', undefined, () => {
+      const known = this.checkoutSessions.get(sessionId);
+      if (known) return known;
+      throw new Error('resource_missing');
+    });
   }
 
   async findCustomerByUserId(userId: string): Promise<string | null> {
@@ -338,7 +606,9 @@ export class FakePaymentGateway extends PaymentGateway {
   async retrieveSubscription(subscriptionId: string): Promise<ProviderSubscription> {
     this.retrievals.push(subscriptionId);
     await this.onRetrieve?.(subscriptionId);
-    const current = this.subscriptions.get(subscriptionId);
+    const current = await this.call('retrieveSubscription', undefined, () =>
+      this.subscriptions.get(subscriptionId),
+    );
     if (!current) throw new Error('resource_missing');
     await this.afterRetrieve?.(subscriptionId);
     return current;

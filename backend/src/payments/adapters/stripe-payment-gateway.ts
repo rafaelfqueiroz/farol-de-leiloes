@@ -20,6 +20,7 @@ import {
   type PlanChangePreview,
   type PreviewPlanChangeInput,
   type ProviderCheckoutSession,
+  type ProviderCustomer,
   type ProviderInvoice,
   type ProviderPrice,
   type ProviderSubscription,
@@ -27,6 +28,7 @@ import {
   type RefundResult,
   type SetCancelAtPeriodEndInput,
   type SubscriptionInvoice,
+  type UpdateCustomerInput,
   WebhookSignatureError,
 } from '../payment-gateway.js';
 
@@ -82,6 +84,9 @@ function idOf(reference: string | { id: string } | null | undefined): string | n
 function expanded<T extends object>(reference: string | T | null | undefined): T | null {
   return typeof reference === 'object' ? reference : null;
 }
+
+/** The most the provider's client reads through its pages: far more than one customer has. */
+const ALL_PAYMENT_METHODS = 10_000;
 
 /** SPEC-012: the key we set on the provider's session and subscription to find our record. */
 const SUBSCRIPTION_REF_KEY = 'subscriptionRef';
@@ -448,6 +453,63 @@ export class StripePaymentGateway extends PaymentGateway {
     return found.data[0]?.id ?? null;
   }
 
+  async retrieveCustomer(customerId: string): Promise<ProviderCustomer | null> {
+    const customer = await this.stripe.customers.retrieve(customerId);
+    if (customer.deleted) return null;
+    // No `type`: the provider then lists the methods of every kind.
+    const methods = await this.stripe.customers
+      .listPaymentMethods(customerId, { limit: 100 })
+      .autoPagingToArray({ limit: ALL_PAYMENT_METHODS });
+    const legacySourceId = idOf(customer.default_source);
+    return {
+      accountId: customer.metadata['userId'] ?? null,
+      hasOtherPersonalData: Boolean(customer.phone || customer.address || customer.shipping),
+      paymentMethods: methods.map(({ id, created }) => ({
+        id,
+        createdAt: new Date(created * 1000),
+      })),
+      defaultPaymentMethodId: idOf(customer.invoice_settings.default_payment_method),
+      hasLegacySource: legacySourceId !== null && !methods.some(({ id }) => id === legacySourceId),
+    };
+  }
+
+  async detachPaymentMethod(paymentMethodId: string): Promise<void> {
+    try {
+      await this.stripe.paymentMethods.detach(paymentMethodId);
+    } catch (error) {
+      // Detached meanwhile (a repeat, or two at once) is done.
+      const current = await this.stripe.paymentMethods.retrieve(paymentMethodId).catch(() => null);
+      if (current !== null && current.customer === null) return;
+      throw error;
+    }
+  }
+
+  async updateCustomer(customerId: string, input: UpdateCustomerInput): Promise<void> {
+    // An empty value clears the field.
+    if ('holder' in input) {
+      const { holder } = input;
+      await this.stripe.customers.update(customerId, {
+        name: holder?.name ?? '',
+        email: holder?.email ?? '',
+        metadata: { userId: holder?.accountId ?? '' },
+        phone: '',
+        address: '',
+        shipping: '',
+      });
+      return;
+    }
+    await this.stripe.customers.update(customerId, {
+      invoice_settings: { default_payment_method: input.defaultPaymentMethodId ?? '' },
+    });
+  }
+
+  async clearSubscriptionPaymentMethod(subscriptionId: string): Promise<void> {
+    await this.stripe.subscriptions.update(subscriptionId, {
+      default_payment_method: '',
+      default_source: '',
+    });
+  }
+
   async listInvoices(customerId: string, limit: number): Promise<ProviderInvoice[]> {
     const invoices = await this.stripe.invoices.list({ customer: customerId, limit });
     return invoices.data.map((invoice) => ({
@@ -541,6 +603,8 @@ export class StripePaymentGateway extends PaymentGateway {
       subscriptionRef: refOf(subscription.metadata),
       canceledAt: fromUnixSeconds(subscription.canceled_at),
       endedAt: fromUnixSeconds(subscription.ended_at),
+      defaultPaymentMethodId:
+        idOf(subscription.default_payment_method) ?? idOf(subscription.default_source),
     };
   }
 

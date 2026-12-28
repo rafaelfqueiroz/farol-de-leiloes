@@ -32,6 +32,8 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
   readonly openKeys = new Map<string, string>();
   /** When the reconcile job last failed to read a record (failures sort last). */
   readonly reconcileFailures = new Map<string, Date>();
+  /** The lease of each release that somebody holds (BR-012-31). */
+  private readonly releaseLeases = new Map<string, { token: string; until: Date }>();
   private sequence = 0;
 
   /** `now` stamps `createdAt`; a spec passes its clock. */
@@ -56,6 +58,8 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
       id,
       officeId: input.officeId ?? null,
       buyerUserId: input.buyerUserId,
+      payerAccountId: input.buyerUserId,
+      releaseOwedSince: null,
       planId: input.planId,
       planCode: input.planCode,
       activeJourneyLimit: input.activeJourneyLimit,
@@ -235,6 +239,7 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
   ): Promise<boolean> {
     const row = this.rows.get(id);
     if (!row || row.status !== 'PENDING' || row.checkoutSessionId !== null) return false;
+    if (row.releaseOwedSince !== null) return false;
     row.checkoutSessionId = checkoutSessionId;
     row.stripeCustomerId = stripeCustomerId;
     return true;
@@ -385,6 +390,93 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
       }
     }
     return purged;
+  }
+
+  async markReleaseOwed(officeId: string, since: Date): Promise<void> {
+    for (const row of this.rows.values()) {
+      if (row.officeId === officeId) row.releaseOwedSince = since;
+    }
+  }
+
+  async markStrayReleaseOwed(
+    officeId: string,
+    ownerAccountId: string | null,
+    since: Date,
+    madeBefore: Date,
+  ): Promise<void> {
+    for (const row of this.rows.values()) {
+      const { payerAccountId, createdAt } = row;
+      if (row.officeId !== officeId || row.releaseOwedSince !== null) continue;
+      if (payerAccountId === null || payerAccountId === ownerAccountId) continue;
+      if (createdAt.getTime() < madeBefore.getTime()) row.releaseOwedSince = since;
+    }
+  }
+
+  async findReleaseOwed(officeId: string): Promise<StoredSubscription[]> {
+    return [...this.rows.values()]
+      .filter((row) => row.officeId === officeId && row.releaseOwedSince !== null)
+      .sort((a, b) => Number(isInEffect(b.status)) - Number(isInEffect(a.status)))
+      .map((row) => ({ ...row }));
+  }
+
+  async findOfficesOwingRelease(limit: number): Promise<string[]> {
+    const owed = [...this.rows.values()]
+      .filter((row) => row.releaseOwedSince !== null)
+      .sort((a, b) => Number(a.releaseOwedSince) - Number(b.releaseOwedSince))
+      .slice(0, limit);
+    return [...new Set(owed.flatMap((row) => row.officeId ?? []))];
+  }
+
+  async takeReleaseLease(
+    id: string,
+    token: string,
+    now: Date,
+    until: Date,
+  ): Promise<StoredSubscription | null> {
+    const row = this.rows.get(id);
+    const lease = this.releaseLeases.get(id);
+    if (!row || row.releaseOwedSince === null) return null;
+    if (lease && lease.until.getTime() > now.getTime()) return null;
+    this.releaseLeases.set(id, { token, until });
+    return { ...row };
+  }
+
+  private holdsRelease(id: string, token: string, since: Date): boolean {
+    return (
+      this.releaseLeases.get(id)?.token === token &&
+      this.rows.get(id)?.releaseOwedSince?.getTime() === since.getTime()
+    );
+  }
+
+  async keepReleaseLease(id: string, token: string, since: Date, until: Date): Promise<boolean> {
+    if (!this.holdsRelease(id, token, since)) return false;
+    this.releaseLeases.set(id, { token, until });
+    return true;
+  }
+
+  async finishRelease(id: string, token: string, since: Date): Promise<boolean> {
+    const row = this.rows.get(id);
+    if (!row || !this.holdsRelease(id, token, since)) return false;
+    row.payerAccountId = null;
+    row.releaseOwedSince = null;
+    this.releaseLeases.delete(id);
+    return true;
+  }
+
+  async returnReleaseLease(id: string, token: string): Promise<void> {
+    if (this.releaseLeases.get(id)?.token === token) this.releaseLeases.delete(id);
+  }
+
+  async setPayer(id: string, accountId: string): Promise<boolean> {
+    const row = this.rows.get(id);
+    if (!row || row.payerAccountId !== null || row.releaseOwedSince !== null) return false;
+    row.payerAccountId = accountId;
+    return true;
+  }
+
+  async unsetPayer(id: string, accountId: string): Promise<void> {
+    const row = this.rows.get(id);
+    if (row?.payerAccountId === accountId) row.payerAccountId = null;
   }
 
   /** BR-012-08: the unique index on one in-effect subscription per office. */

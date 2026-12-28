@@ -33,6 +33,9 @@ class FakeMembers implements OfficeMembersSource {
     this.asked.push(officeId);
     return this.contacts;
   }
+  presentOwner(): Promise<never> {
+    throw new Error('not asked here');
+  }
 }
 
 function build(contacts: readonly MemberContact[]) {

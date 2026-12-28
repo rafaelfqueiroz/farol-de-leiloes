@@ -1,0 +1,196 @@
+// SPEC-012 BR-012-31, SPEC-011 BR-011-39: when an office passes to another owner, the former one stops
+// paying: the renewal stops, and their payment methods leave the provider. Pure (AR-05, TS-24): what is
+// left to do is decided from what the provider says NOW, so a step is done when a new read says so and
+// never because a call did not fail.
+import { type ProviderStatus, statusFromProvider } from './provider-state.js';
+import { isInEffect } from './subscription-status.js';
+
+/**
+ * How far our clock and the provider's may differ. A method made this long after the change still counts
+ * as the former payer's: nobody takes an office over, opens the provider's page and types a card in 5 s.
+ */
+export const CLOCK_DIFFERENCE_MS = 5_000;
+/** A renewal is charged about one hour after its invoice is made: a release owed for longer is an error. */
+export const RELEASE_OVERDUE_MS = 60 * 60 * 1000;
+
+/** What a stored subscription says of who pays it. */
+export interface PayerFacts {
+  /** The account whose payment method pays; null after a release, until the new owner's is known. */
+  readonly payerAccountId: string | null;
+  /** The mark: the instant of the change of owner whose release is still owed. */
+  readonly releaseOwedSince: Date | null;
+}
+
+export function isReleaseOwed(record: PayerFacts): boolean {
+  return record.releaseOwedSince !== null;
+}
+
+/** Whether a request of this account may charge the plan, or make it charge again. */
+export function mayCharge(record: PayerFacts, accountId: string): boolean {
+  return !isReleaseOwed(record) && record.payerAccountId === accountId;
+}
+
+/** BR-012-31: whether the owner has to add a payment method for the plan to continue. */
+export function needsPaymentMethod(
+  shown: Pick<PayerFacts, 'payerAccountId'>,
+  owedInTheOffice: boolean,
+): boolean {
+  return shown.payerAccountId === null || owedInTheOffice;
+}
+
+export function isOverdue(owedSince: Date, now: Date): boolean {
+  return now.getTime() - owedSince.getTime() > RELEASE_OVERDUE_MS;
+}
+
+/** A saved way to pay, of any kind. */
+export interface PaymentMethodFacts {
+  readonly id: string;
+  /** By the provider's clock, in whole seconds. */
+  readonly createdAt: Date;
+}
+
+export interface CustomerFacts {
+  /** Our account id, kept on the provider's customer. */
+  readonly accountId: string | null;
+  /** A phone or an address, which we never send. */
+  readonly hasOtherPersonalData: boolean;
+  readonly paymentMethods: readonly PaymentMethodFacts[];
+  readonly defaultPaymentMethodId: string | null;
+  /** A source of the provider's older interface, which can also be charged. We never make one. */
+  readonly hasLegacySource: boolean;
+}
+
+export interface SubscriptionFacts {
+  readonly status: ProviderStatus;
+  readonly cancelAtPeriodEnd: boolean;
+  readonly scheduledPriceId: string | null;
+  readonly defaultPaymentMethodId: string | null;
+}
+
+/**
+ * The methods that are not the present owner's: those made before the change. One case is later: a
+ * checkout the former owner had open and paid after the change, whose method was made while they paid. A
+ * subscription whose release is owed and whose first payment came after the change is that case, so there
+ * everything made until that payment goes.
+ *
+ *   change 12:00, first paid in February → made until 12:00:05
+ *   change 12:00, first paid 12:08       → made until 12:08:05
+ */
+export function formerPayerMethods(
+  methods: readonly PaymentMethodFacts[],
+  release: { readonly changedAt: Date; readonly firstPaidAt: Date | null },
+): string[] {
+  const until =
+    Math.max(release.changedAt.getTime(), release.firstPaidAt?.getTime() ?? 0) +
+    CLOCK_DIFFERENCE_MS;
+  return methods.filter((method) => method.createdAt.getTime() <= until).map(({ id }) => id);
+}
+
+/** What a release still has to ask the provider. */
+export interface ReleaseWork {
+  /** Drop a scheduled change of plan and stop the renewal. */
+  readonly stopRenewal: boolean;
+  readonly detach: readonly string[];
+  /** The provider kept a default that points to a method that is gone. */
+  readonly clearSubscriptionDefault: boolean;
+  readonly clearCustomerDefault: boolean;
+  /** Put the present owner on the customer, in place of the former one. */
+  readonly writeOwner: boolean;
+  /** Only a person can remove it, at the provider. */
+  readonly legacySource: boolean;
+}
+
+export function leftToRelease(input: {
+  /** Null for a record with no subscription at the provider. */
+  readonly subscription: SubscriptionFacts | null;
+  /** Null when there is no customer, or it was deleted at the provider. */
+  readonly customer: CustomerFacts | null;
+  /** The present owner; null for an office with none. */
+  readonly ownerId: string | null;
+  readonly changedAt: Date;
+  readonly firstPaidAt: Date | null;
+}): ReleaseWork {
+  const { customer, ownerId } = input;
+  const live =
+    input.subscription !== null && isLive(input.subscription) ? input.subscription : null;
+  const methods = customer?.paymentMethods ?? [];
+  return {
+    // BR-012-31: a plan that was already cancelling stays so.
+    stopRenewal: live !== null && (!live.cancelAtPeriodEnd || live.scheduledPriceId !== null),
+    detach: formerPayerMethods(methods, input),
+    clearSubscriptionDefault: pointsToNothing(live?.defaultPaymentMethodId ?? null, methods),
+    clearCustomerDefault: pointsToNothing(customer?.defaultPaymentMethodId ?? null, methods),
+    // Name, e-mail and account id are written in one call, so the id proves all three.
+    writeOwner:
+      customer !== null && (customer.accountId !== ownerId || customer.hasOtherPersonalData),
+    legacySource: customer?.hasLegacySource ?? false,
+  };
+}
+
+export function isNothingLeft(work: ReleaseWork): boolean {
+  return !(
+    work.stopRenewal ||
+    work.detach.length > 0 ||
+    work.clearSubscriptionDefault ||
+    work.clearCustomerDefault ||
+    work.writeOwner ||
+    work.legacySource
+  );
+}
+
+/** Whether our record does not say yet what the provider does about the renewal. */
+export function isStoredCopyBehind(
+  record: { readonly cancelAtPeriodEnd: boolean; readonly scheduledPlanId: string | null },
+  subscription: SubscriptionFacts,
+): boolean {
+  return (
+    record.cancelAtPeriodEnd !== subscription.cancelAtPeriodEnd ||
+    (record.scheduledPlanId !== null && subscription.scheduledPriceId === null)
+  );
+}
+
+export type MethodForRenewal =
+  /** The customer has none. */
+  | { readonly state: 'none' }
+  /** The next renewal finds a method that is there. */
+  | { readonly state: 'ready' }
+  | {
+      readonly state: 'fix';
+      readonly clearSubscriptionDefault: boolean;
+      /** The method to make the customer's default; null when the one it has is right. */
+      readonly customerDefault: string | null;
+    };
+
+/**
+ * A renewal takes the first default it finds, the subscription's and then the customer's, and never a
+ * method that is no default. So one that was only added would not be charged, and a default that points
+ * to a removed method hides the good one behind it.
+ */
+export function methodForRenewal(
+  customer: CustomerFacts,
+  subscriptionDefault: string | null,
+): MethodForRenewal {
+  const { paymentMethods, defaultPaymentMethodId } = customer;
+  const [newest] = [...paymentMethods].sort(
+    (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
+  );
+  if (newest === undefined) return { state: 'none' };
+  const clearSubscriptionDefault = pointsToNothing(subscriptionDefault, paymentMethods);
+  if (subscriptionDefault !== null && !clearSubscriptionDefault) return { state: 'ready' };
+  const customerIsReady =
+    defaultPaymentMethodId !== null && !pointsToNothing(defaultPaymentMethodId, paymentMethods);
+  if (customerIsReady && !clearSubscriptionDefault) return { state: 'ready' };
+  return {
+    state: 'fix',
+    clearSubscriptionDefault,
+    customerDefault: customerIsReady ? null : newest.id,
+  };
+}
+
+function isLive(subscription: SubscriptionFacts): boolean {
+  return isInEffect(statusFromProvider(subscription.status, subscription.cancelAtPeriodEnd));
+}
+
+function pointsToNothing(methodId: string | null, methods: readonly PaymentMethodFacts[]): boolean {
+  return methodId !== null && !methods.some(({ id }) => id === methodId);
+}

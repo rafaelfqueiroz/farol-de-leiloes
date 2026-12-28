@@ -344,6 +344,21 @@ describe('SPEC-011 memberships on MongoDB', () => {
       expect(await source.memberContacts(new Types.ObjectId().toHexString())).toEqual([]);
     });
 
+    it('SPEC-012 BR-012-31: the same source names the present owner, deactivated or not, and nobody once closed', async () => {
+      const source = app.harness.moduleRef.get(StoredOfficeMembersSource, { strict: false });
+      const [ana, bia] = [await account('Ana Ficticia'), await account('Bia Ficticia')];
+      const x = await app.offices.create('X', ana);
+      await app.offices.join(x, bia);
+      const owner = { accountId: ana.id, email: ana.email, name: 'Ana Ficticia' };
+
+      expect(await source.presentOwner(x)).toEqual(owner);
+      await setUser(ana, { status: 'deactivated' });
+      expect(await source.presentOwner(x)).toEqual(owner);
+      await setUser(ana, { status: 'closed' });
+      expect(await source.presentOwner(x)).toBeNull();
+      expect(await source.presentOwner(new Types.ObjectId().toHexString())).toBeNull();
+    });
+
     it('BR-009-13, BR-009-16: the account-offices source names the office, also of a deactivated account', async () => {
       const source = app.harness.moduleRef.get(StoredAccountOfficesSource, { strict: false });
       const [ana, bia] = [await account(), await account()];

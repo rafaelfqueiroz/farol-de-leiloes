@@ -26,6 +26,28 @@ export class SubscriptionEntity {
   @Prop({ required: true, type: MongooseSchema.Types.ObjectId })
   buyerUserId!: Types.ObjectId;
 
+  /**
+   * BR-012-31: the account whose payment method pays. The buyer, until the office passes to another
+   * owner; then nobody, until the new owner has added a method of their own and continues the plan.
+   */
+  @Prop({ type: MongooseSchema.Types.ObjectId })
+  payerAccountId?: Types.ObjectId;
+
+  /**
+   * BR-012-31: the mark of a release that is owed: the instant at which the office passed to another
+   * owner, written in the transaction that made the change. It is there until the former payer is out of
+   * the provider, and a newer change replaces it.
+   */
+  @Prop({ type: Date })
+  releaseOwedSince?: Date;
+
+  /** The lease of the release: one at a time for this document, like the sync's below. */
+  @Prop({ type: String })
+  releaseLeaseToken?: string;
+
+  @Prop({ type: Date })
+  releaseLeaseUntil?: Date;
+
   @Prop({ required: true, type: MongooseSchema.Types.ObjectId })
   planId!: Types.ObjectId;
 

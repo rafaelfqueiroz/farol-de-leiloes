@@ -4,8 +4,8 @@
 // test/isolation/personal-data-registry.isolation.spec.ts.
 //
 // The rule: every Mongoose model with a path that names a person (`userId`, `requesterUserId`,
-// `authorUserId`, `buyerUserId`, `adminUserId`, `createdBy`) is either covered by a provider of the
-// registry (`models`: it is exported and purged) or declared in RETAINED_MODELS with its reason; and
+// `authorUserId`, `buyerUserId`, `payerAccountId`, `adminUserId`, `createdBy`) is either covered by a
+// provider of the registry (`models`: it is exported and purged) or declared in RETAINED_MODELS with its reason; and
 // the registry itself tells the truth: a retained entry names a real model, a provider names real
 // models, and no model is both purged and retained. Never a hand-kept list of models (TS-14's spirit).
 import type { Connection, Schema } from 'mongoose';
@@ -17,6 +17,7 @@ export const USER_PATHS = [
   'requesterUserId',
   'authorUserId',
   'buyerUserId',
+  'payerAccountId',
   'adminUserId',
   'createdBy',
   'invitedBy',

@@ -20,6 +20,8 @@ import { createSubscriptionIndexes } from '../../src/migrations/0006-subscriptio
 import type { PlansService } from '../../src/plans/plans.service.js';
 import type { SyncPatch } from '../../src/subscriptions/domain/provider-state.js';
 import { JourneySlotsService } from '../../src/subscriptions/journey-slots.service.js';
+import { OfficeOwnerChangeRegistry } from '../../src/offices/office-owner-change.registry.js';
+import { PayerReleaseService } from '../../src/subscriptions/payer-release.service.js';
 import { PaymentEventsRepository } from '../../src/subscriptions/payment-events.repository.js';
 import {
   PaymentEventEntity,
@@ -44,6 +46,7 @@ import { aProviderSubscription } from '../builders/provider-subscription.builder
 import { anAccessContext, type FakeOfficePlan } from '../fakes/fake-access-sources.js';
 import { DAY, FakeClock, HOUR, MINUTE } from '../fakes/fake-clock.js';
 import { FakeCoupons } from '../fakes/fake-coupons.js';
+import { FakeOfficeMembers } from '../fakes/fake-office-members.js';
 import { FakeOfficeProvisioner } from '../fakes/fake-office-provisioner.js';
 import { FakeOwnerCounters } from '../fakes/fake-owner-counters.js';
 import { FakePaymentFailedNotifier } from '../fakes/fake-payment-failed-notifier.js';
@@ -586,6 +589,15 @@ describe('billing repositories (integration, SPEC-012)', () => {
         new FakePaymentFailedNotifier(),
         testBusinessConfig(),
       );
+      const members = new FakeOfficeMembers().owns(OFFICE, BUYER);
+      const release = new PayerReleaseService(
+        new OfficeOwnerChangeRegistry(),
+        subscriptions,
+        sync,
+        gateway,
+        members,
+        clock,
+      );
       const billing = new SubscriptionsBillingService(
         subscriptions,
         sync,
@@ -600,6 +612,8 @@ describe('billing repositories (integration, SPEC-012)', () => {
         provisioner,
         testBusinessConfig(),
         testConfigService({ FRONTEND_URL: 'https://app.example.test' }),
+        members,
+        release,
       );
       const owner = () =>
         anAccessContext(BUYER, {
@@ -628,7 +642,7 @@ describe('billing repositories (integration, SPEC-012)', () => {
         clock.advance(days * DAY);
         return created.id;
       }
-      return { clock, gateway, sync, billing, owner, subscribed };
+      return { clock, gateway, sync, billing, release, owner, subscribed };
     }
 
     it('two requests to cancel at the same moment refund once: one ends it, the other is told it is in progress or repeats the idempotent end', async () => {
@@ -755,6 +769,7 @@ describe('billing repositories (integration, SPEC-012)', () => {
         jobs as unknown as JobExecutionService,
         t.clock,
         { subscriptionsReconcile: { enabled: true } } as unknown as SchedulerConfig,
+        t.release,
       );
 
       const [outcome, second] = await Promise.all([job.run(), job.run()]);

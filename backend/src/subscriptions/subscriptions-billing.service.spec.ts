@@ -3,6 +3,7 @@
 // the subscription store, the plan catalog, the coupons, the journey counters and SPEC-011's
 // office provisioner. The real conditional updates these fakes imitate (the open-checkout key, the
 // refund claim) are proven against MongoDB in test/integration/subscriptions-billing.spec.ts.
+import { Logger } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccessContext } from '../access/access-context.js';
 import type { OwnerCounterRepository } from '../access/owner-counter.repository.js';
@@ -16,6 +17,7 @@ import { aProviderSubscription } from '../../test/builders/provider-subscription
 import { anAccessContext, type FakeOfficePlan } from '../../test/fakes/fake-access-sources.js';
 import { DAY, FakeClock, MINUTE } from '../../test/fakes/fake-clock.js';
 import { FakeCoupons } from '../../test/fakes/fake-coupons.js';
+import { FakeOfficeMembers } from '../../test/fakes/fake-office-members.js';
 import { FakeOfficeProvisioner } from '../../test/fakes/fake-office-provisioner.js';
 import { FakeOwnerCounters } from '../../test/fakes/fake-owner-counters.js';
 import { FakePaymentEventsRepository } from '../../test/fakes/fake-payment-events-repository.js';
@@ -33,8 +35,11 @@ import {
   PREVIEW_CACHE_MS,
   type PlanChangePreviewView,
   REFUND_CLAIM_STALE_MS,
+  RELEASE_WAIT_MS,
   SubscriptionsBillingService,
 } from './subscriptions-billing.service.js';
+import { OfficeOwnerChangeRegistry } from '../offices/office-owner-change.registry.js';
+import { PayerReleaseService } from './payer-release.service.js';
 import type { SubscriptionsRepository } from './subscriptions.repository.js';
 import { SubscriptionsService } from './subscriptions.service.js';
 
@@ -113,6 +118,15 @@ function build(env: Record<string, string | undefined> = {}) {
     subscriptions as unknown as SubscriptionsRepository,
     counters as unknown as OwnerCounterRepository,
   );
+  const members = new FakeOfficeMembers().owns(OFFICE, BUYER).owns(OTHER_OFFICE, BUYER);
+  const release = new PayerReleaseService(
+    new OfficeOwnerChangeRegistry(),
+    subscriptions as unknown as SubscriptionsRepository,
+    sync,
+    gateway,
+    members,
+    clock,
+  );
   const billing = new SubscriptionsBillingService(
     subscriptions as unknown as SubscriptionsRepository,
     sync,
@@ -128,6 +142,8 @@ function build(env: Record<string, string | undefined> = {}) {
       STRIPE_BILLING_PORTAL_CONFIGURATION_ID: 'bpc_test_1',
       ...env,
     }),
+    members,
+    release,
   );
 
   let sequence = 0;
@@ -195,6 +211,8 @@ function build(env: Record<string, string | undefined> = {}) {
     counters,
     coupons,
     sync,
+    members,
+    release,
     billing,
     subscribeOffice,
     ownerOf,
@@ -548,6 +566,8 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
         untouched<Deps[7]>(),
         untouched<Deps[8]>(),
         untouched<Deps[9]>(),
+        untouched<Deps[10]>(),
+        untouched<Deps[11]>(),
       );
 
     it.each(ROUTES)(
@@ -2137,6 +2157,120 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       expect(t.subscriptions.get(ref).scheduledPlanId).toBe(PLAN_2.id);
       await t.billing.invoices(ctx, undefined, page);
       expect(t.gateway.invoiceReads).toBe(3);
+    });
+  });
+
+  describe('BR-012-31: who pays, after the office passed to another owner', () => {
+    const CUSTOMER = 'cus_office_1';
+
+    /** The office is the other account's now, the former payer was released, and its plan is stopping. */
+    async function passed(options: { cancelAtPeriodEnd?: boolean } = {}) {
+      const { ref, providerId } = await t.subscribeOffice(OFFICE, {
+        overrides: { cancelAtPeriodEnd: options.cancelAtPeriodEnd ?? true },
+      });
+      t.members.owns(OFFICE, OTHER_ACCOUNT);
+      const row = t.subscriptions.rows.get(ref);
+      if (!row) throw new Error('no row');
+      row.payerAccountId = null;
+      return { ref, providerId, row, owner: await t.ownerOf(OTHER_ACCOUNT) };
+    }
+    const addCard = () =>
+      t.gateway.addPaymentMethod(CUSTOMER, { id: 'pm_new', createdAt: t.clock.now() });
+
+    it('a plan that nobody stopped still needs a payer: undoing nothing makes the owner one', async () => {
+      const { ref, owner } = await passed({ cancelAtPeriodEnd: false });
+      expect((await t.billing.view(owner)).paymentMethodRequired).toBe(true);
+      addCard();
+
+      const view = await t.billing.undoCancel(owner);
+
+      expect(view).toMatchObject({ status: 'ACTIVE', paymentMethodRequired: false });
+      expect(t.subscriptions.get(ref).payerAccountId).toBe(OTHER_ACCOUNT);
+      expect(t.gateway.cancelAtPeriodEndChanges).toEqual([]);
+    });
+
+    it('somebody else is still the payer: refused as a release that is not finished', async () => {
+      const { row, owner } = await passed();
+      row.payerAccountId = BUYER;
+      addCard();
+
+      await expect(t.billing.undoCancel(owner)).rejects.toEqual(
+        new DomainError('PAYER_RELEASE_PENDING'),
+      );
+      expect(t.gateway.cancelAtPeriodEndChanges).toEqual([]);
+    });
+
+    it('a default of the subscription that points to a removed card is cleared before it renews', async () => {
+      const { providerId, owner } = await passed();
+      addCard();
+      t.gateway.setSubscription({
+        ...t.gateway.current(providerId),
+        defaultPaymentMethodId: 'pm_gone',
+      });
+
+      await t.billing.undoCancel(owner);
+
+      expect(t.gateway.current(providerId).defaultPaymentMethodId).toBeNull();
+      expect(t.gateway.renew(providerId)).toBe('charged');
+    });
+
+    it('a card that does not become the default is not trusted: nothing resumes, nobody is stored', async () => {
+      const { ref, owner } = await passed();
+      addCard();
+      t.gateway.updateCustomer = () => Promise.resolve(); // it says yes
+
+      await expect(t.billing.undoCancel(owner)).rejects.toThrow('did not become');
+
+      expect(t.gateway.cancelAtPeriodEndChanges).toEqual([]);
+      expect(t.subscriptions.get(ref).payerAccountId).toBeNull();
+    });
+
+    it('a late request whose renewal cannot be stopped again is refused, and logged as an error', async () => {
+      const { ref, owner } = await passed();
+      const row = t.subscriptions.rows.get(ref);
+      if (row) row.payerAccountId = OTHER_ACCOUNT;
+      t.members.owns(OFFICE, OTHER_ACCOUNT);
+      const failed = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      t.gateway.onCall = (moment, call) => {
+        if (`${moment} ${call}` === 'after setCancelAtPeriodEnd:false' && row) {
+          row.payerAccountId = null; // the office passed on, and was released
+          return Promise.resolve();
+        }
+        return call === 'setCancelAtPeriodEnd:true'
+          ? Promise.reject(new Error('refused: card 4242'))
+          : Promise.resolve();
+      };
+
+      await expect(t.billing.undoCancel(owner)).rejects.toEqual(
+        new DomainError('OFFICE_OWNER_REQUIRED'),
+      );
+
+      expect(failed).toHaveBeenCalledTimes(1);
+      expect(failed.mock.calls[0]?.[0]).toContain(`Subscription ${ref} may renew`);
+      expect(failed.mock.calls[0]?.[0]).not.toContain('4242');
+      failed.mockRestore();
+    });
+
+    it('a release that takes longer than 10 seconds is refused for now, on every route that could charge', async () => {
+      const { owner } = await passed();
+      vi.spyOn(t.release, 'ownerChanged').mockReturnValue(new Promise(() => undefined));
+      vi.useFakeTimers();
+      try {
+        const answers = Promise.allSettled([
+          t.billing.undoCancel(owner),
+          t.billing.changePlan(owner, { planCode: PLAN_2.code }),
+          t.billing.checkout(owner, BUYER_INFO, { planCode: PLAN_5.code }),
+          t.billing.billingPortal(owner),
+        ]);
+        await vi.advanceTimersByTimeAsync(RELEASE_WAIT_MS);
+
+        expect(await answers).toEqual(
+          Array(4).fill({ status: 'rejected', reason: new DomainError('PAYER_RELEASE_PENDING') }),
+        );
+        expect(RELEASE_WAIT_MS).toBe(10_000);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

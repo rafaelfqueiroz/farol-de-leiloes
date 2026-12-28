@@ -1,12 +1,14 @@
-// SPEC-012 BR-012-11, BR-012-20, BR-012-28, SPEC-011 BR-011-05, BR-011-39: the plan of an office is its
-// owner's, end to end on a real MongoDB with everything that production will bind once offices open:
-// the real membership, plan and members sources, live sessions, and only the payment provider and the
-// mailer as fakes (TS-07). Every name and address is fake (TS-27).
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+// SPEC-012 BR-012-11, BR-012-20, BR-012-28, BR-012-31, SPEC-011 BR-011-05, BR-011-39: the plan of an
+// office is its owner's, end to end on a real MongoDB with everything that production will bind once
+// offices open: the real membership, plan and members sources, live sessions, and only the payment
+// provider and the mailer as fakes (TS-07). What happens to the former owner's card at every step and at
+// the same moment is in payer-release.spec.ts. Every name and address is fake (TS-27).
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getConnectionToken } from '@nestjs/mongoose';
 import { type Connection, Types } from 'mongoose';
 import { OFFICE_PLAN_SOURCE } from '../../src/access/sources/office-plan.source.js';
 import { Decimal } from '../../src/common/money/money.js';
+import { OfficeOwnerChange } from '../../src/offices/office-owner-change.js';
 import { OfficesCoreModule } from '../../src/offices/offices-core.module.js';
 import { StoredOfficeMembersSource } from '../../src/offices/stored-office-members.source.js';
 import { PaymentGateway } from '../../src/payments/payment-gateway.js';
@@ -17,7 +19,7 @@ import { SubscriptionsBillingModule } from '../../src/subscriptions/subscription
 import { SubscriptionsRepository } from '../../src/subscriptions/subscriptions.repository.js';
 import { SubscriptionsService } from '../../src/subscriptions/subscriptions.service.js';
 import { aProviderSubscription } from '../builders/provider-subscription.builder.js';
-import { DAY } from '../fakes/fake-clock.js';
+import { DAY, MINUTE } from '../fakes/fake-clock.js';
 import { FakePaymentGateway } from '../fakes/fake-payment-gateway.js';
 import { answerOf, type TestAccount } from '../isolation/support/isolation-app.js';
 import { createOfficesApp, type OfficesApp } from '../support/offices-app.js';
@@ -41,6 +43,7 @@ describe('SPEC-012 BR-012-11: the plan of an office is its owner’s', () => {
   let officeId: string;
   /** The provider's id of the office's subscription. */
   let providerId: string;
+  let customerId: string;
 
   const account = (name: string) => app.signUp(`p${(counter += 1)}`, name);
   const now = () => app.harness.clock.now();
@@ -77,11 +80,17 @@ describe('SPEC-012 BR-012-11: the plan of an office is its owner’s', () => {
       officeId,
     });
     providerId = `sub_${pending.id}`;
+    customerId = `cus_${pending.id}`;
     const start = new Date(now().getTime() - paidAgo);
+    gateway.addCustomer(customerId, {
+      holder: { accountId: ana.id, name: 'Ana Titular', email: ana.email },
+    });
+    gateway.addPaymentMethod(customerId, { id: `pm_ana_${officeId}`, createdAt: start });
     gateway.setSubscription(
       aProviderSubscription({
         id: providerId,
-        customerId: `cus_${pending.id}`,
+        customerId,
+        defaultPaymentMethodId: `pm_ana_${officeId}`,
         subscriptionRef: pending.id,
         priceId: plan.stripePriceId,
         currentPeriodStart: start,
@@ -102,6 +111,12 @@ describe('SPEC-012 BR-012-11: the plan of an office is its owner’s', () => {
     const { id } = (await app.offices.store.activeMembershipOf(bia.id)) ?? {};
     await app.as(ana).post('/api/office/owner-request').send({ memberId: id }).expect(200);
     await app.as(bia).post('/api/office/owner-request/accept').expect(204);
+  }
+
+  /** Bia adds her card on the provider's page, a while after the office passed to her. */
+  function biaAddsHerCard(): void {
+    const createdAt = new Date(now().getTime() + MINUTE);
+    gateway.addPaymentMethod(customerId, { id: `pm_bia_${officeId}`, createdAt });
   }
 
   const get = (who: TestAccount, path: string) => answerOf(app.as(who).get(`${PLAN_PATH}${path}`));
@@ -143,7 +158,10 @@ describe('SPEC-012 BR-012-11: the plan of an office is its owner’s', () => {
             inject: [SubscriptionOfficePlanSource],
           })
           .overrideProvider(OFFICE_MEMBERS_SOURCE)
-          .useValue({ memberContacts: (id: string) => members().memberContacts(id) }),
+          .useValue({
+            memberContacts: (id: string) => members().memberContacts(id),
+            presentOwner: (id: string) => members().presentOwner(id),
+          }),
     );
     const { moduleRef } = app.harness;
     const members = () => moduleRef.get(StoredOfficeMembersSource, { strict: false });
@@ -216,12 +234,110 @@ describe('SPEC-012 BR-012-11: the plan of an office is its owner’s', () => {
       gateway.retrievals.length,
     ]).toEqual(asked);
     expect(gateway.portalSessions.length + gateway.checkouts.length).toBe(pages);
-    expect(gateway.current(providerId)).toMatchObject({
-      status: 'active',
-      cancelAtPeriodEnd: false,
-      scheduledPriceId: null,
-    });
+    // BR-012-31: the new one continues the plan with her own card, and then has it all.
+    biaAddsHerCard();
+    expect(await post(bia, 'undo-cancel')).toMatchObject({ status: 200 });
+    app.harness.clock.advance(2 * MINUTE); // one undo is asked of the provider once a minute
     await useAllEight(bia);
+  });
+
+  describe('BR-012-31: when the office passes', () => {
+    it('the former owner’s card is gone and the renewal stopped by the time the acceptance is answered', async () => {
+      await subscribe(10 * DAY);
+
+      await passOwnership();
+
+      expect(gateway.paymentMethodsOf(customerId)).toEqual([]);
+      expect(gateway.customer(customerId).holder).toEqual({
+        accountId: bia.id,
+        name: 'Bia Colega',
+        email: bia.email,
+      });
+      expect(await get(bia, '')).toMatchObject({
+        status: 200,
+        body: { status: 'CANCELING', canUndoCancel: true, paymentMethodRequired: true },
+      });
+      expect(gateway.renew(providerId)).toBe('ended');
+      expect(gateway.charges).toEqual([]);
+    });
+
+    it('the new owner is told to add a card, and continues with hers', async () => {
+      await subscribe(10 * DAY);
+      expect((await get(ana, '')).body).toMatchObject({ paymentMethodRequired: false });
+      await passOwnership();
+      const needed = { status: 409, body: { code: 'PAYMENT_METHOD_REQUIRED', context: {} } };
+
+      expect(await post(bia, 'undo-cancel')).toEqual(needed);
+
+      expect(await post(bia, 'billing-portal')).toMatchObject({ status: 200 });
+      expect(gateway.portalSessions[gateway.portalSessions.length - 1]).toMatchObject({
+        customerId,
+      });
+      biaAddsHerCard();
+      expect(await post(bia, 'undo-cancel')).toMatchObject({
+        status: 200,
+        body: { status: 'ACTIVE', paymentMethodRequired: false },
+      });
+      expect(gateway.renew(providerId)).toBe('charged');
+      expect(gateway.charges.map(({ paymentMethodId }) => paymentMethodId)).toContain(
+        `pm_bia_${officeId}`,
+      );
+    });
+
+    it('with the provider down, the office passes all the same, and nothing that could charge goes on', async () => {
+      await subscribe(10 * DAY);
+      const pending = { status: 409, body: { code: 'PAYER_RELEASE_PENDING', context: {} } };
+      const pages = gateway.portalSessions.length;
+      gateway.onCall = () => Promise.reject(new Error('unreachable'));
+      try {
+        await passOwnership();
+
+        expect(await post(bia, 'undo-cancel')).toEqual(pending);
+        expect(await post(bia, 'change', { planCode: 'escritorio-2' })).toEqual(pending);
+        expect(await post(bia, 'checkout', { planCode: 'escritorio-5' })).toEqual(pending);
+        // The provider's page would show the former owner's card, and take it for an unpaid charge.
+        expect(await post(bia, 'billing-portal')).toEqual(pending);
+        expect(gateway.portalSessions).toHaveLength(pages);
+        expect(await get(bia, '')).toMatchObject({
+          status: 200,
+          body: { status: 'ACTIVE', paymentMethodRequired: true },
+        });
+      } finally {
+        gateway.onCall = undefined;
+      }
+
+      // The next request finishes it.
+      expect(await post(bia, 'billing-portal')).toMatchObject({ status: 200 });
+      expect(gateway.paymentMethodsOf(customerId)).toEqual([]);
+    });
+
+    it('a change of owner that is not stored owes nothing', async () => {
+      await subscribe(10 * DAY);
+      const { id } = (await app.offices.store.activeMembershipOf(bia.id)) ?? {};
+      await app.as(ana).post('/api/office/owner-request').send({ memberId: id }).expect(200);
+      const offices = app.harness.moduleRef.get(OfficeOwnerChange, { strict: false });
+      const make = offices.make.bind(offices);
+      const failing = vi.spyOn(offices, 'make').mockImplementation(async (change, session) => {
+        await make(change, session);
+        throw new Error('injected');
+      });
+
+      await app.as(bia).post('/api/office/owner-request/accept').expect(500);
+      failing.mockRestore();
+
+      const row = await connection.collection('subscriptions').findOne({
+        officeId: new Types.ObjectId(officeId),
+      });
+      expect(row).not.toHaveProperty('releaseOwedSince');
+      expect(row?.['payerAccountId']).toEqual(new Types.ObjectId(ana.id));
+    });
+
+    it('what a plain member is told of the plan does not change', async () => {
+      await subscribe(10 * DAY);
+      await passOwnership();
+
+      expect(JSON.stringify(await officeSeenBy(ana))).not.toMatch(/payment|payer|release/i);
+    });
   });
 
   it('BR-012-21, BR-012-28, BR-012-29: a plan that ended with a refund is told to every member at once, and to a colleague asked to take over', async () => {
