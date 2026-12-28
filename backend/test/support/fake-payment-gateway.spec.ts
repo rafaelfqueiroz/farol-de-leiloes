@@ -73,6 +73,15 @@ describe('FakePaymentGateway: a scheduled change and the stop of the renewal', (
     expect(gateway.current('sub_1').cancelAtPeriodEnd).toBe(true);
   });
 
+  it('a state set by a spec has no schedule of the one before', async () => {
+    const gateway = await downgraded();
+    gateway.setSubscription(aProviderSubscription({ id: 'sub_1' }));
+
+    await gateway.setCancelAtPeriodEnd({ ...stop, idempotencyKey: 'a' });
+
+    expect(gateway.current('sub_1').cancelAtPeriodEnd).toBe(true);
+  });
+
   it('a key used before does nothing the second time, whatever changed since', async () => {
     const gateway = new FakePaymentGateway();
     gateway.setSubscription(aProviderSubscription({ id: 'sub_1' }));

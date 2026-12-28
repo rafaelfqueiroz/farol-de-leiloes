@@ -219,6 +219,7 @@ export class FakePaymentGateway extends PaymentGateway {
   /** The provider's current state of a subscription; replaces what was there. */
   setSubscription(subscription: ProviderSubscription): void {
     this.subscriptions.set(subscription.id, subscription);
+    this.inLastPhase.delete(subscription.id);
     if (!this.people.has(subscription.customerId)) this.addCustomer(subscription.customerId);
   }
 
