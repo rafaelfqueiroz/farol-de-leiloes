@@ -46,7 +46,7 @@ The former owner stops paying at once (SPEC-012 BR-012-31, [ADR-005](../adr/005-
 
 The field can come back after a release has finished, with `lateRequestAt` at the same instant: a request of the former owner reached Stripe after the change, and the same release undoes it. `ownerChangedAt` still says when the office passed.
 
-**When it is tried:** right after the change; before anything the new owner does that could charge; every 10 minutes (minutes 5, 15, 25...) as `subscriptions-payer-release`; and first in the daily run.
+**When it is tried:** right after the change, inside the product or by the [operator's command](office-ownership.md), which tries again when it is repeated with its code; before anything the new owner does that could charge; every 10 minutes (minutes 5, 15, 25...) as `subscriptions-payer-release`; and first in the daily run.
 
 ### What each step asks Stripe
 

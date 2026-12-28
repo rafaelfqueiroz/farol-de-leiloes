@@ -84,10 +84,10 @@ prefix_rule(
     not_match = ["rg mongosh"],
 )
 prefix_rule(
-    pattern = ["npm", "run", ["migrate", "grant-admin", "plans:upsert", "legal:record-validation"]],
+    pattern = ["npm", "run", ["migrate", "grant-admin", "plans:upsert", "legal:record-validation", "offices:pass-ownership"]],
     decision = "forbidden",
     justification = "DV-19: it writes to the database the env file names; migrations run in Testcontainers through `npm run test:integration`.",
-    match = ["npm run migrate", "npm run grant-admin", "npm run plans:upsert", "npm run legal:record-validation"],
+    match = ["npm run migrate", "npm run grant-admin", "npm run plans:upsert", "npm run legal:record-validation", "npm run offices:pass-ownership"],
     not_match = ["npm run test:integration", "npm run build"],
 )
 

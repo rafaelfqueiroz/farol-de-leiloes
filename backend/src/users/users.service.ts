@@ -61,6 +61,11 @@ function activeStatusFilter() {
   return serverOperators({ $in: ['active' as const, null] });
 }
 
+/** BR-002-21: THE condition for an account to be given a relationship: active, and not an admin. */
+function mayHaveRelationshipFilter() {
+  return { isAdmin: serverOperators({ $ne: true }), status: activeStatusFilter() };
+}
+
 /**
  * DL-001-02: matches only while the account has `version`, the one the caller's decision was based
  * on. An account without the field is at 0 (the same rule as `credentialVersionOf`).
@@ -1298,16 +1303,25 @@ export class UsersService {
     if (!isObjectIdString(userId)) return false;
     const result = await this.userRepository
       .updateOne(
-        {
-          _id: { $eq: userId },
-          isAdmin: serverOperators({ $ne: true }),
-          status: activeStatusFilter(),
-        },
+        { _id: { $eq: userId }, ...mayHaveRelationshipFilter() },
         { $inc: { relationshipChangeCount: 1 } },
         { timestamps: false, session },
       )
       .exec();
     return result.matchedCount > 0;
+  }
+
+  /**
+   * SPEC-011 BR-011-43, BR-002-21: whether `recordRelationshipChange` would match now, with nothing
+   * written. Only to tell a person beforehand: it takes no turn with a grant, a deactivation or a
+   * closure, so a transaction never relies on it.
+   */
+  async mayHaveRelationship(userId: string): Promise<boolean> {
+    if (!isObjectIdString(userId)) return false;
+    const found = await this.userRepository
+      .exists({ _id: { $eq: userId }, ...mayHaveRelationshipFilter() })
+      .exec();
+    return found !== null;
   }
 
   /**

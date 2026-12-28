@@ -36,7 +36,10 @@ import type {
   OfficeMembersSource,
   PresentOwner,
 } from '../offices/contracts/office-members.source.js';
-import type { OfficeOwnerChangeListener } from '../offices/contracts/office-owner-change.listener.js';
+import type {
+  OfficeOwnerChangeListener,
+  OfficePlanOutlook,
+} from '../offices/contracts/office-owner-change.listener.js';
 import { OfficeOwnerChangeRegistry } from '../offices/office-owner-change.registry.js';
 import { PaymentGateway } from '../payments/payment-gateway.js';
 import { classifyOpenCheckout } from './domain/checkout-guard.js';
@@ -48,6 +51,7 @@ import {
   leftToRelease,
   type ReleaseWork,
 } from './domain/payer-release.js';
+import { planOutlook } from './domain/plan-outlook.js';
 import { OFFICE_MEMBERS_SOURCE } from './ports/office-members.source.js';
 import type { StoredSubscription } from './stored-subscription.js';
 import { SubscriptionsRepository } from './subscriptions.repository.js';
@@ -74,6 +78,9 @@ const MAX_ROUNDS = 4;
 const STRAY_CHECKOUT_MS = 2 * 60 * 1000;
 /** Bounds one repair, in offices. The ones that failed last come last, so they keep nobody waiting. */
 export const RELEASE_BATCH_SIZE = 100;
+
+/** How many of an office's latest subscriptions say how its plan stands, as on the plan page. */
+const OUTLOOK_SUBSCRIPTIONS = 20;
 
 /** The run no longer holds the record, or a newer mark replaced its own: it stops. Not a failure. */
 class ReleaseOvertakenError extends Error {}
@@ -143,6 +150,12 @@ export class PayerReleaseService implements OfficeOwnerChangeListener {
     private readonly clock: Clock, // AR-24
   ) {
     registry.register(this);
+  }
+
+  async outlook(officeId: string): Promise<OfficePlanOutlook> {
+    const recent = await this.subscriptions.findRecentForOffice(officeId, OUTLOOK_SUBSCRIPTIONS);
+    const owed = await this.subscriptions.findReleaseOwed(officeId);
+    return { ...planOutlook(recent), releaseOwed: owed.length > 0 };
   }
 
   /**

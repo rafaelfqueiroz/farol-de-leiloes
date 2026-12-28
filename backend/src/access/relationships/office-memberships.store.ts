@@ -133,18 +133,19 @@ export class OfficeMembershipsStore {
   }
 
   /**
-   * BR-011-39: `from`, the owner of the office, becomes a member and `to`, a member, the owner. Inside
-   * the caller's transaction, which has taken the office's turn and read both after it, so a role that
-   * is another by now is a fault of its code: it throws, and the transaction aborts.
+   * BR-011-39: `from`, the owner of the office, becomes a member and `to`, a member, the owner. `from`
+   * is null for an office with no owner (BR-011-43); if it has one, the unique index refuses a second.
+   * Inside the caller's transaction, which has taken the office's turn and read both after it, so a role
+   * that is another by now is a fault of its code: it throws, and the transaction aborts.
    */
   async passOwnership(
-    { officeId, from, to }: { officeId: string; from: string; to: string },
+    { officeId, from, to }: { officeId: string; from: string | null; to: string },
     session: ClientSession,
   ): Promise<void> {
     const steps = [
-      { id: from, from: 'owner', to: 'member' },
-      { id: to, from: 'member', to: 'owner' },
-    ] as const;
+      ...(from === null ? [] : [{ id: from, from: 'owner', to: 'member' } as const]),
+      { id: to, from: 'member', to: 'owner' } as const,
+    ];
     for (const step of steps) {
       if (!(await this.memberships.changeRoleAcrossOwners({ officeId, ...step }, session))) {
         throw new Error(`No active ${step.from} to make the ${step.to} (BR-011-39)`);
