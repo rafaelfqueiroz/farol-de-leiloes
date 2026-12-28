@@ -15,7 +15,7 @@ export function decideCancel(subscription: {
   status: SubscriptionStatus;
   cancelAtPeriodEnd: boolean;
   /**
-   * The right of withdrawal applies (BR-012-29), judged at the instant the member's cancel was
+   * The right of withdrawal applies (BR-012-29), judged at the instant the owner's cancel was
    * first accepted (`refundRequestedAt`) when there is one, so a retry after the window of a
    * request made inside it still completes.
    */
@@ -26,7 +26,7 @@ export function decideCancel(subscription: {
   if (!isInEffect(subscription.status)) return 'not_cancelable';
   // The money went back: the subscription must end now, whatever the window says any more.
   if (subscription.refunded) return 'refund_and_cancel';
-  // Eligibility comes BEFORE "already cancelling": a member who chose the period end on day 2 and
+  // Eligibility comes BEFORE "already cancelling": an owner who chose the period end on day 2 and
   // changes their mind on day 5 still has the right of withdrawal (CDC art. 49).
   if (subscription.refundEligible) return 'refund_and_cancel';
   return subscription.cancelAtPeriodEnd ? 'noop' : 'cancel_at_period_end';
@@ -40,7 +40,7 @@ export type UndoDecision =
   | 'undo';
 
 /**
- * BR-012-19: a member can undo the cancellation before the period ends. The period is the
+ * BR-012-19: the owner can undo the cancellation before the period ends. The period is the
  * half-open interval up to `currentPeriodEnd`: at exactly the end it is over. A subscription with
  * no known end is treated as not ended (the provider is the authority and refuses if it is).
  */

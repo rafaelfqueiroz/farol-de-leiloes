@@ -260,8 +260,8 @@ export class AuthController {
   @ApiOperation({
     summary: 'The signed-in user',
     description:
-      'isAdmin and personas are read and derived on this request (SPEC-002 BR-002-14, ' +
-      'BR-002-15); they tell the interface what to show and authorize nothing by themselves. ' +
+      'isAdmin, personas and officeRole are read and derived on this request (SPEC-002 BR-002-14, ' +
+      'BR-002-15, SPEC-011 BR-011-05); they tell the interface what to show and authorize nothing by themselves. ' +
       'termsAcceptanceRequired is true, with the `documents` still to accept, when the account has ' +
       'not accepted the current terms and privacy policy AND TERMS_ENFORCEMENT_ENABLED is on ' +
       '(SPEC-010 BR-010-05): with enforcement off it is false and `documents` is empty, so the ' +

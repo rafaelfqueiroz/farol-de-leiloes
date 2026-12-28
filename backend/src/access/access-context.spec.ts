@@ -73,7 +73,14 @@ describe('AccessContextFactory.forAccount (SPEC-002)', () => {
 
     expect(access.personas).toEqual(['searcher', 'advisor', 'investor', 'self_advised']);
     expect(access.memberships).toEqual([
-      { officeId: 'office-a', role: 'member', readOnly: false, advisorPlanActive: true },
+      {
+        officeId: 'office-a',
+        role: 'member',
+        advisorPlanActive: true,
+        planLapsed: false,
+        readOnly: false,
+        readOnlyAtMs: null,
+      },
     ]);
     expect(access.clientLinks).toEqual([
       { officeId: 'office-b', status: 'active' },
@@ -96,11 +103,32 @@ describe('AccessContextFactory.forAccount (SPEC-002)', () => {
     const access = await contextFor({ memberships: [{ officeId: 'office-x' }] }).built;
 
     expect(access.memberships).toEqual([
-      { officeId: 'office-x', role: 'member', readOnly: true, advisorPlanActive: false },
+      {
+        officeId: 'office-x',
+        role: 'member',
+        advisorPlanActive: false,
+        planLapsed: true, // BR-012-21: nothing says that a plan is in effect
+        readOnly: true,
+        readOnlyAtMs: null,
+      },
     ]);
     expect(access.personas).toEqual(['searcher']);
     expect(access.conductedOwners()).toEqual([{ ownerType: 'office', ownerId: 'office-x' }]);
     expect(access.writableOwners()).toEqual([]);
+  });
+
+  it('BR-012-21, BR-012-28: a lapse within its grace period is kept, with the date as a number (nothing mutable)', async () => {
+    const readOnlyAt = new Date('2026-05-11T12:00:00.000Z');
+    const access = await contextFor({
+      memberships: [{ officeId: 'office-a' }],
+      officePlans: { 'office-a': { ...ACTIVE_PLAN, lapsed: true, readOnlyAt } },
+    }).built;
+
+    expect(access.memberships[0]).toMatchObject({
+      planLapsed: true,
+      readOnly: false,
+      readOnlyAtMs: readOnlyAt.getTime(),
+    });
   });
 
   it('BR-002-30: a read-only office is read but not written, with or without its entitlements', async () => {
@@ -360,6 +388,53 @@ describe('the office role (SPEC-011 BR-011-05)', () => {
     expect(member.requireOfficeMembership()).toMatchObject({ officeId: 'office-a' });
   });
 
+  const OWNER_REQUIRED = new DomainError('OFFICE_OWNER_REQUIRED');
+
+  it('resolveOwnedOffice: the owner acts for their office, named or not, also a read-only one', async () => {
+    const owner = await inOffice('owner', LAPSED_PLAN);
+    const office = { ownerType: 'office', ownerId: 'office-a' };
+
+    expect(owner.resolveOwnedOffice().owner).toEqual(office);
+    expect(owner.resolveOwnedOffice('office-a').owner).toEqual(office);
+    expect(owner.resolveOwnedOffice().context).toBe(owner);
+  });
+
+  it('resolveOwnedOffice: a member is told only the owner may, and any other office stays NOT_FOUND (AR-14)', async () => {
+    const member = await inOffice('member');
+    const owner = await inOffice('owner');
+
+    expect(() => member.resolveOwnedOffice()).toThrow(OWNER_REQUIRED);
+    expect(() => member.resolveOwnedOffice('office-a')).toThrow(OWNER_REQUIRED);
+    for (const access of [member, owner]) {
+      expect(() => access.resolveOwnedOffice('office-b')).toThrow(new DomainError('NOT_FOUND'));
+    }
+  });
+
+  it('resolveOwnedOffice: of two offices, the role is the one in the office that is named', async () => {
+    const access = await contextOf({
+      memberships: [
+        { officeId: 'office-a', role: 'owner' },
+        { officeId: 'office-b', role: 'member' },
+      ],
+    });
+
+    expect(access.resolveOwnedOffice('office-a').owner.ownerId).toBe('office-a');
+    expect(() => access.resolveOwnedOffice('office-b')).toThrow(OWNER_REQUIRED);
+  });
+
+  it('BR-002-25: resolveOwnedOffice lets the support view read what the account reads, and no more', async () => {
+    const viewOf = async (role: 'owner' | 'member') => {
+      const factory = accessContextFactory(
+        fakeAccessSources({ memberships: [{ officeId: 'office-a', role }] }),
+      );
+      return factory.supportGrantView(await factory.forAccount(ACCOUNT));
+    };
+
+    expect((await viewOf('owner')).resolveOwnedOffice().owner.ownerId).toBe('office-a');
+    const ofMember = await viewOf('member');
+    expect(() => ofMember.resolveOwnedOffice()).toThrow(OWNER_REQUIRED);
+  });
+
   it.each([
     ['no office', {}, false],
     ['only a client link', { clientLinks: [{ officeId: 'office-a', status: 'active' }] }, false],
@@ -376,6 +451,7 @@ describe('the office role (SPEC-011 BR-011-05)', () => {
 
       expect(() => access.requireOfficeMembership()).toThrow(new DomainError('FORBIDDEN'));
       expect(() => access.requireOfficeOwner()).toThrow(new DomainError('FORBIDDEN'));
+      expect(() => access.resolveOwnedOffice()).toThrow(new DomainError('FORBIDDEN'));
     },
   );
 

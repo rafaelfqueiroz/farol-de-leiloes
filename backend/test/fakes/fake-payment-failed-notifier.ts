@@ -6,7 +6,7 @@ export class FakePaymentFailedNotifier implements PaymentFailedNotifier {
   /** Makes the next call fail, as an unreachable mail server would. */
   failNext = false;
 
-  /** How many members the next call reaches (0: nobody to tell). */
+  /** How many people the next call tells: the owner, or 0, nobody to tell. */
   told = 1;
 
   async notifyPaymentFailed(officeId: string): Promise<number> {

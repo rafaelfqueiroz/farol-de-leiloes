@@ -1,12 +1,11 @@
-// SPEC-012 BR-012-06..BR-012-11, BR-012-16..BR-012-19, BR-012-29: what a member of an office does
-// with its plan, against hand-written fakes of every port (TS-03, TS-07): the payment provider,
+// SPEC-012 BR-012-06..BR-012-11, BR-012-16..BR-012-19, BR-012-29: what the owner of an office
+// does with its plan, against hand-written fakes of every port (TS-03, TS-07): the payment provider,
 // the subscription store, the plan catalog, the coupons, the journey counters and SPEC-011's
 // office provisioner. The real conditional updates these fakes imitate (the open-checkout key, the
 // refund claim) are proven against MongoDB in test/integration/subscriptions-billing.spec.ts.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccessContext } from '../access/access-context.js';
 import type { OwnerCounterRepository } from '../access/owner-counter.repository.js';
-import type { OfficePlanState } from '../access/sources/office-plan.source.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { Decimal } from '../common/money/money.js';
 import type { ProviderInvoice } from '../payments/payment-gateway.js';
@@ -14,7 +13,7 @@ import type { CouponsService } from '../coupons/coupons.service.js';
 import type { PlansService } from '../plans/plans.service.js';
 import { aPlan } from '../../test/builders/plan.builder.js';
 import { aProviderSubscription } from '../../test/builders/provider-subscription.builder.js';
-import { anAccessContext } from '../../test/fakes/fake-access-sources.js';
+import { anAccessContext, type FakeOfficePlan } from '../../test/fakes/fake-access-sources.js';
 import { DAY, FakeClock, MINUTE } from '../../test/fakes/fake-clock.js';
 import { FakeCoupons } from '../../test/fakes/fake-coupons.js';
 import { FakeOfficeProvisioner } from '../../test/fakes/fake-office-provisioner.js';
@@ -27,6 +26,7 @@ import { InMemoryPlans } from '../../test/fakes/in-memory-plans.js';
 import { expectNoneLogged, spyOnLogger } from '../../test/support/logger-spy.js';
 import { testBusinessConfig, testConfigService } from '../../test/support/test-env.js';
 import { JourneySlotsService, ACTIVE_JOURNEYS_KEY } from './journey-slots.service.js';
+import { deriveOfficePlanState } from './domain/office-plan-state.js';
 import type { PaymentEventsRepository } from './payment-events.repository.js';
 import {
   INVOICE_CACHE_MS,
@@ -40,15 +40,16 @@ import { SubscriptionsService } from './subscriptions.service.js';
 
 const FIRST_PAID = new Date('2026-03-01T12:00:00.000Z');
 const BUYER = '64b7f0000000000000000b01';
-const SECOND_MEMBER = '64b7f0000000000000000b02';
+/** Another account: a colleague, a stranger, or the owner the office was passed to. */
+const OTHER_ACCOUNT = '64b7f0000000000000000b02';
 const OFFICE = '64b7f0000000000000000c01';
 const OTHER_OFFICE = '64b7f0000000000000000c02';
-const WRITABLE: OfficePlanState = {
+const WRITABLE: FakeOfficePlan = {
   advisorPlanActive: true,
   readOnly: false,
   entitlements: ['advisor'],
 };
-const READ_ONLY: OfficePlanState = { ...WRITABLE, readOnly: true };
+const READ_ONLY: FakeOfficePlan = { ...WRITABLE, readOnly: true };
 
 const PLAN_5 = aPlan({
   id: '64b7f0000000000000000a05',
@@ -173,12 +174,15 @@ function build(env: Record<string, string | undefined> = {}) {
     return { ref: pending.id, providerId };
   }
 
-  const memberOf = (
-    accountId = BUYER,
-    officeId = OFFICE,
-    plan: OfficePlanState = WRITABLE,
-  ): Promise<AccessContext> =>
-    anAccessContext(accountId, { memberships: [{ officeId }], officePlans: { [officeId]: plan } });
+  const inOffice =
+    (role: 'owner' | 'member') =>
+    (accountId = BUYER, officeId = OFFICE, plan: FakeOfficePlan = WRITABLE) =>
+      anAccessContext(accountId, {
+        memberships: [{ officeId, role }],
+        officePlans: { [officeId]: plan },
+      });
+  const ownerOf = inOffice('owner');
+  const memberOf = inOffice('member');
   const noOffice = (accountId = BUYER, isAdmin = false): Promise<AccessContext> =>
     anAccessContext(accountId, {}, isAdmin);
 
@@ -193,6 +197,7 @@ function build(env: Record<string, string | undefined> = {}) {
     sync,
     billing,
     subscribeOffice,
+    ownerOf,
     memberOf,
     noOffice,
   };
@@ -202,7 +207,7 @@ type Harness = ReturnType<typeof build>;
 
 const BUYER_INFO = { email: 'ana.teste@example.test', name: 'Ana Teste' };
 
-/** What the member sends back to confirm the quote of a preview (BR-012-16). */
+/** What the owner sends back to confirm the quote of a preview (BR-012-16). */
 const confirmed = (quote: NonNullable<PlanChangePreviewView['quote']>) => ({
   planCode: quote.planCode,
   prorationDate: quote.prorationDate,
@@ -337,7 +342,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       await t.subscribeOffice(OFFICE);
 
       await expect(
-        t.billing.checkout(await t.memberOf(), BUYER_INFO, { planCode: PLAN_2.code }),
+        t.billing.checkout(await t.ownerOf(), BUYER_INFO, { planCode: PLAN_2.code }),
       ).rejects.toMatchObject({ code: 'SUBSCRIPTION_ALREADY_ACTIVE' });
     });
 
@@ -347,7 +352,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       await t.sync.refresh([...t.subscriptions.rows.keys()][0] ?? '');
       t.gateway.customers.length = 0;
 
-      await t.billing.checkout(await t.memberOf(), BUYER_INFO, { planCode: PLAN_2.code });
+      await t.billing.checkout(await t.ownerOf(), BUYER_INFO, { planCode: PLAN_2.code });
 
       const rows = [...t.subscriptions.rows.values()];
       expect(rows).toHaveLength(2);
@@ -358,7 +363,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
 
     it('BR-011-aside / AR-14: an office the caller is not a member of is the same NOT_FOUND as a missing one', async () => {
       await t.subscribeOffice(OTHER_OFFICE);
-      const ctx = await t.memberOf();
+      const ctx = await t.ownerOf();
 
       const foreign = await t.billing
         .checkout(ctx, BUYER_INFO, { planCode: PLAN_5.code, officeId: OTHER_OFFICE })
@@ -371,9 +376,12 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       expect((foreign as DomainError).code).toBe('NOT_FOUND');
     });
 
-    it('BR-002-11: a member of several offices must say which one', async () => {
+    it('BR-002-11: the owner of several offices must say which one', async () => {
       const ctx = await anAccessContext(BUYER, {
-        memberships: [{ officeId: OFFICE }, { officeId: OTHER_OFFICE }],
+        memberships: [
+          { officeId: OFFICE, role: 'owner' },
+          { officeId: OTHER_OFFICE, role: 'owner' },
+        ],
         officePlans: { [OFFICE]: WRITABLE, [OTHER_OFFICE]: WRITABLE },
       });
 
@@ -502,6 +510,107 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
     });
   });
 
+  describe('BR-012-11: only the owner of the office sees or manages its plan', () => {
+    const QUOTE = {
+      planCode: PLAN_10.code,
+      prorationDate: FIRST_PAID,
+      amountDue: new Decimal('150.00'),
+      nextChargeAt: null,
+    };
+    /** The eight routes of /api/office/subscription, as one caller asks them. */
+    const ROUTES: [string, (b: Harness['billing'], c: AccessContext, id?: string) => unknown][] = [
+      ['GET', (b, c, id) => b.view(c, id)],
+      ['GET invoices', (b, c, id) => b.invoices(c, id, { page: 1, pageSize: 6 })],
+      [
+        'checkout',
+        (b, c, id) => b.checkout(c, BUYER_INFO, { planCode: PLAN_5.code, officeId: id }),
+      ],
+      ['change', (b, c, id) => b.changePlan(c, { ...QUOTE, quote: QUOTE, officeId: id })],
+      ['change-preview', (b, c, id) => b.previewChange(c, { ...QUOTE, officeId: id })],
+      ['cancel', (b, c, id) => b.cancel(c, id)],
+      ['undo-cancel', (b, c, id) => b.undoCancel(c, id)],
+      ['billing-portal', (b, c, id) => b.billingPortal(c, id)],
+    ];
+    const OWNER_REQUIRED = new DomainError('OFFICE_OWNER_REQUIRED');
+    /** Anything asked of it fails with another error: nothing is read, and no provider is called. */
+    const untouched = <T>() =>
+      new Proxy({}, { get: (_target, name) => expect.fail(`read ${String(name)}`) }) as T;
+    type Deps = ConstructorParameters<typeof SubscriptionsBillingService>;
+    const onNothing = () =>
+      new SubscriptionsBillingService(
+        untouched<Deps[0]>(),
+        untouched<Deps[1]>(),
+        untouched<Deps[2]>(),
+        untouched<Deps[3]>(),
+        untouched<Deps[4]>(),
+        untouched<Deps[5]>(),
+        untouched<Deps[6]>(),
+        untouched<Deps[7]>(),
+        untouched<Deps[8]>(),
+        untouched<Deps[9]>(),
+      );
+
+    it.each(ROUTES)(
+      '%s: a plain member is refused before anything is read, whatever the plan',
+      async (_route, call) => {
+        const billing = onNothing();
+        const states = [
+          WRITABLE,
+          { ...WRITABLE, lapsed: true, readOnlyAt: FIRST_PAID },
+          READ_ONLY,
+          { ...READ_ONLY, advisorPlanActive: false },
+        ];
+
+        for (const plan of states) {
+          const member = await t.memberOf(OTHER_ACCOUNT, OFFICE, plan);
+          await expect(call(billing, member)).rejects.toEqual(OWNER_REQUIRED);
+          await expect(call(billing, member, OFFICE)).rejects.toEqual(OWNER_REQUIRED);
+        }
+      },
+    );
+
+    it('checkout: nor is a member told that the plan or the coupon they sent is wrong', async () => {
+      const member = await t.memberOf(OTHER_ACCOUNT);
+
+      for (const input of [
+        { planCode: 'nope' },
+        { planCode: PLAN_5.code, couponCode: 'NOPE' },
+        { planCode: 'nope', officeId: OFFICE },
+      ]) {
+        await expect(t.billing.checkout(member, BUYER_INFO, input)).rejects.toEqual(OWNER_REQUIRED);
+      }
+    });
+
+    it('checkout: an office that is not the caller’s answers as before, whoever asks', async () => {
+      for (const caller of [await t.memberOf(), await t.ownerOf(), await t.noOffice()]) {
+        for (const [planCode, code] of [
+          [PLAN_5.code, 'NOT_FOUND'],
+          ['nope', 'INVALID_PLAN'],
+        ] as const) {
+          await expect(
+            t.billing.checkout(caller, BUYER_INFO, { planCode, officeId: OTHER_OFFICE }),
+          ).rejects.toMatchObject({ code });
+        }
+      }
+    });
+
+    it('BR-011-39: the owner need not be the one who bought the plan', async () => {
+      await t.subscribeOffice(OFFICE); // bought by BUYER
+
+      expect((await t.billing.view(await t.ownerOf(OTHER_ACCOUNT))).status).toBe('ACTIVE');
+      await expect(t.billing.view(await t.memberOf(BUYER))).rejects.toEqual(OWNER_REQUIRED);
+    });
+
+    it('BR-012-09: the buyer still asks for their own checkout, also as a plain member', async () => {
+      const { ref } = await t.subscribeOffice(OFFICE);
+
+      expect(await t.billing.checkoutState(await t.memberOf(BUYER), ref)).toBe('CONFIRMED');
+      await expect(
+        t.billing.checkoutState(await t.ownerOf(OTHER_ACCOUNT), ref),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    });
+  });
+
   describe('BR-012-09: the success page', () => {
     it('shows PENDING until the provider confirmed AND the office exists, then CONFIRMED', async () => {
       const ctx = await t.noOffice();
@@ -526,7 +635,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
     it('AR-14: another account asking for this ref gets the same NOT_FOUND as a ref that does not exist', async () => {
       await t.billing.checkout(await t.noOffice(), BUYER_INFO, { planCode: PLAN_5.code });
       const [pending] = [...t.subscriptions.rows.values()];
-      const stranger = await t.noOffice(SECOND_MEMBER);
+      const stranger = await t.noOffice(OTHER_ACCOUNT);
 
       const foreign = await t.billing
         .checkoutState(stranger, pending?.id ?? '')
@@ -549,7 +658,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       await t.subscribeOffice(OFFICE);
       t.counters.set(OFFICE, ACTIVE_JOURNEYS_KEY, 4);
 
-      const view = await t.billing.view(await t.memberOf());
+      const view = await t.billing.view(await t.ownerOf());
 
       expect(view).toMatchObject({
         officeId: OFFICE,
@@ -577,7 +686,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
 
     it('BR-012-17: a scheduled downgrade names its price, and the next charge is the new plan price; it can be undone', async () => {
       const { ref } = await t.subscribeOffice(OFFICE);
-      const ctx = await t.memberOf();
+      const ctx = await t.ownerOf();
       await t.billing.changePlan(ctx, { planCode: PLAN_2.code });
 
       const view = await t.billing.view(ctx);
@@ -591,7 +700,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
 
     it('BR-012-19: while cancelling nothing renews, and the cancellation can be undone', async () => {
       await t.subscribeOffice(OFFICE);
-      const ctx = await t.memberOf();
+      const ctx = await t.ownerOf();
       t.clock.advance(10 * DAY); // past the refund window: a cancel stops renewal only
       await t.billing.cancel(ctx);
 
@@ -604,18 +713,10 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       });
     });
 
-    it('BR-012-11: ANY member sees it, not only the one who paid', async () => {
-      await t.subscribeOffice(OFFICE);
-
-      const view = await t.billing.view(await t.memberOf(SECOND_MEMBER));
-
-      expect(view.status).toBe('ACTIVE');
-    });
-
     it('BR-012-11, AR-35: the billing history is paged from one bounded read, newest first', async () => {
       await t.subscribeOffice(OFFICE);
       t.gateway.invoices = Array.from({ length: 14 }, (_, index) => anInvoice(`in_${index + 1}`));
-      const ctx = await t.memberOf();
+      const ctx = await t.ownerOf();
 
       const first = await t.billing.invoices(ctx, undefined, { page: 1, pageSize: 6 });
       const last = await t.billing.invoices(ctx, undefined, { page: 3, pageSize: 6 });
@@ -637,24 +738,21 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       expect(t.gateway.invoiceReads).toBe(1);
     });
 
-    it('BR-012-11: ANY member pages the history; a stranger gets the shared NOT_FOUND', async () => {
+    it('BR-012-11: the owner pages the history; a stranger gets the shared NOT_FOUND', async () => {
       await t.subscribeOffice(OFFICE);
       t.gateway.invoices = [anInvoice('in_1')];
 
-      const colleague = await t.billing.invoices(await t.memberOf(SECOND_MEMBER), undefined, {
-        page: 1,
-        pageSize: 6,
-      });
+      const own = await t.billing.invoices(await t.ownerOf(), undefined, { page: 1, pageSize: 6 });
       const stranger = await t.billing
         .invoices(await t.noOffice(), OFFICE, { page: 1, pageSize: 6 })
         .catch((error: unknown) => error);
 
-      expect(colleague.items).toHaveLength(1);
+      expect(own.items).toHaveLength(1);
       expect(stranger).toBeInstanceOf(DomainError);
     });
 
     it('an office with no provider customer yet has an empty history, not an error', async () => {
-      const ctx = await t.memberOf();
+      const ctx = await t.ownerOf();
 
       await expect(t.billing.invoices(ctx, undefined, { page: 1, pageSize: 6 })).resolves.toEqual({
         items: [],
@@ -668,7 +766,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
     it('a billing history the provider cannot give is BILLING_HISTORY_UNAVAILABLE, and the plan page still works', async () => {
       await t.subscribeOffice(OFFICE);
       t.gateway.failInvoices = true;
-      const ctx = await t.memberOf();
+      const ctx = await t.ownerOf();
 
       await expect(
         t.billing.invoices(ctx, undefined, { page: 1, pageSize: 6 }),
@@ -691,16 +789,16 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       expect((missing as DomainError).code).toBe('NOT_FOUND');
     });
 
-    it('BR-002-11: a member of office A cannot read office B by naming it', async () => {
+    it('BR-002-11: the owner of office A cannot read office B by naming it', async () => {
       await t.subscribeOffice(OTHER_OFFICE);
 
-      await expect(t.billing.view(await t.memberOf(), OTHER_OFFICE)).rejects.toMatchObject({
+      await expect(t.billing.view(await t.ownerOf(), OTHER_OFFICE)).rejects.toMatchObject({
         code: 'NOT_FOUND',
       });
     });
 
     it('an office that never paid has no plan to show', async () => {
-      await expect(t.billing.view(await t.memberOf())).rejects.toMatchObject({
+      await expect(t.billing.view(await t.ownerOf())).rejects.toMatchObject({
         code: 'SUBSCRIPTION_NOT_FOUND',
       });
     });
@@ -717,7 +815,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       t.gateway.setSubscription({ ...t.gateway.current(providerId), status: 'canceled' });
       await t.sync.refresh(ref);
 
-      const view = await t.billing.view(await t.memberOf(BUYER, OFFICE, READ_ONLY));
+      const view = await t.billing.view(await t.ownerOf(BUYER, OFFICE, READ_ONLY));
 
       expect(view.status).toBe('LAPSED');
       expect(view.activeJourneyLimit).toBe(0);
@@ -728,15 +826,13 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       // inside the grace period the office still works; from the instant it ends it is read-only
       expect(view.readOnly).toBe(false);
       t.clock.advance(10 * DAY);
-      expect((await t.billing.view(await t.memberOf(BUYER, OFFICE, READ_ONLY))).readOnly).toBe(
-        true,
-      );
+      expect((await t.billing.view(await t.ownerOf(BUYER, OFFICE, READ_ONLY))).readOnly).toBe(true);
     });
 
     it('BR-012-29: shows until when cancelling refunds in full, for the first subscription only', async () => {
       await t.subscribeOffice(OFFICE);
 
-      const view = await t.billing.view(await t.memberOf());
+      const view = await t.billing.view(await t.ownerOf());
 
       expect(view.refundEligibleUntil?.toISOString()).toBe('2026-03-08T12:00:00.000Z');
     });
@@ -746,7 +842,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
     it('BR-012-16: asks the provider for the prorated upgrade and changes NOTHING locally until it is paid', async () => {
       const { ref, providerId } = await t.subscribeOffice(OFFICE);
 
-      const view = await upgradeTo(await t.memberOf());
+      const view = await upgradeTo(await t.ownerOf());
 
       expect(t.gateway.priceChanges).toEqual([
         expect.objectContaining({
@@ -766,7 +862,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
 
     it('BR-012-16: the new limit applies from the moment the provider reports the new paid price', async () => {
       const { ref, providerId } = await t.subscribeOffice(OFFICE);
-      await upgradeTo(await t.memberOf());
+      await upgradeTo(await t.ownerOf());
 
       t.gateway.payPendingChange(providerId); // the prorated invoice was paid
       const refreshed = await t.sync.refresh(ref);
@@ -778,16 +874,16 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       await t.subscribeOffice(OFFICE);
       t.gateway.payUpgradesAtOnce = true;
 
-      const view = await upgradeTo(await t.memberOf());
+      const view = await upgradeTo(await t.ownerOf());
 
       expect(view).toMatchObject({ activeJourneyLimit: 10, plan: { code: 'escritorio-10' } });
     });
 
     it('BR-012-17: an upgrade drops a downgrade that was scheduled first', async () => {
       const { providerId } = await t.subscribeOffice(OFFICE);
-      await t.billing.changePlan(await t.memberOf(), { planCode: PLAN_2.code });
+      await t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_2.code });
 
-      await upgradeTo(await t.memberOf());
+      await upgradeTo(await t.ownerOf());
 
       expect(t.gateway.releasedSchedules).toEqual([providerId]);
       expect(t.gateway.priceChanges).toHaveLength(1);
@@ -805,7 +901,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       };
       const before = { ...t.subscriptions.get(ref) };
 
-      const preview = await t.billing.previewChange(await t.memberOf(), {
+      const preview = await t.billing.previewChange(await t.ownerOf(), {
         planCode: PLAN_10.code,
       });
 
@@ -834,7 +930,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       await t.subscribeOffice(OFFICE);
       t.gateway.preview = { ...t.gateway.preview, nextChargeAt: null };
 
-      const preview = await t.billing.previewChange(await t.memberOf(), {
+      const preview = await t.billing.previewChange(await t.ownerOf(), {
         planCode: PLAN_10.code,
       });
 
@@ -844,7 +940,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
     it('BR-012-17: a downgrade charges nothing now and names the period end, without asking the provider', async () => {
       await t.subscribeOffice(OFFICE);
 
-      const preview = await t.billing.previewChange(await t.memberOf(), { planCode: PLAN_2.code });
+      const preview = await t.billing.previewChange(await t.ownerOf(), { planCode: PLAN_2.code });
 
       expect(preview.change).toBe('schedule');
       expect(preview.amountDue.isZero()).toBe(true);
@@ -855,7 +951,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
 
     it('choosing the plan in effect, or the one scheduled, changes nothing; with a schedule it releases it', async () => {
       await t.subscribeOffice(OFFICE);
-      const ctx = await t.memberOf();
+      const ctx = await t.ownerOf();
       expect((await t.billing.previewChange(ctx, { planCode: PLAN_5.code })).change).toBe('keep');
 
       await t.billing.changePlan(ctx, { planCode: PLAN_2.code });
@@ -867,7 +963,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
     });
 
     it('refuses what the change refuses: nothing in effect, a withdrawn or unknown plan, a cancelling subscription, a read-only context', async () => {
-      const ctx = await t.memberOf();
+      const ctx = await t.ownerOf();
       await expect(t.billing.previewChange(ctx, { planCode: PLAN_10.code })).rejects.toMatchObject({
         code: 'SUBSCRIPTION_NOT_CHANGEABLE',
       });
@@ -892,7 +988,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
 
     it("an upgrade's preview is reused for 10 seconds, dropped by every action of ours, and a failure is never cached", async () => {
       await t.subscribeOffice(OFFICE);
-      const ctx = await t.memberOf();
+      const ctx = await t.ownerOf();
       const ask = (planCode: string) => t.billing.previewChange(ctx, { planCode });
 
       await ask(PLAN_10.code);
@@ -917,7 +1013,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
 
     it('a price the provider no longer sells is INVALID_PLAN; a provider that cannot compute is CHANGE_PREVIEW_FAILED', async () => {
       await t.subscribeOffice(OFFICE);
-      const ctx = await t.memberOf();
+      const ctx = await t.ownerOf();
       t.gateway.listsPlan(PLAN_10, { active: false });
       await expect(t.billing.previewChange(ctx, { planCode: PLAN_10.code })).rejects.toMatchObject({
         code: 'INVALID_PLAN',
@@ -934,10 +1030,10 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
   });
 
   describe('BR-012-16: an upgrade is charged as it was quoted (owner review #173)', () => {
-    /** The preview a member confirms, and what the provider would charge now as of any date. */
+    /** The preview the owner confirms, and what the provider would charge now as of any date. */
     async function quoted() {
       const { ref, providerId } = await t.subscribeOffice(OFFICE);
-      const ctx = await t.memberOf();
+      const ctx = await t.ownerOf();
       const { quote } = await t.billing.previewChange(ctx, { planCode: PLAN_10.code });
       if (quote === null) throw new Error('not an upgrade');
       return { ref, providerId, ctx, quote };
@@ -946,7 +1042,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
 
     it('a confirmation in the same state charges as of the PINNED date, and the key carries it', async () => {
       const { ctx, quote, providerId } = await quoted();
-      t.clock.advance(45_000); // the member takes a moment
+      t.clock.advance(45_000); // the owner takes a moment
 
       await t.billing.changePlan(ctx, { planCode: PLAN_10.code, quote: confirmed(quote) });
 
@@ -1075,7 +1171,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
 
     it('a downgrade needs no quote and an upgrade preview carries one; other previews carry none', async () => {
       await t.subscribeOffice(OFFICE);
-      const ctx = await t.memberOf();
+      const ctx = await t.ownerOf();
 
       expect((await t.billing.previewChange(ctx, { planCode: PLAN_2.code })).quote).toBeNull();
       expect((await t.billing.previewChange(ctx, { planCode: PLAN_5.code })).quote).toBeNull();
@@ -1100,7 +1196,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
     it('BR-012-17: a lower limit is scheduled for the period end; the current plan and limit apply until then', async () => {
       const { providerId } = await t.subscribeOffice(OFFICE);
 
-      const view = await t.billing.changePlan(await t.memberOf(), { planCode: PLAN_2.code });
+      const view = await t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_2.code });
 
       expect(t.gateway.scheduledChanges).toEqual([
         expect.objectContaining({ subscriptionId: providerId, priceId: 'price_2' }),
@@ -1120,7 +1216,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
     it('BR-012-17: another plan with the SAME limit is scheduled too', async () => {
       await t.subscribeOffice(OFFICE);
 
-      const view = await t.billing.changePlan(await t.memberOf(), {
+      const view = await t.billing.changePlan(await t.ownerOf(), {
         planCode: PLAN_5_YEARLY.code,
       });
 
@@ -1132,7 +1228,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       await t.subscribeOffice(OFFICE);
       t.counters.set(OFFICE, ACTIVE_JOURNEYS_KEY, 4);
 
-      const view = await t.billing.changePlan(await t.memberOf(), { planCode: PLAN_2.code });
+      const view = await t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_2.code });
 
       expect(view.scheduledChange?.activeJourneyLimit).toBe(2);
       expect(view.inProgress).toBe(4);
@@ -1141,9 +1237,9 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
 
     it('BR-012-17: choosing the plan in effect again releases the scheduled downgrade', async () => {
       const { providerId } = await t.subscribeOffice(OFFICE);
-      await t.billing.changePlan(await t.memberOf(), { planCode: PLAN_2.code });
+      await t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_2.code });
 
-      const view = await t.billing.changePlan(await t.memberOf(), { planCode: PLAN_5.code });
+      const view = await t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_5.code });
 
       expect(t.gateway.releasedSchedules).toEqual([providerId]);
       expect(view.scheduledChange).toBeNull();
@@ -1152,7 +1248,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
     it('BR-012-17: choosing the plan already in effect, with nothing scheduled, does nothing', async () => {
       await t.subscribeOffice(OFFICE);
 
-      await t.billing.changePlan(await t.memberOf(), { planCode: PLAN_5.code });
+      await t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_5.code });
 
       expect(t.gateway.priceChanges).toEqual([]);
       expect(t.gateway.scheduledChanges).toEqual([]);
@@ -1163,10 +1259,10 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       await t.subscribeOffice(OFFICE, { plan: PLAN_OLD });
 
       await expect(
-        t.billing.changePlan(await t.memberOf(), { planCode: PLAN_OLD.code }),
+        t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_OLD.code }),
       ).resolves.toMatchObject({ plan: { code: 'escritorio-antigo' } });
       await expect(
-        t.billing.changePlan(await t.memberOf(), { planCode: 'nope' }),
+        t.billing.changePlan(await t.ownerOf(), { planCode: 'nope' }),
       ).rejects.toMatchObject({ code: 'INVALID_PLAN' });
     });
 
@@ -1174,17 +1270,17 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       await t.subscribeOffice(OFFICE);
 
       await expect(
-        t.billing.changePlan(await t.memberOf(), { planCode: PLAN_OLD.code }),
+        t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_OLD.code }),
       ).rejects.toMatchObject({ code: 'INVALID_PLAN' });
     });
 
     it('BR-012-19: a plan that stops at the period end cannot be moved at all: undo the cancellation first', async () => {
       await t.subscribeOffice(OFFICE);
       t.clock.advance(10 * DAY); // past the refund window: a cancel stops renewal only
-      await t.billing.cancel(await t.memberOf());
+      await t.billing.cancel(await t.ownerOf());
 
       for (const planCode of [PLAN_2.code, PLAN_10.code]) {
-        await expect(t.billing.changePlan(await t.memberOf(), { planCode })).rejects.toMatchObject({
+        await expect(t.billing.changePlan(await t.ownerOf(), { planCode })).rejects.toMatchObject({
           code: 'SUBSCRIPTION_NOT_CHANGEABLE',
         });
       }
@@ -1194,15 +1290,15 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
 
     it('BR-012-16: nothing in effect, nothing to change', async () => {
       await expect(
-        t.billing.changePlan(await t.memberOf(), { planCode: PLAN_2.code }),
+        t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_2.code }),
       ).rejects.toMatchObject({ code: 'SUBSCRIPTION_NOT_CHANGEABLE' });
     });
 
-    it('BR-012-11: any member changes the plan, and so does one of a read-only office (BR-012-28)', async () => {
+    it('BR-012-28: the owner of a read-only office changes the plan', async () => {
       await t.subscribeOffice(OFFICE);
 
       await expect(
-        t.billing.changePlan(await t.memberOf(SECOND_MEMBER, OFFICE, READ_ONLY), {
+        t.billing.changePlan(await t.ownerOf(BUYER, OFFICE, READ_ONLY), {
           planCode: PLAN_2.code,
         }),
       ).resolves.toMatchObject({ scheduledChange: { planCode: 'escritorio-2' } });
@@ -1230,7 +1326,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       const { ref, providerId } = await t.subscribeOffice(OFFICE);
       t.clock.advance(6 * DAY);
 
-      const view = await t.billing.cancel(await t.memberOf());
+      const view = await t.billing.cancel(await t.ownerOf());
 
       expect(t.gateway.refunds).toEqual([
         {
@@ -1249,6 +1345,12 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       expect(view.lapsedAt).toEqual(t.clock.now());
       expect(view.readOnlyAt?.toISOString()).toBe('2026-03-17T12:00:00.000Z');
       expect(t.subscriptions.get(ref).refundedAt).toEqual(t.clock.now());
+      // BR-012-28: and for every member's request, from that moment on.
+      expect(deriveOfficePlanState([t.subscriptions.get(ref)], t.clock.now(), 10)).toMatchObject({
+        lapsed: true,
+        readOnly: false,
+        readOnlyAt: new Date('2026-03-17T12:00:00.000Z'),
+      });
     });
 
     it('DL-012-10: after an upgrade paid inside the window the cancel refunds the first payment AND the proration, never only the latest invoice', async () => {
@@ -1259,7 +1361,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       ]);
       t.clock.advance(3 * DAY);
 
-      const view = await t.billing.cancel(await t.memberOf());
+      const view = await t.billing.cancel(await t.ownerOf());
 
       expect(
         t.gateway.refunds.map((refund) => [refund.invoiceId, refund.refunded.toFixed()]),
@@ -1281,7 +1383,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
         invoice('in_create', 'subscription_create', '199.90'),
       ]);
 
-      const view = await t.billing.cancel(await t.memberOf());
+      const view = await t.billing.cancel(await t.ownerOf());
 
       expect(t.gateway.voidedInvoices).toEqual(['in_open']);
       expect(t.gateway.refunds.map((refund) => refund.invoiceId)).toEqual(['in_create']);
@@ -1292,7 +1394,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       const { ref } = await t.subscribeOffice(OFFICE);
       t.clock.advance(8 * DAY);
 
-      const view = await t.billing.cancel(await t.memberOf());
+      const view = await t.billing.cancel(await t.ownerOf());
 
       expect(t.gateway.refundRequests).toEqual([]);
       expect(t.gateway.cancelledSubscriptions).toEqual([]);
@@ -1308,7 +1410,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       await t.subscribeOffice(OFFICE);
       t.clock.advance(7 * DAY);
 
-      await t.billing.cancel(await t.memberOf());
+      await t.billing.cancel(await t.ownerOf());
 
       expect(t.gateway.refundRequests).toEqual([]);
     });
@@ -1321,7 +1423,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       await t.subscribeOffice(OFFICE, { plan: PLAN_2 });
       t.clock.advance(1 * DAY); // day 1 of the second subscription
 
-      const view = await t.billing.cancel(await t.memberOf());
+      const view = await t.billing.cancel(await t.ownerOf());
 
       expect(t.gateway.refundRequests).toEqual([]);
       expect(view.status).toBe('CANCELING');
@@ -1336,7 +1438,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       const second = await t.subscribeOffice(OFFICE, { plan: PLAN_2 });
       t.clock.advance(1 * DAY);
 
-      const view = await t.billing.cancel(await t.memberOf());
+      const view = await t.billing.cancel(await t.ownerOf());
 
       expect(t.gateway.refunds.map((refund) => refund.invoiceId)).toEqual([
         createOf(second.providerId),
@@ -1348,7 +1450,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       const { providerId } = await t.subscribeOffice(OFFICE);
       t.gateway.paidAmounts.set(providerId, new Decimal(0));
 
-      const view = await t.billing.cancel(await t.memberOf());
+      const view = await t.billing.cancel(await t.ownerOf());
 
       expect(t.gateway.refunds).toEqual([]);
       expect(view.status).toBe('LAPSED');
@@ -1361,7 +1463,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       expect(t.subscriptions.get(ref).status).toBe('CANCELING');
       t.clock.advance(5 * DAY);
 
-      const view = await t.billing.cancel(await t.memberOf());
+      const view = await t.billing.cancel(await t.ownerOf());
 
       expect(t.gateway.refunds.map((refund) => refund.invoiceId)).toEqual([createOf(providerId)]);
       expect(view.status).toBe('LAPSED');
@@ -1371,7 +1473,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       const { ref } = await t.subscribeOffice(OFFICE);
       t.gateway.refundAnswersZero = true;
 
-      await expect(t.billing.cancel(await t.memberOf())).rejects.toThrow(
+      await expect(t.billing.cancel(await t.ownerOf())).rejects.toThrow(
         'A refund returned less than the invoice paid',
       );
 
@@ -1383,7 +1485,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       expect(t.gateway.cancelledSubscriptions).toEqual([]);
       // The retry, once the provider answers, completes it.
       t.gateway.refundAnswersZero = false;
-      expect((await t.billing.cancel(await t.memberOf())).status).toBe('LAPSED');
+      expect((await t.billing.cancel(await t.ownerOf())).status).toBe('LAPSED');
     });
 
     it('F2: a refund that fails halfway gives the claim back; the retry refunds only what is left, with the same keys', async () => {
@@ -1394,7 +1496,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       ]);
       t.gateway.failRefundFor.add('in_create');
 
-      await expect(t.billing.cancel(await t.memberOf())).rejects.toThrow('provider unreachable');
+      await expect(t.billing.cancel(await t.ownerOf())).rejects.toThrow('provider unreachable');
       expect(t.subscriptions.get(ref)).toMatchObject({
         status: 'ACTIVE',
         refundedAt: null,
@@ -1402,7 +1504,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       });
       t.gateway.failRefundFor.clear();
 
-      const view = await t.billing.cancel(await t.memberOf(SECOND_MEMBER));
+      const view = await t.billing.cancel(await t.ownerOf());
 
       expect(view.status).toBe('LAPSED');
       // The proration was refunded once (the provider's own figures show it refunded the second time).
@@ -1416,12 +1518,12 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       const { ref, providerId } = await t.subscribeOffice(OFFICE);
       const markRefunded = t.subscriptions.markRefunded.bind(t.subscriptions);
       t.subscriptions.markRefunded = () => Promise.reject(new Error('database unreachable'));
-      await expect(t.billing.cancel(await t.memberOf())).rejects.toThrow('database unreachable');
+      await expect(t.billing.cancel(await t.ownerOf())).rejects.toThrow('database unreachable');
       expect(t.subscriptions.get(ref)).toMatchObject({ refundedAt: null, refundClaimedAt: null });
       t.subscriptions.markRefunded = markRefunded;
       const requests = t.gateway.refundRequests.length;
 
-      const view = await t.billing.cancel(await t.memberOf());
+      const view = await t.billing.cancel(await t.ownerOf());
 
       expect(view.status).toBe('LAPSED');
       // The provider shows the invoice refunded: no new refund request, the record is made.
@@ -1435,12 +1537,12 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       const { ref, providerId } = await t.subscribeOffice(OFFICE);
       const cancel = t.gateway.cancelSubscription.bind(t.gateway);
       t.gateway.cancelSubscription = () => Promise.reject(new Error('provider unreachable'));
-      await expect(t.billing.cancel(await t.memberOf())).rejects.toThrow('provider unreachable');
+      await expect(t.billing.cancel(await t.ownerOf())).rejects.toThrow('provider unreachable');
       expect(t.subscriptions.get(ref)).toMatchObject({ status: 'ACTIVE' });
       expect(t.subscriptions.get(ref).refundedAt).not.toBeNull();
       t.gateway.cancelSubscription = cancel;
 
-      const view = await t.billing.cancel(await t.memberOf());
+      const view = await t.billing.cancel(await t.ownerOf());
 
       expect(view.status).toBe('LAPSED');
       expect(t.gateway.refundRequests).toEqual([keyOf(ref, createOf(providerId))]);
@@ -1451,25 +1553,25 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       const { ref, providerId } = await t.subscribeOffice(OFFICE);
       t.clock.advance(6 * DAY);
       t.gateway.failRefundFor.add(createOf(providerId));
-      await expect(t.billing.cancel(await t.memberOf())).rejects.toThrow('provider unreachable');
+      await expect(t.billing.cancel(await t.ownerOf())).rejects.toThrow('provider unreachable');
       expect(t.subscriptions.get(ref).refundRequestedAt).toEqual(t.clock.now());
       t.gateway.failRefundFor.clear();
       t.clock.advance(5 * DAY); // day 11: outside the window now
 
-      const view = await t.billing.cancel(await t.memberOf());
+      const view = await t.billing.cancel(await t.ownerOf());
 
       expect(view.status).toBe('LAPSED');
       expect(t.gateway.refunds.map((refund) => refund.invoiceId)).toEqual([createOf(providerId)]);
     });
 
-    it('F2: another member holding a LIVE claim is CANCEL_IN_PROGRESS, never a silent 200', async () => {
+    it('F2: another request holding a LIVE claim is CANCEL_IN_PROGRESS, never a silent 200', async () => {
       const { ref } = await t.subscribeOffice(OFFICE);
       const row = t.subscriptions.rows.get(ref);
       if (!row) throw new Error('no row');
       row.refundClaimedAt = t.clock.now();
       row.refundRequestedAt = t.clock.now();
 
-      await expect(t.billing.cancel(await t.memberOf())).rejects.toMatchObject({
+      await expect(t.billing.cancel(await t.ownerOf())).rejects.toMatchObject({
         code: 'CANCEL_IN_PROGRESS',
       });
       expect(t.gateway.refundRequests).toEqual([]);
@@ -1481,13 +1583,13 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       if (!row) throw new Error('no row');
       row.refundClaimedAt = new Date(t.clock.now().getTime() - REFUND_CLAIM_STALE_MS);
 
-      const view = await t.billing.cancel(await t.memberOf());
+      const view = await t.billing.cancel(await t.ownerOf());
 
       expect(t.gateway.refundRequests).toEqual([keyOf(ref, createOf(providerId))]);
       expect(view.status).toBe('LAPSED');
     });
 
-    it('BR-012-29: two members cancelling at once refund once: the second is told the cancel is in progress', async () => {
+    it('BR-012-29: two requests to cancel at once refund once: the second is told the cancel is in progress', async () => {
       const { ref, providerId } = await t.subscribeOffice(OFFICE);
       let release: () => void = () => undefined;
       const held = new Promise<void>((resolve) => {
@@ -1496,8 +1598,8 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       // The first refund is slow: the second cancel arrives while it holds the claim.
       t.gateway.onRefund = () => held;
 
-      const first = t.billing.cancel(await t.memberOf(BUYER));
-      await expect(t.billing.cancel(await t.memberOf(SECOND_MEMBER))).rejects.toMatchObject({
+      const first = t.billing.cancel(await t.ownerOf());
+      await expect(t.billing.cancel(await t.ownerOf())).rejects.toMatchObject({
         code: 'CANCEL_IN_PROGRESS',
       });
       release();
@@ -1513,9 +1615,9 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
     it('BR-012-19: stops renewal and keeps the plan until the period ends; a scheduled downgrade is dropped', async () => {
       const { providerId } = await t.subscribeOffice(OFFICE);
       t.clock.advance(10 * DAY);
-      await t.billing.changePlan(await t.memberOf(), { planCode: PLAN_2.code });
+      await t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_2.code });
 
-      const view = await t.billing.cancel(await t.memberOf());
+      const view = await t.billing.cancel(await t.ownerOf());
 
       expect(t.gateway.releasedSchedules).toEqual([providerId]);
       expect(t.gateway.cancelAtPeriodEndChanges).toEqual([
@@ -1527,27 +1629,27 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
     it('BR-012-19: cancelling what is already cancelling does nothing and succeeds', async () => {
       await t.subscribeOffice(OFFICE);
       t.clock.advance(10 * DAY);
-      await t.billing.cancel(await t.memberOf());
+      await t.billing.cancel(await t.ownerOf());
       const calls = t.gateway.cancelAtPeriodEndChanges.length;
 
-      const view = await t.billing.cancel(await t.memberOf(SECOND_MEMBER));
+      const view = await t.billing.cancel(await t.ownerOf());
 
       expect(view.status).toBe('CANCELING');
       expect(t.gateway.cancelAtPeriodEndChanges).toHaveLength(calls);
     });
 
     it('BR-012-19: nothing in effect, nothing to cancel', async () => {
-      await expect(t.billing.cancel(await t.memberOf())).rejects.toMatchObject({
+      await expect(t.billing.cancel(await t.ownerOf())).rejects.toMatchObject({
         code: 'SUBSCRIPTION_NOT_CANCELABLE',
       });
     });
 
-    it('BR-012-19: a member undoes the cancellation before the period ends: the state returns to ACTIVE', async () => {
+    it('BR-012-19: the owner undoes the cancellation before the period ends: the state returns to ACTIVE', async () => {
       await t.subscribeOffice(OFFICE);
       t.clock.advance(10 * DAY);
-      await t.billing.cancel(await t.memberOf());
+      await t.billing.cancel(await t.ownerOf());
 
-      const view = await t.billing.undoCancel(await t.memberOf(SECOND_MEMBER));
+      const view = await t.billing.undoCancel(await t.ownerOf());
 
       expect(view).toMatchObject({ status: 'ACTIVE', cancelAtPeriodEnd: false });
       expect(t.gateway.cancelAtPeriodEndChanges.map((change) => change.cancel)).toEqual([
@@ -1559,12 +1661,12 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
     it('BR-012-19: cancel, undo and cancel again are three real calls (the keys follow the synced state)', async () => {
       await t.subscribeOffice(OFFICE);
       t.clock.advance(10 * DAY);
-      await t.billing.cancel(await t.memberOf());
+      await t.billing.cancel(await t.ownerOf());
       t.clock.advance(1 * MINUTE);
-      await t.billing.undoCancel(await t.memberOf());
+      await t.billing.undoCancel(await t.ownerOf());
       t.clock.advance(1 * MINUTE);
 
-      const view = await t.billing.cancel(await t.memberOf());
+      const view = await t.billing.cancel(await t.ownerOf());
 
       const keys = t.gateway.cancelAtPeriodEndChanges.map((change) => change.idempotencyKey);
       expect(new Set(keys).size).toBe(3);
@@ -1574,7 +1676,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
     it('BR-012-19: undoing what was never cancelled succeeds and does nothing', async () => {
       await t.subscribeOffice(OFFICE);
 
-      const view = await t.billing.undoCancel(await t.memberOf());
+      const view = await t.billing.undoCancel(await t.ownerOf());
 
       expect(view.status).toBe('ACTIVE');
       expect(t.gateway.cancelAtPeriodEndChanges).toEqual([]);
@@ -1583,16 +1685,16 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
     it('BR-012-19: once the paid period has ended the cancellation cannot be undone', async () => {
       await t.subscribeOffice(OFFICE);
       t.clock.advance(10 * DAY);
-      await t.billing.cancel(await t.memberOf());
+      await t.billing.cancel(await t.ownerOf());
       t.clock.advance(21 * DAY); // 2026-03-11 + 21 d = the end of the period
 
-      await expect(t.billing.undoCancel(await t.memberOf())).rejects.toMatchObject({
+      await expect(t.billing.undoCancel(await t.ownerOf())).rejects.toMatchObject({
         code: 'SUBSCRIPTION_NOT_CHANGEABLE',
       });
     });
 
     it('BR-012-19: nothing in effect, nothing to undo', async () => {
-      await expect(t.billing.undoCancel(await t.memberOf())).rejects.toMatchObject({
+      await expect(t.billing.undoCancel(await t.ownerOf())).rejects.toMatchObject({
         code: 'SUBSCRIPTION_NOT_CHANGEABLE',
       });
     });
@@ -1602,7 +1704,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
     it('opens the provider page for the office customer, returning to the plan page', async () => {
       await t.subscribeOffice(OFFICE);
 
-      const { url } = await t.billing.billingPortal(await t.memberOf());
+      const { url } = await t.billing.billingPortal(await t.ownerOf());
 
       expect(url).toBe('https://billing.example.test/session_1');
       expect(t.gateway.portalSessions).toEqual([
@@ -1620,7 +1722,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       await t.sync.refresh(ref);
 
       await expect(
-        t.billing.billingPortal(await t.memberOf(BUYER, OFFICE, READ_ONLY)),
+        t.billing.billingPortal(await t.ownerOf(BUYER, OFFICE, READ_ONLY)),
       ).resolves.toMatchObject({ url: expect.any(String) as string });
     });
 
@@ -1628,13 +1730,13 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       await t.subscribeOffice(OFFICE);
       t.gateway.failPortal = true;
 
-      await expect(t.billing.billingPortal(await t.memberOf())).rejects.toMatchObject({
+      await expect(t.billing.billingPortal(await t.ownerOf())).rejects.toMatchObject({
         code: 'BILLING_PORTAL_FAILED',
       });
     });
 
     it('an office with no provider customer has no portal', async () => {
-      await expect(t.billing.billingPortal(await t.memberOf())).rejects.toMatchObject({
+      await expect(t.billing.billingPortal(await t.ownerOf())).rejects.toMatchObject({
         code: 'SUBSCRIPTION_NOT_FOUND',
       });
     });
@@ -1658,7 +1760,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       });
 
       await expect(
-        t.billing.checkout(await t.memberOf(), BUYER_INFO, { planCode: PLAN_2.code }),
+        t.billing.checkout(await t.ownerOf(), BUYER_INFO, { planCode: PLAN_2.code }),
       ).rejects.toMatchObject({ code: 'SUBSCRIPTION_ALREADY_ACTIVE' });
 
       expect(t.gateway.checkouts).toEqual([]);
@@ -1848,7 +1950,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       await prod.subscribeOffice(OFFICE);
       const logger = spyOnLogger();
 
-      await expect(prod.billing.billingPortal(await prod.memberOf())).rejects.toMatchObject({
+      await expect(prod.billing.billingPortal(await prod.ownerOf())).rejects.toMatchObject({
         code: 'BILLING_PORTAL_FAILED',
       });
 
@@ -1862,7 +1964,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
     it('production WITH the configuration opens the portal; outside production the default configuration is fine', async () => {
       const prod = build({ NODE_ENV: 'production' });
       await prod.subscribeOffice(OFFICE);
-      await prod.billing.billingPortal(await prod.memberOf());
+      await prod.billing.billingPortal(await prod.ownerOf());
       expect(prod.gateway.portalSessions[0]?.configurationId).toBe('bpc_test_1');
 
       const dev = build({
@@ -1870,7 +1972,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
         STRIPE_BILLING_PORTAL_CONFIGURATION_ID: undefined,
       });
       await dev.subscribeOffice(OFFICE);
-      await dev.billing.billingPortal(await dev.memberOf());
+      await dev.billing.billingPortal(await dev.ownerOf());
       expect(dev.gateway.portalSessions[0]).not.toHaveProperty('configurationId');
     });
   });
@@ -1878,7 +1980,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
   describe('F7: idempotency keys come from the facts that define the action', () => {
     it('a retry of an upgrade after an unrelated webhook sync reuses the key; a later different action does not', async () => {
       const { ref, providerId } = await t.subscribeOffice(OFFICE);
-      const ctx = await t.memberOf();
+      const ctx = await t.ownerOf();
       const { quote } = await t.billing.previewChange(ctx, { planCode: PLAN_10.code });
       if (quote === null) throw new Error('not an upgrade');
       await t.billing.changePlan(ctx, { planCode: PLAN_10.code, quote: confirmed(quote) });
@@ -1895,13 +1997,13 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
 
       t.gateway.payPendingChange(providerId);
       await t.sync.refresh(ref);
-      await t.billing.changePlan(await t.memberOf(), { planCode: PLAN_2.code }); // another action
+      await t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_2.code }); // another action
       expect(t.gateway.scheduledChanges[0]?.idempotencyKey).not.toBe(first?.idempotencyKey);
     });
 
     it('the same upgrade from another plan, or in another period, is another key', async () => {
       const { ref, providerId } = await t.subscribeOffice(OFFICE, { plan: PLAN_2 });
-      await upgradeTo(await t.memberOf());
+      await upgradeTo(await t.ownerOf());
       t.gateway.payPendingChange(providerId);
       await t.sync.refresh(ref);
       t.clock.advance(31 * DAY);
@@ -1913,7 +2015,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       });
       await t.sync.refresh(ref);
 
-      await upgradeTo(await t.memberOf());
+      await upgradeTo(await t.ownerOf());
 
       const keys = t.gateway.priceChanges.map((change) => change.idempotencyKey);
       expect(new Set(keys).size).toBe(2);
@@ -1923,22 +2025,22 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
   describe('F8, F14: changing the plan fails safe', () => {
     it('BR-012-17: the price is changed FIRST; the downgrade scheduled before is released only after it succeeded', async () => {
       await t.subscribeOffice(OFFICE);
-      await t.billing.changePlan(await t.memberOf(), { planCode: PLAN_2.code });
+      await t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_2.code });
       t.gateway.callLog.length = 0;
 
-      await upgradeTo(await t.memberOf());
+      await upgradeTo(await t.ownerOf());
 
       expect(t.gateway.callLog).toEqual(['price', 'release']);
     });
 
     it('a rejected upgrade is CHANGE_PLAN_FAILED (502), not a 500, and the scheduled downgrade is kept', async () => {
       const { ref } = await t.subscribeOffice(OFFICE);
-      await t.billing.changePlan(await t.memberOf(), { planCode: PLAN_2.code });
+      await t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_2.code });
       t.gateway.callLog.length = 0;
       t.gateway.failChanges = true;
       const logger = spyOnLogger();
 
-      await expect(upgradeTo(await t.memberOf())).rejects.toMatchObject({
+      await expect(upgradeTo(await t.ownerOf())).rejects.toMatchObject({
         code: 'CHANGE_PLAN_FAILED',
       });
 
@@ -1953,23 +2055,23 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       t.gateway.failChanges = true;
 
       await expect(
-        t.billing.changePlan(await t.memberOf(), { planCode: PLAN_2.code }),
+        t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_2.code }),
       ).rejects.toMatchObject({ code: 'CHANGE_PLAN_FAILED' });
       t.gateway.failChanges = false;
-      await t.billing.changePlan(await t.memberOf(), { planCode: PLAN_2.code });
+      await t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_2.code });
       t.gateway.failChanges = true;
       await expect(
-        t.billing.changePlan(await t.memberOf(), { planCode: PLAN_5.code }),
+        t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_5.code }),
       ).rejects.toMatchObject({ code: 'CHANGE_PLAN_FAILED' });
     });
 
     it('F14: a target price the provider archived (or no longer knows) is INVALID_PLAN, nothing is asked', async () => {
       await t.subscribeOffice(OFFICE);
       t.gateway.listsPlan(PLAN_10, { active: false });
-      await expect(upgradeTo(await t.memberOf())).rejects.toMatchObject({ code: 'INVALID_PLAN' });
+      await expect(upgradeTo(await t.ownerOf())).rejects.toMatchObject({ code: 'INVALID_PLAN' });
       t.gateway.prices.delete('price_2');
       await expect(
-        t.billing.changePlan(await t.memberOf(), { planCode: PLAN_2.code }),
+        t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_2.code }),
       ).rejects.toMatchObject({ code: 'INVALID_PLAN' });
 
       expect(t.gateway.priceChanges).toEqual([]);
@@ -1978,7 +2080,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
 
     it('F14: a provider that cannot be asked about the price is CHANGE_PLAN_FAILED', async () => {
       await t.subscribeOffice(OFFICE);
-      const ctx = await t.memberOf();
+      const ctx = await t.ownerOf();
       const { quote } = await t.billing.previewChange(ctx, { planCode: PLAN_10.code });
       if (quote === null) throw new Error('not an upgrade');
       t.gateway.failPriceLookup = true;
@@ -2019,7 +2121,7 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
 
     it('the invoice list is reused for 30 seconds and dropped by every action of ours', async () => {
       const { ref } = await t.subscribeOffice(OFFICE);
-      const ctx = await t.memberOf();
+      const ctx = await t.ownerOf();
       const page = { page: 1, pageSize: 6 };
       await t.billing.invoices(ctx, undefined, page);
       await t.billing.invoices(ctx, undefined, page);

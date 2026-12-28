@@ -20,7 +20,9 @@ const office = (officeId: string, overrides: Partial<MembershipFacts> = {}): Mem
   officeId,
   role: 'member',
   advisorPlanActive: true,
+  planLapsed: false,
   readOnly: false,
+  readOnlyAtMs: null,
   entitlements: [],
   ...overrides,
 });
@@ -97,17 +99,16 @@ describe('derivePersonas (SPEC-002 BR-002-14)', () => {
 });
 
 describe('resolveAccess (SPEC-002)', () => {
-  it('copies memberships with their role (BR-011-05), without their entitlements, and keeps links as read', () => {
+  it('copies memberships with their role (BR-011-05) and lapse (BR-012-28), without their entitlements, and keeps links as read', () => {
+    const lapse = { planLapsed: true, readOnly: true, readOnlyAtMs: ENDED_AT.getTime() };
     const resolved = resolveAccess({
       ...NONE,
-      memberships: [
-        office('office-a', { role: 'owner', readOnly: true, entitlements: ['journeys'] }),
-      ],
+      memberships: [office('office-a', { role: 'owner', ...lapse, entitlements: ['journeys'] })],
       clientLinks: [activeLink, endedLink],
     });
 
     expect(resolved.memberships).toEqual([
-      { officeId: 'office-a', role: 'owner', readOnly: true, advisorPlanActive: true },
+      { officeId: 'office-a', role: 'owner', advisorPlanActive: true, ...lapse },
     ]);
     expect(resolved.clientLinks).toEqual([activeLink, endedLink]);
     expect(resolved.selfAdvised).toBe(false);

@@ -8,18 +8,29 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBadGatewayResponse,
+  ApiBadRequestResponse,
+  ApiConflictResponse,
+  ApiForbiddenResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiServiceUnavailableResponse,
+  ApiTags,
+  ApiTooManyRequestsResponse,
+} from '@nestjs/swagger';
 import { ApiPaginatedResponse } from '../common/pagination/api-paginated-response.decorator.js';
 import { mapPage } from '../common/pagination/paginated.js';
 import type { AccessContext } from '../access/access-context.js';
 import { Access } from '../access/decorators/access.decorator.js';
-import { ApiConfirmedEmail } from '../auth/contracts/api-confirmed-email.decorator.js';
 import { ApiJwtAuth } from '../auth/contracts/api-jwt-auth.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { ConfirmedEmailGuard } from '../auth/contracts/confirmed-email.guard.js';
 import type { AuthenticatedUser } from '../auth/interfaces/auth.interface.js';
 import { AccountThrottlerGuard } from './billing-throttler.module.js';
 import { ApiErrorResponses } from '../common/errors/api-error-responses.decorator.js';
+import { ErrorResponseDto } from '../common/errors/error-response.dto.js';
 import {
   ChangePlanRequestDto,
   CheckoutRequestDto,
@@ -34,11 +45,22 @@ import {
 } from './dto/office-subscription-response.dto.js';
 import { SubscriptionsBillingService } from './subscriptions-billing.service.js';
 
+const refusal = (description: string) => ({ description, type: ErrorResponseDto });
+
+const NOT_YOURS = 'NOT_FOUND: `officeId` is no office of the caller, or does not exist (AR-14)';
+const NO_PLAN = 'SUBSCRIPTION_NOT_FOUND: the office has never had a paid plan';
+const BAD_REQUEST = 'VALIDATION_FAILED ({ fields })';
+const PLAN_NOT_OFFERED = 'INVALID_PLAN: not a plan that can be chosen now';
+const BUSY =
+  'WEBHOOK_BUSY: the payment provider was asked, but our record is being updated at this moment; ' +
+  'read the plan again';
+
 /**
- * SPEC-012 BR-012-11: the office's plan, for any current member. The office is the one
- * AccessContext chooses among the caller's own memberships, never a path id (AR-13, BR-002-11);
- * a non-member gets the same 404 as a missing office (AR-14). No route asks for a writable office:
- * a read-only or lapsed office manages its plan (BR-012-28).
+ * SPEC-012 BR-012-11: the office's plan, for its owner. Another member is refused on every route here
+ * with OFFICE_OWNER_REQUIRED, whatever the state of the plan. The office is the one AccessContext
+ * chooses among the caller's own memberships, never a path id (AR-13, BR-002-11); a non-member gets
+ * the same 404 as a missing office (AR-14). No route asks for a writable office: the owner of a
+ * read-only or lapsed office manages its plan (BR-012-28).
  *
  * BR-012-14 still holds: nothing here sets a status, a plan or a limit. Each action asks the
  * payment provider, and the stored state follows what the provider reports (BR-012-13).
@@ -46,7 +68,20 @@ import { SubscriptionsBillingService } from './subscriptions-billing.service.js'
 @ApiTags('office-subscription')
 @ApiErrorResponses()
 @ApiJwtAuth()
-@ApiConfirmedEmail()
+@ApiForbiddenResponse(
+  refusal(
+    'OFFICE_OWNER_REQUIRED: the caller is a member of the office and not its owner (BR-012-11). ' +
+      'FORBIDDEN: the caller is in no office, or, to start a first checkout, is an admin. ' +
+      'EMAIL_VERIFICATION_REQUIRED (BR-001-04). TERMS_ACCEPTANCE_REQUIRED while a new version of the ' +
+      'terms waits (BR-010-05)',
+  ),
+)
+@ApiNotFoundResponse(refusal(NOT_YOURS))
+@ApiTooManyRequestsResponse(
+  refusal(
+    'TOO_MANY_REQUESTS: more than 60 a minute for one account, on the billing routes (SC-04)',
+  ),
+)
 @UseGuards(ConfirmedEmailGuard, AccountThrottlerGuard) // BR-001-04, SC-04: per account
 @Controller('office/subscription')
 export class OfficeSubscriptionController {
@@ -55,9 +90,10 @@ export class OfficeSubscriptionController {
   @Get()
   @ApiOperation({
     summary: 'The office plan: status, limit, journeys in progress and dates',
-    description: 'SUBSCRIPTION_NOT_FOUND (404) when the office has never had a paid plan.',
+    description: 'BR-012-11. For the owner of the office only, like every route here.',
   })
   @ApiOkResponse({ type: OfficeSubscriptionResponseDto })
+  @ApiNotFoundResponse(refusal(`${NOT_YOURS}. ${NO_PLAN}`))
   async get(
     @Access() access: AccessContext,
     @Query() query: OfficeSelectorDto,
@@ -69,10 +105,12 @@ export class OfficeSubscriptionController {
   @ApiOperation({
     summary: 'The billing history, newest first, paginated (six a page by default)',
     description:
-      'BR-012-11. Cut from the newest 100 invoices of the provider, so `total` is at most 100. ' +
-      'BILLING_HISTORY_UNAVAILABLE (502) when the provider cannot be read.',
+      'BR-012-11. Cut from the newest 100 invoices of the provider, so `total` is at most 100.',
   })
   @ApiPaginatedResponse(InvoiceResponseDto)
+  @ApiBadGatewayResponse(
+    refusal('BILLING_HISTORY_UNAVAILABLE: the payment provider cannot be read'),
+  )
   async invoices(@Access() access: AccessContext, @Query() query: InvoicesQueryDto) {
     const page = await this.billing.invoices(access, query.officeId, {
       page: query.page,
@@ -86,11 +124,27 @@ export class OfficeSubscriptionController {
   @ApiOperation({
     summary: 'Start the hosted checkout of a plan',
     description:
-      'Grants nothing: the plan takes effect when the payment provider confirms payment ' +
-      '(BR-012-09). INVALID_PLAN, COUPON_INVALID, SUBSCRIPTION_ALREADY_ACTIVE, CHECKOUT_IN_PROGRESS, ' +
-      'OFFICE_CREATION_UNAVAILABLE (503) and CHECKOUT_SESSION_FAILED (502) are the refusals.',
+      'For the owner of an office with no plan in effect, or for an account with no office (its first ' +
+      'plan). Grants nothing: the plan takes effect when the payment provider confirms payment ' +
+      '(BR-012-09).',
   })
   @ApiOkResponse({ type: RedirectUrlResponseDto })
+  @ApiBadRequestResponse(
+    refusal(`${BAD_REQUEST}. ${PLAN_NOT_OFFERED}. COUPON_INVALID: the coupon cannot be used`),
+  )
+  @ApiConflictResponse(
+    refusal(
+      'SUBSCRIPTION_ALREADY_ACTIVE: a plan is in effect. CHECKOUT_IN_PROGRESS: a payment is under way',
+    ),
+  )
+  @ApiBadGatewayResponse(
+    refusal(
+      'CHECKOUT_SESSION_FAILED: the payment provider could not start it; nothing was charged',
+    ),
+  )
+  @ApiServiceUnavailableResponse(
+    refusal('OFFICE_CREATION_UNAVAILABLE: no office can be created yet (BR-012-07)'),
+  )
   async checkout(
     @Access() access: AccessContext,
     @CurrentUser() user: AuthenticatedUser,
@@ -110,9 +164,18 @@ export class OfficeSubscriptionController {
     summary: 'Change the plan: an upgrade applies once paid, a downgrade at the next period',
     description:
       'A higher limit is an upgrade (BR-012-16); an equal or lower one is scheduled for the next ' +
-      'billing period (BR-012-17). SUBSCRIPTION_NOT_CHANGEABLE (409) when nothing is in effect.',
+      'billing period (BR-012-17).',
   })
   @ApiOkResponse({ type: OfficeSubscriptionResponseDto })
+  @ApiBadRequestResponse(refusal(`${BAD_REQUEST}. ${PLAN_NOT_OFFERED}`))
+  @ApiConflictResponse(
+    refusal(
+      'SUBSCRIPTION_NOT_CHANGEABLE: nothing is in effect, or the plan stops at the period end. ' +
+        'QUOTE_STALE: an upgrade needs a quote that is still true; nothing was charged',
+    ),
+  )
+  @ApiBadGatewayResponse(refusal('CHANGE_PLAN_FAILED: the payment provider refused the change'))
+  @ApiServiceUnavailableResponse(refusal(BUSY))
   async change(
     @Access() access: AccessContext,
     @Body() body: ChangePlanRequestDto,
@@ -141,10 +204,18 @@ export class OfficeSubscriptionController {
     summary: 'What choosing a plan would do and charge now (read only)',
     description:
       'An upgrade answers the provider own prorated amount; a downgrade is scheduled for the next ' +
-      'period and charges nothing now (BR-012-16, BR-012-17). Changes nothing. The refusals of ' +
-      '`change`, and CHANGE_PREVIEW_FAILED (502) when the provider cannot compute it.',
+      'period and charges nothing now (BR-012-16, BR-012-17). Changes nothing.',
   })
   @ApiOkResponse({ type: PlanChangePreviewResponseDto })
+  @ApiBadRequestResponse(refusal(`${BAD_REQUEST}. ${PLAN_NOT_OFFERED}`))
+  @ApiConflictResponse(
+    refusal(
+      'SUBSCRIPTION_NOT_CHANGEABLE: nothing is in effect, or the plan stops at the period end',
+    ),
+  )
+  @ApiBadGatewayResponse(
+    refusal('CHANGE_PREVIEW_FAILED: the payment provider could not compute the amount'),
+  )
   async changePreview(
     @Access() access: AccessContext,
     @Body() body: ChangePlanRequestDto,
@@ -156,11 +227,16 @@ export class OfficeSubscriptionController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Cancel: at the end of the paid period, or with a full refund inside the first 7 days',
-    description:
-      'BR-012-19, BR-012-29. SUBSCRIPTION_NOT_CANCELABLE (409) when nothing is in effect; ' +
-      'cancelling what is already cancelling succeeds.',
+    description: 'BR-012-19, BR-012-29. Cancelling what is already cancelling succeeds.',
   })
   @ApiOkResponse({ type: OfficeSubscriptionResponseDto })
+  @ApiConflictResponse(
+    refusal(
+      'SUBSCRIPTION_NOT_CANCELABLE: nothing is in effect. CANCEL_IN_PROGRESS: another request is ' +
+        'refunding it at this moment',
+    ),
+  )
+  @ApiServiceUnavailableResponse(refusal(BUSY))
   async cancel(
     @Access() access: AccessContext,
     @Body() body: OfficeSelectorDto,
@@ -172,9 +248,13 @@ export class OfficeSubscriptionController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Undo a cancellation before the paid period ends',
-    description: 'BR-012-19. SUBSCRIPTION_NOT_CHANGEABLE (409) once the period has ended.',
+    description: 'BR-012-19.',
   })
   @ApiOkResponse({ type: OfficeSubscriptionResponseDto })
+  @ApiConflictResponse(
+    refusal('SUBSCRIPTION_NOT_CHANGEABLE: nothing is in effect, or the paid period has ended'),
+  )
+  @ApiServiceUnavailableResponse(refusal(BUSY))
   async undoCancel(
     @Access() access: AccessContext,
     @Body() body: OfficeSelectorDto,
@@ -186,9 +266,13 @@ export class OfficeSubscriptionController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'The payment provider page to update the payment method and see invoices',
-    description: 'BILLING_PORTAL_FAILED (502) when the provider cannot open it.',
+    description: 'BR-012-10. Also for an office whose plan has ended.',
   })
   @ApiOkResponse({ type: RedirectUrlResponseDto })
+  @ApiNotFoundResponse(refusal(`${NOT_YOURS}. ${NO_PLAN}`))
+  @ApiBadGatewayResponse(
+    refusal('BILLING_PORTAL_FAILED: the payment provider could not open the page'),
+  )
   async billingPortal(
     @Access() access: AccessContext,
     @Body() body: OfficeSelectorDto,

@@ -16,7 +16,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { type Connection, type Model, Types } from 'mongoose';
 import { type AccessContext, AccessContextFactory } from '../../src/access/access-context.js';
-import type { OfficePlanState } from '../../src/access/sources/office-plan.source.js';
 import { GrantReadLogger } from '../../src/admin-access/grant-read-logger.js';
 import {
   type AdminAccessLogDocument,
@@ -58,10 +57,11 @@ import {
   type ProbeAnswer,
   ProbeRepository,
 } from './support/probe.module.js';
+import type { FakeOfficePlan } from '../fakes/fake-access-sources.js';
 
 const OFFICE_A = '64b7f00000000000000a0a0a';
 const OFFICE_B = '64b7f00000000000000b0b0b';
-const WRITABLE: OfficePlanState = {
+const WRITABLE: FakeOfficePlan = {
   advisorPlanActive: true,
   readOnly: false,
   entitlements: [PROBE_ENTITLEMENT],

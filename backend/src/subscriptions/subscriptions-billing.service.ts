@@ -1,9 +1,10 @@
-// SPEC-012 BR-012-06..BR-012-11, BR-012-16..BR-012-19, BR-012-29: what a member of an office does
-// with its plan. The office is ALWAYS the one `AccessContext.resolveActingOwner` chooses among the
-// offices the caller is a CURRENT member of (AR-13, BR-002-11): never an id from a path, and a
-// non-member gets the same NOT_FOUND as a missing office (AR-14). Any member may manage the plan
-// (BR-012-11), and also while the office is read-only or lapsed (BR-012-28): nothing here asks for
-// a writable office.
+// SPEC-012 BR-012-06..BR-012-11, BR-012-16..BR-012-19, BR-012-29: what the owner of an office
+// does with its plan. The office is ALWAYS the one `AccessContext.resolveOwnedOffice` chooses among
+// the offices the caller is a CURRENT member of (AR-13, BR-002-11): never an id from a path, and a
+// non-member gets the same NOT_FOUND as a missing office (AR-14). Only the owner sees or manages the
+// plan (BR-012-11): any other member is refused before anything is read or asked of the provider. The
+// owner does so also while the office is read-only or lapsed (BR-012-28): nothing here asks for a
+// writable office.
 //
 // The provider is the source of truth (ADR-005). Every operation below ASKS the provider for the
 // change, then re-reads its subscription through the same lease-and-dirty-mark sync the webhook
@@ -86,7 +87,7 @@ export interface CheckoutBuyer {
 export interface CheckoutInput {
   readonly planCode: string;
   readonly couponCode?: string;
-  /** Which office, for a member of several (BR-002-11); absent for an account with none. */
+  /** Which of the caller's offices (BR-002-11); absent for an account with none. */
   readonly officeId?: string;
 }
 
@@ -140,7 +141,7 @@ export interface OfficeSubscriptionView {
 }
 
 /**
- * BR-012-16: what the member is quoted for an upgrade. The proration date is pinned at preview time
+ * BR-012-16: what the owner is quoted for an upgrade. The proration date is pinned at preview time
  * and the change must send the quote back: the server re-asks the provider as of THAT date and
  * charges only if the amount is still the quoted one. Valid for QUOTE_TTL_MS from the pinned instant.
  */
@@ -153,7 +154,7 @@ export interface PlanChangeQuote {
   readonly expiresAt: Date;
 }
 
-/** What the member sends back to confirm a quote: only these facts are read, and none is trusted. */
+/** What the owner sends back to confirm a quote: only these facts are read, and none is trusted. */
 export interface ConfirmedQuote {
   readonly planCode: string;
   readonly prorationDate: Date;
@@ -162,7 +163,7 @@ export interface ConfirmedQuote {
 }
 
 /**
- * BR-012-16..BR-012-18: what choosing a plan would do, before the member confirms. `amountDue` is
+ * BR-012-16..BR-012-18: what choosing a plan would do, before the owner confirms. `amountDue` is
  * what the provider would charge NOW (zero for anything but an upgrade).
  */
 export interface PlanChangePreviewView {
@@ -213,9 +214,9 @@ export class SubscriptionsBillingService {
 
   // ---- Reading --------------------------------------------------------------------------------
 
-  /** BR-012-11: any current member sees the plan, the next charge and the billing history. */
+  /** BR-012-11: the plan, its limit and the next charge, for the owner. */
   async view(ctx: AccessContext, requestedOfficeId?: string): Promise<OfficeSubscriptionView> {
-    const acting = this.officeOf(ctx, requestedOfficeId);
+    const acting = ctx.resolveOwnedOffice(requestedOfficeId); // BR-012-11
     return this.viewOf(ctx, acting, await this.displayedFor(acting.owner.ownerId));
   }
 
@@ -252,7 +253,7 @@ export class SubscriptionsBillingService {
   }
 
   /**
-   * BR-012-11: a page of the billing history, newest first, for any current member. The provider
+   * BR-012-11: a page of the billing history, newest first, for the owner. The provider
    * lists by cursor, so the pages are cut from one bounded read (the newest BILLING_HISTORY_LIMIT)
    * reused for INVOICE_CACHE_MS; `total` counts that read. An office that never paid has none.
    * The provider being unreachable is BILLING_HISTORY_UNAVAILABLE: the plan page works without it.
@@ -262,7 +263,7 @@ export class SubscriptionsBillingService {
     requestedOfficeId: string | undefined,
     page: PageRequest,
   ): Promise<Paginated<ProviderInvoice>> {
-    const acting = this.officeOf(ctx, requestedOfficeId);
+    const acting = ctx.resolveOwnedOffice(requestedOfficeId); // BR-012-11
     const customerId = await this.subscriptions.findCustomerIdOfOffice(acting.owner.ownerId);
     if (customerId === null) return pageOfList<ProviderInvoice>([], page);
     return pageOfList(await this.invoiceListOf(customerId), page);
@@ -306,10 +307,11 @@ export class SubscriptionsBillingService {
    * BR-012-10: starts the provider's hosted Checkout and answers its URL. The subscription is
    * PENDING and grants nothing until the provider confirms payment (BR-012-09).
    *
-   *  - an account with offices checks out for ONE of them, which must have nothing in effect
-   *    (BR-012-08); an account with none creates its office when the first payment is confirmed
-   *    (BR-012-07), only if SPEC-011 can create it, so nobody pays for an office that cannot
-   *    exist; an admin has no client relationships and is refused (BR-002-21);
+   *  - the owner of an office checks out for it, and it must have nothing in effect (BR-012-08); a
+   *    member who is not the owner is refused (BR-012-11);
+   *  - an account with no office creates it when the first payment is confirmed (BR-012-07), only if
+   *    SPEC-011 can create it, so nobody pays for an office that cannot exist; an admin has no client
+   *    relationships and is refused (BR-002-21);
    *  - ONE open checkout per office, or per buyer while there is no office: a still-open session
    *    of an earlier attempt is expired and replaced, unless it was paid (CHECKOUT_IN_PROGRESS).
    *    The database holds it unique, so two requests at once cannot both start one;
@@ -322,6 +324,10 @@ export class SubscriptionsBillingService {
     input: CheckoutInput,
   ): Promise<{ url: string }> {
     this.assertOwnContext(ctx);
+    // BR-012-11: for an office of the caller, the owner is asked for before the plan and the coupon.
+    const ofCaller = ({ officeId }: { officeId: string }) =>
+      input.officeId === undefined || input.officeId === officeId;
+    if (ctx.memberships.some(ofCaller)) ctx.resolveOwnedOffice(input.officeId);
     // BR-012-04: only an offered plan can be subscribed to.
     const plan = await this.plans.findByCode(input.planCode);
     if (plan === null || plan.status !== 'OFFERED') throw new DomainError('INVALID_PLAN');
@@ -434,7 +440,7 @@ export class SubscriptionsBillingService {
         const price = await this.gateway.getPrice(target.stripePriceId);
         if (price === null || !price.active) throw new DomainError('INVALID_PLAN');
         if (change === 'upgrade') {
-          // BR-012-16: charged only as the member was quoted, as of the quoted instant
+          // BR-012-16: charged only as the owner was quoted, as of the quoted instant
           const prorationDate = await this.verifiedQuoteDate(subscription, target, input.quote);
           await this.gateway.changeSubscriptionPrice({
             subscriptionId,
@@ -467,7 +473,7 @@ export class SubscriptionsBillingService {
    * the pinned instant and the amount it saw: no quote, a quote of another plan, an instant that is
    * in the future, expired or outside the current period, or an amount (or next charge date) that
    * the provider, asked as of the SAME instant for the CURRENT state, no longer gives, is
-   * QUOTE_STALE: nothing is charged and the member confirms the new quote. The client's own
+   * QUOTE_STALE: nothing is charged and the owner confirms the new quote. The client's own
    * `expiresAt` is never read; the expiry comes from the pinned instant.
    */
   private async verifiedQuoteDate(
@@ -585,7 +591,7 @@ export class SubscriptionsBillingService {
   /** The checks `changePlan` and `previewChange` share: the office's subscription, the target, the kind of change. */
   private async resolveChange(ctx: AccessContext, input: { planCode: string; officeId?: string }) {
     this.assertOwnContext(ctx);
-    const acting = this.officeOf(ctx, input.officeId);
+    const acting = ctx.resolveOwnedOffice(input.officeId); // BR-012-11
     const subscription = await this.subscriptions.findInEffectByOffice(acting.owner.ownerId);
     if (subscription === null) throw new DomainError('SUBSCRIPTION_NOT_CHANGEABLE');
 
@@ -610,15 +616,15 @@ export class SubscriptionsBillingService {
    *    (CANCELING); no part of a paid period is refunded;
    *  - cancelling what is already cancelling is a success that does nothing.
    *
-   * Two members cancelling at once refund once: the refund is CLAIMED with one conditional update;
-   * the member who does not hold the claim gets CANCEL_IN_PROGRESS (409), never a silent 200. A
+   * Two requests at once refund once: the refund is CLAIMED with one conditional update; the one that
+   * does not hold the claim gets CANCEL_IN_PROGRESS (409), never a silent 200. A
    * failure before the refund is confirmed gives the claim back, so the retry starts at once; a
    * crash after the refund is repaired by the next cancel (or the reconcile job), which finds it
    * recorded and only finishes the cancel.
    */
   async cancel(ctx: AccessContext, requestedOfficeId?: string): Promise<OfficeSubscriptionView> {
     this.assertOwnContext(ctx);
-    const acting = this.officeOf(ctx, requestedOfficeId);
+    const acting = ctx.resolveOwnedOffice(requestedOfficeId); // BR-012-11
     const subscription = await this.subscriptions.findInEffectByOffice(acting.owner.ownerId);
     if (subscription === null) throw new DomainError('SUBSCRIPTION_NOT_CANCELABLE');
 
@@ -656,13 +662,13 @@ export class SubscriptionsBillingService {
     }
   }
 
-  /** BR-012-19: a member undoes the cancellation before the paid period ends. */
+  /** BR-012-19: the owner undoes the cancellation before the paid period ends. */
   async undoCancel(
     ctx: AccessContext,
     requestedOfficeId?: string,
   ): Promise<OfficeSubscriptionView> {
     this.assertOwnContext(ctx);
-    const acting = this.officeOf(ctx, requestedOfficeId);
+    const acting = ctx.resolveOwnedOffice(requestedOfficeId); // BR-012-11
     const subscription = await this.subscriptions.findInEffectByOffice(acting.owner.ownerId);
     if (subscription === null) throw new DomainError('SUBSCRIPTION_NOT_CHANGEABLE');
 
@@ -687,7 +693,7 @@ export class SubscriptionsBillingService {
    */
   async billingPortal(ctx: AccessContext, requestedOfficeId?: string): Promise<{ url: string }> {
     this.assertOwnContext(ctx);
-    const acting = this.officeOf(ctx, requestedOfficeId);
+    const acting = ctx.resolveOwnedOffice(requestedOfficeId); // BR-012-11
     const customerId = await this.subscriptions.findCustomerIdOfOffice(acting.owner.ownerId);
     if (customerId === null) throw new DomainError('SUBSCRIPTION_NOT_FOUND');
     const configurationId = this.env.get('STRIPE_BILLING_PORTAL_CONFIGURATION_ID', {
@@ -719,29 +725,21 @@ export class SubscriptionsBillingService {
 
   // ---- Internals ------------------------------------------------------------------------------
 
-  /** AR-13, BR-002-11: the office the caller manages, among its CURRENT memberships. */
-  private officeOf(ctx: AccessContext, requestedOfficeId: string | undefined): ActingOwner {
-    const acting = ctx.resolveActingOwner(requestedOfficeId);
-    // A self-advised account is not an office: it has no plan to manage (BR-012-27).
-    if (acting.owner.ownerType !== 'office') throw new DomainError('FORBIDDEN');
-    return acting;
-  }
-
   /** A read-only context (a support grant's view) never changes a plan. */
   private assertOwnContext(ctx: AccessContext): void {
     if (ctx.readOnly) throw new DomainError('FORBIDDEN');
   }
 
   /**
-   * Which office a checkout is for, and the customer to reuse. An account with offices must name
-   * (or have only) one with nothing in effect; an account with none is a first subscription.
+   * Which office a checkout is for, and the customer to reuse. An account with an office must own it,
+   * and it must have nothing in effect; an account with none is a first subscription.
    */
   private async checkoutTarget(
     ctx: AccessContext,
     requestedOfficeId: string | undefined,
   ): Promise<{ officeId?: string; customerId: string | null }> {
     if (ctx.memberships.length > 0 || requestedOfficeId !== undefined) {
-      const { owner } = this.officeOf(ctx, requestedOfficeId);
+      const { owner } = ctx.resolveOwnedOffice(requestedOfficeId);
       await this.assertNothingInEffect(ctx.accountId, owner.ownerId);
       return {
         officeId: owner.ownerId,
@@ -903,7 +901,7 @@ export class SubscriptionsBillingService {
     now: Date,
   ): Promise<Date | null> {
     if (!isInEffect(subscription.status) || subscription.firstPaidAt === null) return null;
-    // The right of withdrawal is judged when the member FIRST asked: a retry after the window of a
+    // The right of withdrawal is judged when the owner FIRST asked: a retry after the window of a
     // request made inside it completes (the claim was only released because something failed).
     const asOf = subscription.refundRequestedAt ?? now;
     return refundEligibleUntil(
