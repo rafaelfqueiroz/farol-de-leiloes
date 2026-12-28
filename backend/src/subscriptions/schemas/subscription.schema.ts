@@ -41,6 +41,14 @@ export class SubscriptionEntity {
   @Prop({ type: Date })
   releaseOwedSince?: Date;
 
+  /**
+   * BR-012-31: when the office last passed to another owner while it had this subscription. Written with
+   * the mark, and kept once the release is done: a request that read the record before a change must not
+   * store its account as the payer after it.
+   */
+  @Prop({ type: Date })
+  ownerChangedAt?: Date;
+
   /** When that release last did not finish: the repair takes it after the others. Gone with the mark. */
   @Prop({ type: Date })
   releaseFailedAt?: Date;

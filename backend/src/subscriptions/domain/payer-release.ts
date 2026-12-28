@@ -62,10 +62,10 @@ export interface SubscriptionFacts {
   readonly defaultPaymentMethodId: string | null;
 }
 
-export interface InvoiceFacts {
+/** An invoice that is waiting to be paid. */
+export interface OpenInvoiceFacts {
   readonly id: string;
   readonly reason: string;
-  readonly status: string;
 }
 
 /** What a release still has to ask the provider. */
@@ -98,17 +98,15 @@ export function isLive(subscription: SubscriptionFacts): boolean {
  * The invoices of an upgrade that nobody paid. The one of a renewal is not among them: it is for a
  * period of the office's plan, and the new owner pays it to keep the plan.
  */
-export function unpaidUpgrades(invoices: readonly InvoiceFacts[]): string[] {
-  return invoices
-    .filter(({ reason, status }) => reason === 'subscription_update' && status === 'open')
-    .map(({ id }) => id);
+export function unpaidUpgrades(openInvoices: readonly OpenInvoiceFacts[]): string[] {
+  return openInvoices.filter(({ reason }) => reason === 'subscription_update').map(({ id }) => id);
 }
 
 export function leftToRelease(input: {
   /** Null for a record with no subscription at the provider. */
   readonly subscription: SubscriptionFacts | null;
   /** Of that subscription; read only while it is live. */
-  readonly invoices: readonly InvoiceFacts[];
+  readonly openInvoices: readonly OpenInvoiceFacts[];
   /** Null when there is no customer, or it was deleted at the provider. */
   readonly customer: CustomerFacts | null;
   /** The present owner; null for an office with none. */
@@ -121,7 +119,7 @@ export function leftToRelease(input: {
   return {
     // BR-012-31: a plan that was already cancelling stays so.
     stopRenewal: live !== null && (!live.cancelAtPeriodEnd || live.scheduledPriceId !== null),
-    voidInvoices: unpaidUpgrades(input.invoices),
+    voidInvoices: unpaidUpgrades(input.openInvoices),
     detach: methods.map(({ id }) => id),
     clearSubscriptionDefault: pointsToNothing(live?.defaultPaymentMethodId ?? null, methods),
     clearCustomerDefault: pointsToNothing(customer?.defaultPaymentMethodId ?? null, methods),

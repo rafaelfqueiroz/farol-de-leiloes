@@ -120,6 +120,7 @@ describe('SubscriptionsRepository (no database)', () => {
         buyerUserId: BUYER,
         payerAccountId: null,
         releaseOwedSince: null,
+        ownerChangedAt: null,
         planId: PLAN,
         planCode: 'escritorio-5',
         activeJourneyLimit: 5,

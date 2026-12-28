@@ -45,7 +45,7 @@ const left = (over: Partial<Parameters<typeof leftToRelease>[0]> = {}) =>
     subscription: subscription(),
     customer: customer(),
     ownerId: BIA,
-    invoices: [],
+    openInvoices: [],
     ...over,
   });
 const NOTHING = {
@@ -88,13 +88,12 @@ describe('BR-012-31: what is owed, and who may charge', () => {
 });
 
 describe('BR-012-31: the unpaid invoices of an upgrade', () => {
-  it('are the open ones of a change of plan, and never the one of a renewal', () => {
+  it('are those of a change of plan, and never the one of a renewal', () => {
     const invoices = [
-      { id: 'in_upgrade', reason: 'subscription_update', status: 'open' },
-      { id: 'in_upgrade_paid', reason: 'subscription_update', status: 'paid' },
-      { id: 'in_upgrade_void', reason: 'subscription_update', status: 'void' },
-      { id: 'in_renewal', reason: 'subscription_cycle', status: 'open' },
-      { id: 'in_first', reason: 'subscription_create', status: 'paid' },
+      { id: 'in_upgrade', reason: 'subscription_update' },
+      { id: 'in_renewal', reason: 'subscription_cycle' },
+      { id: 'in_first', reason: 'subscription_create' },
+      { id: 'in_by_hand', reason: 'other' },
     ];
 
     expect(unpaidUpgrades(invoices)).toEqual(['in_upgrade']);
@@ -103,7 +102,7 @@ describe('BR-012-31: the unpaid invoices of an upgrade', () => {
 
   it('keep the release from being done', () => {
     const work = left({
-      invoices: [{ id: 'in_upgrade', reason: 'subscription_update', status: 'open' }],
+      openInvoices: [{ id: 'in_upgrade', reason: 'subscription_update' }],
     });
 
     expect(work).toEqual({ ...NOTHING, voidInvoices: ['in_upgrade'] });

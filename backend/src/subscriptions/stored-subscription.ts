@@ -11,6 +11,8 @@ export interface StoredSubscription {
   readonly payerAccountId: string | null;
   /** BR-012-31: since when the release of a former payer is owed; null when none is. */
   readonly releaseOwedSince: Date | null;
+  /** BR-012-31: when the office last passed to another owner; null when it never did since this began. */
+  readonly ownerChangedAt: Date | null;
   readonly planId: string;
   readonly planCode: string;
   readonly activeJourneyLimit: number;

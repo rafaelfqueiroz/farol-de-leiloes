@@ -63,6 +63,7 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
       buyerUserId: input.buyerUserId,
       payerAccountId: input.buyerUserId,
       releaseOwedSince: null,
+      ownerChangedAt: null,
       planId: input.planId,
       planCode: input.planCode,
       activeJourneyLimit: input.activeJourneyLimit,
@@ -399,6 +400,7 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
     for (const row of this.rows.values()) {
       if (row.officeId !== officeId) continue;
       row.releaseOwedSince = since;
+      row.ownerChangedAt = since;
       this.releaseFailures.delete(row.id);
     }
   }
@@ -406,14 +408,21 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
   async findPaidByAnother(officeId: string, accountId: string): Promise<PaidByAnother[]> {
     return [...this.rows.values()]
       .filter((row) => row.officeId === officeId && row.releaseOwedSince === null)
-      .filter(({ payerAccountId }) => payerAccountId !== null && payerAccountId !== accountId)
-      .map(({ id, createdAt }) => ({ id, readAt: createdAt }));
+      .flatMap(({ id, payerAccountId, createdAt }) =>
+        payerAccountId === null || payerAccountId === accountId
+          ? []
+          : [{ id, payerAccountId, readAt: createdAt }],
+      );
   }
 
   /** That nothing was written meanwhile is proven on MongoDB (payer-release.spec.ts). */
-  async markReleaseOwedIfUnchanged({ id }: PaidByAnother, since: Date): Promise<void> {
+  async markReleaseOwedIfUnchanged(
+    { id, payerAccountId }: PaidByAnother,
+    since: Date,
+  ): Promise<void> {
     const row = this.rows.get(id);
-    if (row && row.releaseOwedSince === null) row.releaseOwedSince = since;
+    if (row?.payerAccountId !== payerAccountId || row.releaseOwedSince !== null) return;
+    row.releaseOwedSince = since;
   }
 
   async markReleaseFailed(id: string, since: Date, now: Date): Promise<void> {
@@ -503,16 +512,15 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
     if (this.releaseLeases.get(id)?.token === token) this.releaseLeases.delete(id);
   }
 
-  async setPayer(id: string, accountId: string): Promise<boolean> {
+  async setPayer(
+    { id, ownerChangedAt }: Pick<StoredSubscription, 'id' | 'ownerChangedAt'>,
+    accountId: string,
+  ): Promise<boolean> {
     const row = this.rows.get(id);
     if (!row || row.payerAccountId !== null || row.releaseOwedSince !== null) return false;
+    if (row.ownerChangedAt?.getTime() !== ownerChangedAt?.getTime()) return false;
     row.payerAccountId = accountId;
     return true;
-  }
-
-  async unsetPayer(id: string, accountId: string): Promise<void> {
-    const row = this.rows.get(id);
-    if (row?.payerAccountId === accountId) row.payerAccountId = null;
   }
 
   /** BR-012-08: the unique index on one in-effect subscription per office. */

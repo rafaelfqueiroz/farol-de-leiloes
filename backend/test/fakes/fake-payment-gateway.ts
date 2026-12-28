@@ -9,6 +9,7 @@ import {
   type CreateOfficeCheckoutInput,
   type CustomerHolder,
   type FixedDiscount,
+  type OpenInvoice,
   PaymentGateway,
   type PaymentEvent,
   type PlanChangePreview,
@@ -565,6 +566,14 @@ export class FakePaymentGateway extends PaymentGateway {
   async listSubscriptionInvoices(subscriptionId: string): Promise<SubscriptionInvoice[]> {
     return this.call('listSubscriptionInvoices', undefined, () =>
       this.invoicesOf(subscriptionId).map((invoice) => ({ ...invoice })),
+    );
+  }
+
+  async listOpenInvoices(subscriptionId: string): Promise<OpenInvoice[]> {
+    return this.call('listOpenInvoices', undefined, () =>
+      this.invoicesOf(subscriptionId)
+        .filter(({ status }) => status === 'open')
+        .map(({ id, reason }) => ({ id, reason })),
     );
   }
 

@@ -84,6 +84,9 @@ export interface SubscriptionInvoice {
   readonly amountRefunded: Decimal;
 }
 
+/** BR-012-31: an invoice that is waiting to be paid. */
+export type OpenInvoice = Pick<SubscriptionInvoice, 'id' | 'reason'>;
+
 /** Refunds what remains of one paid invoice (BR-012-29). */
 export interface RefundInvoiceInput {
   invoiceId: string;
@@ -350,6 +353,12 @@ export abstract class PaymentGateway {
    * `subscription_create` invoice, and an upgrade paid inside the window is another invoice.
    */
   abstract listSubscriptionInvoices(subscriptionId: string): Promise<SubscriptionInvoice[]>;
+
+  /**
+   * BR-012-31: every invoice of a subscription that is waiting to be paid. It reads nothing of the paid
+   * ones, so a payment that cannot be read never keeps a release from finishing.
+   */
+  abstract listOpenInvoices(subscriptionId: string): Promise<OpenInvoice[]>;
 
   /**
    * BR-012-29: refunds what remains of one paid invoice (paid minus already refunded), idempotent by

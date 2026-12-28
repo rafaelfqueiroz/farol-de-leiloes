@@ -18,6 +18,9 @@ function build() {
     },
     paymentMethods: { detach: vi.fn().mockResolvedValue({}), retrieve: vi.fn() },
     subscriptions: { update: vi.fn().mockResolvedValue({}) },
+    invoices: { list: vi.fn().mockReturnValue(page([])) },
+    // What an invoice was paid with: a release never needs it.
+    invoicePayments: { list: vi.fn().mockRejectedValue(new Error('refused')) },
   };
   Object.assign(gateway, { stripe });
   return { gateway, stripe };
@@ -37,6 +40,30 @@ const CUSTOMER = {
 };
 
 describe('StripePaymentGateway: the payer of an office (BR-012-31)', () => {
+  describe('listOpenInvoices', () => {
+    it('reads the unpaid invoices of every page, and no payment', async () => {
+      const { gateway, stripe } = build();
+      const open = page([
+        { id: 'in_2', status: 'open', billing_reason: 'subscription_update' },
+        { id: 'in_1', status: 'open', billing_reason: 'subscription_cycle' },
+        { id: 'in_0', status: 'open', billing_reason: 'manual' },
+      ]);
+      stripe.invoices.list.mockReturnValue(open);
+
+      expect(await gateway.listOpenInvoices('sub_1')).toEqual([
+        { id: 'in_2', reason: 'subscription_update' },
+        { id: 'in_1', reason: 'subscription_cycle' },
+        { id: 'in_0', reason: 'other' },
+      ]);
+
+      expect(stripe.invoices.list.mock.calls).toEqual([
+        [{ subscription: 'sub_1', status: 'open', limit: 100 }],
+      ]);
+      expect(open.autoPagingToArray).toHaveBeenCalledWith({ limit: 10_000 });
+      expect(stripe.invoicePayments.list).not.toHaveBeenCalled();
+    });
+  });
+
   describe('retrieveCustomer', () => {
     it('reads every payment method, of every kind and page, with when each was made', async () => {
       const { gateway, stripe } = build();

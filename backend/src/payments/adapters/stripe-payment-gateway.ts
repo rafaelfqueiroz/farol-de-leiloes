@@ -15,6 +15,7 @@ import {
   type CreateOfficeCheckoutInput,
   type FixedDiscount,
   PaymentGateway,
+  type OpenInvoice,
   type PaymentEvent,
   type InvoiceReason,
   type PlanChangePreview,
@@ -86,7 +87,7 @@ function expanded<T extends object>(reference: string | T | null | undefined): T
 }
 
 /** The most the provider's client reads through its pages: far more than one customer has. */
-const ALL_PAYMENT_METHODS = 10_000;
+const ALL_PAGES = 10_000;
 
 /** SPEC-012: the key we set on the provider's session and subscription to find our record. */
 const SUBSCRIPTION_REF_KEY = 'subscriptionRef';
@@ -373,6 +374,16 @@ export class StripePaymentGateway extends PaymentGateway {
     );
   }
 
+  async listOpenInvoices(subscriptionId: string): Promise<OpenInvoice[]> {
+    const invoices = await this.stripe.invoices
+      .list({ subscription: subscriptionId, status: 'open', limit: 100 })
+      .autoPagingToArray({ limit: ALL_PAGES });
+    return invoices.map(({ id, billing_reason }) => ({
+      id,
+      reason: invoiceReasonOf(billing_reason),
+    }));
+  }
+
   /** The paid payment of an invoice with its payment intent and charge (expanded). */
   private async paidPaymentOf(invoiceId: string): Promise<{
     intentId: string;
@@ -459,7 +470,7 @@ export class StripePaymentGateway extends PaymentGateway {
     // No `type`: the provider then lists the methods of every kind.
     const methods = await this.stripe.customers
       .listPaymentMethods(customerId, { limit: 100 })
-      .autoPagingToArray({ limit: ALL_PAYMENT_METHODS });
+      .autoPagingToArray({ limit: ALL_PAGES });
     const legacySourceId = idOf(customer.default_source);
     return {
       accountId: customer.metadata['userId'] ?? null,

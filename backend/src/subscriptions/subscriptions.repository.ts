@@ -25,6 +25,7 @@ interface Row {
   buyerUserId: Types.ObjectId;
   payerAccountId?: Types.ObjectId;
   releaseOwedSince?: Date;
+  ownerChangedAt?: Date;
   releaseLeaseToken?: string;
   releaseLeaseUntil?: Date;
   updatedAt: Date;
@@ -64,6 +65,7 @@ function toStored(row: Row): StoredSubscription {
     buyerUserId: row.buyerUserId.toHexString(),
     payerAccountId: row.payerAccountId?.toHexString() ?? null,
     releaseOwedSince: row.releaseOwedSince ?? null,
+    ownerChangedAt: row.ownerChangedAt ?? null,
     planId: row.planId.toHexString(),
     planCode: row.planCode,
     activeJourneyLimit: row.activeJourneyLimit,
@@ -94,6 +96,7 @@ function toStored(row: Row): StoredSubscription {
 /** A subscription as it was when it was read, for a write that must find it unchanged (BR-012-31). */
 export interface PaidByAnother {
   readonly id: string;
+  readonly payerAccountId: string;
   readonly readAt: Date;
 }
 
@@ -724,7 +727,10 @@ export class SubscriptionsRepository {
       .updateMany(
         { officeId: { $eq: new Types.ObjectId(officeId) } },
         // A newer change is tried as if it never failed.
-        { $set: { releaseOwedSince: since }, $unset: { releaseFailedAt: '' } },
+        {
+          $set: { releaseOwedSince: since, ownerChangedAt: since },
+          $unset: { releaseFailedAt: '' },
+        },
         { session },
       )
       .exec();
@@ -742,20 +748,33 @@ export class SubscriptionsRepository {
         releaseOwedSince: null,
         payerAccountId: serverOperators({ $exists: true, $ne: new Types.ObjectId(accountId) }),
       })
-      .select('updatedAt')
-      .lean<Pick<Row, '_id' | 'updatedAt'>[]>()
+      .select('payerAccountId updatedAt')
+      .lean<Pick<Row, '_id' | 'payerAccountId' | 'updatedAt'>[]>()
       .exec();
-    return rows.map(({ _id, updatedAt }) => ({ id: _id.toHexString(), readAt: updatedAt }));
+    return rows.map(({ _id, payerAccountId, updatedAt }) => ({
+      id: _id.toHexString(),
+      payerAccountId: payerAccountId?.toHexString() ?? '',
+      readAt: updatedAt,
+    }));
   }
 
   /**
-   * Marks one of them, only if nothing at all was written on it since it was read. Every change of owner
-   * writes on it, so an account that got the office back, and pays the plan again, is never hit.
+   * Marks one of them, only if the same account still pays it and nothing at all was written on it since
+   * it was read. Every change of owner writes on it, so an account that got the office back, and pays the
+   * plan again, is never hit. Both are asked, because two writes can share a millisecond.
    */
-  async markReleaseOwedIfUnchanged({ id, readAt }: PaidByAnother, since: Date): Promise<void> {
+  async markReleaseOwedIfUnchanged(
+    { id, payerAccountId, readAt }: PaidByAnother,
+    since: Date,
+  ): Promise<void> {
     await this.model
       .updateOne(
-        { _id: { $eq: id }, updatedAt: { $eq: readAt }, releaseOwedSince: null },
+        {
+          _id: { $eq: id },
+          payerAccountId: { $eq: new Types.ObjectId(payerAccountId) },
+          updatedAt: { $eq: readAt },
+          releaseOwedSince: null,
+        },
         { $set: { releaseOwedSince: since } },
       )
       .exec();
@@ -919,25 +938,27 @@ export class SubscriptionsRepository {
       .exec();
   }
 
-  /** The account pays from now on, only if nobody does and nothing is owed. True when stored. */
-  async setPayer(id: string, accountId: string): Promise<boolean> {
+  /**
+   * The account pays from now on, only if nobody does, nothing is owed, and the office did not pass to
+   * another owner since the record was read: a change that came and was released meanwhile leaves nobody
+   * as the payer too. True when stored.
+   */
+  async setPayer(
+    { id, ownerChangedAt }: Pick<StoredSubscription, 'id' | 'ownerChangedAt'>,
+    accountId: string,
+  ): Promise<boolean> {
     if (!isObjectIdString(id) || !isObjectIdString(accountId)) return false;
     const result = await this.model
       .updateOne(
-        { _id: { $eq: id }, payerAccountId: null, releaseOwedSince: null },
+        {
+          _id: { $eq: id },
+          payerAccountId: null,
+          releaseOwedSince: null,
+          ownerChangedAt: ownerChangedAt === null ? null : { $eq: ownerChangedAt },
+        },
         { $set: { payerAccountId: new Types.ObjectId(accountId) } },
       )
       .exec();
     return result.modifiedCount === 1;
-  }
-
-  /** Takes back a `setPayer` whose account turned out not to own the office any more. */
-  async unsetPayer(id: string, accountId: string): Promise<void> {
-    await this.model
-      .updateOne(
-        { _id: { $eq: id }, payerAccountId: { $eq: new Types.ObjectId(accountId) } },
-        { $unset: { payerAccountId: '' } },
-      )
-      .exec();
   }
 }

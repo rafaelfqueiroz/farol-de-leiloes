@@ -22,6 +22,8 @@ import {
 } from '../support/payer-release-harness.js';
 import { useTestDatabase } from '../support/test-database.js';
 
+/** The provider's call that reads the unpaid invoices. */
+const OPEN_INVOICES = 'listOpenInvoices';
 const refused = (code: ConstructorParameters<typeof DomainError>[0]) => new DomainError(code);
 const RELEASE_PENDING = refused('PAYER_RELEASE_PENDING');
 const METHOD_REQUIRED = refused('PAYMENT_METHOD_REQUIRED');
@@ -444,7 +446,7 @@ describe('SPEC-012 BR-012-31: the payer after a change of owner', () => {
     });
 
     it('the invoices cannot be read: the renewal stops and the card goes', async () => {
-      const sub = await without('listSubscriptionInvoices');
+      const sub = await without(OPEN_INVOICES);
       expect(t.gateway.current(sub.providerId).cancelAtPeriodEnd).toBe(true);
       expect(t.gateway.paymentMethodsOf(sub.customerId)).toEqual([]);
     });
@@ -753,6 +755,32 @@ describe('SPEC-012 BR-012-31: the payer after a change of owner', () => {
       expect(t.gateway.current(sub.providerId).priceId).toBe('price_5');
     });
 
+    it('the new owner adds a card and continues while it is being taken back: the renewal stays on', async () => {
+      t = h.scenario();
+      t.gateway.chargesUpgrades = true;
+      const sub = await t.subscribed();
+      const upgrade = await t.upgrade(ANA, 'escritorio-10');
+      const sent = new Hold('before changeSubscriptionPrice');
+      t.listeners.push(sent);
+      const answer = upgrade().catch((error: unknown) => error);
+      await sent.arrived;
+      await t.passTo(BIA);
+      expect(await t.release.ownerChanged(t.officeId)).toBe(true);
+      const reading = new Hold(`after ${OPEN_INVOICES}`);
+      t.listeners.push(reading);
+      sent.letGo();
+      await reading.arrived;
+      t.addCard(sub.customerId, 'pm_bia');
+      expect(await t.undo(BIA)).toMatchObject({ status: 'ACTIVE' });
+
+      reading.letGo();
+
+      expect(await answer).toEqual(OWNER_REQUIRED);
+      expect(t.gateway.current(sub.providerId).cancelAtPeriodEnd).toBe(false);
+      expect(t.gateway.voidedInvoices).toEqual([]); // what is unpaid by now may be hers
+      expect(t.gateway.renew(sub.providerId)).toBe('charged');
+    });
+
     it('the release is not done while one that cannot be voided is open', async () => {
       t = h.scenario();
       const sub = await t.subscribed();
@@ -831,6 +859,46 @@ describe('SPEC-012 BR-012-31: the payer after a change of owner', () => {
 
       expect(t.gateway.portalSessions).toHaveLength(1);
       await expectReleased(sub);
+    });
+
+    it.each([
+      ['the provider’s page', () => t.portal(BIA)],
+      ['a checkout', () => t.checkout(BIA)],
+    ])('%s is refused while the mark did not take, and nothing is made', async (_case, ask) => {
+      t = h.scenario();
+      const sub = await t.subscribed({ status: 'canceled' });
+      t.members.owns(t.officeId, BIA);
+      // An event of the provider writes on the record between the read and the mark.
+      const mark = vi
+        .spyOn(h.repository, 'markReleaseOwedIfUnchanged')
+        .mockImplementation(async (record, since) => {
+          mark.mockRestore();
+          await h.rows.updateOne(
+            {},
+            { $set: { updatedAt: new Date(record.readAt.getTime() + 1) } },
+          );
+          await h.repository.markReleaseOwedIfUnchanged(record, since);
+        });
+
+      await expect(ask()).rejects.toEqual(RELEASE_PENDING);
+
+      expect(t.gateway.portalSessions).toEqual([]);
+      expect(t.gateway.checkouts).toEqual([]);
+      // The next request marks it.
+      await ask();
+      await expectReleased(sub);
+    });
+
+    it('the mark asks for the payer that was read, also when nothing else tells the two apart', async () => {
+      const sub = await misplaced();
+      const [read] = await h.repository.findPaidByAnother(t.officeId, BIA);
+      if (!read) throw new Error('not found');
+      // Written in the same millisecond.
+      await h.rows.updateOne({}, { $set: { payerAccountId: new Types.ObjectId(BIA) } });
+
+      await h.repository.markReleaseOwedIfUnchanged(read, t.clock.now());
+
+      expect(await t.record(sub.id)).toMatchObject({ payerAccountId: BIA, releaseOwedSince: null });
     });
 
     it('a request of the former owner releases nobody', async () => {
@@ -954,6 +1022,26 @@ describe('SPEC-012 BR-012-31: the payer after a change of owner', () => {
 
       expect(answer).toEqual(OWNER_REQUIRED);
       await expectReleased(sub);
+    });
+
+    it('the same: the renewal is the first thing stopped, before the invoices are read', async () => {
+      t = h.scenario();
+      const sub = await t.subscribed({ cancelAtPeriodEnd: true });
+      const undo = new Hold('before setCancelAtPeriodEnd:false');
+      t.listeners.push(undo);
+      const answer = t.undo(ANA).catch((error: unknown) => error);
+      await undo.arrived;
+      await t.passTo(BIA);
+      await t.release.ownerChanged(t.officeId);
+      const reading = new Hold(`before ${OPEN_INVOICES}`);
+      t.listeners.push(reading);
+
+      undo.letGo();
+      await reading.arrived;
+
+      expect(t.gateway.current(sub.providerId).cancelAtPeriodEnd).toBe(true);
+      reading.letGo();
+      expect(await answer).toEqual(OWNER_REQUIRED);
     });
 
     it('an upgrade, quoted but not sent: it is refused and nobody is charged', async () => {
@@ -1190,6 +1278,51 @@ describe('SPEC-012 BR-012-31: the payer after a change of owner', () => {
       expect(await answer).toEqual(OWNER_REQUIRED);
       expect(await t.record(sub.id)).toMatchObject({ payerAccountId: null });
       await expectReleased(sub, { owner: CAIO });
+    });
+
+    it('the same, with the next owner’s card there already: it stays, and nobody else was the payer', async () => {
+      const sub = await releasedPlan();
+      const waits = new Hold('before retrieveCustomer');
+      const stored = new Hold('after setPayer');
+      t.listeners.push(waits, stored);
+      const process = t.watchedProcess();
+      const { as } = t;
+      const answer = (async () => process.billing.undoCancel(await as(BIA)))().catch(
+        (error: unknown) => error,
+      );
+      await waits.arrived; // Bia's request asks the provider
+      t.clock.advance(MINUTE);
+      await t.passTo(CAIO);
+      expect(await t.release.ownerChanged(t.officeId)).toBe(true);
+      t.addCard(sub.customerId, 'pm_caio');
+
+      waits.letGo();
+      await stored.arrived;
+
+      expect(await t.record(sub.id)).toMatchObject({ payerAccountId: null });
+      expect(await t.undo(CAIO)).toMatchObject({ status: 'ACTIVE', paymentMethodRequired: false });
+      stored.letGo();
+      expect(await answer).toEqual(OWNER_REQUIRED);
+      expect(await t.record(sub.id)).toMatchObject({ payerAccountId: CAIO });
+      expect(t.gateway.paymentMethodsOf(sub.customerId)).toEqual([`pm_caio_${t.officeId}`]);
+      expect(t.gateway.renew(sub.providerId)).toBe('charged');
+    });
+
+    it('an event of the provider meanwhile does not make the owner’s request fail', async () => {
+      const sub = await releasedPlan();
+      t.addCard(sub.customerId, 'pm_bia');
+      const hold = new Hold('before setPayer');
+      t.listeners.push(hold);
+      const { billing } = t.watchedProcess();
+      const { as } = t;
+      const answer = (async () => billing.undoCancel(await as(BIA)))();
+      await hold.arrived;
+      await t.sync.refresh(sub.id);
+
+      hold.letGo();
+
+      expect(await answer).toMatchObject({ status: 'ACTIVE' });
+      expect(await t.record(sub.id)).toMatchObject({ payerAccountId: BIA });
     });
 
     it('an upgrade and a downgrade ask for it too, and use it', async () => {

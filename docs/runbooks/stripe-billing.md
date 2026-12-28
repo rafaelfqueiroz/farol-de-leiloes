@@ -63,7 +63,7 @@ The former owner stops paying at once (SPEC-012 BR-012-31, [ADR-005](../adr/005-
 
 | Code | What it means | What to do |
 |---|---|---|
-| A Stripe or network code | Stripe refused or did not answer | Check Stripe's status and the key. A restricted key (`rk_...`) needs write access to Customers, Payment Methods, Subscriptions, Subscription Schedules, Invoices and Checkout Sessions |
+| A Stripe or network code | Stripe refused or did not answer | Check Stripe's status and the key. A restricted key (`rk_...`) needs write access to Customers, Payment Methods, Subscriptions, Subscription Schedules, Invoices and Checkout Sessions. The release reads no charge and no payment |
 | `CHECKOUT_UNDER_WAY` | The former owner's checkout is being created, or its first payment is being decided | Wait: it ends in minutes, or in about a day for a payment that waits for the buyer |
 | `CHECKOUT_NOT_CLOSED`, `CHECKOUT_NOT_READ` | The session did not expire, or the payment made in it could not be read yet | Look at the session in Stripe; expire it there |
 | `LEGACY_SOURCE` | The customer has a card of the old kind (a *source*), which our code never makes and does not remove | Remove it by hand (below) |

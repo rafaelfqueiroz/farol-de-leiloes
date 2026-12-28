@@ -801,7 +801,9 @@ export class SubscriptionsBillingService {
    *
    * Somebody else may still be stored as the payer with nothing owed. Then it is owed from now on. The
    * order matters: the records are read first, then who owns the office, and only a record that nobody
-   * wrote on since is marked. An owner who got the office back meanwhile, and pays again, is not hit.
+   * wrote on since is marked. An owner who got the office back meanwhile, and pays again, is not hit. A
+   * mark that did not take (an event of the provider wrote on the record at that moment) refuses the
+   * request, and the next one marks it.
    */
   private async requireFormerPayerReleased(
     ctx: AccessContext,
@@ -813,6 +815,10 @@ export class SubscriptionsBillingService {
       for (const record of paidByAnother) {
         await this.subscriptions.markReleaseOwedIfUnchanged(record, this.clock.now());
       }
+      if ((await this.subscriptions.findPaidByAnother(owner.ownerId, ctx.accountId)).length > 0) {
+        await this.requirePresentOwner(ctx, owner.ownerId);
+        throw new DomainError('PAYER_RELEASE_PENDING');
+      }
     }
     const released = this.release.ownerChanged(owner.ownerId);
     if (!(await settledWithin(released, RELEASE_WAIT_MS, false))) {
@@ -821,12 +827,9 @@ export class SubscriptionsBillingService {
   }
 
   /** The owner as the office's members say it now: the request's context may be older than a change. */
-  private async isPresentOwner(ctx: AccessContext, officeId: string): Promise<boolean> {
-    return (await this.members.presentOwner(officeId))?.accountId === ctx.accountId;
-  }
-
   private async requirePresentOwner(ctx: AccessContext, officeId: string): Promise<void> {
-    if (!(await this.isPresentOwner(ctx, officeId))) throw new DomainError('OFFICE_OWNER_REQUIRED');
+    const owner = await this.members.presentOwner(officeId);
+    if (owner?.accountId !== ctx.accountId) throw new DomainError('OFFICE_OWNER_REQUIRED');
   }
 
   /**
@@ -866,40 +869,45 @@ export class SubscriptionsBillingService {
     ctx: AccessContext,
     subscription: StoredSubscription,
   ): Promise<void> {
-    const record = await this.reread(subscription);
-    if (mayCharge(record, ctx.accountId)) return;
-    if (isReleaseOwed(record) || record.payerAccountId === null) {
-      await this.takeBack(subscription);
-      // The provider's own event does the same a moment later.
-      await this.refreshed(subscription).catch(() => undefined);
-    }
+    if (mayCharge(await this.reread(subscription), ctx.accountId)) return;
+    await this.takeBack(subscription);
     throw new DomainError('OFFICE_OWNER_REQUIRED');
   }
 
-  /** Each part on its own: one that fails does not keep the other from being done. */
+  /**
+   * The renewal first, and then the unpaid upgrades. Each part on its own: one that fails does not keep
+   * the next from being done. The record is read again before each: once the present owner is the payer,
+   * they continued the plan with a card of their own, and nothing more is taken back.
+   */
   private async takeBack(subscription: StoredSubscription): Promise<void> {
     const subscriptionId = this.providerIdOf(subscription);
-    const part = async (act: () => Promise<void>) => {
+    const part = async (act: () => Promise<unknown>) => {
       try {
-        await act();
+        const record = await this.reread(subscription);
+        if (isReleaseOwed(record) || record.payerAccountId === null) await act();
       } catch (error) {
         this.logger.error(
           `Subscription ${subscription.id} may charge after a late request of a former owner: ${logSafeError(error)}`,
         );
       }
     };
-    await part(async () => {
-      const invoices = await this.gateway.listSubscriptionInvoices(subscriptionId);
-      for (const invoiceId of unpaidUpgrades(invoices)) await this.gateway.voidInvoice(invoiceId);
-    });
-    await part(async () => {
-      await this.gateway.releaseScheduledChange(subscriptionId, `take-back:${randomUUID()}`);
-      await this.gateway.setCancelAtPeriodEnd({
+    await part(() =>
+      this.gateway.releaseScheduledChange(subscriptionId, `take-back:${randomUUID()}`),
+    );
+    await part(() =>
+      this.gateway.setCancelAtPeriodEnd({
         subscriptionId,
         cancel: true,
         idempotencyKey: `take-back:${randomUUID()}`,
-      });
+      }),
+    );
+    let upgrades: string[] = [];
+    await part(async () => {
+      upgrades = unpaidUpgrades(await this.gateway.listOpenInvoices(subscriptionId));
     });
+    for (const invoiceId of upgrades) await part(() => this.gateway.voidInvoice(invoiceId));
+    // The provider's own event does the same a moment later.
+    await this.refreshed(subscription).catch(() => undefined);
   }
 
   /**
@@ -911,19 +919,16 @@ export class SubscriptionsBillingService {
     if (subscription.payerAccountId === ctx.accountId) return;
     const officeId = subscription.officeId ?? '';
     await this.requirePresentOwner(ctx, officeId);
-    // Somebody else still pays: something was written on the record at the moment it was to be marked. The
-    // next request marks it.
+    // Somebody else became the payer after `requireFormerPayerReleased` looked. The next request marks it.
     if (subscription.payerAccountId !== null) throw new DomainError('PAYER_RELEASE_PENDING');
     if (subscription.stripeCustomerId === null) throw new DomainError('PAYMENT_METHOD_REQUIRED');
     await this.prepareMethod(subscription.stripeCustomerId, this.providerIdOf(subscription));
 
-    const stored = await this.subscriptions.setPayer(subscription.id, ctx.accountId);
-    // The office may have passed on, and been released, between the check above and that write.
-    if (!(await this.isPresentOwner(ctx, officeId))) {
-      if (stored) await this.subscriptions.unsetPayer(subscription.id, ctx.accountId);
-      throw new DomainError('OFFICE_OWNER_REQUIRED');
+    // The record was read before the owner was, so a change of owner since then is one the write sees, also
+    // when its release has finished. Not stored: the same owner clicked twice, or it is not theirs now.
+    if (!(await this.subscriptions.setPayer(subscription, ctx.accountId))) {
+      await this.requireMayCharge(ctx, subscription.id);
     }
-    // Not stored: the same owner clicked twice, or the next look refuses (`requireMayCharge`).
   }
 
   /** Makes sure that the next renewal finds a method of the customer, and says when there is none. */

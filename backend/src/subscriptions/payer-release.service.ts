@@ -294,15 +294,15 @@ export class PayerReleaseService implements OfficeOwnerChangeListener {
     if (subscription?.status === 'incomplete') {
       throw new ReleaseNotFinishedError('CHECKOUT_UNDER_WAY');
     }
-    const invoices =
+    const openInvoices =
       subscription !== null && isLive(subscription)
-        ? await read(stripeSubscriptionId, (id) => this.gateway.listSubscriptionInvoices(id))
+        ? await read(stripeSubscriptionId, (id) => this.gateway.listOpenInvoices(id))
         : null;
     const partOf = async (customerId: string | null, own: boolean): Promise<Part> => ({
       customerId,
       work: leftToRelease({
         subscription: own ? subscription : null,
-        invoices: own ? (invoices ?? []) : [],
+        openInvoices: own ? (openInvoices ?? []) : [],
         customer: await read(customerId, (id) => this.gateway.retrieveCustomer(id)),
         ownerId,
       }),
