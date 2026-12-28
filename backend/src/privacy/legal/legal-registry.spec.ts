@@ -34,7 +34,7 @@ const PINNED: Record<string, { effectiveAt: string; contentHash: string }> = {
   // at 00:00 in Brasília of 30/12/2026.
   'privacy@0.3': {
     effectiveAt: '2026-12-30T03:00:00.000Z',
-    contentHash: '6d6b9de0b6bbc0a2ddd7ccb929dd2c1104a5ee89f7202d14e5524a25902e25b4',
+    contentHash: 'f1853009f1ad5bfead299506c84d8373c27b8c3757fdfba2966dd2ba8648a8c0',
   },
 };
 
@@ -254,9 +254,44 @@ describe('#269, SC-30: what privacy 0.3 says', () => {
     expect(lineStartingWith('- Monitoramento de disponibilidade')).toContain('UptimeRobot');
   });
 
-  it('says Stripe receives the name and e-mail of the account that subscribes', () => {
+  it('says Stripe receives the name, e-mail and id of the account that subscribes', () => {
     expect(lineStartingWith('- Cobrança das assinaturas —')).toContain(
-      'o Stripe recebe o nome e o e-mail da conta que contrata',
+      'o Stripe recebe o nome, o e-mail e o identificador da conta que contrata',
+    );
+  });
+
+  const section = (number: number) =>
+    text.split('\n## ').find((part) => part.startsWith(`${number}. `)) ?? '';
+
+  it('BR-010-02, SPEC-009 BR-009-17: states the account status history, its reason and how long', () => {
+    expect(section(2)).toContain(
+      '- Situação da conta — quando um administrador desativa, reativa ou encerra uma conta, ficam registrados qual administrador, a ação, quando e o motivo escrito por ele. Base proposta: legítimo interesse (art. 7º, IX).',
+    );
+    expect(section(5)).toContain(
+      '- Situação da conta — o histórico (quem fez, qual ação e quando) é mantido depois da exclusão da conta, com prazo ainda não definido; o motivo escrito é apagado com os dados da conta.',
+    );
+  });
+
+  it('BR-010-09: does not call the export complete, and says what it leaves out', () => {
+    expect(text).not.toContain('exportação completa');
+    expect(section(7)).toContain(
+      'o histórico de situação da conta e os motivos registrados não fazem parte da exportação.',
+    );
+  });
+
+  it('BR-002-27: covers the account lookups of an admin, which need no support grant', () => {
+    expect(lineStartingWith('- Registro de acesso administrativo —')).toContain(
+      'qual administrador pesquisou contas (sem guardar o texto pesquisado) ou leu qual conta ou registro, sob qual concessão de suporte, quando houver, e quando',
+    );
+  });
+
+  it('SPEC-004 BR-004-22: says copies of the matrículas are kept, and that only the analysis is off', () => {
+    const matriculas = lineStartingWith('- Matrículas publicadas pela Caixa —');
+    expect(matriculas).toContain('a plataforma guarda cópia da matrícula');
+    expect(matriculas).toContain('contas com e-mail confirmado podem abri-la');
+    expect(matriculas).toContain('enquanto existir o registro do imóvel');
+    expect(lineStartingWith('- Terceiros presentes em documentos')).toContain(
+      'análise desligada em produção até a validação jurídica',
     );
   });
 
