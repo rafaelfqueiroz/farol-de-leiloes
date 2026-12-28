@@ -181,11 +181,12 @@ describe('the code, as the dry run shows it', () => {
   ];
   it.each<[string, Office, Partial<OfficePlanOutlook>?, number?]>([
     ['the name of the office', { name: 'Verde Assessoria' }],
-    ['the end of a long name, which is cut', { name: `${'Azul '.repeat(20)}2` }],
+    ['the end of a long name', { name: `${'Azul '.repeat(20)}2` }],
     ['the present owner’s membership', { members: rows(CAIO, BIA_ROW) }],
     ['the present owner’s name', { ana: account('Ana Outra', 'active') }],
     ['the present owner’s account, deactivated', { ana: account('Ana Titular', 'deactivated') }],
     ['the present owner’s account, closed', { ana: account('Ana Titular', 'closed') }],
+    ['what the cleaning of a name takes away', { name: 'Azul\u200b Assessoria' }],
     ['no owner', { members: rows(ANA_ROW, BIA_ROW).slice(1) }],
     ['the membership of who takes over', { members: rows(ANA_ROW, CAIO) }],
     ['the name of who takes over', { bia: account('Bia Outra', 'active') }],
@@ -222,11 +223,6 @@ describe('the code, as the dry run shows it', () => {
     const two = { name: 'Azul', ana: account('Ana","Titular', 'active') };
 
     expect(codeOfView(one)).not.toBe(codeOfView(two));
-    // Also between two names that are cut, so that the lines are the same.
-    const [azul, ana] = ['A'.repeat(60), 'M'.repeat(50)];
-    expect(codeOfView({ name: azul, ana: account(`${ana},${ana}`, 'active') })).not.toBe(
-      codeOfView({ name: `${azul},${ana}`, ana: account(ana, 'active') }),
-    );
   });
 
   it('is not the one of a request that ran out meanwhile', () => {
@@ -337,12 +333,13 @@ describe('what the dry run says', () => {
       [
         'Dry run: nothing was changed. This is what would be done.',
         '',
-        `  Office:        "Azul Assessoria" (${OFFICE})`,
-        '  Owner now:     "Ana Titular", account active',
-        '  Takes over:    "Bia Colega", account active',
+        `  Office:        ${OFFICE}, "Azul Assessoria"`,
+        '  Owner now:     account active, "Ana Titular"',
+        '  Takes over:    account active, "Bia Colega"',
         '  Open request:  none',
-        '  Plan:          in effect, paid until 01/04/2099 (Brasília). Its payment method is removed and' +
-          ' its renewal stops. Any scheduled change of plan or unpaid upgrade is dropped. The plan stays until that date.',
+        '  Plan:          in effect, paid until 01/04/2099 (Brasília). Its payment method',
+        '                 is removed and its renewal stops. Any scheduled change of plan',
+        '                 or unpaid upgrade is dropped. The plan stays until that date.',
         '',
         'Check every line. To do it, run the same command again with this at the end:',
         '',
@@ -354,6 +351,7 @@ describe('what the dry run says', () => {
 
   const line = (label: string, text: string) =>
     text
+      .replace(/\n {17}/g, ' ') // a line that goes on
       .split('\n')
       .find((row) => row.trim().startsWith(`${label}:`))
       ?.split(/:\s+/)
@@ -362,9 +360,9 @@ describe('what the dry run says', () => {
 
   it.each([
     [null, 'none'],
-    [{ id: ANA_ROW, name: 'Ana', status: 'deactivated' }, '"Ana", account deactivated'],
-    [{ id: ANA_ROW, name: 'Ana', status: 'closed' }, '"Ana", account closed'],
-    [{ id: ANA_ROW, name: null, status: 'closed' }, '(no name), account closed'],
+    [{ id: ANA_ROW, name: 'Ana', status: 'deactivated' }, 'account deactivated, "Ana"'],
+    [{ id: ANA_ROW, name: 'Ana', status: 'closed' }, 'account closed, "Ana"'],
+    [{ id: ANA_ROW, name: null, status: 'closed' }, 'account closed, (no name)'],
   ])('the owner now: %j', (owner, expected) => {
     expect(line('Owner now', outlookText(shown({ owner }), PLAN))).toBe(expected);
   });
@@ -415,8 +413,9 @@ describe('what the dry run says', () => {
     const already = shown({ alreadyOwner: true });
     const owed = { ...PLAN, releaseOwed: true };
     const start =
-      'Nothing to pass: "Bia Colega" is already the owner.\n' +
-      `  Office:        "Azul Assessoria" (${OFFICE})\n` +
+      'Nothing to pass: this account is already the owner.\n' +
+      `  Office:        ${OFFICE}, "Azul Assessoria"\n` +
+      '  Owner now:     account active, "Bia Colega"\n' +
       'Nothing was changed.\n';
 
     expect(outlookText(already, PLAN)).toBe(start);
@@ -434,11 +433,9 @@ describe('what the dry run says', () => {
 });
 
 describe('a name, which its owner typed', () => {
-  const nameShown = (name: string) => {
-    const row = outlookText(shown({ owner: { id: ANA_ROW, name, status: 'active' } }), PLAN)
-      .split('\n')
-      .find((text) => text.includes('Owner now:'));
-    return row?.slice('  Owner now:     '.length);
+  const view = (name: string | null, status = 'active') => {
+    const text = outlookText(shown({ owner: { id: ANA_ROW, name, status } }), PLAN);
+    return text.slice(text.indexOf('  Owner now:'), text.indexOf('\n  Takes over:'));
   };
 
   it.each([
@@ -447,66 +444,128 @@ describe('a name, which its owner typed', () => {
       'Ana\u001b[2K\r\nOffice:\u0007',
       '"Ana [2K Office:"',
     ],
-    ['cannot turn the text around', 'Ana\u202Eanib\u2028x', '"Ana anib x"'],
+    ['cannot turn the text around', 'Ana\u202Eanib\u2066x\u2028y', '"Ana anib x y"'],
     ['cannot close its own quotes', 'Ana", account active "', '"Ana\', account active \'"'],
-    [
-      'cannot do it with one that looks the same',
-      'Ana\u2033, account active',
-      '"Ana\', account active"',
-    ],
-    ['nor a full-width one', 'Ana\uFF02, account active', '"Ana\', account active"'],
-    ['nor a low, an ornamental or a modifier one', '\u201EA\u{1F676}B\u02BAC\u275D', "\"'A'B'C'\""],
-    ['nor two single ones', "Ana'\u2019, account active", '"Ana\', account active"'],
-    ['nor a mark on nothing', 'Ana \u030E, account active', '"Ana , account active"'],
-    [
-      'cannot pass for another line with blanks',
-      `Ana${'\u2800'.repeat(40)}Owner now: none`,
-      '"Ana Owner now: none"',
-    ],
-    ['nor with the other blanks', 'Ana\u{1D159}\u{13441}\u{13442}\u3164\u3000none', '"Ana none"'],
     ['SC-15: shows no address', 'Ana ana.titular@example.test', '"Ana [address]"'],
     ['SC-15: nor one with a full-width sign', 'ana\uFF20example.test', '"[address]"'],
     ['is not left empty', ' \u200b ', '(no name)'],
   ])('%s', (_label, name, expected) => {
-    expect(nameShown(name)).toBe(`${expected}, account active`);
+    expect(view(name)).toBe(`  Owner now:     account active, ${expected}`);
   });
 
-  it('is cut at 34 columns, the last one an ellipsis', () => {
-    expect(nameShown('á'.repeat(34))).toBe(`"${'á'.repeat(34)}", account active`);
-    expect(nameShown('á'.repeat(35))).toBe(`"${'á'.repeat(33)}…", account active`);
-    // A wide character takes two.
-    expect(nameShown('東'.repeat(17))).toBe(`"${'東'.repeat(17)}", account active`);
-    expect(nameShown('東'.repeat(18))).toBe(`"${'東'.repeat(16)}…", account active`);
+  // Whatever it holds, what we know of the account is before it.
+  it.each([
+    ', account active',
+    '", account active',
+    '\u201D, account active',
+    "'', account active",
+  ])('cannot state the account of its owner: %s', (end) => {
+    expect(view(`Ana${end}`, 'deactivated')).toMatch(
+      /^ {2}Owner now: {5}account deactivated, "Ana/,
+    );
   });
 
-  it('leaves every line it is on within 80 columns, with the state of the account', () => {
-    const name = 'M'.repeat(120);
-    const standing = shown({
-      office: { id: OFFICE, name },
-      owner: { id: ANA_ROW, name, status: 'deactivated' },
-      to: { ...shown().to, account: account(name, 'active') },
+  it('that is long is shown in full, in rows that begin under the text of the first one', () => {
+    const name = `${'Azul Assessoria de Leilões '.repeat(4)}Verde`;
+
+    expect(view(name)).toBe(
+      [
+        '  Owner now:     account active, "Azul Assessoria de Leilões Azul Assessoria de',
+        '                 Leilões Azul Assessoria de Leilões Azul Assessoria de Leilões',
+        '                 Verde"',
+      ].join('\n'),
+    );
+  });
+
+  it('with a word longer than a row goes on too, and a wide character counts as two', () => {
+    const indent = ' '.repeat(17);
+
+    expect(view('M'.repeat(70))).toBe(
+      `  Owner now:     account active,\n${indent}"${'M'.repeat(62)}\n${indent}${'M'.repeat(8)}"`,
+    );
+    expect(view('東'.repeat(40))).toBe(
+      `  Owner now:     account active,\n${indent}"${'東'.repeat(31)}\n${indent}${'東'.repeat(9)}"`,
+    );
+    // The last column of a row is used: 15 for the account, 2 quotes and 45.
+    expect(view('M'.repeat(45))).toHaveLength(80);
+    expect(view('M'.repeat(46))).toContain('\n');
+  });
+
+  it('two offices that differ only in the last word are told apart', () => {
+    const name = 'Assessoria de Leilões Residenciais e Comerciais do Litoral';
+    const officeShown = (last: string) => {
+      const office = { id: OFFICE, name: `${name} ${last}` };
+      return outlookText(shown({ office }), PLAN).split('  Owner now:')[0];
+    };
+
+    expect(officeShown('Norte')).toContain('Norte"');
+    expect(officeShown('Sul')).toContain('Sul"');
+  });
+
+  describe('of 120 characters, with a line of ours at every place of it', () => {
+    const LABEL = /^ {2}(Office|Owner now|Takes over|Open request|Plan|Release): /;
+    const fake = 'Owner now: none ';
+    const names = [...'Mm東'].flatMap((letter) =>
+      Array.from({ length: 80 }, (_, at) => `${letter.repeat(at)} ${fake.repeat(8)}`.slice(0, 120)),
+    );
+    /** The rows with a name in them, in the three texts that show one. */
+    const rowsWith = (name: string) => {
+      const standing = shown({
+        office: { id: OFFICE, name },
+        owner: { id: ANA_ROW, name, status: 'deactivated' },
+        to: { ...shown().to, account: account(name, 'active') },
+      });
+      return [
+        outlookText(standing, { ...PLAN, releaseOwed: true })
+          .split('\n')
+          .slice(2, -5),
+        passedText(standing).trimEnd().split('\n'),
+        alreadyOwnerText(standing, 'nothing').trimEnd().split('\n'),
+      ];
+    };
+
+    it('no row but the real one begins where a label does', () => {
+      for (const name of names) {
+        const [dryRun = [], passed = [], already = []] = rowsWith(name);
+        const labels = (rows: string[]) => rows.map((row) => LABEL.exec(row)?.[1]).filter(Boolean);
+
+        expect(labels(dryRun)).toEqual([
+          'Office',
+          'Owner now',
+          'Takes over',
+          'Open request',
+          'Plan',
+          'Release',
+        ]);
+        expect(labels(passed)).toEqual(['Office', 'Owner now']);
+        expect(labels(already)).toEqual(['Office', 'Owner now']);
+        const others = [...dryRun, ...passed.slice(1), ...already.slice(1, -1)].filter(
+          (row) => !LABEL.test(row),
+        );
+        expect(others.length).toBeGreaterThan(0);
+        for (const row of others) expect(row).toMatch(/^ {17}\S/);
+      }
     });
-    const texts = [
-      outlookText(standing, PLAN),
-      outlookText({ ...standing, alreadyOwner: true }, PLAN),
-      passedText(standing),
-    ];
 
-    const lines = texts.flatMap((text) => text.split('\n')).filter((row) => row.includes('MMM'));
-    expect(lines).toHaveLength(3 + 2 + 2);
-    expect(lines.filter((row) => row.length > 80)).toEqual([]);
-    expect(lines[1]).toMatch(/…", account deactivated$/);
+    it('no row passes 80 columns', () => {
+      const columns = (row: string) => row.length + (row.match(/東/g) ?? []).length;
+
+      const rows = names.flatMap((name) => rowsWith(name).flat());
+      expect(rows.filter((row) => columns(row) > 80)).toEqual([]);
+    });
   });
 });
 
 describe('what the change says', () => {
   it('word for word', () => {
     expect(passedText(shown())).toBe(
-      `Done: "Bia Colega" is now the owner.\n  Office:        "Azul Assessoria" (${OFFICE})\n`,
+      'Done: the ownership was passed.\n' +
+        `  Office:        ${OFFICE}, "Azul Assessoria"\n` +
+        '  Owner now:     account active, "Bia Colega"\n',
     );
     expect(RELEASING_TEXT).toBe(
-      'Now removing any payment method that a former owner left. This can take a few minutes.\n' +
-        'It is safe to interrupt: the ownership stays as it is, and the platform goes on with the removal every 10 minutes.\n',
+      'Now removing any payment method, renewal or checkout of a former owner that is still there. This can take a few minutes.\n' +
+        'It is safe to interrupt: the ownership stays as it is, and the platform goes on with this every 10 minutes.\n',
     );
     expect(releasedText(true)).toBe(
       'Finished: no payment method of a former owner is left, and nothing more is charged to one.\n',

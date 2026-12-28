@@ -5,8 +5,8 @@
 //   npm run offices:pass-ownership -- --to <e-mail> [--office <id>] [--confirm <code>]
 //
 // Without --confirm it only shows what would be done, and a code. The code is NOT a secret and proves
-// nothing about who runs the command: it is a digest of all that was shown (`codeOf`), so that a person
-// cannot confirm something other than what they read.
+// nothing about who runs the command: it is a digest of all that was shown (`codeOf`), so the code of an
+// earlier view is refused once something in it is different.
 //
 // SC-15: the texts here have the names of the office and of two people, so they go to the standard
 // output only, never to the Logger. None has an e-mail address, and no argument is echoed.
@@ -19,7 +19,6 @@ import {
   type StoredMembership,
 } from '../../access/relationships/office-memberships.store.js';
 import { formatBrasiliaDate } from '../../common/clock/brasilia-time.js';
-import { hasVisibleCharacter } from '../../users/contracts/person-name.js';
 import type { OfficePlanOutlook } from '../contracts/office-owner-change.listener.js';
 import { ownerRequestState, whyCannotReceive } from '../domain/owner-request.js';
 import type { OfficeForOperator } from '../offices.repository.js';
@@ -27,7 +26,7 @@ import type { OfficeForOperator } from '../offices.repository.js';
 export const PASS_OWNERSHIP_USAGE =
   'usage: npm run offices:pass-ownership -- --to <e-mail of who takes over> [--office <id>] [--confirm <code>]';
 
-/** `releaseOwed`: the ownership passed, and a former owner's payment method is still there. */
+/** `releaseOwed`: the person is the owner, and the release of a former one is not finished. */
 export const EXIT = { done: 0, refused: 1, releaseOwed: 2 } as const;
 export type ExitCode = (typeof EXIT)[keyof typeof EXIT];
 
@@ -105,7 +104,7 @@ export interface Standing {
   readonly request: 'none' | 'same' | 'another';
   /**
    * `offices.memberChangeCount`. It only grows, by one with every change of the members or of the
-   * ownership, so a code is never right again after one, also when the ownership passed and came back.
+   * ownership, so the code is another one after it, also when the ownership passed and came back.
    */
   readonly turns: number;
 }
@@ -145,66 +144,69 @@ export function standingOf(input: {
   };
 }
 
-/**
- * The columns of a name, so that every line with one fits in the 80 of a terminal: a longer line would
- * go on in the next row, where the name could look like a line of its own. The office's is the longest:
- * its label, two quotes and the id take 46.
- */
-const NAME_COLUMNS = 34;
-/** All that can take two columns starts at U+1100. The narrow ones after it count as two as well. */
-const MAYBE_WIDE = /[\u1100-\u{10FFFF}]/u;
-
-/** Controls, direction marks, line breaks of every kind, and what Unicode says to leave undrawn. */
-const NOT_TEXT = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]+/gu;
-/** Some of these draw nothing either. Which ones is the rule of a name (BR-001-25), not a list of ours. */
-const LETTER_OR_SIGN = /[\p{L}\p{N}\p{P}\p{S}]/gu;
+/** Controls, format characters (the marks that turn the direction are of these) and line breaks. */
+const NOT_TEXT = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu;
 /** With the signs of the full-width and small forms. */
 const ADDRESS = /\S*[@\uFE6B\uFF20]\S*/gu;
-/** A mark with no letter before it stands alone, and some look like a quote. */
-const LOOSE_MARKS = /(^|\s)\p{M}+/gu;
-/** Every character that closes the quotes around a name, or looks as if it did. */
-const DOUBLE_QUOTES =
-  /["\u201C-\u201F\u2033\u2034\u2036\u2037\u2057\uFF02\u02BA\u02DD\u02EE\u02F5\u02F6\u05F4\u275D\u275E\u2E42\u301D-\u301F\u3003\u{1F676}-\u{1F678}]/gu;
-/** Two single ones in a row look like a double one. */
-const SINGLE_QUOTES_IN_A_ROW =
-  /['`\u00B4\u02B9\u02BB-\u02BD\u02C8\u02CA\u02CB\u02F4\u05F3\u2018-\u201B\u2032\u2035\u275B\u275C\uFF07\uFF40]{2,}/gu;
-
-/** `text`, cut with an ellipsis when it takes more than NAME_COLUMNS. */
-function cut(text: string): string {
-  const columnsOf = (letter: string) => (MAYBE_WIDE.test(letter) ? 2 : 1);
-  const letters = [...text];
-  const total = letters.reduce((columns, letter) => columns + columnsOf(letter), 0);
-  if (total <= NAME_COLUMNS) return text;
-  let columns = 1; // the ellipsis
-  const end = letters.findIndex((letter) => (columns += columnsOf(letter)) > NAME_COLUMNS);
-  return `${letters.slice(0, end).join('')}…`;
-}
 
 /**
- * A name as its owner typed it, made safe for a terminal: it can neither move the cursor, nor start a
- * line, nor reach the next one, nor seem to close its quotes. So it never passes for another line, or
- * for another part of its own, of what the person checks.
+ * A name in full, on one line. Only what is not text, blanks in a row, double quotes and addresses
+ * (SC-15) are shown as something else. It may still hold any text, ours included. What tells it from
+ * ours is its place: it comes last, after what we know of the office or of the account, and `lineOf`
+ * indents the rows it goes on in.
  */
 function quoted(name: string | null): string {
   const text = (name ?? '')
     .replace(NOT_TEXT, ' ')
-    .replace(LETTER_OR_SIGN, (letter) => (hasVisibleCharacter(letter) ? letter : ' '))
     .replace(ADDRESS, '[address]')
-    .replace(LOOSE_MARKS, '$1')
-    .replace(DOUBLE_QUOTES, "'")
-    .replace(SINGLE_QUOTES_IN_A_ROW, "'")
+    .replaceAll('"', "'")
     .replace(/\s+/g, ' ')
     .trim();
-  return text === '' ? '(no name)' : `"${cut(text)}"`;
+  return text === '' ? '(no name)' : `"${text}"`;
 }
 
 /** One line of what the person checks: its label and its text. */
 type Row = readonly [label: string, text: string];
 
-const lineOf = ([label, text]: Row) => `  ${`${label}:`.padEnd(15)}${text}`;
-const officeRow = ({ office }: Standing): Row => [
-  'Office',
-  `${quoted(office.name)} (${office.id})`,
+const LABEL_COLUMNS = 17;
+/** A terminal has 80 columns, and breaks a longer row by itself, with no indent. */
+const TEXT_COLUMNS = 80 - LABEL_COLUMNS;
+/** The characters that Unicode calls wide start at U+1100. The narrow ones after it count as two as well. */
+const MAYBE_WIDE = /[\u1100-\u{10FFFF}]/gu;
+
+const fits = (text: string) =>
+  [...text].length + (text.match(MAYBE_WIDE) ?? []).length <= TEXT_COLUMNS;
+
+/** `text` in rows that fit, broken at a space, or anywhere in a word that is longer than a row. */
+function rowsThatFit(text: string): string[] {
+  const rows: string[] = [];
+  let row = '';
+  for (const word of text.split(' ')) {
+    if (!fits(`${row} ${word}`)) {
+      rows.push(row);
+      row = '';
+    } else if (row !== '') {
+      row += ' ';
+    }
+    for (const letter of word) {
+      if (!fits(row + letter)) {
+        rows.push(row);
+        row = '';
+      }
+      row += letter;
+    }
+  }
+  return [...rows, row];
+}
+
+/** No row but the first begins where a label does, whatever the text is. */
+const lineOf = ([label, text]: Row) =>
+  `  ${label}:`.padEnd(LABEL_COLUMNS) + rowsThatFit(text).join(`\n${' '.repeat(LABEL_COLUMNS)}`);
+
+const officeRow = ({ office }: Standing): Row => ['Office', `${office.id}, ${quoted(office.name)}`];
+const personRow = (label: string, name: string | null, status: string): Row => [
+  label,
+  `account ${status}, ${quoted(name)}`,
 ];
 
 const REQUEST_TEXT: Record<Standing['request'], string> = {
@@ -213,7 +215,7 @@ const REQUEST_TEXT: Record<Standing['request'], string> = {
   another: 'one, to another member. It is dropped',
 };
 
-/** BR-012-31. One line, with no price and no plan name. */
+/** BR-012-31. With no price and no plan name. */
 function planText({ plan, paidUntil, openCheckout }: OfficePlanOutlook): string {
   const date = paidUntil && `${formatBrasiliaDate(paidUntil)} (Brasília)`;
   const stays = date
@@ -237,14 +239,13 @@ function planText({ plan, paidUntil, openCheckout }: OfficePlanOutlook): string 
   return `${text}${plan === 'none' ? '.' : ''} A checkout that is open is closed.`;
 }
 
-/** Every line the person checks. The dry run prints them, and the code is of them: there is no other list. */
+/** Every line the person checks. The dry run prints them, and the code is of them. */
 function rowsOf(standing: Standing, plan: OfficePlanOutlook): Row[] {
   const { owner, to, request } = standing;
-  const person = (name: string | null, status: string) => `${quoted(name)}, account ${status}`;
   return [
     officeRow(standing),
-    ['Owner now', owner ? person(owner.name, owner.status) : 'none'],
-    ['Takes over', person(to.account.name, to.account.status)],
+    owner ? personRow('Owner now', owner.name, owner.status) : ['Owner now', 'none'],
+    personRow('Takes over', to.account.name, to.account.status),
     ['Open request', REQUEST_TEXT[request]],
     ['Plan', planText(plan)],
     ...(plan.releaseOwed
@@ -259,9 +260,9 @@ function rowsOf(standing: Standing, plan: OfficePlanOutlook): Row[] {
 }
 
 /**
- * The digest of every line shown, and of what a line cannot say in full: the ids, the turns, the names
- * before they were cleaned and cut, and the instant of a date. JSON of a list keeps each value apart,
- * so two different views never make the same text.
+ * The digest of every line shown, and of what a line does not say in full: the ids, the turns, the names
+ * as they were typed, and the instant of a date. JSON of a list keeps each value apart, so two different
+ * views never make the same text.
  */
 export function codeOf(standing: Standing, plan: OfficePlanOutlook): string {
   const { office, owner, to, turns } = standing;
@@ -274,7 +275,10 @@ export function codeOf(standing: Standing, plan: OfficePlanOutlook): string {
   return createHash('sha256').update(JSON.stringify(shown)).digest('hex').slice(0, CODE_LENGTH);
 }
 
-/** The dry run. The person decides on this, so it says all that will change. */
+/**
+ * The dry run: how the office stands, and what the change does to an open request, to the plan and to a
+ * release that is owed. What it does every time is in the runbook, office-ownership.md.
+ */
 export function outlookText(standing: Standing, plan: OfficePlanOutlook): string {
   const confirm = `run the same command again with this at the end:\n\n  --confirm ${codeOf(standing, plan)}\n`;
   if (standing.alreadyOwner) {
@@ -294,21 +298,25 @@ export function outlookText(standing: Standing, plan: OfficePlanOutlook): string
   ].join('\n');
 }
 
+/** Which office, and who owns it now. */
+function ownerLines(standing: Standing): string {
+  const { name, status } = standing.to.account;
+  return `${lineOf(officeRow(standing))}\n${lineOf(personRow('Owner now', name, status))}\n`;
+}
+
 /** `next`: what this run still does, the release of a former owner that is owed or nothing at all. */
 export function alreadyOwnerText(standing: Standing, next: 'nothing' | 'release'): string {
-  const name = quoted(standing.to.account.name);
   const unchanged = next === 'release' ? 'The ownership was not changed.' : 'Nothing was changed.';
-  return `Nothing to pass: ${name} is already the owner.\n${lineOf(officeRow(standing))}\n${unchanged}\n`;
+  return `Nothing to pass: this account is already the owner.\n${ownerLines(standing)}${unchanged}\n`;
 }
 
 export function passedText(standing: Standing): string {
-  const name = quoted(standing.to.account.name);
-  return `Done: ${name} is now the owner.\n${lineOf(officeRow(standing))}\n`;
+  return `Done: the ownership was passed.\n${ownerLines(standing)}`;
 }
 
 export const RELEASING_TEXT =
-  'Now removing any payment method that a former owner left. This can take a few minutes.\n' +
-  'It is safe to interrupt: the ownership stays as it is, and the platform goes on with the removal every 10 minutes.\n';
+  'Now removing any payment method, renewal or checkout of a former owner that is still there. This can take a few minutes.\n' +
+  'It is safe to interrupt: the ownership stays as it is, and the platform goes on with this every 10 minutes.\n';
 
 export function releasedText(finished: boolean): string {
   if (finished) {

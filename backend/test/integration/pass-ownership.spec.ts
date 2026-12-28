@@ -241,9 +241,9 @@ describe('BR-011-43: npm run offices:pass-ownership', () => {
       const { code, text } = await writesNothing(() => run(bia));
 
       expect(code).toBe(0);
-      expect(text).toContain(`  Office:        "Azul Assessoria" (${officeId})\n`);
-      expect(text).toContain('  Owner now:     "Ana Titular", account active\n');
-      expect(text).toContain('  Takes over:    "Bia Colega", account active\n');
+      expect(text).toContain(`  Office:        ${officeId}, "Azul Assessoria"\n`);
+      expect(text).toContain('  Owner now:     account active, "Ana Titular"\n');
+      expect(text).toContain('  Takes over:    account active, "Bia Colega"\n');
       expect(text).toContain('  Open request:  one, to another member. It is dropped\n');
       // Paid on 5 January 2099, for 30 days.
       expect(text).toContain('  Plan:          in effect, paid until 04/02/2099 (Brasília).');
@@ -267,7 +267,7 @@ describe('BR-011-43: npm run offices:pass-ownership', () => {
 
       const { text } = await writesNothing(() => run(bia));
 
-      expect(text).toContain(`  Owner now:     "Ana Titular", account ${status}\n`);
+      expect(text).toContain(`  Owner now:     account ${status}, "Ana Titular"\n`);
     });
 
     it('SC-15: neither output has an address, and the Logger has no name and no code', async () => {
@@ -309,7 +309,9 @@ describe('BR-011-43: npm run offices:pass-ownership', () => {
 
       expect(code).toBe(0);
       expect(text).toContain(
-        `Done: "Bia Colega" is now the owner.\n  Office:        "Azul Assessoria" (${officeId})\n`,
+        'Done: the ownership was passed.\n' +
+          `  Office:        ${officeId}, "Azul Assessoria"\n` +
+          '  Owner now:     account active, "Bia Colega"\n',
       );
       expect(await roles()).toEqual(biaOwns());
       expect((await officeRow())?.['ownerChanges']).toEqual([
@@ -618,7 +620,9 @@ describe('BR-011-43: npm run offices:pass-ownership', () => {
       const { code, text } = await pass(bia);
 
       expect(code).toBe(0);
-      expect(text).toMatch(/Done: .*\n {2}Office: .*\n\nNow removing .*\n.*\n\nFinished: /);
+      expect(text).toMatch(
+        /Done: .*\n {2}Office: .*\n {2}Owner now: .*\n\nNow removing .*\n.*\n\nFinished: /,
+      );
       expect(gateway.paymentMethodsOf(customerId)).toEqual([]);
       expect(gateway.customer(customerId).holder).toEqual({
         accountId: bia.id,
@@ -683,7 +687,7 @@ describe('BR-011-43: npm run offices:pass-ownership', () => {
 
       expect(again.code).toBe(0);
       expect(again.text).toMatch(
-        /^Nothing to pass: .*\n.*\nThe ownership was not changed\.\n\nNow removing [^]*Finished: /,
+        /^Nothing to pass: .*\n.*\n.*\nThe ownership was not changed\.\n\nNow removing [^]*Finished: /,
       );
       expect(await officeRow()).toEqual(before);
       expect(gateway.paymentMethodsOf(customerId)).toEqual([]);
@@ -703,7 +707,7 @@ describe('BR-011-43: npm run offices:pass-ownership', () => {
       expect(gateway.paymentMethodsOf(customerId)).toEqual([]);
       const again = await writesNothing(() => run(bia, code));
       expect(again).toMatchObject({ code: 0 });
-      expect(again.text).toMatch(/^Nothing to pass: .*\n.*\nNothing was changed\.\n$/);
+      expect(again.text).toMatch(/^Nothing to pass: .*\n.*\n.*\nNothing was changed\.\n$/);
     });
   });
 

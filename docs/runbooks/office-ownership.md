@@ -18,7 +18,17 @@
 
 ## What the command does
 
-`offices:pass-ownership` makes the same change as an acceptance inside the product: the person becomes the owner, and the present owner, if there is one, becomes a plain member. The office records who had it, who took it over, when, and that the operator did it. It then removes the former owner's payment method and stops the renewal.
+`offices:pass-ownership` makes the same change as an acceptance inside the product: the person becomes the owner, and the present owner, if there is one, becomes a plain member. The office records who had it, who took it over, when, and that the operator did it.
+
+It then releases the former owner from the plan, at Stripe and in our records:
+
+- the renewal of a plan in effect stops, so the plan ends with the period that is paid, unless the new owner continues it;
+- a scheduled change of plan is dropped, and the invoice of an upgrade that was not paid is voided;
+- a checkout that is open is closed;
+- every payment method is removed, so none of the former owner's can be charged again;
+- the new owner's name and e-mail replace the former one's at Stripe, and the former one's phone and address go (BR-012-31).
+
+Nothing is refunded. A renewal whose charge failed stays due.
 
 - **Without `--confirm` it is a dry run.** It writes nothing and asks Stripe nothing. It shows what would be done, and a code.
 - **With `--confirm <code>` it makes the change,** only if every line is still what the dry run showed: the names, the state of both accounts, the open request, the plan and its date, and a release that is owed. The code stands for all of them, and for the changes of the office's members since. It protects from mistakes. It is not a secret.
@@ -66,16 +76,18 @@ Who: the platform's owner. An agent can prepare the command.
 docker compose -f compose.production.yml exec backend node dist/offices/pass-ownership/run.js --to bia@example.test
 ```
 
-This is what `npm run offices:pass-ownership -- --to …` runs. Called directly, npm does not print the address on the screen.
+This is what `npm run offices:pass-ownership -- --to …` runs. Called directly, npm does not print the address on the screen. Use a window of at least 80 columns: a narrower one breaks the lines in other places.
 
 ```text
 Dry run: nothing was changed. This is what would be done.
 
-  Office:        "Azul Assessoria" (64b7f0000000000000000c01)
-  Owner now:     "Ana Titular", account deactivated
-  Takes over:    "Bia Colega", account active
+  Office:        64b7f0000000000000000c01, "Azul Assessoria"
+  Owner now:     account deactivated, "Ana Titular"
+  Takes over:    account active, "Bia Colega"
   Open request:  none
-  Plan:          in effect, paid until 01/04/2099 (Brasília). Its payment method is removed and its renewal stops. Any scheduled change of plan or unpaid upgrade is dropped. The plan stays until that date.
+  Plan:          in effect, paid until 01/04/2099 (Brasília). Its payment method
+                 is removed and its renewal stops. Any scheduled change of plan
+                 or unpaid upgrade is dropped. The plan stays until that date.
 
 Check every line. To do it, run the same command again with this at the end:
 
@@ -88,11 +100,13 @@ One more line, `[Nest] … dry run, office <id>`, is the log. It has ids only.
 
 Who: the platform's owner, for the names. An agent can check the rest: the state of each account, the open request, the plan and the release.
 
+A name comes last on its line, in quotes, and is shown in full. It is only what a person typed, whatever it says. What our records say, the id and the state of the account, is before it. A line that is too long goes on in rows that begin under its text, never under a label.
+
 | Line | Check |
 |---|---|
 | Office | It is the office of the request. Write down its id |
 | Owner now | It is the person of the request. `none` is right only for an office left with no owner. `account active` stops nothing: it is there so that you notice, and decide |
-| Takes over | It is the person support confirmed. A name is what that person typed, so rely on the e-mail address you passed too. A long name is cut, and ends in `…` |
+| Takes over | It is the person support confirmed. A name is what that person typed, so rely on the e-mail address you passed too |
 | Open request | The present owner already asked somebody inside the product. If it is `to another member`, ask support why before going on: that request is dropped |
 | Plan | What the new owner has to be told: until when it stays, that they need a card of their own to continue, and that a scheduled change of plan or an unpaid upgrade, if there is one, is dropped |
 | Release | Only there when an earlier change of owner is not finished yet. This change finishes both |
@@ -109,11 +123,12 @@ echo "exit code: $?"
 ```
 
 ```text
-Done: "Bia Colega" is now the owner.
-  Office:        "Azul Assessoria" (64b7f0000000000000000c01)
+Done: the ownership was passed.
+  Office:        64b7f0000000000000000c01, "Azul Assessoria"
+  Owner now:     account active, "Bia Colega"
 
-Now removing any payment method that a former owner left. This can take a few minutes.
-It is safe to interrupt: the ownership stays as it is, and the platform goes on with the removal every 10 minutes.
+Now removing any payment method, renewal or checkout of a former owner that is still there. This can take a few minutes.
+It is safe to interrupt: the ownership stays as it is, and the platform goes on with this every 10 minutes.
 
 Finished: no payment method of a former owner is left, and nothing more is charged to one.
 ```
@@ -131,8 +146,9 @@ The lines that begin with `[Nest]`, before and between these parts, are the log:
 1. Who: the platform's owner. Run step 2 again. It must answer as below, with no line that something is still being removed.
 
    ```text
-   Nothing to pass: "Bia Colega" is already the owner.
-     Office:        "Azul Assessoria" (64b7f0000000000000000c01)
+   Nothing to pass: this account is already the owner.
+     Office:        64b7f0000000000000000c01, "Azul Assessoria"
+     Owner now:     account active, "Bia Colega"
    Nothing was changed.
    ```
 
