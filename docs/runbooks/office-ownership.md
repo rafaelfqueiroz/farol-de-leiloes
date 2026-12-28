@@ -8,7 +8,7 @@
 
 **Who decides:** the platform's owner decides each request when it comes. There are no fixed criteria, and this runbook gives none.
 
-**Who does it:** only the platform's owner runs the commands. An agent may prepare each command, with `<e-mail>` in place of the address, and check the output against this runbook. It never runs one, on any database (DV-19), and it never gets a person's name or address (SC-22): give it the output with `<office>`, `<owner>` and `<new owner>` in place of the names, and check the names yourself.
+**Who does it:** only the platform's owner runs the commands. An agent may prepare each command, with `<e-mail>` in place of the address, and check the output against this runbook. It never runs one, on any database (DV-19), and it never gets a person's name or address (SC-32): give it the output with `<office>`, `<owner>` and `<new owner>` in place of the names, and check the names yourself.
 
 ## Known gaps
 
@@ -27,7 +27,7 @@
 
 - Do not confirm with a code that somebody else read. Read the dry run yourself, line by line.
 - Do not run it with `docker compose run`. The output has names, and Docker would write them to the log of a new container. `exec`, below, writes them only to your screen.
-- Do not paste the output into an issue, a pull request, a chat or an agent's session with the names in it (SC-22, SC-32). The office's id is enough there.
+- Do not paste the output into an issue, a pull request, a chat or an agent's session with the names in it (SC-32). The office's id is enough there.
 - Do not run it while a deploy is in progress. The deploy replaces the container and stops the command. Nothing breaks, but you lose the output.
 - Do not edit `offices`, `officeMemberships` or `subscriptions` by hand.
 
