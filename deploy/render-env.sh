@@ -58,7 +58,7 @@ readonly ENTRIES=(
   "UNSUBSCRIBE_SECRET           secret    backend  optional"
   "UNSUBSCRIBE_PREVIOUS_SECRET  secret    backend  optional"
   "SUPPORT_EMAIL                variable  backend  required"
-  "WHATSAPP_API_KEY             secret    backend  required"
+  "WHATSAPP_API_KEY             secret    backend  optional"
   "OLLAMA_MODEL                 variable  backend  optional"
   "OLLAMA_BASE_URL              variable  backend  optional"
   "GROQ_MODEL                   variable  backend  optional"

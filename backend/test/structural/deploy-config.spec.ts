@@ -145,6 +145,12 @@ describe('#101, SC-30: production runs the one provider the backend accepts', ()
     expect(output).not.toContain('VERTEX_PROJECT_ID');
     expect(output).not.toContain('VERTEX_SERVICE_ACCOUNT_KEY');
   });
+
+  it('BR-010-27 (#379): does not ask for the WhatsApp key', () => {
+    const output = preflight({});
+    expect(output).toContain('JWT_SECRET is not set'); // the check ran and reports what is missing
+    expect(output).not.toContain('WHATSAPP_API_KEY');
+  });
 });
 
 describe('deploy config checks', () => {

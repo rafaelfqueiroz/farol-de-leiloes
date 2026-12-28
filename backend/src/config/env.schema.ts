@@ -202,7 +202,8 @@ export const envSchema = z
     SUPPORT_EMAIL: z.email(),
 
     // Notifications
-    WHATSAPP_API_KEY: required,
+    // BR-010-27: unused until the WhatsApp channel (SPEC-025).
+    WHATSAPP_API_KEY: required.optional(),
 
     // AI search: only the selected provider's key is required (superRefine below).
     LLM_PROVIDER: z.enum(LLM_PROVIDERS).default('ollama'),
