@@ -13,6 +13,8 @@ export interface StoredSubscription {
   readonly releaseOwedSince: Date | null;
   /** BR-012-31: when the office last passed to another owner; null when it never did since this began. */
   readonly ownerChangedAt: Date | null;
+  /** BR-012-31: when a former owner's late request last made the release owed again; null when none did. */
+  readonly lateRequestAt: Date | null;
   readonly planId: string;
   readonly planCode: string;
   readonly activeJourneyLimit: number;

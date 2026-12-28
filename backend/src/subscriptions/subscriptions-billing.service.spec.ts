@@ -2227,12 +2227,12 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       expect(t.subscriptions.get(ref).payerAccountId).toBeNull();
     });
 
-    it('a late request whose renewal cannot be stopped again is refused, and logged as an error', async () => {
+    it('a late request whose renewal cannot be stopped again is refused, and the release stays owed', async () => {
       const { ref, owner } = await passed();
       const row = t.subscriptions.rows.get(ref);
       if (row) row.payerAccountId = OTHER_ACCOUNT;
       t.members.owns(OFFICE, OTHER_ACCOUNT);
-      const failed = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const warned = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
       t.gateway.onCall = (moment, call) => {
         if (`${moment} ${call}` === 'after setCancelAtPeriodEnd:false' && row) {
           row.payerAccountId = null; // the office passed on, and was released
@@ -2247,10 +2247,40 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
         new DomainError('OFFICE_OWNER_REQUIRED'),
       );
 
-      expect(failed).toHaveBeenCalledTimes(1);
-      expect(failed.mock.calls[0]?.[0]).toContain(`Subscription ${ref} may charge`);
-      expect(failed.mock.calls[0]?.[0]).not.toContain('4242');
-      failed.mockRestore();
+      expect(t.subscriptions.get(ref).releaseOwedSince).not.toBeNull();
+      expect(warned).toHaveBeenCalledTimes(1);
+      expect(warned.mock.calls[0]?.[0]).toContain(`Subscription ${ref}: the release`);
+      expect(warned.mock.calls[0]?.[0]).not.toContain('4242');
+      warned.mockRestore();
+    });
+
+    it('a late request whose release takes longer than 10 seconds is refused then', async () => {
+      const { row, owner } = await passed();
+      row.payerAccountId = OTHER_ACCOUNT;
+      const { ownerChanged } = t.release;
+      let asked = 0;
+      vi.spyOn(t.release, 'ownerChanged').mockImplementation((officeId) => {
+        asked += 1;
+        return asked === 1 ? ownerChanged.call(t.release, officeId) : new Promise(() => undefined);
+      });
+      t.gateway.onCall = (moment, call) => {
+        if (`${moment} ${call}` === 'after setCancelAtPeriodEnd:false') row.payerAccountId = null; // it passed on, and was released
+        return Promise.resolve();
+      };
+      vi.useFakeTimers();
+      try {
+        let answer: unknown;
+        void t.billing.undoCancel(owner).catch((error: unknown) => (answer = error));
+
+        await vi.advanceTimersByTimeAsync(RELEASE_WAIT_MS - 1);
+        expect(answer).toBeUndefined();
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(answer).toEqual(new DomainError('OFFICE_OWNER_REQUIRED'));
+        expect(row.releaseOwedSince).not.toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('a release that takes longer than 10 seconds is refused for now, on every route that could charge', async () => {

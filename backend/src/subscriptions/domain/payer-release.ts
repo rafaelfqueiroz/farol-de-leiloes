@@ -3,7 +3,7 @@
 // left to do is decided from what the provider says NOW, so a step is done when a new read says so and
 // never because a call did not fail.
 import { type ProviderStatus, statusFromProvider } from './provider-state.js';
-import { isInEffect } from './subscription-status.js';
+import { isInEffect, type SubscriptionStatus } from './subscription-status.js';
 
 /** A renewal is charged about one hour after its invoice is made: a release owed for longer is an error. */
 export const RELEASE_OVERDUE_MS = 60 * 60 * 1000;
@@ -12,7 +12,7 @@ export const RELEASE_OVERDUE_MS = 60 * 60 * 1000;
 export interface PayerFacts {
   /** The account whose payment method pays; null after a release, until the new owner's is known. */
   readonly payerAccountId: string | null;
-  /** The mark: the instant of the change of owner whose release is still owed. */
+  /** The mark: since when a release is owed, by a change of owner or by a late request of a former one. */
   readonly releaseOwedSince: Date | null;
 }
 
@@ -25,12 +25,15 @@ export function mayCharge(record: PayerFacts, accountId: string): boolean {
   return !isReleaseOwed(record) && record.payerAccountId === accountId;
 }
 
-/** BR-012-31: whether the owner has to add a payment method for the plan to continue. */
+/**
+ * BR-012-31: whether the owner has to add a payment method for the plan to continue. Not once the plan
+ * has ended: no payment method continues it, and the owner contracts again.
+ */
 export function needsPaymentMethod(
-  shown: Pick<PayerFacts, 'payerAccountId'>,
+  shown: Pick<PayerFacts, 'payerAccountId'> & { readonly status: SubscriptionStatus },
   owedInTheOffice: boolean,
 ): boolean {
-  return shown.payerAccountId === null || owedInTheOffice;
+  return isInEffect(shown.status) && (shown.payerAccountId === null || owedInTheOffice);
 }
 
 export function isOverdue(owedSince: Date, now: Date): boolean {
@@ -77,7 +80,8 @@ export interface ReleaseWork {
   /**
    * Every method of the customer, whatever its date. While a release is owed the new owner can open
    * neither the provider's page nor a checkout, so one that was added meanwhile came from a page that
-   * the former owner still had open.
+   * the former owner still had open. The exception is accepted (ADR-005): after a late request of the
+   * former owner, one that the new owner had added and not used yet goes too.
    */
   readonly detach: readonly string[];
   /** The provider kept a default that points to a method that is gone. */
@@ -98,7 +102,7 @@ export function isLive(subscription: SubscriptionFacts): boolean {
  * The invoices of an upgrade that nobody paid. The one of a renewal is not among them: it is for a
  * period of the office's plan, and the new owner pays it to keep the plan.
  */
-export function unpaidUpgrades(openInvoices: readonly OpenInvoiceFacts[]): string[] {
+function unpaidUpgrades(openInvoices: readonly OpenInvoiceFacts[]): string[] {
   return openInvoices.filter(({ reason }) => reason === 'subscription_update').map(({ id }) => id);
 }
 

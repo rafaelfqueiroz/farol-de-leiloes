@@ -64,6 +64,7 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
       payerAccountId: input.buyerUserId,
       releaseOwedSince: null,
       ownerChangedAt: null,
+      lateRequestAt: null,
       planId: input.planId,
       planCode: input.planCode,
       activeJourneyLimit: input.activeJourneyLimit,
@@ -405,6 +406,17 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
     }
   }
 
+  async markLateRequest(id: string, now: Date): Promise<boolean> {
+    const row = this.rows.get(id);
+    if (!row || !isInEffect(row.status)) return false;
+    if (row.releaseOwedSince === null && row.payerAccountId !== null) return false;
+    const earlier = [row.releaseOwedSince, row.lateRequestAt].map((at) => (at?.getTime() ?? 0) + 1);
+    row.lateRequestAt = new Date(Math.max(now.getTime(), ...earlier));
+    row.releaseOwedSince = row.lateRequestAt;
+    this.releaseFailures.delete(id);
+    return true;
+  }
+
   async findPaidByAnother(officeId: string, accountId: string): Promise<PaidByAnother[]> {
     return [...this.rows.values()]
       .filter((row) => row.officeId === officeId && row.releaseOwedSince === null)
@@ -513,12 +525,17 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
   }
 
   async setPayer(
-    { id, ownerChangedAt }: Pick<StoredSubscription, 'id' | 'ownerChangedAt'>,
+    {
+      id,
+      ownerChangedAt,
+      lateRequestAt,
+    }: Pick<StoredSubscription, 'id' | 'ownerChangedAt' | 'lateRequestAt'>,
     accountId: string,
   ): Promise<boolean> {
     const row = this.rows.get(id);
     if (!row || row.payerAccountId !== null || row.releaseOwedSince !== null) return false;
     if (row.ownerChangedAt?.getTime() !== ownerChangedAt?.getTime()) return false;
+    if (row.lateRequestAt?.getTime() !== lateRequestAt?.getTime()) return false;
     row.payerAccountId = accountId;
     return true;
   }

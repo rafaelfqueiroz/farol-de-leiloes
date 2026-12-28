@@ -26,6 +26,7 @@ interface Row {
   payerAccountId?: Types.ObjectId;
   releaseOwedSince?: Date;
   ownerChangedAt?: Date;
+  lateRequestAt?: Date;
   releaseLeaseToken?: string;
   releaseLeaseUntil?: Date;
   updatedAt: Date;
@@ -66,6 +67,7 @@ function toStored(row: Row): StoredSubscription {
     payerAccountId: row.payerAccountId?.toHexString() ?? null,
     releaseOwedSince: row.releaseOwedSince ?? null,
     ownerChangedAt: row.ownerChangedAt ?? null,
+    lateRequestAt: row.lateRequestAt ?? null,
     planId: row.planId.toHexString(),
     planCode: row.planCode,
     activeJourneyLimit: row.activeJourneyLimit,
@@ -737,6 +739,44 @@ export class SubscriptionsRepository {
   }
 
   /**
+   * A request of a former owner reached the provider after the change of owner: the release is owed from
+   * `now`, also when it was owed already, so a run that read the provider before cannot finish it. For
+   * that the new mark is always later than the one it replaces. In ONE conditional update, never:
+   *
+   *  - once somebody pays and nothing is owed: the present owner continued the plan;
+   *  - when the plan is not in effect: nothing of it can be charged any more, and the office may have a
+   *    newer plan, whose payment method the release would take away.
+   *
+   * True when it is owed.
+   */
+  async markLateRequest(id: string, now: Date): Promise<boolean> {
+    if (!isObjectIdString(id)) return false;
+    const later = (field: string) => ({ $add: [field, 1] }); // one millisecond; null without the field
+    const result = await this.model
+      .updateOne(
+        {
+          _id: { $eq: id },
+          status: serverOperators({ $in: [...IN_EFFECT_STATUSES] }),
+          $or: [{ releaseOwedSince: serverOperators({ $exists: true }) }, { payerAccountId: null }],
+        },
+        [
+          {
+            $set: {
+              lateRequestAt: {
+                $max: [{ $literal: now }, later('$releaseOwedSince'), later('$lateRequestAt')],
+              },
+            },
+          },
+          { $set: { releaseOwedSince: '$lateRequestAt' } },
+          { $unset: 'releaseFailedAt' },
+        ],
+        { updatePipeline: true },
+      )
+      .exec();
+    return result.modifiedCount === 1;
+  }
+
+  /**
    * The subscriptions of the office that somebody other than `accountId` pays, with no release owed.
    * There is none, unless a payment was attached to an office that had already passed on.
    */
@@ -908,7 +948,7 @@ export class SubscriptionsRepository {
 
   /**
    * The release is done: nobody pays, and nothing is owed. ONE update, under the same lease and mark:
-   * after a newer change it changes nothing, and that change stays owed.
+   * after a newer mark it changes nothing, and that one stays owed.
    */
   async finishRelease(id: string, token: string, since: Date): Promise<boolean> {
     const result = await this.model
@@ -939,12 +979,16 @@ export class SubscriptionsRepository {
   }
 
   /**
-   * The account pays from now on, only if nobody does, nothing is owed, and the office did not pass to
-   * another owner since the record was read: a change that came and was released meanwhile leaves nobody
-   * as the payer too. True when stored.
+   * The account pays from now on, only if nobody does, nothing is owed, and nothing was owed since the
+   * record was read, by a change of owner or a late request: a release that came and finished meanwhile
+   * leaves nobody as the payer too, and took the payment methods. True when stored.
    */
   async setPayer(
-    { id, ownerChangedAt }: Pick<StoredSubscription, 'id' | 'ownerChangedAt'>,
+    {
+      id,
+      ownerChangedAt,
+      lateRequestAt,
+    }: Pick<StoredSubscription, 'id' | 'ownerChangedAt' | 'lateRequestAt'>,
     accountId: string,
   ): Promise<boolean> {
     if (!isObjectIdString(id) || !isObjectIdString(accountId)) return false;
@@ -955,6 +999,7 @@ export class SubscriptionsRepository {
           payerAccountId: null,
           releaseOwedSince: null,
           ownerChangedAt: ownerChangedAt === null ? null : { $eq: ownerChangedAt },
+          lateRequestAt: lateRequestAt === null ? null : { $eq: lateRequestAt },
         },
         { $set: { payerAccountId: new Types.ObjectId(accountId) } },
       )

@@ -121,6 +121,7 @@ describe('SubscriptionsRepository (no database)', () => {
         payerAccountId: null,
         releaseOwedSince: null,
         ownerChangedAt: null,
+        lateRequestAt: null,
         planId: PLAN,
         planCode: 'escritorio-5',
         activeJourneyLimit: 5,

@@ -1,13 +1,16 @@
 // SPEC-012 BR-012-31, SPEC-011 BR-011-39 (ADR-005): when an office passes to another owner, the former
 // one stops paying its plan. That is owed from the instant of the change: a mark on every subscription of
-// the office, written in the same transaction. The release then works on each marked record, in four steps:
+// the office, written in the same transaction. It is owed again when a request of the former owner reached
+// the provider after the change (SubscriptionsBillingService): a newer mark, and the same release undoes
+// it. The release works on each marked record, in four steps:
 //
 //   1. a plan in effect stops renewing at the end of the paid period, a scheduled change is dropped, and
 //      the invoice of an upgrade that was not paid is voided;
 //   2. a checkout still open is closed at the provider and its record removed;
 //   3. every payment method is detached from the customer, for good, and the present owner's name, e-mail
 //      and account id take the place of the former one's. While this is owed the new owner cannot add one
-//      (SubscriptionsBillingService), so whatever is there is the former owner's, whatever its date;
+//      (SubscriptionsBillingService), so whatever is there is the former owner's, whatever its date. The
+//      accepted exception (ADR-005): after a late request, one the new owner had added and not used;
 //   4. the record says that nobody pays, and that nothing is owed.
 //
 // Steps 1 and 3 ask only for what a fresh read of the provider shows is left, and step 4 comes only when
@@ -21,7 +24,7 @@
 // customer. So the run that finishes last has just seen every customer with nothing on it.
 //
 // Two runs never work on a record at once: each holds a lease of the record, and looks at it again before
-// every write to the provider. A run that lost it, or whose office changed owner again, stops there.
+// every write to the provider. A run that lost it, or whose mark was replaced by a newer one, stops there.
 // SC-15: ids, steps and stable codes only in the logs.
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -62,7 +65,7 @@ export const PAYER_RELEASE_JOB = 'subscriptions-payer-release';
 export const RELEASE_LEASE_MS = 2 * 60 * 1000;
 /** Reads in one run: a checkout, the work, what the provider left behind, and the one that confirms. */
 const MAX_PASSES = 5;
-/** An office that changes owner again during a run is released for the newer change too. */
+/** An office whose mark is replaced by a newer one during a run is released for that one too. */
 const MAX_ROUNDS = 4;
 /**
  * A checkout that the transaction of the change could not see was stored while it was open. A
@@ -72,7 +75,7 @@ const STRAY_CHECKOUT_MS = 2 * 60 * 1000;
 /** Bounds one repair, in offices. The ones that failed last come last, so they keep nobody waiting. */
 export const RELEASE_BATCH_SIZE = 100;
 
-/** The run no longer holds the record, or the office changed owner again: it stops. Not a failure. */
+/** The run no longer holds the record, or a newer mark replaced its own: it stops. Not a failure. */
 class ReleaseOvertakenError extends Error {}
 
 /** What keeps a release from finishing, as a stable code (SC-15). */
@@ -156,7 +159,7 @@ export class PayerReleaseService implements OfficeOwnerChangeListener {
       const tried = new Set<string>();
       const waiting = new Set<string>();
       for (let round = 0; round < MAX_ROUNDS; round += 1) {
-        // Read again each time: a run may mark one more record, or meet a newer change.
+        // Read again each time: a run may mark one more record, or meet a newer mark.
         const owed = await this.subscriptions.findReleaseOwed(officeId);
         if (owed.length === 0) return true;
         const checkoutOwed = owed.some(isCheckout);
@@ -224,7 +227,7 @@ export class PayerReleaseService implements OfficeOwnerChangeListener {
 
   private async carryOut(run: Run, leased: StoredSubscription): Promise<void> {
     const officeId = leased.officeId ?? '';
-    // Read after the mark, so it is the owner of that change or of a newer one, which overtakes this run.
+    // Read after the mark, so it is the owner of now, or a newer change overtakes this run.
     const owner = await this.members.presentOwner(officeId);
     await this.look(run);
     await this.subscriptions.markStrayReleaseOwed(
@@ -261,7 +264,7 @@ export class PayerReleaseService implements OfficeOwnerChangeListener {
     if ((await this.subscriptions.findReleaseOwed(officeId)).some(isCheckout)) {
       throw new CheckoutFirstError();
     }
-    // Step 4. After a newer change this matches nothing, and that change stays owed.
+    // Step 4. After a newer mark this matches nothing, and that one stays owed.
     if (!(await this.subscriptions.finishRelease(run.id, run.token, run.since))) {
       throw new ReleaseOvertakenError();
     }
@@ -374,7 +377,7 @@ export class PayerReleaseService implements OfficeOwnerChangeListener {
   private async stopCharging(subscriptionId: string, work: ReleaseWork, step: Step): Promise<void> {
     if (work.stopRenewal) {
       // The provider refuses to stop a subscription that a schedule still manages. A key that repeats
-      // would answer what an earlier attempt answered, so every call has its own.
+      // would answer what an earlier attempt answered, so each of these two calls has its own.
       await step(() =>
         this.gateway.releaseScheduledChange(subscriptionId, `release:${randomUUID()}`),
       );
@@ -411,7 +414,7 @@ export class PayerReleaseService implements OfficeOwnerChangeListener {
       await step(() => this.gateway.updateCustomer(customerId, { holder: owner }));
   }
 
-  /** Before every write: the lease is ours and nobody changed the owner again. It then lasts longer. */
+  /** Before every write: the lease is ours and so is the mark. The lease then lasts longer. */
   private async look({ id, token, since }: Run): Promise<void> {
     if (!(await this.subscriptions.keepReleaseLease(id, token, since, this.leaseEnd()))) {
       throw new ReleaseOvertakenError();

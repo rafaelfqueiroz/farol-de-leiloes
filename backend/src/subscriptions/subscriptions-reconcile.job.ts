@@ -17,7 +17,7 @@
 // Before all of it, it finishes the releases of former payers that are still owed (BR-012-31). Those
 // also have a schedule of their own, every 10 minutes: a renewal is charged about one hour after its
 // invoice is made, so a repair every few minutes takes the former owner's card away in time, and a
-// daily one would not. With nothing owed it reads one record and writes nothing.
+// daily one would not. With nothing owed it is one query, with no index of its own, and writes nothing.
 //
 // It relies on the provider's dunning ENDING in a cancel, a required provider setting (ARCHITECTURE
 // §13, runbook). AR-03: idempotent and safe to re-run; every run is recorded (success or failure) in

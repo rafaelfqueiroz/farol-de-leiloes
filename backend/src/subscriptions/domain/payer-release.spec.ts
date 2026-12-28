@@ -12,7 +12,6 @@ import {
   methodForRenewal,
   needsPaymentMethod,
   type SubscriptionFacts,
-  unpaidUpgrades,
 } from './payer-release.js';
 
 const CHANGED = new Date('2026-03-10T12:00:00.000Z');
@@ -75,10 +74,18 @@ describe('BR-012-31: what is owed, and who may charge', () => {
     expect(mayCharge({ payerAccountId, releaseOwedSince }, ANA)).toBe(may);
   });
 
-  it('a payment method is needed with no payer or with a release owed in the office', () => {
-    expect(needsPaymentMethod({ payerAccountId: ANA }, false)).toBe(false);
-    expect(needsPaymentMethod({ payerAccountId: null }, false)).toBe(true);
-    expect(needsPaymentMethod({ payerAccountId: ANA }, true)).toBe(true);
+  it.each(['ACTIVE', 'PAST_DUE', 'CANCELING'] as const)(
+    'a plan that is %s needs a payment method with no payer or with a release owed in the office',
+    (status) => {
+      expect(needsPaymentMethod({ status, payerAccountId: ANA }, false)).toBe(false);
+      expect(needsPaymentMethod({ status, payerAccountId: null }, false)).toBe(true);
+      expect(needsPaymentMethod({ status, payerAccountId: ANA }, true)).toBe(true);
+    },
+  );
+
+  it('one that is not in effect needs none: no payment method continues it', () => {
+    expect(needsPaymentMethod({ status: 'LAPSED', payerAccountId: null }, true)).toBe(false);
+    expect(needsPaymentMethod({ status: 'PENDING', payerAccountId: null }, true)).toBe(false);
   });
 
   it('is overdue only after more than one hour', () => {
@@ -96,8 +103,8 @@ describe('BR-012-31: the unpaid invoices of an upgrade', () => {
       { id: 'in_by_hand', reason: 'other' },
     ];
 
-    expect(unpaidUpgrades(invoices)).toEqual(['in_upgrade']);
-    expect(unpaidUpgrades([])).toEqual([]);
+    expect(left({ openInvoices: invoices }).voidInvoices).toEqual(['in_upgrade']);
+    expect(left({ openInvoices: [] }).voidInvoices).toEqual([]);
   });
 
   it('keep the release from being done', () => {

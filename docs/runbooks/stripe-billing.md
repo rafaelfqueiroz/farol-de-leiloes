@@ -44,6 +44,8 @@ All of it per Stripe account and per mode (test, live). Nothing here is a secret
 
 The former owner stops paying at once (SPEC-012 BR-012-31, [ADR-005](../adr/005-office-subscriptions-on-stripe.md)). The change of owner itself writes `releaseOwedSince` on every subscription of the office; the platform then releases the former payer, and removes the mark last. **A release is owed while that field is there, and only then.**
 
+The field can come back after a release has finished, with `lateRequestAt` at the same instant: a request of the former owner reached Stripe after the change, and the same release undoes it. `ownerChangedAt` still says when the office passed.
+
 **When it is tried:** right after the change; before anything the new owner does that could charge; every 10 minutes (minutes 5, 15, 25...) as `subscriptions-payer-release`; and first in the daily run.
 
 ### What each step asks Stripe
@@ -73,7 +75,7 @@ The former owner stops paying at once (SPEC-012 BR-012-31, [ADR-005](../adr/005-
 
 **About one hour after a renewal invoice is made, Stripe charges it**, so do it before the end of the paid period. In the Stripe dashboard, for the customer in `stripeCustomerId` (old subscriptions of the office may have another one: do the same there):
 
-1. **Payment methods:** look first that the record still has `releaseOwedSince`, and then remove **every** one, whatever its date. This alone makes it impossible to charge the former owner. While the field is there the new owner cannot add a card, so none of them is theirs. **Once the field is gone, remove none:** any card is the new owner's.
+1. **Payment methods:** look first that the record still has `releaseOwedSince`, and then remove **every** one, whatever its date. This alone makes it impossible to charge the former owner. While the field is there the new owner cannot add a card, so none of them is theirs. **Once the field is gone, remove none:** any card is the new owner's. (When the field came back, a card that the new owner had added and not used yet goes too, and they add it again.)
 2. **The subscription:** cancel its schedule without cancelling the subscription (*release*), then *Cancel subscription* → *at the end of the current period*. **No refund**, also inside the first 7 days. Void an open invoice of a plan change; leave the one of a renewal.
 3. **The customer:** put the present owner's name and e-mail, set the metadata `userId` to their account id, and remove phone, address and shipping.
 4. **Do not edit our record.** The next run (10 minutes) finds nothing left to do, and removes the mark by itself.
@@ -82,7 +84,11 @@ If the former owner **was** charged after the change, refund that invoice by han
 
 ### The new owner's side
 
-`paymentMethodRequired` in `GET /api/office/subscription` says that the owner must add a card. They add it in the billing portal and undo the cancellation, and are then stored as the payer. `PAYMENT_METHOD_REQUIRED` (409) means that Stripe shows no payment method on the customer. `PAYER_RELEASE_PENDING` (409) means that the release is still owed. Neither charges or changes anything.
+**While the plan is in effect,** `paymentMethodRequired` in `GET /api/office/subscription` says that the owner must add a card. They add it in the billing portal and undo the cancellation, and are then stored as the payer.
+
+**When the plan has ended** (`LAPSED`), `paymentMethodRequired` is false, because no card continues it: the new owner contracts a plan again, in a new checkout, and pays there with their own card.
+
+`PAYMENT_METHOD_REQUIRED` (409) means that Stripe shows no payment method on the customer. `PAYER_RELEASE_PENDING` (409) means that the release is still owed. Neither charges or changes anything.
 
 ### Confirm in test mode before offices open
 

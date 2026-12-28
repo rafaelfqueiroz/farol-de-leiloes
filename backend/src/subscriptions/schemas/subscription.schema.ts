@@ -35,8 +35,8 @@ export class SubscriptionEntity {
 
   /**
    * BR-012-31: the mark of a release that is owed: the instant at which the office passed to another
-   * owner, written in the transaction that made the change. It is there until the former payer is out of
-   * the provider, and a newer change replaces it.
+   * owner, written in the transaction that made the change, or at which a former owner's late request was
+   * seen. It is there until the former payer is out of the provider, and a newer mark replaces it.
    */
   @Prop({ type: Date })
   releaseOwedSince?: Date;
@@ -48,6 +48,13 @@ export class SubscriptionEntity {
    */
   @Prop({ type: Date })
   ownerChangedAt?: Date;
+
+  /**
+   * BR-012-31: when the release was last owed again because of a request of a former owner that reached
+   * the provider late. Kept like `ownerChangedAt`, and for the same reason.
+   */
+  @Prop({ type: Date })
+  lateRequestAt?: Date;
 
   /** When that release last did not finish: the repair takes it after the others. Gone with the mark. */
   @Prop({ type: Date })

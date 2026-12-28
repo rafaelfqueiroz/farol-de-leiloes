@@ -21,7 +21,6 @@
 // BR-012-31: after the office passed to another owner, whatever could charge the plan first finishes the
 // release of the former payer (PayerReleaseService), and is refused if it cannot. Nobody is charged but
 // the account stored as the payer, looked at again right before each call that charges.
-import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService, type ConfigType } from '@nestjs/config';
 import type { AccessContext, ActingOwner } from '../access/access-context.js';
@@ -50,13 +49,7 @@ import {
 import { pickDisplayedSubscription } from './domain/displayed-subscription.js';
 import { isReadOnly, readOnlyAtOf } from './domain/grace.js';
 import { classifyPlanChange, type PlanChange } from './domain/plan-change.js';
-import {
-  isReleaseOwed,
-  mayCharge,
-  methodForRenewal,
-  needsPaymentMethod,
-  unpaidUpgrades,
-} from './domain/payer-release.js';
+import { mayCharge, methodForRenewal, needsPaymentMethod } from './domain/payer-release.js';
 import { judgeQuoteDate, quoteExpiresAt } from './domain/plan-quote.js';
 import { planRefund } from './domain/refund-plan.js';
 import { refundEligibleUntil } from './domain/refund-eligibility.js';
@@ -854,60 +847,27 @@ export class SubscriptionsBillingService {
       await act();
     } finally {
       // Also when it failed: a call that got no answer may still have arrived.
-      await this.takeBackIfOvertaken(ctx, subscription);
+      await this.undoIfOvertaken(ctx, subscription);
     }
   }
 
   /**
    * After such a call: the office may have passed on while it was on its way, and the release may have
-   * looked at the provider before it arrived. Then the renewal is stopped again. The former owner's
-   * method is gone or going, so they are not charged. This keeps the plan from renewing on its own, and
-   * the unpaid invoice of a late upgrade from being charged, once the new owner adds one. Not when the
-   * new owner already continued it: what is unpaid by then may be theirs.
+   * looked at the provider before it arrived. Then the release is owed again, from now: it stops the
+   * renewal and voids the invoice of an upgrade as it does after a change of owner, and the repair goes on
+   * with it when this process stops or the provider refuses. The former owner is always refused. Nothing
+   * is owed once the present owner is the payer: they continued the plan, and what is there may be theirs.
    */
-  private async takeBackIfOvertaken(
+  private async undoIfOvertaken(
     ctx: AccessContext,
     subscription: StoredSubscription,
   ): Promise<void> {
     if (mayCharge(await this.reread(subscription), ctx.accountId)) return;
-    await this.takeBack(subscription);
+    if (await this.subscriptions.markLateRequest(subscription.id, this.clock.now())) {
+      const released = this.release.ownerChanged(subscription.officeId ?? '');
+      await settledWithin(released, RELEASE_WAIT_MS, false);
+    }
     throw new DomainError('OFFICE_OWNER_REQUIRED');
-  }
-
-  /**
-   * The renewal first, and then the unpaid upgrades. Each part on its own: one that fails does not keep
-   * the next from being done. The record is read again before each: once the present owner is the payer,
-   * they continued the plan with a card of their own, and nothing more is taken back.
-   */
-  private async takeBack(subscription: StoredSubscription): Promise<void> {
-    const subscriptionId = this.providerIdOf(subscription);
-    const part = async (act: () => Promise<unknown>) => {
-      try {
-        const record = await this.reread(subscription);
-        if (isReleaseOwed(record) || record.payerAccountId === null) await act();
-      } catch (error) {
-        this.logger.error(
-          `Subscription ${subscription.id} may charge after a late request of a former owner: ${logSafeError(error)}`,
-        );
-      }
-    };
-    await part(() =>
-      this.gateway.releaseScheduledChange(subscriptionId, `take-back:${randomUUID()}`),
-    );
-    await part(() =>
-      this.gateway.setCancelAtPeriodEnd({
-        subscriptionId,
-        cancel: true,
-        idempotencyKey: `take-back:${randomUUID()}`,
-      }),
-    );
-    let upgrades: string[] = [];
-    await part(async () => {
-      upgrades = unpaidUpgrades(await this.gateway.listOpenInvoices(subscriptionId));
-    });
-    for (const invoiceId of upgrades) await part(() => this.gateway.voidInvoice(invoiceId));
-    // The provider's own event does the same a moment later.
-    await this.refreshed(subscription).catch(() => undefined);
   }
 
   /**
@@ -924,11 +884,12 @@ export class SubscriptionsBillingService {
     if (subscription.stripeCustomerId === null) throw new DomainError('PAYMENT_METHOD_REQUIRED');
     await this.prepareMethod(subscription.stripeCustomerId, this.providerIdOf(subscription));
 
-    // The record was read before the owner was, so a change of owner since then is one the write sees, also
-    // when its release has finished. Not stored: the same owner clicked twice, or it is not theirs now.
-    if (!(await this.subscriptions.setPayer(subscription, ctx.accountId))) {
-      await this.requireMayCharge(ctx, subscription.id);
-    }
+    // The record was read before the owner and the method were, so the write sees a release that began
+    // since then, also when it has finished: the method may be gone with it.
+    if (await this.subscriptions.setPayer(subscription, ctx.accountId)) return;
+    if (mayCharge(await this.reread(subscription), ctx.accountId)) return; // they clicked twice
+    await this.requirePresentOwner(ctx, officeId);
+    throw new DomainError('PAYER_RELEASE_PENDING');
   }
 
   /** Makes sure that the next renewal finds a method of the customer, and says when there is none. */

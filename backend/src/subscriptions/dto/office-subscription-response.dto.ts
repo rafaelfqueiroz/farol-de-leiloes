@@ -191,8 +191,9 @@ export class OfficeSubscriptionResponseDto {
   @ApiProperty({
     type: Boolean,
     description:
-      'The plan continues only once the owner adds a payment method: nobody pays it since the office ' +
-      'passed to them, or the former owner’s is still being removed (BR-012-31)',
+      'The plan is in effect and continues only once the owner adds a payment method: nobody pays it ' +
+      'since the office passed to them, or the former owner’s is still being removed (BR-012-31). ' +
+      'False once the plan has ended: the owner contracts again (checkout)',
   })
   paymentMethodRequired: boolean;
 
