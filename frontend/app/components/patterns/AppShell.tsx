@@ -29,6 +29,7 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { useColorScheme, useTheme } from '@mui/material/styles';
 import useMediaQuery from '@mui/material/useMediaQuery';
+import { visuallyHidden } from '@mui/utils';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -93,7 +94,7 @@ function useCounts(): Counts {
 
 function CountPill({ children, corner = false }: { children: ReactNode; corner?: boolean }) {
   return (
-    // the item's aria-label already carries the count, so the pill is not read twice
+    // the item's name already carries the count, so the pill is not read twice
     <Box
       component="span"
       aria-hidden
@@ -147,6 +148,10 @@ function NavLists({ groups, currentId, counts, variant, onNavigate }: NavListsPr
           const current = item.id === currentId;
           const label = t(`items.${item.labelKey}`);
           const count = item.count ? formatCount(counts[item.count]) : null;
+          // WCAG 2.5.3 (BR-003-14, #262): the name is text inside the link, never an aria-label,
+          // which cannot contain what the item shows ("99+" for 150). The rail shows no label,
+          // so there it is always this hidden text.
+          const spokenName = itemName(label, item.count) ?? (variant === 'rail' ? label : null);
           const Icon = current ? item.CurrentIcon : item.Icon;
           const button = (
             <ListItemButton
@@ -154,11 +159,9 @@ function NavLists({ groups, currentId, counts, variant, onNavigate }: NavListsPr
               href={item.href}
               onClick={onNavigate}
               aria-current={current ? 'page' : undefined}
-              aria-label={
-                variant === 'rail'
-                  ? (itemName(label, item.count) ?? label)
-                  : itemName(label, item.count)
-              }
+              // keep the key: the rail's Tooltip names its child by the title, without the count,
+              // unless the child's own props say otherwise
+              aria-label={undefined}
               sx={(theme) => ({
                 // DS-16: 44px targets
                 minHeight: theme.spacing(5.5),
@@ -185,9 +188,18 @@ function NavLists({ groups, currentId, counts, variant, onNavigate }: NavListsPr
                 <Icon />
               </ListItemIcon>
               {variant === 'full' && (
-                <ListItemText primary={label} slotProps={{ primary: { variant: 'subtitle2' } }} />
+                <ListItemText
+                  aria-hidden={spokenName ? true : undefined}
+                  primary={label}
+                  slotProps={{ primary: { variant: 'subtitle2' } }}
+                />
               )}
               {count && <CountPill corner={variant === 'rail'}>{count}</CountPill>}
+              {spokenName && (
+                <Box component="span" sx={visuallyHidden}>
+                  {spokenName}
+                </Box>
+              )}
             </ListItemButton>
           );
           return (

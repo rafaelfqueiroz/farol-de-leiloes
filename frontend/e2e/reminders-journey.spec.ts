@@ -84,30 +84,12 @@ async function check(page: Page) {
   await page.waitForFunction(() =>
     document.getAnimations().every((a) => a.playState !== 'running'),
   );
-  const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
-  // Issue #262: the sidebar item names itself "Lembretes, 1 próximos" by aria-label while its
-  // visible text is "Lembretes" and an aria-hidden count, which axe reports as
-  // label-content-name-mismatch as soon as the count shows. The item is left out of the main
-  // analysis and checked on its own below with only that rule off. Both go when #262 lands.
-  const REMINDERS_LINK = 'nav[aria-label="Principal"] a[href="/reminders"]';
   const { violations } = await new AxeBuilder({ page })
-    .withTags(TAGS)
-    .exclude(REMINDERS_LINK)
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
   expect(
     violations.map(({ id, nodes }) => ({ id, at: nodes.map((n) => [n.target, n.html]) })),
   ).toEqual([]);
-  // the phone keeps the item in a drawer that is closed, so it may not be on the page
-  if ((await page.locator(REMINDERS_LINK).count()) > 0) {
-    const link = await new AxeBuilder({ page })
-      .withTags(TAGS)
-      .include(REMINDERS_LINK)
-      .disableRules(['label-content-name-mismatch'])
-      .analyze();
-    expect(
-      link.violations.map(({ id, nodes }) => ({ id, at: nodes.map((n) => [n.target, n.html]) })),
-    ).toEqual([]);
-  }
   const { scrollWidth, innerWidth } = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     innerWidth: window.innerWidth,

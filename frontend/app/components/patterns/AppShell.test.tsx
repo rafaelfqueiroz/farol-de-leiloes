@@ -486,6 +486,93 @@ describe('AppShell — counts', () => {
   });
 });
 
+// WCAG 2.5.3 (label in name, BR-003-14, #262): a counted item's name must contain what it shows.
+// axe draws on a canvas to tell icon fonts from text, and jsdom has none: without this stand-in
+// (every character is ordinary text) the rule errors into "incomplete" and passes without looking.
+function giveAxeACanvas() {
+  const pixels = { data: new Uint8ClampedArray([0, 0, 0, 255]) };
+  const context = {
+    canvas: document.createElement('canvas'),
+    measureText: (text: string) => ({ width: 30 * text.length }),
+    fillText: () => undefined,
+    clearRect: () => undefined,
+    getImageData: () => pixels,
+  };
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+    context as unknown as ReturnType<HTMLCanvasElement['getContext']>,
+  );
+}
+
+describe('AppShell — the name of a counted item (#262)', () => {
+  beforeEach(giveAxeACanvas);
+
+  // above 99 the pill reads "99+" while the name keeps the exact count
+  const SHOWN = [
+    ['Favoritos, 2', '2'],
+    ['Lembretes, 150 próximos', '99+'],
+  ] as const;
+
+  async function expectCountedItems(root: Element) {
+    const nav = mainNav();
+    for (const [name, pill] of SHOWN) {
+      const link = within(nav).getByRole('link', { name });
+      expect(link).toHaveTextContent(pill);
+      // named by its content: in the drawer axe finds nothing on screen (jsdom has no layout), so
+      // this is what holds there; the favourites journey runs axe on the drawer in a browser
+      expect(link).not.toHaveAttribute('aria-label');
+    }
+    const result = await axe(root);
+    expect(result).toHaveNoViolations();
+    expect(result.incomplete.map((rule) => rule.id)).not.toContain('label-content-name-mismatch');
+  }
+
+  it.each([
+    ['sidebar', 'light', DESKTOP],
+    ['sidebar', 'dark', DESKTOP],
+    ['rail', 'light', RAIL],
+    ['rail', 'dark', RAIL],
+  ] as const)('contains the text it shows, in the %s (%s)', async (_, scheme, width) => {
+    setViewport(width);
+    setCounts({ favorites: 2, reminders: 150 });
+    const { container } = renderShell(scheme);
+
+    await expectCountedItems(container);
+  });
+
+  it.each(['light', 'dark'] as const)(
+    'contains the text it shows, in the phone drawer (%s)',
+    async (scheme) => {
+      setViewport(PHONE);
+      setCounts({ favorites: 2, reminders: 150 });
+      const user = userEvent.setup();
+      renderShell(scheme);
+
+      await user.click(screen.getByRole('button', { name: 'Abrir menu' }));
+      await screen.findByRole('dialog', { name: 'Menu' });
+      await expectCountedItems(document.body);
+    },
+  );
+
+  it('keeps the count in a rail item name while its tooltip is open', async () => {
+    setViewport(RAIL);
+    setCounts({ favorites: 2 });
+    const user = userEvent.setup();
+    renderShell();
+
+    const favorites = within(mainNav()).getByRole('link', { name: 'Favoritos, 2' });
+    await user.hover(favorites);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Favoritos');
+    expect(favorites).toHaveAccessibleName('Favoritos, 2');
+  });
+
+  it('names an uncounted rail item by its label', () => {
+    setViewport(RAIL);
+    renderShell();
+
+    expect(within(mainNav()).getByRole('link', { name: 'Favoritos' })).toBeInTheDocument();
+  });
+});
+
 describe('AppShell — rail (md–lg)', () => {
   it('shows icons named by aria-label, with no group labels, and a tooltip on hover', async () => {
     setViewport(RAIL);
