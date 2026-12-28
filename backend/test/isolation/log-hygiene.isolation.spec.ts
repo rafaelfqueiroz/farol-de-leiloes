@@ -4,7 +4,7 @@
 // Marker strings are seeded through the real API into every place client or personal text lives
 // today — an account's name and email, a profile change, a support request's subject and
 // message (SPEC-009: stored, mailed to the team and retried by the outbox job), a saved filter's name, a reminder's note, an owned (probe) record's name, the name and
-// address of an office member who gets the payment-failed email, the name of a buyer whose
+// address of an office owner who gets the payment-failed email, the name of a buyer whose
 // customer the payment provider is told about (SPEC-012) and the name and e-mail of accounts that
 // sign up with an acceptance and then answer the WhatsApp request (SPEC-010), and the name, e-mail and phone of an
 // account that asks for its data export, downloads it, is refused, deletes itself and is purged
@@ -30,7 +30,6 @@ import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { type Connection, type Model, Types } from 'mongoose';
 import { Logger as PinoLogger, LoggerModule } from 'nestjs-pino';
 import request from 'supertest';
-import type { OfficePlanState } from '../../src/access/sources/office-plan.source.js';
 import { AdminAccountsModule } from '../../src/admin-accounts/admin-accounts.module.js';
 import { AuctionEntity } from '../../src/auctions/schemas/auction.schema.js';
 import { AuctionsModule } from '../../src/auctions/auctions.module.js';
@@ -74,9 +73,10 @@ import {
   ProbeModule,
   type ProbeAnswer,
 } from './support/probe.module.js';
+import type { FakeOfficePlan } from '../fakes/fake-access-sources.js';
 
 const OFFICE_A = '64b7f00000000000000a0a0a';
-const WRITABLE: OfficePlanState = {
+const WRITABLE: FakeOfficePlan = {
   advisorPlanActive: true,
   readOnly: false,
   entitlements: [PROBE_ENTITLEMENT],
@@ -107,7 +107,7 @@ const MARKERS = {
   // The digits of the phone the rights account gives (+55 11 91234-9999, stored as +5511912349999).
   exportPhone: '5511912349999',
 } as const;
-/** SPEC-012 BR-012-20: an office member the payment-failed email is addressed to. */
+/** SPEC-012 BR-012-20: the owner of the office, whom the payment-failed email is addressed to. */
 const MEMBER_CONTACT = {
   email: 'mkr-member-contact-qx7@example.test',
   name: MARKERS.memberContactName,
@@ -204,7 +204,9 @@ describe('BR-002-28 / SC-15: no client or personal data in logs or error answers
       const member = await app.signUp('marker-member', MARKERS.accountName);
       const admin = await app.signUp('marker-admin');
       emails.push(member.email, admin.email);
-      app.sources.forAccount(member.id, { memberships: [{ officeId: OFFICE_A }] });
+      app.sources.forAccount(member.id, {
+        memberships: [{ officeId: OFFICE_A, role: 'owner' }],
+      });
       await app.makeAdmin(admin);
       const as = app.as(member);
 
@@ -543,7 +545,7 @@ describe('BR-002-28 / SC-15: no client or personal data in logs or error answers
     expect(app.harness.mailbox.paymentFailedEmails).toEqual([
       { email: MEMBER_CONTACT.email, name: MEMBER_CONTACT.name, addressConfirmed: true },
     ]);
-    expect(logged).toContain('Payment failed email sent to 1 of 1 members');
+    expect(logged).toContain('Payment failed email sent to the owner (office');
     expect(logged).toContain('Subscriptions reconciled');
     // SPEC-010 part 2: the export was built and the account purged, by counts.
     expect(logged).toContain('Data exports: 1 ready, 0 failed, 0 discarded');

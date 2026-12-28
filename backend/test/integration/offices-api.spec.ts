@@ -5,16 +5,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getConnectionToken } from '@nestjs/mongoose';
 import { type Connection, Types } from 'mongoose';
 import request from 'supertest';
-import type { OfficePlanState } from '../../src/access/sources/office-plan.source.js';
 import { createOpenApiDocument } from '../../src/openapi.js';
 import { answerOf, type TestAccount } from '../isolation/support/isolation-app.js';
 import { createOfficesApp, type OfficesApp } from '../support/offices-app.js';
 import { useTestDatabase } from '../support/test-database.js';
+import type { FakeOfficePlan } from '../fakes/fake-access-sources.js';
 
 const JAN = new Date('2099-01-10T12:00:00.000Z');
 const FEB = new Date('2099-02-10T12:00:00.000Z');
 const MAR = new Date('2099-03-10T12:00:00.000Z');
-const PLAN: OfficePlanState = {
+const PLAN: FakeOfficePlan = {
   advisorPlanActive: true,
   readOnly: false,
   entitlements: ['advisor'],
@@ -75,7 +75,7 @@ describe('SPEC-011: the office and its members', () => {
       app.sources.plans = { [officeId]: PLAN };
     });
 
-    it('GET /api/office: exactly the id, the name, my role, since when, and the owner’s name', async () => {
+    it('GET /api/office: exactly the id, the name, my role, since when, the owner’s name, and no lapse', async () => {
       expect(await officeOf(ana)).toEqual({
         id: officeId,
         name: 'Azul Assessoria',
@@ -83,6 +83,8 @@ describe('SPEC-011: the office and its members', () => {
         memberSince: JAN.toISOString(),
         ownerName: 'Ana Titular',
         ownerRequest: null,
+        planLapsed: false,
+        readOnlyAt: null,
       });
       expect(await officeOf(bia)).toEqual({
         id: officeId,
@@ -91,6 +93,8 @@ describe('SPEC-011: the office and its members', () => {
         memberSince: MAR.toISOString(),
         ownerName: 'Ana Titular',
         ownerRequest: null,
+        planLapsed: false,
+        readOnlyAt: null,
       });
     });
 
@@ -172,6 +176,55 @@ describe('SPEC-011: the office and its members', () => {
       expect(second.items.map((item) => item['id'])).toEqual([ids.bia]);
       await app.as(bia).get('/api/office/members?pageSize=101').expect(400);
       await app.as(bia).get(`/api/office/members?officeId=${officeId}`).expect(400);
+    });
+
+    it.each([
+      ['in its grace period', false, new Date('2099-01-20T12:00:00.000Z')],
+      ['read-only by now', true, new Date('2099-01-05T12:00:00.000Z')],
+    ])(
+      'BR-012-28: a lapsed plan, %s: every member is told so, with the date the office is read-only from, and nothing of the plan',
+      async (_label, readOnly, readOnlyAt) => {
+        app.sources.plans = { [officeId]: { ...PLAN, lapsed: true, readOnly, readOnlyAt } };
+        try {
+          for (const [who, role, since] of [
+            [ana, 'owner', JAN],
+            [bia, 'member', MAR],
+          ] as const) {
+            // Exactly this: no plan, price, limit, status, charge or instant of the lapse.
+            expect(await officeOf(who)).toEqual({
+              id: officeId,
+              name: 'Azul Assessoria',
+              role,
+              memberSince: since.toISOString(),
+              ownerName: 'Ana Titular',
+              ownerRequest: null,
+              planLapsed: true,
+              readOnlyAt: readOnlyAt.toISOString(),
+            });
+          }
+        } finally {
+          app.sources.plans = { [officeId]: PLAN };
+        }
+      },
+    );
+
+    it('BR-002-30: an office whose plan is not known is told as lapsed, with no date', async () => {
+      app.sources.plans = {};
+      try {
+        expect(await officeOf(bia)).toMatchObject({ planLapsed: true, readOnlyAt: null });
+      } finally {
+        app.sources.plans = { [officeId]: PLAN };
+      }
+    });
+
+    it('BR-011-05: GET /api/auth/me tells each one their role in the office', async () => {
+      const roleOf = async (who: TestAccount) =>
+        ((await app.as(who).get('/api/auth/me').expect(200)).body as { officeRole: unknown })
+          .officeRole;
+
+      expect(await roleOf(ana)).toBe('owner');
+      expect(await roleOf(bia)).toBe('member');
+      expect(await roleOf(await account())).toBeNull();
     });
 
     it('BR-011-38: a read-only office answers both routes, to the owner and to a member', async () => {
@@ -267,6 +320,11 @@ describe('SPEC-011: the office and its members', () => {
       required: string[];
       properties: Record<string, unknown>;
     };
+    const office = document.components?.schemas?.['OfficeResponseDto'] as typeof member;
+    expect(office.properties).toMatchObject({
+      planLapsed: { type: 'boolean' },
+      readOnlyAt: { type: 'string', format: 'date-time', nullable: true },
+    });
     expect(member.properties).toHaveProperty('accountDeactivated');
     expect(member.required).toEqual(['id', 'name', 'email', 'role', 'memberSince', 'isCaller']);
   });

@@ -93,7 +93,10 @@ export class OfficesController {
   @AllowWithoutTerms()
   @ApiOperation({
     summary: 'The office of the caller, and their role in it',
-    description: 'For any member. FORBIDDEN (403) for an account that is in no office.',
+    description:
+      'For any member. It also says whether the plan of the office has ended, and from when the ' +
+      'office is read-only (BR-012-28), and nothing else of the plan. FORBIDDEN (403) for an account ' +
+      'that is in no office.',
   })
   @ApiOkResponse({ type: OfficeResponseDto })
   async get(@Access() access: AccessContext): Promise<OfficeResponseDto> {

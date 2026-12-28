@@ -29,7 +29,7 @@ import { SubscriptionsService } from './subscriptions.service.js';
  *   OFFICE_PROVISIONER    SPEC-011 creates the office of a first payment (idempotent by ref)
  *   OFFICE_MEMBERS_SOURCE SPEC-011 the contacts of an office's current members
  *                         (StoredOfficeMembersSource, in offices/, NOT bound until offices open)
- *   PAYMENT_FAILED_NOTIFIER  SPEC-012's own email to every member (BOUND here, BR-012-20)
+ *   PAYMENT_FAILED_NOTIFIER  SPEC-012's own email to the owner (BOUND here, BR-012-20)
  *
  * `SubscriptionOfficePlanSource` is exported for AccessModule, which binds it to OFFICE_PLAN_SOURCE
  * (the only place that token may be bound, BR-002-21). This module imports nothing of auth or

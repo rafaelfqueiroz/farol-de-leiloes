@@ -4,8 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccessContext, ActingOwner } from '../access/access-context.js';
 import type { OwnerCounterRepository } from '../access/owner-counter.repository.js';
-import type { OfficePlanState } from '../access/sources/office-plan.source.js';
-import { anAccessContext } from '../../test/fakes/fake-access-sources.js';
+import { anAccessContext, type FakeOfficePlan } from '../../test/fakes/fake-access-sources.js';
 import { FakeOwnerCounters } from '../../test/fakes/fake-owner-counters.js';
 import { spyOnLogger } from '../../test/support/logger-spy.js';
 import { FakeSubscriptionsRepository } from '../../test/fakes/fake-subscriptions-repository.js';
@@ -16,8 +15,8 @@ import type { SubscriptionsRepository } from './subscriptions.repository.js';
 const OFFICE = '64b7f0000000000000000c01';
 const MEMBER = '64b7f0000000000000000b01';
 const PLAN = '64b7f0000000000000000a05';
-const WRITABLE: OfficePlanState = { advisorPlanActive: true, readOnly: false, entitlements: [] };
-const READ_ONLY: OfficePlanState = { ...WRITABLE, readOnly: true };
+const WRITABLE: FakeOfficePlan = { advisorPlanActive: true, readOnly: false, entitlements: [] };
+const READ_ONLY: FakeOfficePlan = { ...WRITABLE, readOnly: true };
 
 function build() {
   const subscriptions = new FakeSubscriptionsRepository();
@@ -41,7 +40,7 @@ function build() {
     return created.id;
   }
 
-  const member = (plan: OfficePlanState = WRITABLE): Promise<AccessContext> =>
+  const member = (plan: FakeOfficePlan = WRITABLE): Promise<AccessContext> =>
     anAccessContext(MEMBER, {
       memberships: [{ officeId: OFFICE }],
       officePlans: { [OFFICE]: plan },

@@ -8,7 +8,6 @@
 // still pending; R is read-only (its plan lapsed, BR-002-30). Each test names its rule.
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { ClientLink } from '../../src/access/sources/client-link.source.js';
-import type { OfficePlanState } from '../../src/access/sources/office-plan.source.js';
 import { useTestDatabase } from '../support/test-database.js';
 import {
   type Answer,
@@ -20,6 +19,7 @@ import {
 } from './support/isolation-app.js';
 import { isolationSpecFor } from './support/isolation-spec.js';
 import { PROBE_ENTITLEMENT, ProbeModule, type ProbeAnswer } from './support/probe.module.js';
+import type { FakeOfficePlan } from '../fakes/fake-access-sources.js';
 
 const OFFICE_A = '64b7f00000000000000a0a0a';
 const OFFICE_B = '64b7f00000000000000b0b0b';
@@ -27,13 +27,13 @@ const OFFICE_C = '64b7f00000000000000c0c0c';
 const OFFICE_R = '64b7f00000000000000e0e0e';
 const OFFICE_ELSEWHERE = '64b7f00000000000000f0f0f';
 
-const WRITABLE: OfficePlanState = {
+const WRITABLE: FakeOfficePlan = {
   advisorPlanActive: true,
   readOnly: false,
   entitlements: [PROBE_ENTITLEMENT],
 };
 // BR-012-28 / D-47: lapsed beyond the grace period: reads stay, writes are refused.
-const READ_ONLY: OfficePlanState = { ...WRITABLE, advisorPlanActive: false, readOnly: true };
+const READ_ONLY: FakeOfficePlan = { ...WRITABLE, advisorPlanActive: false, readOnly: true };
 
 const CLOSED_BEFORE_END = '2026-03-01T12:00:00.000Z';
 const LINK_ENDED = new Date('2026-04-01T12:00:00.000Z');

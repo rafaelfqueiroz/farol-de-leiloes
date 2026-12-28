@@ -7,13 +7,12 @@
 //    claim can be retaken, a refunded subscription cannot be claimed again;
 //  - the same event id is claimed by one delivery at a time;
 //  - the reconcile job's read and the purge of abandoned checkouts;
-//  - two members cancelling at the same moment refund once, end to end through the billing service.
+//  - two requests to cancel at the same moment refund once, end to end through the billing service.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getConnectionToken, getModelToken, MongooseModule } from '@nestjs/mongoose';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { type Connection, type Model, Types } from 'mongoose';
 import type { OwnerCounterRepository } from '../../src/access/owner-counter.repository.js';
-import type { OfficePlanState } from '../../src/access/sources/office-plan.source.js';
 import { applyMongooseDefaults } from '../../src/common/mongo/query-safety.js';
 import type { CouponsService } from '../../src/coupons/coupons.service.js';
 import { createBillingIndexes } from '../../src/migrations/0007-billing-indexes.migration.js';
@@ -42,7 +41,7 @@ import {
 import { SubscriptionsService } from '../../src/subscriptions/subscriptions.service.js';
 import { aPlan } from '../builders/plan.builder.js';
 import { aProviderSubscription } from '../builders/provider-subscription.builder.js';
-import { anAccessContext } from '../fakes/fake-access-sources.js';
+import { anAccessContext, type FakeOfficePlan } from '../fakes/fake-access-sources.js';
 import { DAY, FakeClock, HOUR, MINUTE } from '../fakes/fake-clock.js';
 import { FakeCoupons } from '../fakes/fake-coupons.js';
 import { FakeOfficeProvisioner } from '../fakes/fake-office-provisioner.js';
@@ -55,11 +54,10 @@ import { testBusinessConfig, testConfigService } from '../support/test-env.js';
 
 const NOW = new Date('2099-03-01T12:00:00.000Z');
 const BUYER = '64b7f0000000000000000b01';
-const SECOND_MEMBER = '64b7f0000000000000000b02';
 const PLAN = aPlan({ id: '64b7f0000000000000000a05', stripePriceId: 'price_5' });
 const OFFICE = '64b7f0000000000000000c01';
 const OTHER_OFFICE = '64b7f0000000000000000c02';
-const WRITABLE: OfficePlanState = { advisorPlanActive: true, readOnly: false, entitlements: [] };
+const WRITABLE: FakeOfficePlan = { advisorPlanActive: true, readOnly: false, entitlements: [] };
 
 function patch(overrides: Partial<SyncPatch> = {}): SyncPatch {
   return {
@@ -603,9 +601,9 @@ describe('billing repositories (integration, SPEC-012)', () => {
         testBusinessConfig(),
         testConfigService({ FRONTEND_URL: 'https://app.example.test' }),
       );
-      const member = (id: string) =>
-        anAccessContext(id, {
-          memberships: [{ officeId: OFFICE }],
+      const owner = () =>
+        anAccessContext(BUYER, {
+          memberships: [{ officeId: OFFICE, role: 'owner' }],
           officePlans: { [OFFICE]: WRITABLE },
         });
       /** An office subscription confirmed by the provider on day 0, then `days` days pass. */
@@ -630,13 +628,13 @@ describe('billing repositories (integration, SPEC-012)', () => {
         clock.advance(days * DAY);
         return created.id;
       }
-      return { clock, gateway, sync, billing, member, subscribed };
+      return { clock, gateway, sync, billing, owner, subscribed };
     }
 
-    it('two members cancelling at the same moment refund once: one ends it, the other is told it is in progress or repeats the idempotent end', async () => {
+    it('two requests to cancel at the same moment refund once: one ends it, the other is told it is in progress or repeats the idempotent end', async () => {
       const t = harness();
       const ref = await t.subscribed(2);
-      const contexts = await Promise.all([t.member(BUYER), t.member(SECOND_MEMBER)]);
+      const contexts = await Promise.all([t.owner(), t.owner()]);
 
       const results = await Promise.allSettled(contexts.map((ctx) => t.billing.cancel(ctx)));
 
@@ -690,7 +688,7 @@ describe('billing repositories (integration, SPEC-012)', () => {
         const ref = await t.subscribed(6);
         breakIt(t);
 
-        await expect(t.billing.cancel(await t.member(BUYER))).rejects.toThrow();
+        await expect(t.billing.cancel(await t.owner())).rejects.toThrow();
         const afterFailure = await raw(ref);
         expect(afterFailure).toMatchObject({ status: 'ACTIVE' });
         expect(afterFailure).toHaveProperty('refundRequestedAt');
@@ -699,7 +697,7 @@ describe('billing repositories (integration, SPEC-012)', () => {
         fixIt(t);
         t.clock.advance(5 * DAY); // day 11: the window is over
 
-        const view = await t.billing.cancel(await t.member(SECOND_MEMBER));
+        const view = await t.billing.cancel(await t.owner());
 
         expect(view.status).toBe('LAPSED');
         expect(await raw(ref)).toMatchObject({ status: 'LAPSED' });
@@ -718,12 +716,12 @@ describe('billing repositories (integration, SPEC-012)', () => {
         new Date(t.clock.now().getTime() - 5 * MINUTE),
       );
 
-      await expect(t.billing.cancel(await t.member(BUYER))).rejects.toMatchObject({
+      await expect(t.billing.cancel(await t.owner())).rejects.toMatchObject({
         code: 'CANCEL_IN_PROGRESS',
       });
       t.clock.advance(5 * MINUTE);
 
-      expect((await t.billing.cancel(await t.member(BUYER))).status).toBe('LAPSED');
+      expect((await t.billing.cancel(await t.owner())).status).toBe('LAPSED');
       expect(t.gateway.refunds).toHaveLength(1);
     });
 

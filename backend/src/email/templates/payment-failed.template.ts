@@ -1,5 +1,5 @@
-// SPEC-012 BR-012-20: the e-mail every member of an office gets when a renewal payment fails (board
-// E8), with a link to update the payment method. The name is a member's own text.
+// SPEC-012 BR-012-20: the e-mail the owner of an office gets when a renewal payment fails (board E8;
+// issue #11, frame M4), with a link to update the payment method. The name is the owner's own text.
 import {
   COPY_LINK_TEXT,
   PAYMENT_FAILED_TEXT as TEXT,

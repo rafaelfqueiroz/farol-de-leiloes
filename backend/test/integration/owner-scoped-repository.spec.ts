@@ -8,7 +8,6 @@ import { getModelToken, MongooseModule } from '@nestjs/mongoose';
 import { Test, type TestingModule } from '@nestjs/testing';
 import mongoose, { type Model, Schema } from 'mongoose';
 import { OwnerScopedRepository } from '../../src/access/owner-scoped.repository.js';
-import type { OfficePlanState } from '../../src/access/sources/office-plan.source.js';
 import { DomainError } from '../../src/common/errors/domain-error.js';
 import { applyMongooseDefaults } from '../../src/common/mongo/query-safety.js';
 import {
@@ -22,16 +21,17 @@ import {
   anAccessContext,
   type FakeRelationships,
   fakeAccessSources,
+  type FakeOfficePlan,
 } from '../fakes/fake-access-sources.js';
 import { useTestDatabase } from '../support/test-database.js';
 
 const OFFICE_A = '64b7f00000000000000a0a0a';
 const OFFICE_B = '64b7f00000000000000b0b0b';
-const WRITABLE: OfficePlanState = { advisorPlanActive: true, readOnly: false, entitlements: [] };
-const READ_ONLY: OfficePlanState = { ...WRITABLE, readOnly: true };
+const WRITABLE: FakeOfficePlan = { advisorPlanActive: true, readOnly: false, entitlements: [] };
+const READ_ONLY: FakeOfficePlan = { ...WRITABLE, readOnly: true };
 
 function memberOf(
-  offices: Record<string, OfficePlanState>,
+  offices: Record<string, FakeOfficePlan>,
   extra: FakeRelationships = {},
 ): FakeRelationships {
   return {

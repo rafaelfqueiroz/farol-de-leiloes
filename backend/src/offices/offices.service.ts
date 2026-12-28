@@ -40,6 +40,10 @@ export interface OfficeView {
   readonly ownerName: string | null;
   /** BR-011-39: as the caller may see it; null also for a member it does not concern. */
   readonly ownerRequest: OwnerRequestView | null;
+  /** SPEC-012 BR-012-21, BR-012-28: all that a member learns of the plan (BR-012-11). */
+  readonly planLapsed: boolean;
+  /** Past or future; null without a lapse, or when its instant is not known (read-only by now). */
+  readonly readOnlyAt: Date | null;
 }
 
 @Injectable()
@@ -54,7 +58,7 @@ export class OfficesService {
 
   /** The office the caller is a member of, also while it is read-only (BR-011-38). */
   async view(ctx: AccessContext): Promise<OfficeView> {
-    const { officeId, role } = ctx.requireOfficeMembership();
+    const { officeId, role, planLapsed, readOnlyAtMs } = ctx.requireOfficeMembership();
     const [office, { members, accounts }] = await Promise.all([
       this.offices.headerOf(ctx, officeId),
       this.currentMembers(ctx),
@@ -74,6 +78,8 @@ export class OfficesService {
         presentOf(members, accounts),
         this.clock.now(),
       ),
+      planLapsed,
+      readOnlyAt: readOnlyAtMs === null ? null : new Date(readOnlyAtMs),
     };
   }
 

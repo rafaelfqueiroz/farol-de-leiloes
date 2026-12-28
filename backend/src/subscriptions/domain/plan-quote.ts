@@ -1,5 +1,5 @@
 // SPEC-012 BR-012-16 (owner review #173): the amount an upgrade charges is the provider's proration
-// as of ONE instant, and the quote shown to the member is that instant pinned: the preview and the
+// as of ONE instant, and the quote shown to the owner is that instant pinned: the preview and the
 // change both use the same `prorationDate`, so the charge equals the quote. A quote is only good
 // for a short time and only inside the period it was made in. Pure (AR-05): the facts come in.
 
@@ -13,7 +13,7 @@ export function quoteExpiresAt(prorationDate: Date): Date {
 
 export type QuoteVerdict =
   | 'ok'
-  /** The time to live is over: ask the provider again and let the member confirm again. */
+  /** The time to live is over: ask the provider again and let the owner confirm again. */
   | 'expired'
   /** A proration date after now cannot have been pinned by us. */
   | 'from_the_future'

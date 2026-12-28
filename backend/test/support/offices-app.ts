@@ -3,7 +3,7 @@
 // fake one; `officeFixtures` gives any test app offices and members, written the way the product
 // writes them: one transaction for the office and its owner's membership.
 import { Global, Module, type ModuleMetadata } from '@nestjs/common';
-import type { TestingModule } from '@nestjs/testing';
+import type { TestingModule, TestingModuleBuilder } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { type ClientSession, type Connection, type mongo, Types } from 'mongoose';
 import type { OfficeRole } from '../../src/access/domain/personas.js';
@@ -34,6 +34,8 @@ export async function createOfficesApp(
   env: Record<string, string> = {},
   /** More feature modules, for what a person keeps outside the office. */
   imports: NonNullable<ModuleMetadata['imports']> = [],
+  /** More providers to replace, e.g. the payment provider with a fake (TS-07). */
+  customize: (builder: TestingModuleBuilder) => TestingModuleBuilder = (builder) => builder,
 ): Promise<OfficesApp> {
   const app = await createIsolationApp(
     db,
@@ -41,10 +43,12 @@ export async function createOfficesApp(
     env,
     undefined,
     (builder) =>
-      builder.overrideProvider(MEMBERSHIP_SOURCE).useFactory({
-        factory: (store: OfficeMembershipsStore) => new StoredMembershipSource(store),
-        inject: [OfficeMembershipsStore],
-      }),
+      customize(
+        builder.overrideProvider(MEMBERSHIP_SOURCE).useFactory({
+          factory: (store: OfficeMembershipsStore) => new StoredMembershipSource(store),
+          inject: [OfficeMembershipsStore],
+        }),
+      ),
   );
   return { ...app, offices: await officeFixtures(app.harness.moduleRef) };
 }

@@ -10,7 +10,6 @@ import type { AccessContext } from '../../src/access/access-context.js';
 import { OwnerCounterRepository } from '../../src/access/owner-counter.repository.js';
 import { OwnerCountersModule } from '../../src/access/owner-counters.module.js';
 import { OwnerCounterEntity } from '../../src/access/schemas/owner-counter.schema.js';
-import type { OfficePlanState } from '../../src/access/sources/office-plan.source.js';
 import { DomainError } from '../../src/common/errors/domain-error.js';
 import { applyMongooseDefaults } from '../../src/common/mongo/query-safety.js';
 import { createBillingIndexes } from '../../src/migrations/0007-billing-indexes.migration.js';
@@ -25,13 +24,13 @@ import {
   type SubscriptionDocument,
 } from '../../src/subscriptions/schemas/subscription.schema.js';
 import { SubscriptionsRepository } from '../../src/subscriptions/subscriptions.repository.js';
-import { anAccessContext } from '../fakes/fake-access-sources.js';
+import { anAccessContext, type FakeOfficePlan } from '../fakes/fake-access-sources.js';
 import { useTestDatabase } from '../support/test-database.js';
 
 const OFFICE = '64b7f0000000000000000c01';
 const OTHER_OFFICE = '64b7f0000000000000000c02';
 const PLAN = '64b7f0000000000000000a05';
-const WRITABLE: OfficePlanState = { advisorPlanActive: true, readOnly: false, entitlements: [] };
+const WRITABLE: FakeOfficePlan = { advisorPlanActive: true, readOnly: false, entitlements: [] };
 
 describe('JourneySlotsService (integration, SPEC-012)', () => {
   const db = useTestDatabase();
@@ -43,7 +42,7 @@ describe('JourneySlotsService (integration, SPEC-012)', () => {
   const member = (
     accountId: string,
     officeId = OFFICE,
-    plan: OfficePlanState = WRITABLE,
+    plan: FakeOfficePlan = WRITABLE,
   ): Promise<AccessContext> =>
     anAccessContext(accountId, {
       memberships: [{ officeId }],

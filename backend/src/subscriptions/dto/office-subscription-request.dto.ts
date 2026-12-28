@@ -1,6 +1,6 @@
 // AR-34: every body and query of the office billing API is a validated DTO. The office is NEVER
-// taken from here as a fact: `officeId` only lets a member of several offices CHOOSE among its own
-// (AccessContext.resolveActingOwner, BR-002-11); an office it is not a member of is the same
+// taken from here as a fact: `officeId` only lets the owner of several offices CHOOSE among them
+// (AccessContext.resolveOwnedOffice, BR-002-11); an office it is not a member of is the same
 // NOT_FOUND as one that does not exist (AR-14).
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -20,7 +20,7 @@ import { IsMoneyString, MONEY_API_PROPERTY } from '../../common/money/money-dto.
 import { MAX_PAGE_SIZE } from '../../common/pagination/pagination-query.dto.js';
 
 const OFFICE_ID_DESCRIPTION =
-  'Which office, for a member of several; one of the caller own offices (BR-002-11)';
+  'Which office, for the owner of several; one of the caller own offices (BR-002-11)';
 
 /** The office selector of a query (GET) or of an action that takes nothing else. */
 export class OfficeSelectorDto {
@@ -57,7 +57,7 @@ export class CheckoutRequestDto {
 }
 
 /**
- * BR-012-16: the quote of an upgrade, sent back by the member to confirm it. Only the plan, the
+ * BR-012-16: the quote of an upgrade, sent back by the owner to confirm it. Only the plan, the
  * pinned instant, the amount and the next charge date are read, and the server re-asks the
  * provider as of that instant: nothing here is a fact. `expiresAt` and `currency` are accepted
  * because the preview answered them, and ignored (the expiry comes from the pinned instant).
@@ -74,7 +74,7 @@ export class PlanQuoteRequestDto {
   @IsDate()
   prorationDate!: Date;
 
-  @ApiProperty({ ...MONEY_API_PROPERTY, description: 'The amount due the member saw, in reais' })
+  @ApiProperty({ ...MONEY_API_PROPERTY, description: 'The amount due the owner saw, in reais' })
   @IsMoneyString()
   amountDue!: Decimal;
 
