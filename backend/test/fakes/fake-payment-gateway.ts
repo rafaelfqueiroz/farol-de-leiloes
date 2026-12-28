@@ -210,6 +210,8 @@ export class FakePaymentGateway extends PaymentGateway {
   private readonly methods = new Map<string, FakePaymentMethod>();
   private readonly answers = new Map<string, unknown>();
   private readonly pendingPriceChanges = new Map<string, { priceId: string; invoiceId: string }>();
+  /** Subscriptions in the last phase of a schedule: its change took effect, and it is still attached. */
+  private readonly inLastPhase = new Set<string>();
   private invoiceNumber = 0;
   private readonly refundKeys = new Map<string, Decimal>();
   private readonly subscriptions = new Map<string, ProviderSubscription>();
@@ -217,6 +219,7 @@ export class FakePaymentGateway extends PaymentGateway {
   /** The provider's current state of a subscription; replaces what was there. */
   setSubscription(subscription: ProviderSubscription): void {
     this.subscriptions.set(subscription.id, subscription);
+    this.inLastPhase.delete(subscription.id);
     if (!this.people.has(subscription.customerId)) this.addCustomer(subscription.customerId);
   }
 
@@ -269,6 +272,7 @@ export class FakePaymentGateway extends PaymentGateway {
   /**
    * The paid period ends. Like the provider, the invoice tries the subscription's default, else the
    * customer's, and never another method: with none, or with one that was detached, nobody is charged.
+   * A scheduled price applies now, and its schedule lets go only when that phase ends: the next renewal.
    */
   renew(subscriptionId: string): 'charged' | 'failed' | 'ended' {
     const { status, cancelAtPeriodEnd, scheduledPriceId, priceId, currentPeriodEnd } =
@@ -288,6 +292,8 @@ export class FakePaymentGateway extends PaymentGateway {
       currentPeriodEnd: new Date((currentPeriodEnd?.getTime() ?? 0) + 30 * 24 * 60 * 60 * 1000),
       status: charged ? 'active' : 'past_due',
     });
+    if (scheduledPriceId === null) this.inLastPhase.delete(subscriptionId);
+    else this.inLastPhase.add(subscriptionId);
     return charged ? 'charged' : 'failed';
   }
 
@@ -530,17 +536,21 @@ export class FakePaymentGateway extends PaymentGateway {
     if (this.failChanges) throw new Error('the provider rejected the change');
     this.callLog.push('release');
     this.releasedSchedules.push(subscriptionId);
-    await this.call('releaseScheduledChange', idempotencyKey, () =>
-      this.apply(subscriptionId, { scheduledPriceId: null, scheduledChangeAt: null }),
-    );
+    await this.call('releaseScheduledChange', idempotencyKey, () => {
+      this.inLastPhase.delete(subscriptionId);
+      this.apply(subscriptionId, { scheduledPriceId: null, scheduledChangeAt: null });
+    });
   }
 
   async setCancelAtPeriodEnd(input: SetCancelAtPeriodEndInput): Promise<void> {
     this.cancelAtPeriodEndChanges.push(input);
     await this.call(`setCancelAtPeriodEnd:${input.cancel}`, input.idempotencyKey, () => {
-      // Like the provider: an ended subscription, or one a schedule manages, refuses it.
+      // An ended subscription refuses it, and so does one that a schedule manages, also in its last
+      // phase. The second is the worse of two readings of the provider's documentation, which only says
+      // that a schedule may overwrite a direct change: not confirmed.
       const { status, scheduledPriceId } = this.current(input.subscriptionId);
-      if (status === 'canceled' || scheduledPriceId !== null) throw new Error('cannot be changed');
+      const scheduled = scheduledPriceId !== null || this.inLastPhase.has(input.subscriptionId);
+      if (status === 'canceled' || scheduled) throw new Error('cannot be changed');
       this.apply(input.subscriptionId, { cancelAtPeriodEnd: input.cancel });
     });
   }
