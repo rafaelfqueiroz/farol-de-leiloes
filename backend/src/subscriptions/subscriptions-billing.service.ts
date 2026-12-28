@@ -17,10 +17,15 @@
 // subscription, each minus what was already refunded: the invoice that created it and an upgrade's
 // proration paid inside the window, never just the latest invoice. Unpaid invoices are voided. If
 // any refund cannot be confirmed, nothing is recorded and nothing is cancelled (the claim goes back).
+//
+// BR-012-31: after the office passed to another owner, whatever could charge the plan first finishes the
+// release of the former payer (PayerReleaseService), and is refused if it cannot. Nobody is charged but
+// the account stored as the payer, looked at again right before each call that charges.
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService, type ConfigType } from '@nestjs/config';
 import type { AccessContext, ActingOwner } from '../access/access-context.js';
 import { Clock } from '../common/clock/clock.js';
+import { settledWithin } from '../common/clock/settled-within.js';
 import { DomainError } from '../common/errors/domain-error.js';
 import { logSafeError } from '../common/errors/log-safe-error.js';
 import { Decimal } from '../common/money/money.js';
@@ -44,6 +49,7 @@ import {
 import { pickDisplayedSubscription } from './domain/displayed-subscription.js';
 import { isReadOnly, readOnlyAtOf } from './domain/grace.js';
 import { classifyPlanChange, type PlanChange } from './domain/plan-change.js';
+import { mayCharge, methodForRenewal, needsPaymentMethod } from './domain/payer-release.js';
 import { judgeQuoteDate, quoteExpiresAt } from './domain/plan-quote.js';
 import { planRefund } from './domain/refund-plan.js';
 import { refundEligibleUntil } from './domain/refund-eligibility.js';
@@ -54,6 +60,9 @@ import {
   type SubscriptionStatus,
 } from './domain/subscription-status.js';
 import { JourneySlotsService } from './journey-slots.service.js';
+import type { OfficeMembersSource } from '../offices/contracts/office-members.source.js';
+import { PayerReleaseService } from './payer-release.service.js';
+import { OFFICE_MEMBERS_SOURCE } from './ports/office-members.source.js';
 import { OFFICE_PROVISIONER, type OfficeProvisioner } from './ports/office-provisioner.js';
 import type { StoredSubscription } from './stored-subscription.js';
 import { OpenCheckoutExistsError, SubscriptionsRepository } from './subscriptions.repository.js';
@@ -71,6 +80,8 @@ export const BILLING_HISTORY_LIMIT = 100;
 /** How many of an office's latest subscriptions the plan page chooses from. */
 const RECENT_SUBSCRIPTIONS = 20;
 const MINUTE_MS = 60 * 1000;
+/** BR-012-31: the most a request waits for the release of a former payer before it is refused. */
+export const RELEASE_WAIT_MS = 10_000;
 /** How long an office's invoice list is reused (invalidated by every action of ours). */
 export const INVOICE_CACHE_MS = 30 * 1000;
 /** How long an upgrade's preview is reused (the figure is the provider's, read a moment ago). */
@@ -135,6 +146,8 @@ export interface OfficeSubscriptionView {
   readonly firstPaidAt: Date | null;
   /** BR-012-29: until when cancelling refunds in full; null when it does not. */
   readonly refundEligibleUntil: Date | null;
+  /** BR-012-31: the owner must add a payment method for the plan to continue. */
+  readonly paymentMethodRequired: boolean;
   /** AR-43: the settings the page words (the refund window and the grace period, in days). */
   readonly refundWindowDays: number;
   readonly graceDays: number;
@@ -210,6 +223,8 @@ export class SubscriptionsBillingService {
     // AR-43: the grace period and the refund window are settings.
     @Inject(businessConfig.KEY) private readonly config: ConfigType<typeof businessConfig>,
     private readonly env: ConfigService<Env, true>,
+    @Inject(OFFICE_MEMBERS_SOURCE) private readonly members: OfficeMembersSource,
+    private readonly release: PayerReleaseService,
   ) {}
 
   // ---- Reading --------------------------------------------------------------------------------
@@ -316,7 +331,14 @@ export class SubscriptionsBillingService {
    *    of an earlier attempt is expired and replaced, unless it was paid (CHECKOUT_IN_PROGRESS).
    *    The database holds it unique, so two requests at once cannot both start one;
    *  - a failure at any step leaves nothing behind (acceptance: an abandoned checkout leaves no
-   *    office and no subscription in effect).
+   *    office and no subscription in effect);
+   *  - BR-012-31: only the PRESENT owner of the office buys for it. Its ownership can pass while this
+   *    runs, so once the record is stored, and before the provider is asked, the owner is read again.
+   *    Whichever comes first is seen by the other: a change stored before that read refuses the
+   *    checkout here, and one stored after it finds the record, whose release then closes it. That holds
+   *    too when the transaction of the change was already open and could not see the record: the
+   *    release looks for the ones that a former owner pays. A session made meanwhile is not stored on a
+   *    marked record, so its page is never handed out.
    */
   async checkout(
     ctx: AccessContext,
@@ -327,7 +349,9 @@ export class SubscriptionsBillingService {
     // BR-012-11: for an office of the caller, the owner is asked for before the plan and the coupon.
     const ofCaller = ({ officeId }: { officeId: string }) =>
       input.officeId === undefined || input.officeId === officeId;
-    if (ctx.memberships.some(ofCaller)) ctx.resolveOwnedOffice(input.officeId);
+    if (ctx.memberships.some(ofCaller)) {
+      await this.requireFormerPayerReleased(ctx, ctx.resolveOwnedOffice(input.officeId));
+    }
     // BR-012-04: only an offered plan can be subscribed to.
     const plan = await this.plans.findByCode(input.planCode);
     if (plan === null || plan.status !== 'OFFERED') throw new DomainError('INVALID_PLAN');
@@ -359,6 +383,7 @@ export class SubscriptionsBillingService {
 
     let sessionId: string | null = null;
     try {
+      if (target.officeId !== undefined) await this.requirePresentOwner(ctx, target.officeId);
       // The guard above and the insert are not one step: a payment confirmed in between (a webhook
       // landing now) must not be followed by a second checkout. Looked at again, now that this
       // checkout is recorded, so a confirmation after this point finds the record and the
@@ -366,6 +391,7 @@ export class SubscriptionsBillingService {
       await this.assertNothingInEffect(ctx.accountId, target.officeId);
       const customerId = target.customerId ?? (await this.customerOf(ctx.accountId, buyer));
       const frontendUrl = this.env.get('FRONTEND_URL', { infer: true });
+      await this.requireMayCharge(ctx, pending.id);
       const session = await this.gateway.createOfficeCheckout({
         customerId,
         priceId: plan.stripePriceId,
@@ -379,6 +405,7 @@ export class SubscriptionsBillingService {
       sessionId = session.sessionId;
       // ADR-005: stored at once, so `checkout.session.expired` finds this record.
       if (!(await this.subscriptions.setCheckoutSession(pending.id, sessionId, customerId))) {
+        await this.requireMayCharge(ctx, pending.id);
         throw new Error('The checkout record disappeared before its session was stored');
       }
       return { url: session.url };
@@ -410,12 +437,15 @@ export class SubscriptionsBillingService {
    *  - a subscriber may stay on a WITHDRAWN plan (BR-012-04) but not move to one, and the price it
    *    moves to must still be active at the provider;
    *  - a subscription that stops at the period end is not changed (undo the cancellation first);
-   *  - the provider rejecting the change (e.g. a price it cannot switch to) is CHANGE_PLAN_FAILED.
+   *  - the provider rejecting the change (e.g. a price it cannot switch to) is CHANGE_PLAN_FAILED;
+   *  - BR-012-31: a former payer is released first, and a new owner needs a payment method of their own.
    */
   async changePlan(
     ctx: AccessContext,
     input: { planCode: string; officeId?: string; quote?: ConfirmedQuote },
   ): Promise<OfficeSubscriptionView> {
+    this.assertOwnContext(ctx);
+    await this.requireFormerPayerReleased(ctx, ctx.resolveOwnedOffice(input.officeId)); // BR-012-11
     const { acting, subscription, target, change } = await this.resolveChange(ctx, input);
     if (change === 'keep') return this.viewOf(ctx, acting, subscription);
     // A subscription that stops at the period end has nothing to move to afterwards, and an
@@ -424,17 +454,22 @@ export class SubscriptionsBillingService {
 
     const subscriptionId = this.providerIdOf(subscription);
     // The key is made of the facts that define the action, not of when we last synced, so a retry
-    // after an unrelated webhook is the same call and a later, different action is another.
+    // after an unrelated webhook is the same call and a later, different action is another. The account
+    // is one of them: what a former owner asked must not answer the new one (BR-012-31).
     const key = [
       subscription.id,
       subscription.planId,
       target.id,
       subscription.currentPeriodStart?.getTime() ?? 0,
       subscription.scheduledPlanId ?? '-',
+      ctx.accountId,
     ].join(':');
     try {
+      await this.requirePayer(ctx, subscription);
       if (change === 'release_schedule') {
-        await this.gateway.releaseScheduledChange(subscriptionId, `release:${key}`);
+        await this.charging(ctx, subscription, () =>
+          this.gateway.releaseScheduledChange(subscriptionId, `release:${key}`),
+        );
       } else {
         // The price must still be sold at the provider (it may have been archived since).
         const price = await this.gateway.getPrice(target.stripePriceId);
@@ -442,22 +477,26 @@ export class SubscriptionsBillingService {
         if (change === 'upgrade') {
           // BR-012-16: charged only as the owner was quoted, as of the quoted instant
           const prorationDate = await this.verifiedQuoteDate(subscription, target, input.quote);
-          await this.gateway.changeSubscriptionPrice({
-            subscriptionId,
-            priceId: target.stripePriceId,
-            prorationDate,
-            idempotencyKey: `upgrade:${key}:${prorationDate.getTime()}`,
+          await this.charging(ctx, subscription, async () => {
+            await this.gateway.changeSubscriptionPrice({
+              subscriptionId,
+              priceId: target.stripePriceId,
+              prorationDate,
+              idempotencyKey: `upgrade:${key}:${prorationDate.getTime()}`,
+            });
+            // Only now that the upgrade was accepted: a downgrade scheduled before it is moot.
+            if (subscription.scheduledPlanId !== null) {
+              await this.gateway.releaseScheduledChange(subscriptionId, `release:${key}`);
+            }
           });
-          // Only now that the upgrade was accepted: a downgrade scheduled before it is moot.
-          if (subscription.scheduledPlanId !== null) {
-            await this.gateway.releaseScheduledChange(subscriptionId, `release:${key}`);
-          }
         } else {
-          await this.gateway.scheduleSubscriptionPrice({
-            subscriptionId,
-            priceId: target.stripePriceId,
-            idempotencyKey: `schedule:${key}`,
-          });
+          await this.charging(ctx, subscription, () =>
+            this.gateway.scheduleSubscriptionPrice({
+              subscriptionId,
+              priceId: target.stripePriceId,
+              idempotencyKey: `schedule:${key}`,
+            }),
+          );
         }
       }
     } catch (error) {
@@ -662,25 +701,33 @@ export class SubscriptionsBillingService {
     }
   }
 
-  /** BR-012-19: the owner undoes the cancellation before the paid period ends. */
+  /**
+   * BR-012-19: the owner undoes the cancellation before the paid period ends. BR-012-31: this is also
+   * how a new owner continues the plan, once a former payer is released and with a payment method of
+   * their own.
+   */
   async undoCancel(
     ctx: AccessContext,
     requestedOfficeId?: string,
   ): Promise<OfficeSubscriptionView> {
     this.assertOwnContext(ctx);
     const acting = ctx.resolveOwnedOffice(requestedOfficeId); // BR-012-11
+    await this.requireFormerPayerReleased(ctx, acting);
     const subscription = await this.subscriptions.findInEffectByOffice(acting.owner.ownerId);
     if (subscription === null) throw new DomainError('SUBSCRIPTION_NOT_CHANGEABLE');
 
     const now = this.clock.now();
     const decision = decideUndoCancel(subscription, now);
     if (decision === 'not_changeable') throw new DomainError('SUBSCRIPTION_NOT_CHANGEABLE');
-    if (decision === 'noop') return this.viewOf(ctx, acting, subscription);
-    await this.gateway.setCancelAtPeriodEnd({
-      subscriptionId: this.providerIdOf(subscription),
-      cancel: false,
-      idempotencyKey: `undo-cancel:${subscription.id}:${subscription.planId}:${subscription.currentPeriodStart?.getTime() ?? 0}:${Math.floor(now.getTime() / MINUTE_MS)}`,
-    });
+    await this.requirePayer(ctx, subscription);
+    if (decision === 'noop') return this.viewOf(ctx, acting, await this.reread(subscription));
+    await this.charging(ctx, subscription, () =>
+      this.gateway.setCancelAtPeriodEnd({
+        subscriptionId: this.providerIdOf(subscription),
+        cancel: false,
+        idempotencyKey: `undo-cancel:${subscription.id}:${subscription.planId}:${subscription.currentPeriodStart?.getTime() ?? 0}:${ctx.accountId}:${Math.floor(now.getTime() / MINUTE_MS)}`,
+      }),
+    );
     return this.viewOf(ctx, acting, await this.refreshed(subscription));
   }
 
@@ -690,12 +737,19 @@ export class SubscriptionsBillingService {
    * BR-012-10, BR-012-17: the provider's page to update the payment method and see invoices
    * (restricted to those two in the provider's portal configuration). Works for a lapsed office
    * too: paying again starts with a valid card.
+   *
+   * BR-012-31: the page shows the payment methods and the invoices of the customer, and lets whoever has
+   * it add or remove a method and pay an open invoice, for as long as the provider keeps it: it cannot
+   * be taken back. So it is made only once the former owner's method is gone, and only for the present
+   * owner, read before the call and again after it: a page made while the office passed on is handed to
+   * nobody.
    */
   async billingPortal(ctx: AccessContext, requestedOfficeId?: string): Promise<{ url: string }> {
     this.assertOwnContext(ctx);
     const acting = ctx.resolveOwnedOffice(requestedOfficeId); // BR-012-11
     const customerId = await this.subscriptions.findCustomerIdOfOffice(acting.owner.ownerId);
     if (customerId === null) throw new DomainError('SUBSCRIPTION_NOT_FOUND');
+    await this.requireFormerPayerReleased(ctx, acting);
     const configurationId = this.env.get('STRIPE_BILLING_PORTAL_CONFIGURATION_ID', {
       infer: true,
     });
@@ -711,6 +765,16 @@ export class SubscriptionsBillingService {
       );
       throw new DomainError('BILLING_PORTAL_FAILED');
     }
+    await this.requirePresentOwner(ctx, acting.owner.ownerId);
+    const page = await this.openPortal(customerId, configurationId);
+    await this.requirePresentOwner(ctx, acting.owner.ownerId);
+    return page;
+  }
+
+  private async openPortal(
+    customerId: string,
+    configurationId: string | undefined,
+  ): Promise<{ url: string }> {
     try {
       return await this.gateway.createBillingPortalSession({
         customerId,
@@ -721,6 +785,137 @@ export class SubscriptionsBillingService {
       this.logger.warn(`The billing portal could not be opened: ${logSafeError(error)}`);
       throw new DomainError('BILLING_PORTAL_FAILED');
     }
+  }
+
+  // ---- Who pays (BR-012-31) -------------------------------------------------------------------
+
+  /**
+   * Finishes the release of a former payer that is owed, or refuses: nothing was charged or changed.
+   *
+   * Somebody else may still be stored as the payer with nothing owed. Then it is owed from now on. The
+   * order matters: the records are read first, then who owns the office, and only a record that nobody
+   * wrote on since is marked. An owner who got the office back meanwhile, and pays again, is not hit. A
+   * mark that did not take (an event of the provider wrote on the record at that moment) refuses the
+   * request, and the next one marks it.
+   */
+  private async requireFormerPayerReleased(
+    ctx: AccessContext,
+    { owner }: ActingOwner,
+  ): Promise<void> {
+    const paidByAnother = await this.subscriptions.findPaidByAnother(owner.ownerId, ctx.accountId);
+    if (paidByAnother.length > 0) {
+      await this.requirePresentOwner(ctx, owner.ownerId);
+      for (const record of paidByAnother) {
+        await this.subscriptions.markReleaseOwedIfUnchanged(record, this.clock.now());
+      }
+      if ((await this.subscriptions.findPaidByAnother(owner.ownerId, ctx.accountId)).length > 0) {
+        await this.requirePresentOwner(ctx, owner.ownerId);
+        throw new DomainError('PAYER_RELEASE_PENDING');
+      }
+    }
+    const released = this.release.ownerChanged(owner.ownerId);
+    if (!(await settledWithin(released, RELEASE_WAIT_MS, false))) {
+      throw new DomainError('PAYER_RELEASE_PENDING');
+    }
+  }
+
+  /** The owner as the office's members say it now: the request's context may be older than a change. */
+  private async requirePresentOwner(ctx: AccessContext, officeId: string): Promise<void> {
+    const owner = await this.members.presentOwner(officeId);
+    if (owner?.accountId !== ctx.accountId) throw new DomainError('OFFICE_OWNER_REQUIRED');
+  }
+
+  /**
+   * Right before a call that charges, or that makes the plan charge again. The request was checked when
+   * it began, and the office may have passed on since: then a release is owed, or was done and nobody or
+   * somebody else pays. Either way the caller does not own the office any more.
+   */
+  private async requireMayCharge(ctx: AccessContext, id: string): Promise<void> {
+    const record = await this.subscriptions.findById(id);
+    if (record === null) throw new Error('The subscription record disappeared'); // a checkout's
+    if (!mayCharge(record, ctx.accountId)) throw new DomainError('OFFICE_OWNER_REQUIRED');
+  }
+
+  /** `act` charges, or makes the plan charge again: looked at right before it, and after it. */
+  private async charging(
+    ctx: AccessContext,
+    subscription: StoredSubscription,
+    act: () => Promise<void>,
+  ): Promise<void> {
+    await this.requireMayCharge(ctx, subscription.id);
+    try {
+      await act();
+    } finally {
+      // Also when it failed: a call that got no answer may still have arrived.
+      await this.undoIfOvertaken(ctx, subscription);
+    }
+  }
+
+  /**
+   * After such a call: the office may have passed on while it was on its way, and the release may have
+   * looked at the provider before it arrived. Then the release is owed again, from now: it stops the
+   * renewal and voids the invoice of an upgrade as it does after a change of owner, and the repair goes on
+   * with it when this process stops or the provider refuses. The former owner is always refused. Nothing
+   * is owed once the present owner is the payer: they continued the plan, and what is there may be theirs.
+   */
+  private async undoIfOvertaken(
+    ctx: AccessContext,
+    subscription: StoredSubscription,
+  ): Promise<void> {
+    if (mayCharge(await this.reread(subscription), ctx.accountId)) return;
+    if (await this.subscriptions.markLateRequest(subscription.id, this.clock.now())) {
+      const released = this.release.ownerChanged(subscription.officeId ?? '');
+      await settledWithin(released, RELEASE_WAIT_MS, false);
+    }
+    throw new DomainError('OFFICE_OWNER_REQUIRED');
+  }
+
+  /**
+   * The caller is the payer, or becomes it. After a release nobody pays, and every method of the former
+   * owners is gone, so one that is on the customer now is the present owner's. It must also be the one
+   * that a renewal takes. With none, PAYMENT_METHOD_REQUIRED, and nothing was changed.
+   */
+  private async requirePayer(ctx: AccessContext, subscription: StoredSubscription): Promise<void> {
+    if (subscription.payerAccountId === ctx.accountId) return;
+    const officeId = subscription.officeId ?? '';
+    await this.requirePresentOwner(ctx, officeId);
+    // Somebody else became the payer after `requireFormerPayerReleased` looked. The next request marks it.
+    if (subscription.payerAccountId !== null) throw new DomainError('PAYER_RELEASE_PENDING');
+    if (subscription.stripeCustomerId === null) throw new DomainError('PAYMENT_METHOD_REQUIRED');
+    await this.prepareMethod(subscription.stripeCustomerId, this.providerIdOf(subscription));
+
+    // The record was read before the owner and the method were, so the write sees a release that began
+    // since then, also when it has finished: the method may be gone with it.
+    if (await this.subscriptions.setPayer(subscription, ctx.accountId)) return;
+    if (mayCharge(await this.reread(subscription), ctx.accountId)) return; // they clicked twice
+    await this.requirePresentOwner(ctx, officeId);
+    throw new DomainError('PAYER_RELEASE_PENDING');
+  }
+
+  /** Makes sure that the next renewal finds a method of the customer, and says when there is none. */
+  private async prepareMethod(customerId: string, subscriptionId: string): Promise<void> {
+    for (let look = 1; ; look += 1) {
+      const customer = await this.gateway.retrieveCustomer(customerId);
+      const { defaultPaymentMethodId } = await this.gateway.retrieveSubscription(subscriptionId);
+      const method = customer && methodForRenewal(customer, defaultPaymentMethodId);
+      if (method === null || method.state === 'none') {
+        throw new DomainError('PAYMENT_METHOD_REQUIRED');
+      }
+      if (method.state === 'ready') return;
+      if (look > 1) throw new Error('The payment method did not become the one of the renewals');
+      if (method.clearSubscriptionDefault) {
+        await this.gateway.clearSubscriptionPaymentMethod(subscriptionId);
+      }
+      if (method.customerDefault !== null) {
+        await this.gateway.updateCustomer(customerId, {
+          defaultPaymentMethodId: method.customerDefault,
+        });
+      }
+    }
+  }
+
+  private async reread(subscription: StoredSubscription): Promise<StoredSubscription> {
+    return (await this.subscriptions.findById(subscription.id)) ?? subscription;
   }
 
   // ---- Internals ------------------------------------------------------------------------------
@@ -948,11 +1143,12 @@ export class SubscriptionsBillingService {
     subscription: StoredSubscription,
   ): Promise<OfficeSubscriptionView> {
     const now = this.clock.now();
-    const [plan, scheduled, inProgress, eligibleUntil] = await Promise.all([
+    const [plan, scheduled, inProgress, eligibleUntil, owed] = await Promise.all([
       this.planOf(subscription.planId),
       subscription.scheduledPlanId === null ? null : this.planOf(subscription.scheduledPlanId),
       this.slots.inProgress(ctx, { actingOwner: acting }),
       this.refundEligibleUntilOf(subscription, now),
+      this.subscriptions.findReleaseOwed(acting.owner.ownerId),
     ]);
     const inEffect = isInEffect(subscription.status);
     return {
@@ -990,6 +1186,7 @@ export class SubscriptionsBillingService {
         isReadOnly(subscription.lapsedAt, now, this.config.subscriptions.graceDays),
       firstPaidAt: subscription.firstPaidAt,
       refundEligibleUntil: eligibleUntil,
+      paymentMethodRequired: needsPaymentMethod(subscription, owed.length > 0),
       refundWindowDays: this.config.subscriptions.refundWindowDays,
       graceDays: this.config.subscriptions.graceDays,
     };

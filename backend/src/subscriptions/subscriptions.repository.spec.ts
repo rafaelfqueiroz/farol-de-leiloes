@@ -118,6 +118,10 @@ describe('SubscriptionsRepository (no database)', () => {
         id: ID,
         officeId: null,
         buyerUserId: BUYER,
+        payerAccountId: null,
+        releaseOwedSince: null,
+        ownerChangedAt: null,
+        lateRequestAt: null,
         planId: PLAN,
         planCode: 'escritorio-5',
         activeJourneyLimit: 5,
@@ -345,6 +349,7 @@ describe('SubscriptionsRepository (no database)', () => {
       expect(t.calls[0]?.args[0]).toEqual([
         {
           buyerUserId: new Types.ObjectId(BUYER),
+          payerAccountId: new Types.ObjectId(BUYER), // BR-012-31: the buyer is its first payer
           planId: new Types.ObjectId(PLAN),
           planCode: 'escritorio-5',
           activeJourneyLimit: 5,

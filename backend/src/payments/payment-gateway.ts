@@ -84,6 +84,9 @@ export interface SubscriptionInvoice {
   readonly amountRefunded: Decimal;
 }
 
+/** BR-012-31: an invoice that is waiting to be paid. */
+export type OpenInvoice = Pick<SubscriptionInvoice, 'id' | 'reason'>;
+
 /** Refunds what remains of one paid invoice (BR-012-29). */
 export interface RefundInvoiceInput {
   invoiceId: string;
@@ -234,7 +237,43 @@ export interface ProviderSubscription {
   readonly canceledAt: Date | null;
   /** When the provider ended it, if it has. */
   readonly endedAt: Date | null;
+  /** The method its renewals use before the customer's own default (BR-012-31). */
+  readonly defaultPaymentMethodId: string | null;
 }
+
+/** A saved way to pay, of any kind. Never what it is: no brand, number or name (SC-15). */
+export interface ProviderPaymentMethod {
+  readonly id: string;
+  /** When it was made, by the provider's clock, in whole seconds. */
+  readonly createdAt: Date;
+}
+
+/** SPEC-012 BR-012-31: who a provider customer is, and how it can be charged. */
+export interface ProviderCustomer {
+  /** Our account id, from its metadata. */
+  readonly accountId: string | null;
+  /** It holds a phone or an address, which we never send. */
+  readonly hasOtherPersonalData: boolean;
+  /** Every one attached to it. */
+  readonly paymentMethods: readonly ProviderPaymentMethod[];
+  /** The method a renewal uses when the subscription has none of its own. */
+  readonly defaultPaymentMethodId: string | null;
+  /** A payment source of the provider's older interface, not among `paymentMethods`: we never make one. */
+  readonly hasLegacySource: boolean;
+}
+
+/** The account a customer stands for: receipts and charge notices go to it. */
+export interface CustomerHolder {
+  readonly accountId: string;
+  readonly name: string;
+  readonly email: string;
+}
+
+export type UpdateCustomerInput =
+  /** Who it is now, in one call, in place of whoever it was; null leaves nobody. */
+  | { readonly holder: CustomerHolder | null }
+  /** The method its renewals use by default; null clears it. */
+  | { readonly defaultPaymentMethodId: string | null };
 
 /**
  * A verified webhook event, in our vocabulary rather than the provider's. `id` is the provider's
@@ -316,6 +355,12 @@ export abstract class PaymentGateway {
   abstract listSubscriptionInvoices(subscriptionId: string): Promise<SubscriptionInvoice[]>;
 
   /**
+   * BR-012-31: every invoice of a subscription that is waiting to be paid. It reads nothing of the paid
+   * ones, so a payment that cannot be read never keeps a release from finishing.
+   */
+  abstract listOpenInvoices(subscriptionId: string): Promise<OpenInvoice[]>;
+
+  /**
    * BR-012-29: refunds what remains of one paid invoice (paid minus already refunded), idempotent by
    * key. An error saying the key or the charge was already used counts as done only after the
    * provider's own refunded amount for that invoice is read back and found to cover it; any other
@@ -323,7 +368,10 @@ export abstract class PaymentGateway {
    */
   abstract refundInvoice(input: RefundInvoiceInput): Promise<RefundResult>;
 
-  /** Voids an unpaid invoice so it can never be paid after a refund and cancel. Idempotent. */
+  /**
+   * Voids an unpaid invoice, so it can never be paid: after a refund and cancel, or when an upgrade was
+   * not paid and the office passed to another owner (BR-012-31). Idempotent.
+   */
   abstract voidInvoice(invoiceId: string): Promise<void>;
 
   /** Where a checkout session stands, and the subscription it created if the buyer paid. */
@@ -331,6 +379,21 @@ export abstract class PaymentGateway {
 
   /** The provider customer already made for this account (our user id in its metadata), if any. */
   abstract findCustomerByUserId(userId: string): Promise<string | null>;
+
+  /** BR-012-31: a customer with every payment method it has; null when the provider deleted it. */
+  abstract retrieveCustomer(customerId: string): Promise<ProviderCustomer | null>;
+
+  /**
+   * BR-012-31: takes a payment method away from its customer, for good: it can never be charged nor
+   * attached again. Idempotent: one that is on no customer any more is done.
+   */
+  abstract detachPaymentMethod(paymentMethodId: string): Promise<void>;
+
+  /** BR-012-31. A new holder also clears a phone or an address of the former one. */
+  abstract updateCustomer(customerId: string, input: UpdateCustomerInput): Promise<void>;
+
+  /** BR-012-31: the subscription has no method of its own, so its renewals use the customer's. */
+  abstract clearSubscriptionPaymentMethod(subscriptionId: string): Promise<void>;
 
   /** BR-012-11: the customer's invoices, newest first. */
   abstract listInvoices(customerId: string, limit: number): Promise<ProviderInvoice[]>;

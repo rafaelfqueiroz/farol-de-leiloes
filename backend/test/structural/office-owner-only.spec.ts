@@ -24,6 +24,7 @@ const OWNER_ONLY = [
   // The eight routes of /office/subscription:
   `${BILLING}.billingPortal`, //  POST billing-portal
   `${BILLING}.cancel`, //         POST cancel
+  `${BILLING}.changePlan`, //     POST change, before a former payer is released
   `${BILLING}.checkout`, //       POST checkout, before anything is read
   `${BILLING}.checkoutTarget`, // POST checkout, the office it is for
   `${BILLING}.invoices`, //       GET  invoices

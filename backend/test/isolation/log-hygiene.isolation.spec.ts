@@ -48,6 +48,7 @@ import { SavedFiltersModule } from '../../src/saved-filters/saved-filters.module
 import { OFFICE_MEMBERS_SOURCE } from '../../src/subscriptions/ports/office-members.source.js';
 import { OFFICE_PROVISIONER } from '../../src/subscriptions/ports/office-provisioner.js';
 import { SubscriptionsBillingModule } from '../../src/subscriptions/subscriptions-billing.module.js';
+import { PayerReleaseService } from '../../src/subscriptions/payer-release.service.js';
 import { SubscriptionsReconcileJob } from '../../src/subscriptions/subscriptions-reconcile.job.js';
 import { SubscriptionsRepository } from '../../src/subscriptions/subscriptions.repository.js';
 import { SubscriptionsService } from '../../src/subscriptions/subscriptions.service.js';
@@ -55,7 +56,7 @@ import { StorageService } from '../../src/storage/storage.service.js';
 import { SupportMailJob } from '../../src/support/support-mail.job.js';
 import { SupportModule } from '../../src/support/support.module.js';
 import { aProviderSubscription } from '../builders/provider-subscription.builder.js';
-import { DAY } from '../fakes/fake-clock.js';
+import { DAY, HOUR } from '../fakes/fake-clock.js';
 import { FakeOfficeProvisioner } from '../fakes/fake-office-provisioner.js';
 import { FakePaymentGateway } from '../fakes/fake-payment-gateway.js';
 import { FakeStorage } from '../fakes/fake-storage.js';
@@ -102,6 +103,10 @@ const MARKERS = {
   probeName: 'MKR-PROBE-NAME-QX7',
   memberContactName: 'MKR-MEMBER-CONTACT-NAME-QX7',
   buyerName: 'MKR-BUYER-NAME-QX7',
+  // BR-012-31: the person an office passed to, and what the provider says when it refuses.
+  newOwnerName: 'MKR-NEW-OWNER-NAME-QX7',
+  providerMessage: 'MKR-PROVIDER-MESSAGE-QX7 card 4242',
+  formerCard: 'pm_mkr_former_card_qx7',
   consentName: 'MKR-CONSENT-NAME-QX7',
   exportName: 'MKR-EXPORT-NAME-QX7',
   // The digits of the phone the rights account gives (+55 11 91234-9999, stored as +5511912349999).
@@ -113,6 +118,12 @@ const MEMBER_CONTACT = {
   name: MARKERS.memberContactName,
   emailVerified: true,
   role: 'owner',
+};
+/** BR-012-31: the owner of the office after it passed, written on the provider's customer. */
+const PRESENT_OWNER = {
+  accountId: '64b7f00000000000000a0a0b',
+  email: 'mkr-new-owner-qx7@example.test',
+  name: MARKERS.newOwnerName,
 };
 
 describe('BR-002-28 / SC-15: no client or personal data in logs or error answers', () => {
@@ -130,7 +141,7 @@ describe('BR-002-28 / SC-15: no client or personal data in logs or error answers
   const errorBodies: unknown[] = [];
   /** SPEC-008: every unsubscribe token the flows posted; none may reach a log. */
   const linkTokens: string[] = [];
-  const emails: string[] = [MEMBER_CONTACT.email];
+  const emails: string[] = [MEMBER_CONTACT.email, PRESENT_OWNER.email];
   const gateway = new FakePaymentGateway();
   const storage = new FakeStorage();
 
@@ -177,7 +188,10 @@ describe('BR-002-28 / SC-15: no client or personal data in logs or error answers
           .useValue(new FakeOfficeProvisioner())
           // SPEC-011's source: the member contacts the payment-failed email goes to.
           .overrideProvider(OFFICE_MEMBERS_SOURCE)
-          .useValue({ memberContacts: () => Promise.resolve([MEMBER_CONTACT]) }),
+          .useValue({
+            memberContacts: () => Promise.resolve([MEMBER_CONTACT]),
+            presentOwner: () => Promise.resolve(PRESENT_OWNER),
+          }),
     );
     const { moduleRef, clock } = app.harness;
     // The unique acceptance index (migration 0008 in production) must exist before the first sign-up:
@@ -427,6 +441,21 @@ describe('BR-002-28 / SC-15: no client or personal data in logs or error answers
         subscriptionId: 'sub_mkr',
       });
       await call(as.post('/api/office/subscription/cancel').send({}));
+      // BR-012-31: the office passes on; the release fails with the provider's own words, a request is
+      // refused meanwhile, it fails again two hours later (an error by then), and then it is done.
+      const releases = moduleRef.get(PayerReleaseService);
+      const { customerId } = gateway.current('sub_mkr');
+      gateway.addPaymentMethod(customerId, {
+        id: MARKERS.formerCard,
+        createdAt: new Date('2099-01-10T12:00:00.000Z'),
+      });
+      await connection.transaction((session) => releases.ownerChanging(OFFICE_A, session));
+      gateway.onCall = () => Promise.reject(new Error(MARKERS.providerMessage));
+      await releases.ownerChanged(OFFICE_A);
+      await call(as.post('/api/office/subscription/undo-cancel').send({}));
+      clock.advance(2 * HOUR);
+      await moduleRef.get(SubscriptionsReconcileJob).runPayerReleases();
+      gateway.onCall = undefined;
       await moduleRef.get(SubscriptionsReconcileJob).run();
 
       // SPEC-009 BR-009-13..BR-009-20: the admin's account administration. A search for a marker nobody
@@ -547,6 +576,11 @@ describe('BR-002-28 / SC-15: no client or personal data in logs or error answers
     ]);
     expect(logged).toContain('Payment failed email sent to the owner (office');
     expect(logged).toContain('Subscriptions reconciled');
+    // BR-012-31: the release failed, was refused to a request, failed again after an hour, and ended.
+    expect(logged).toContain('the release of the former payer is not finished');
+    expect(logged).toContain('Owed since');
+    expect(logged).toContain('the former payer was released');
+    expect(errorBodies).toContainEqual({ code: 'PAYER_RELEASE_PENDING', context: {} });
     // SPEC-010 part 2: the export was built and the account purged, by counts.
     expect(logged).toContain('Data exports: 1 ready, 0 failed, 0 discarded');
     expect(logged).toContain('Account purge: 1 purged, 0 skipped, 0 failed, 0 overdue');

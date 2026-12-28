@@ -189,6 +189,15 @@ export class OfficeSubscriptionResponseDto {
   refundEligibleUntil: string | null;
 
   @ApiProperty({
+    type: Boolean,
+    description:
+      'The plan is in effect and continues only once the owner adds a payment method: nobody pays it ' +
+      'since the office passed to them, or the former owner’s is still being removed (BR-012-31). ' +
+      'False once the plan has ended: the owner contracts again (checkout)',
+  })
+  paymentMethodRequired: boolean;
+
+  @ApiProperty({
     type: Number,
     minimum: 1,
     description: 'Days after the first payment with a full refund (BR-012-29)',
@@ -222,6 +231,7 @@ export class OfficeSubscriptionResponseDto {
     this.readOnly = view.readOnly;
     this.firstPaidAt = iso(view.firstPaidAt);
     this.refundEligibleUntil = iso(view.refundEligibleUntil);
+    this.paymentMethodRequired = view.paymentMethodRequired;
     this.refundWindowDays = view.refundWindowDays;
     this.graceDays = view.graceDays;
   }

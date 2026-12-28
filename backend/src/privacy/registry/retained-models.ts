@@ -1,7 +1,7 @@
 // SPEC-010 BR-010-15, BR-010-22, BR-010-23: the collections that hold an account's id and that the
 // purge keeps ON PURPOSE, each with the rule that requires it. A model with a user path
-// (`userId`, `requesterUserId`, `authorUserId`, `buyerUserId`, `adminUserId`, `createdBy`) is covered
-// by a provider's `models` or is declared here, never silently: the registry meta-test
+// (`userId`, `requesterUserId`, `authorUserId`, `buyerUserId`, `payerAccountId`, `adminUserId`,
+// `createdBy`) is covered by a provider's `models` or is declared here, never silently: the registry meta-test
 // (test/isolation/personal-data-registry.isolation.spec.ts) fails naming the model otherwise, and
 // fails for an entry that names no existing model or that a provider also claims.
 //
@@ -26,7 +26,7 @@ export const RETAINED_MODELS: readonly RetainedModel[] = [
     collection: 'subscriptions',
     rule: 'BR-010-22',
     reason:
-      'Billing records are kept for as long as tax law requires (Q-21); buyerUserId is an id only, no personal data',
+      'Billing records are kept for as long as tax law requires (Q-21); buyerUserId and payerAccountId are ids only, no personal data',
   },
   {
     model: 'AdminAccessLogEntity',

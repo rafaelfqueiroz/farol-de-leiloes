@@ -5,9 +5,11 @@ import { OwnerCountersModule } from '../access/owner-counters.module.js';
 import { CommonModule } from '../common/common.module.js';
 import { EmailModule } from '../email/email.module.js';
 import businessConfig from '../config/business.config.js';
+import { OfficesCoreModule } from '../offices/offices-core.module.js';
 import { PaymentGatewayModule } from '../payments/payment-gateway.module.js';
 import { PlansModule } from '../plans/plans.module.js';
 import { JourneySlotsService } from './journey-slots.service.js';
+import { PayerReleaseService } from './payer-release.service.js';
 import { PaymentEventsRepository } from './payment-events.repository.js';
 import { EmailPaymentFailedNotifier } from './payment-failed-email.notifier.js';
 import { NoOfficeMembersSource, OFFICE_MEMBERS_SOURCE } from './ports/office-members.source.js';
@@ -47,6 +49,7 @@ import { SubscriptionsService } from './subscriptions.service.js';
     PlansModule,
     EmailModule, // BR-012-20: the payment-failed email
     OwnerCountersModule, // BR-012-22..25: the journey slots
+    OfficesCoreModule, // BR-012-31: the plan side registers for a change of owner; it binds no source
   ],
   providers: [
     SubscriptionsRepository,
@@ -57,9 +60,12 @@ import { SubscriptionsService } from './subscriptions.service.js';
     { provide: OFFICE_MEMBERS_SOURCE, useClass: NoOfficeMembersSource },
     { provide: PAYMENT_FAILED_NOTIFIER, useClass: EmailPaymentFailedNotifier },
     JourneySlotsService,
+    PayerReleaseService,
   ],
   exports: [
     SubscriptionsService,
+    PayerReleaseService, // the billing module: a request waits for it, and the job repeats it
+
     // The billing module (same bounded context) and SPEC-016 (journey slots).
     SubscriptionsRepository,
     PaymentEventsRepository, // the reconcile job's run lock

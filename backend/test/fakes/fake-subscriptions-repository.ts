@@ -4,6 +4,7 @@ import {
   type AttachOfficeOutcome,
   OpenCheckoutExistsError,
   type OfficeSubscriptionRow,
+  type PaidByAnother,
   type SubscriptionsRepository,
   type SyncWriteResult,
 } from '../../src/subscriptions/subscriptions.repository.js';
@@ -32,6 +33,10 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
   readonly openKeys = new Map<string, string>();
   /** When the reconcile job last failed to read a record (failures sort last). */
   readonly reconcileFailures = new Map<string, Date>();
+  /** The lease of each release that somebody holds (BR-012-31). */
+  private readonly releaseLeases = new Map<string, { token: string; until: Date }>();
+  /** When each release that is owed last did not finish (BR-012-31). */
+  private readonly releaseFailures = new Map<string, Date>();
   private sequence = 0;
 
   /** `now` stamps `createdAt`; a spec passes its clock. */
@@ -56,6 +61,10 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
       id,
       officeId: input.officeId ?? null,
       buyerUserId: input.buyerUserId,
+      payerAccountId: input.buyerUserId,
+      releaseOwedSince: null,
+      ownerChangedAt: null,
+      lateRequestAt: null,
       planId: input.planId,
       planCode: input.planCode,
       activeJourneyLimit: input.activeJourneyLimit,
@@ -235,6 +244,7 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
   ): Promise<boolean> {
     const row = this.rows.get(id);
     if (!row || row.status !== 'PENDING' || row.checkoutSessionId !== null) return false;
+    if (row.releaseOwedSince !== null) return false;
     row.checkoutSessionId = checkoutSessionId;
     row.stripeCustomerId = stripeCustomerId;
     return true;
@@ -385,6 +395,149 @@ export class FakeSubscriptionsRepository implements Port<SubscriptionsRepository
       }
     }
     return purged;
+  }
+
+  async markReleaseOwed(officeId: string, since: Date): Promise<void> {
+    for (const row of this.rows.values()) {
+      if (row.officeId !== officeId) continue;
+      row.releaseOwedSince = since;
+      row.ownerChangedAt = since;
+      this.releaseFailures.delete(row.id);
+    }
+  }
+
+  async markLateRequest(id: string, now: Date): Promise<boolean> {
+    const row = this.rows.get(id);
+    if (!row || !isInEffect(row.status)) return false;
+    if (row.releaseOwedSince === null && row.payerAccountId !== null) return false;
+    const earlier = [row.releaseOwedSince, row.lateRequestAt].map((at) => (at?.getTime() ?? 0) + 1);
+    row.lateRequestAt = new Date(Math.max(now.getTime(), ...earlier));
+    row.releaseOwedSince = row.lateRequestAt;
+    this.releaseFailures.delete(id);
+    return true;
+  }
+
+  async findPaidByAnother(officeId: string, accountId: string): Promise<PaidByAnother[]> {
+    return [...this.rows.values()]
+      .filter((row) => row.officeId === officeId && row.releaseOwedSince === null)
+      .flatMap(({ id, payerAccountId, createdAt }) =>
+        payerAccountId === null || payerAccountId === accountId
+          ? []
+          : [{ id, payerAccountId, readAt: createdAt }],
+      );
+  }
+
+  /** That nothing was written meanwhile is proven on MongoDB (payer-release.spec.ts). */
+  async markReleaseOwedIfUnchanged(
+    { id, payerAccountId }: PaidByAnother,
+    since: Date,
+  ): Promise<void> {
+    const row = this.rows.get(id);
+    if (row?.payerAccountId !== payerAccountId || row.releaseOwedSince !== null) return;
+    row.releaseOwedSince = since;
+  }
+
+  async markReleaseFailed(id: string, since: Date, now: Date): Promise<void> {
+    if (this.rows.get(id)?.releaseOwedSince?.getTime() === since.getTime()) {
+      this.releaseFailures.set(id, now);
+    }
+  }
+
+  async markStrayReleaseOwed(
+    officeId: string,
+    ownerAccountId: string | null,
+    since: Date,
+    madeBefore: Date,
+  ): Promise<void> {
+    for (const row of this.rows.values()) {
+      const { payerAccountId, createdAt } = row;
+      if (row.officeId !== officeId || row.releaseOwedSince !== null) continue;
+      if (payerAccountId === null || payerAccountId === ownerAccountId) continue;
+      if (createdAt.getTime() < madeBefore.getTime()) row.releaseOwedSince = since;
+    }
+  }
+
+  async findReleaseOwed(officeId: string): Promise<StoredSubscription[]> {
+    const turn = ({ status, stripeSubscriptionId }: StoredSubscription) =>
+      isInEffect(status) ? 0 : stripeSubscriptionId === null ? 1 : 2;
+    return [...this.rows.values()]
+      .filter((row) => row.officeId === officeId && row.releaseOwedSince !== null)
+      .sort((a, b) => turn(a) - turn(b))
+      .map((row) => ({ ...row }));
+  }
+
+  async findCustomerIdsOfOffice(officeId: string): Promise<string[]> {
+    const ofOffice = [...this.rows.values()].filter((row) => row.officeId === officeId);
+    return [...new Set(ofOffice.flatMap((row) => row.stripeCustomerId ?? []))];
+  }
+
+  async findOfficesOwingRelease(limit: number): Promise<string[]> {
+    const owed = [...this.rows.values()]
+      .filter((row) => row.releaseOwedSince !== null)
+      .sort(
+        (a, b) =>
+          Number(this.releaseFailures.get(a.id) ?? 0) -
+            Number(this.releaseFailures.get(b.id) ?? 0) ||
+          Number(a.releaseOwedSince) - Number(b.releaseOwedSince),
+      );
+    return [...new Set(owed.flatMap((row) => row.officeId ?? []))].slice(0, limit);
+  }
+
+  async takeReleaseLease(
+    id: string,
+    token: string,
+    now: Date,
+    until: Date,
+  ): Promise<StoredSubscription | null> {
+    const row = this.rows.get(id);
+    const lease = this.releaseLeases.get(id);
+    if (!row || row.releaseOwedSince === null) return null;
+    if (lease && lease.until.getTime() > now.getTime()) return null;
+    this.releaseLeases.set(id, { token, until });
+    return { ...row };
+  }
+
+  private holdsRelease(id: string, token: string, since: Date): boolean {
+    return (
+      this.releaseLeases.get(id)?.token === token &&
+      this.rows.get(id)?.releaseOwedSince?.getTime() === since.getTime()
+    );
+  }
+
+  async keepReleaseLease(id: string, token: string, since: Date, until: Date): Promise<boolean> {
+    if (!this.holdsRelease(id, token, since)) return false;
+    this.releaseLeases.set(id, { token, until });
+    return true;
+  }
+
+  async finishRelease(id: string, token: string, since: Date): Promise<boolean> {
+    const row = this.rows.get(id);
+    if (!row || !this.holdsRelease(id, token, since)) return false;
+    row.payerAccountId = null;
+    row.releaseOwedSince = null;
+    this.releaseFailures.delete(id);
+    this.releaseLeases.delete(id);
+    return true;
+  }
+
+  async returnReleaseLease(id: string, token: string): Promise<void> {
+    if (this.releaseLeases.get(id)?.token === token) this.releaseLeases.delete(id);
+  }
+
+  async setPayer(
+    {
+      id,
+      ownerChangedAt,
+      lateRequestAt,
+    }: Pick<StoredSubscription, 'id' | 'ownerChangedAt' | 'lateRequestAt'>,
+    accountId: string,
+  ): Promise<boolean> {
+    const row = this.rows.get(id);
+    if (!row || row.payerAccountId !== null || row.releaseOwedSince !== null) return false;
+    if (row.ownerChangedAt?.getTime() !== ownerChangedAt?.getTime()) return false;
+    if (row.lateRequestAt?.getTime() !== lateRequestAt?.getTime()) return false;
+    row.payerAccountId = accountId;
+    return true;
   }
 
   /** BR-012-08: the unique index on one in-effect subscription per office. */

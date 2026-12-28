@@ -7,6 +7,14 @@ export interface StoredSubscription {
   readonly id: string;
   readonly officeId: string | null;
   readonly buyerUserId: string;
+  /** BR-012-31: whose payment method pays; null after a release, until the new owner's is known. */
+  readonly payerAccountId: string | null;
+  /** BR-012-31: since when the release of a former payer is owed; null when none is. */
+  readonly releaseOwedSince: Date | null;
+  /** BR-012-31: when the office last passed to another owner; null when it never did since this began. */
+  readonly ownerChangedAt: Date | null;
+  /** BR-012-31: when a former owner's late request last made the release owed again; null when none did. */
+  readonly lateRequestAt: Date | null;
   readonly planId: string;
   readonly planCode: string;
   readonly activeJourneyLimit: number;
@@ -41,6 +49,7 @@ export interface StoredSubscription {
 
 /** What starting a checkout stores (billing calls it; the sync specs seed with it). */
 export interface NewPendingSubscription {
+  /** Also its first payer (BR-012-31). */
   readonly buyerUserId: string;
   readonly planId: string;
   readonly planCode: string;

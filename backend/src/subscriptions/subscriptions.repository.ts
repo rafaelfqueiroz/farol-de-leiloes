@@ -4,10 +4,10 @@
 // from server state only, with `$eq` on every id and `serverOperators` on every operator (SC-10).
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { type Model, Types } from 'mongoose';
+import { type ClientSession, type Model, Types } from 'mongoose';
 import { isObjectIdString } from '../access/owner-filter.js';
 import { serverOperators } from '../common/mongo/query-safety.js';
-import { IN_EFFECT_STATUSES } from './domain/subscription-status.js';
+import { IN_EFFECT_STATUSES, isInEffect } from './domain/subscription-status.js';
 import type { SyncPatch } from './domain/provider-state.js';
 import type { SubscriptionStatus } from './domain/subscription-status.js';
 import type { NewPendingSubscription, StoredSubscription } from './stored-subscription.js';
@@ -23,6 +23,13 @@ interface Row {
   _id: Types.ObjectId;
   officeId?: Types.ObjectId;
   buyerUserId: Types.ObjectId;
+  payerAccountId?: Types.ObjectId;
+  releaseOwedSince?: Date;
+  ownerChangedAt?: Date;
+  lateRequestAt?: Date;
+  releaseLeaseToken?: string;
+  releaseLeaseUntil?: Date;
+  updatedAt: Date;
   planId: Types.ObjectId;
   planCode: string;
   activeJourneyLimit: number;
@@ -57,6 +64,10 @@ function toStored(row: Row): StoredSubscription {
     id: row._id.toHexString(),
     officeId: row.officeId?.toHexString() ?? null,
     buyerUserId: row.buyerUserId.toHexString(),
+    payerAccountId: row.payerAccountId?.toHexString() ?? null,
+    releaseOwedSince: row.releaseOwedSince ?? null,
+    ownerChangedAt: row.ownerChangedAt ?? null,
+    lateRequestAt: row.lateRequestAt ?? null,
     planId: row.planId.toHexString(),
     planCode: row.planCode,
     activeJourneyLimit: row.activeJourneyLimit,
@@ -82,6 +93,13 @@ function toStored(row: Row): StoredSubscription {
     lastSyncedAt: row.lastSyncedAt ?? null,
     createdAt: row.createdAt,
   });
+}
+
+/** A subscription as it was when it was read, for a write that must find it unchanged (BR-012-31). */
+export interface PaidByAnother {
+  readonly id: string;
+  readonly payerAccountId: string;
+  readonly readAt: Date;
 }
 
 /** What the office plan source reads of a subscription (BR-012-21, BR-012-28). */
@@ -149,6 +167,7 @@ export class SubscriptionsRepository {
       const [created] = await this.model.create([
         {
           buyerUserId: new Types.ObjectId(input.buyerUserId),
+          payerAccountId: new Types.ObjectId(input.buyerUserId), // BR-012-31
           planId: new Types.ObjectId(input.planId),
           planCode: input.planCode,
           activeJourneyLimit: input.activeJourneyLimit,
@@ -425,7 +444,8 @@ export class SubscriptionsRepository {
   /**
    * Stores the provider's checkout session (and customer) on the record right after the session
    * was created, so `checkout.session.expired` can find it (ADR-005). Only a PENDING record that
-   * has no session yet takes it. True when stored.
+   * has no session yet takes it, and never one whose office passed to another owner meanwhile
+   * (BR-012-31): the buyer is then not given the page. True when stored.
    */
   async setCheckoutSession(
     id: string,
@@ -435,7 +455,12 @@ export class SubscriptionsRepository {
     if (!isObjectIdString(id)) return false;
     const result = await this.model
       .updateOne(
-        { _id: { $eq: id }, status: { $eq: 'PENDING' }, checkoutSessionId: null },
+        {
+          _id: { $eq: id },
+          status: { $eq: 'PENDING' },
+          checkoutSessionId: null,
+          releaseOwedSince: null,
+        },
         { $set: { checkoutSessionId, stripeCustomerId } },
       )
       .exec();
@@ -689,5 +714,296 @@ export class SubscriptionsRepository {
       .lean<Pick<Row, '_id' | 'stripeCustomerId'>>()
       .exec();
     return row?.stripeCustomerId ?? null;
+  }
+
+  // ---- Who pays, after a change of owner (BR-012-31) ------------------------------------------
+
+  /**
+   * Marks every subscription of the office: the release of its former payer is owed. Inside the
+   * transaction that changes the owner, so there is no moment at which the office has a new owner and
+   * nothing is owed. It asks for nothing: a newer change replaces an older mark. The lease stays, so the
+   * new release waits for a call of the old one that is already on its way.
+   */
+  async markReleaseOwed(officeId: string, since: Date, session: ClientSession): Promise<void> {
+    await this.model
+      .updateMany(
+        { officeId: { $eq: new Types.ObjectId(officeId) } },
+        // A newer change is tried as if it never failed.
+        {
+          $set: { releaseOwedSince: since, ownerChangedAt: since },
+          $unset: { releaseFailedAt: '' },
+        },
+        { session },
+      )
+      .exec();
+  }
+
+  /**
+   * A request of a former owner reached the provider after the change of owner: the release is owed from
+   * `now`, also when it was owed already, so a run that read the provider before cannot finish it. For
+   * that the new mark is always later than the one it replaces. In ONE conditional update, never:
+   *
+   *  - once somebody pays and nothing is owed: the present owner continued the plan;
+   *  - when the plan is not in effect: nothing of it can be charged any more, and the office may have a
+   *    newer plan, whose payment method the release would take away.
+   *
+   * True when it is owed.
+   */
+  async markLateRequest(id: string, now: Date): Promise<boolean> {
+    if (!isObjectIdString(id)) return false;
+    const later = (field: string) => ({ $add: [field, 1] }); // one millisecond; null without the field
+    const result = await this.model
+      .updateOne(
+        {
+          _id: { $eq: id },
+          status: serverOperators({ $in: [...IN_EFFECT_STATUSES] }),
+          $or: [{ releaseOwedSince: serverOperators({ $exists: true }) }, { payerAccountId: null }],
+        },
+        [
+          {
+            $set: {
+              lateRequestAt: {
+                $max: [{ $literal: now }, later('$releaseOwedSince'), later('$lateRequestAt')],
+              },
+            },
+          },
+          { $set: { releaseOwedSince: '$lateRequestAt' } },
+          { $unset: 'releaseFailedAt' },
+        ],
+        { updatePipeline: true },
+      )
+      .exec();
+    return result.modifiedCount === 1;
+  }
+
+  /**
+   * The subscriptions of the office that somebody other than `accountId` pays, with no release owed.
+   * There is none, unless a payment was attached to an office that had already passed on.
+   */
+  async findPaidByAnother(officeId: string, accountId: string): Promise<PaidByAnother[]> {
+    if (!isObjectIdString(officeId) || !isObjectIdString(accountId)) return [];
+    const rows = await this.model
+      .find({
+        officeId: { $eq: new Types.ObjectId(officeId) },
+        releaseOwedSince: null,
+        payerAccountId: serverOperators({ $exists: true, $ne: new Types.ObjectId(accountId) }),
+      })
+      .select('payerAccountId updatedAt')
+      .lean<Pick<Row, '_id' | 'payerAccountId' | 'updatedAt'>[]>()
+      .exec();
+    return rows.map(({ _id, payerAccountId, updatedAt }) => ({
+      id: _id.toHexString(),
+      payerAccountId: payerAccountId?.toHexString() ?? '',
+      readAt: updatedAt,
+    }));
+  }
+
+  /**
+   * Marks one of them, only if the same account still pays it and nothing at all was written on it since
+   * it was read. Every change of owner writes on it, so an account that got the office back, and pays the
+   * plan again, is never hit. Both are asked, because two writes can share a millisecond.
+   */
+  async markReleaseOwedIfUnchanged(
+    { id, payerAccountId, readAt }: PaidByAnother,
+    since: Date,
+  ): Promise<void> {
+    await this.model
+      .updateOne(
+        {
+          _id: { $eq: id },
+          payerAccountId: { $eq: new Types.ObjectId(payerAccountId) },
+          updatedAt: { $eq: readAt },
+          releaseOwedSince: null,
+        },
+        { $set: { releaseOwedSince: since } },
+      )
+      .exec();
+  }
+
+  /**
+   * Marks the subscriptions of the office that somebody other than its owner pays and that carry no
+   * mark: a checkout stored while the transaction of the change was open, which that transaction could
+   * not see. Only those made before `madeBefore`: this may run late, after a newer owner bought.
+   */
+  async markStrayReleaseOwed(
+    officeId: string,
+    ownerAccountId: string | null,
+    since: Date,
+    madeBefore: Date,
+  ): Promise<void> {
+    await this.model
+      .updateMany(
+        {
+          officeId: { $eq: new Types.ObjectId(officeId) },
+          releaseOwedSince: null,
+          payerAccountId: serverOperators({
+            $exists: true,
+            ...(ownerAccountId === null ? {} : { $ne: new Types.ObjectId(ownerAccountId) }),
+          }),
+          createdAt: serverOperators({ $lt: madeBefore }),
+        },
+        { $set: { releaseOwedSince: since } },
+      )
+      .exec();
+  }
+
+  /** The office's subscriptions whose release is owed: those in effect, then checkouts, then the rest. */
+  async findReleaseOwed(officeId: string): Promise<StoredSubscription[]> {
+    if (!isObjectIdString(officeId)) return [];
+    const rows = await this.model
+      .find({
+        officeId: { $eq: new Types.ObjectId(officeId) },
+        releaseOwedSince: serverOperators({ $exists: true }),
+      })
+      .sort({ _id: 1 })
+      .lean<Row[]>()
+      .exec();
+    const stored = rows.map(toStored);
+    const turn = ({ status, stripeSubscriptionId }: StoredSubscription) =>
+      isInEffect(status) ? 0 : stripeSubscriptionId === null ? 1 : 2;
+    return stored.sort((a, b) => turn(a) - turn(b));
+  }
+
+  /** Every customer that the office's subscriptions have at the provider; one, but for old ones. */
+  async findCustomerIdsOfOffice(officeId: string): Promise<string[]> {
+    if (!isObjectIdString(officeId)) return [];
+    const ids = await this.model
+      .distinct('stripeCustomerId', { officeId: { $eq: new Types.ObjectId(officeId) } })
+      .exec();
+    return ids.filter((id): id is string => typeof id === 'string');
+  }
+
+  /**
+   * At most `limit` offices with a release owed: those that never failed first, the one owed for longest
+   * before the others, and then those that failed, the one that failed longest ago first. So offices
+   * that can never be finished take turns with the others instead of keeping them out.
+   */
+  async findOfficesOwingRelease(limit: number): Promise<string[]> {
+    const offices = await this.model
+      .aggregate<{ _id: Types.ObjectId }>([
+        { $match: { releaseOwedSince: { $exists: true }, officeId: { $exists: true } } },
+        {
+          $group: {
+            _id: '$officeId',
+            failedAt: { $max: '$releaseFailedAt' },
+            owedSince: { $min: '$releaseOwedSince' },
+          },
+        },
+        { $sort: { failedAt: 1, owedSince: 1, _id: 1 } },
+        { $limit: limit },
+      ])
+      .exec();
+    return offices.map(({ _id }) => _id.toHexString());
+  }
+
+  /** The release for this mark did not finish at `now`. */
+  async markReleaseFailed(id: string, since: Date, now: Date): Promise<void> {
+    await this.model
+      .updateOne(
+        { _id: { $eq: id }, releaseOwedSince: { $eq: since } },
+        { $set: { releaseFailedAt: now } },
+      )
+      .exec();
+  }
+
+  /**
+   * Takes the lease of a release that is owed, in ONE conditional update: of two at once one gets the
+   * record, and the other null. A holder that died loses it at `until`.
+   */
+  async takeReleaseLease(
+    id: string,
+    token: string,
+    now: Date,
+    until: Date,
+  ): Promise<StoredSubscription | null> {
+    if (!isObjectIdString(id)) return null;
+    const row = await this.model
+      .findOneAndUpdate(
+        {
+          _id: { $eq: id },
+          releaseOwedSince: serverOperators({ $exists: true }),
+          $or: [{ releaseLeaseUntil: null }, { releaseLeaseUntil: serverOperators({ $lte: now }) }],
+        },
+        { $set: { releaseLeaseToken: token, releaseLeaseUntil: until } },
+        { returnDocument: 'after' },
+      )
+      .lean<Row>()
+      .exec();
+    return row ? toStored(row) : null;
+  }
+
+  /**
+   * Whether the release may still write to the provider: the lease is its own and the mark is the one it
+   * began with. It then holds the lease until `until`.
+   */
+  async keepReleaseLease(id: string, token: string, since: Date, until: Date): Promise<boolean> {
+    const result = await this.model
+      .updateOne(
+        { _id: { $eq: id }, releaseLeaseToken: { $eq: token }, releaseOwedSince: { $eq: since } },
+        { $set: { releaseLeaseUntil: until } },
+      )
+      .exec();
+    return result.matchedCount === 1;
+  }
+
+  /**
+   * The release is done: nobody pays, and nothing is owed. ONE update, under the same lease and mark:
+   * after a newer mark it changes nothing, and that one stays owed.
+   */
+  async finishRelease(id: string, token: string, since: Date): Promise<boolean> {
+    const result = await this.model
+      .updateOne(
+        { _id: { $eq: id }, releaseLeaseToken: { $eq: token }, releaseOwedSince: { $eq: since } },
+        {
+          $unset: {
+            payerAccountId: '',
+            releaseOwedSince: '',
+            releaseFailedAt: '',
+            releaseLeaseToken: '',
+            releaseLeaseUntil: '',
+          },
+        },
+      )
+      .exec();
+    return result.modifiedCount === 1;
+  }
+
+  /** Gives the lease back, only if it is still ours. */
+  async returnReleaseLease(id: string, token: string): Promise<void> {
+    await this.model
+      .updateOne(
+        { _id: { $eq: id }, releaseLeaseToken: { $eq: token } },
+        { $unset: { releaseLeaseToken: '', releaseLeaseUntil: '' } },
+      )
+      .exec();
+  }
+
+  /**
+   * The account pays from now on, only if nobody does, nothing is owed, and nothing was owed since the
+   * record was read, by a change of owner or a late request: a release that came and finished meanwhile
+   * leaves nobody as the payer too, and took the payment methods. True when stored.
+   */
+  async setPayer(
+    {
+      id,
+      ownerChangedAt,
+      lateRequestAt,
+    }: Pick<StoredSubscription, 'id' | 'ownerChangedAt' | 'lateRequestAt'>,
+    accountId: string,
+  ): Promise<boolean> {
+    if (!isObjectIdString(id) || !isObjectIdString(accountId)) return false;
+    const result = await this.model
+      .updateOne(
+        {
+          _id: { $eq: id },
+          payerAccountId: null,
+          releaseOwedSince: null,
+          ownerChangedAt: ownerChangedAt === null ? null : { $eq: ownerChangedAt },
+          lateRequestAt: lateRequestAt === null ? null : { $eq: lateRequestAt },
+        },
+        { $set: { payerAccountId: new Types.ObjectId(accountId) } },
+      )
+      .exec();
+    return result.modifiedCount === 1;
   }
 }

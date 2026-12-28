@@ -19,6 +19,7 @@ export function aProviderSubscription(
     subscriptionRef: null,
     canceledAt: null,
     endedAt: null,
+    defaultPaymentMethodId: null,
     ...overrides,
   };
 }

@@ -1,8 +1,8 @@
 # Stripe billing — setup, checks and what to do when a subscription looks wrong
 
-**Use when:** setting Stripe up for the first time (or for a new account/mode), a customer says their plan is not what they paid for, a payment went through and the office did not appear, or the daily reconcile job reports failures.
+**Use when:** setting Stripe up for the first time (or for a new account/mode), a customer says their plan is not what they paid for, a payment went through and the office did not appear, the daily reconcile job reports failures, or an office passed to another owner and the former one's card is still being removed.
 
-**Governs:** SPEC-012 (BR-012-09, BR-012-13, BR-012-16..BR-012-21, BR-012-29), [ADR-005](../adr/005-office-subscriptions-on-stripe.md), ARCHITECTURE §13, SECURITY SC-11.
+**Governs:** SPEC-012 (BR-012-09, BR-012-13, BR-012-16..BR-012-21, BR-012-29, BR-012-31), [ADR-005](../adr/005-office-subscriptions-on-stripe.md), ARCHITECTURE §13, SECURITY SC-11.
 
 ## Known gaps
 
@@ -29,15 +29,77 @@ All of it per Stripe account and per mode (test, live). Nothing here is a secret
 
 `subscriptions-reconcile` runs at 03:30 Brasília time, in the API process, under a run lock (a document of the event ledger with an expiry), so two replicas do not both run it; a run that finds the lock held logs "skipped: another instance is running it" and records nothing. In order it:
 
+0. **Finishes the releases of former payers that are owed** ([below](#an-office-passed-to-another-owner)); one that is still owed counts as `failed`.
 1. **Finishes refunds left half done**: a subscription still in effect with a refund requested or made (the money went back, or was about to) is ended at the provider and re-read (LAPSED, the grace period starts). A live claim is a cancel in progress and is left alone.
 2. **Asks Stripe about checkouts that have a session and no subscription of ours after 10 minutes.** A session the buyer PAID is read through the normal sync, as if its events had arrived: the office is created, a duplicate payment is cancelled (refund it by hand). An expired session is removed; one still open after 24 hours is closed and removed. A record is **never** removed unless Stripe confirms its session expired: if Stripe cannot be reached the record stays and the run is recorded `PARTIAL_FAILURE`. The success page does the same for its own buyer when it is opened.
 3. **Re-reads** every subscription with a provider id that is not lapsed (and those lapsed in the last 14 days) last synced more than 12 hours ago, oldest first, at most 200 per run. A record it cannot read is marked and sorts after the others next time.
 4. **Removes** checkouts whose creation never finished (no session id) after 3 days.
 
 - **Did it run?** `jobexecutions` rows with `jobName: "subscriptions-reconcile"`; `status: FAILED` with `errorCode: PARTIAL_FAILURE` means some item could not be handled (Stripe unreachable, a subscription deleted at Stripe); any other `errorCode` is the run failing as a whole.
-- **Read the log line:** `Subscriptions reconciled: N re-read, M healed, F failed, P abandoned checkouts removed, R paid checkouts recovered, X refunds finished`. `healed` is the number of records whose status was wrong: a few means a webhook was lost (check the endpoint in Stripe → Developers → Webhooks → failed deliveries); many means the endpoint is broken. `recovered` above zero means payments whose events never arrived.
-- **Switch it off** with `SUBSCRIPTIONS_RECONCILE_ENABLED=false` (and redeploy); the webhook still works.
-- It changes our copy, creates the office of a recovered payment, cancels a duplicate it finds (through the normal sync) and finishes a refund that was already made. It never starts a refund and never cancels a subscription by itself otherwise.
+- **Read the log line:** `Subscriptions reconciled: N re-read, M healed, F failed, P abandoned checkouts removed, R paid checkouts recovered, X refunds finished, Y former payers released`. `healed` is the number of records whose status was wrong: a few means a webhook was lost (check the endpoint in Stripe → Developers → Webhooks → failed deliveries); many means the endpoint is broken. `recovered` above zero means payments whose events never arrived.
+- **Switch it off** with `SUBSCRIPTIONS_RECONCILE_ENABLED=false` (and redeploy); the webhook still works. **The same switch turns off the repair of the releases below**: with it off, a release that did not finish at once waits for the new owner's next request, and the former owner's card can be charged at the next renewal.
+- It changes our copy, creates the office of a recovered payment, cancels a duplicate it finds (through the normal sync) and finishes a refund that was already made. For an office that changed owner it stops the renewal and removes the former owner's card. It never starts a refund and never cancels a subscription by itself otherwise.
+
+## An office passed to another owner
+
+The former owner stops paying at once (SPEC-012 BR-012-31, [ADR-005](../adr/005-office-subscriptions-on-stripe.md)). The change of owner itself writes `releaseOwedSince` on every subscription of the office; the platform then releases the former payer, and removes the mark last. **A release is owed while that field is there, and only then.**
+
+The field can come back after a release has finished, with `lateRequestAt` at the same instant: a request of the former owner reached Stripe after the change, and the same release undoes it. `ownerChangedAt` still says when the office passed.
+
+**When it is tried:** right after the change; before anything the new owner does that could charge; every 10 minutes (minutes 5, 15, 25...) as `subscriptions-payer-release`; and first in the daily run.
+
+### What each step asks Stripe
+
+| Step | What is asked | Done when a new read shows |
+|---|---|---|
+| 1. The renewal (plan in effect only) | Release the subscription schedule, then `cancel_at_period_end: true`; void the open invoices of a plan change (`billing_reason: subscription_update`). The open invoice of a renewal stays. Never a refund | `cancel_at_period_end` true (or canceled), no schedule, and no such invoice open |
+| 2. An open checkout | Expire the Checkout session, then remove our record. One that was paid at that moment is read as a normal payment and goes to step 1 | The session is `expired` |
+| 3. The card | On every customer the office's subscriptions have: detach every payment method, whatever its date; clear a default that still points to one; put the present owner's name, e-mail and account id on the customer, with no phone, address or shipping | No payment method, no such default, and the present owner |
+| 4. Our record | Nothing at Stripe: `payerAccountId` and `releaseOwedSince` go. It waits while a checkout of the office is still owed | |
+
+### Find one that keeps failing
+
+- **`jobexecutions`**, `jobName: "subscriptions-payer-release"`: `PARTIAL_FAILURE` every 10 minutes means that at least one is still owed. No row means that nothing was owed. The daily `subscriptions-reconcile` is `PARTIAL_FAILURE` too.
+- **The log:** `Subscription <id>: the release of the former payer is not finished: <code>`. A warning during the first hour, and then an **error** at each try, with `Owed since`. With `SENTRY_DSN` set, Sentry also gets `PayerReleaseOverdueError`. Nobody is paged.
+- **The records:** `subscriptions` with `releaseOwedSince`. `releaseFailedAt` is when it last failed; the repair takes 100 offices at a time, those that failed last after the others. `stripeSubscriptionId` and `stripeCustomerId` are what to look for in Stripe.
+
+| Code | What it means | What to do |
+|---|---|---|
+| A Stripe or network code | Stripe refused or did not answer | Check Stripe's status and the key. A restricted key (`rk_...`) needs write access to Customers, Payment Methods, Subscriptions, Subscription Schedules, Invoices and Checkout Sessions. The release reads no charge and no payment |
+| `CHECKOUT_UNDER_WAY` | The former owner's checkout is being created, or its first payment is being decided | Wait: it ends in minutes, or in about a day for a payment that waits for the buyer |
+| `CHECKOUT_NOT_CLOSED`, `CHECKOUT_NOT_READ` | The session did not expire, or the payment made in it could not be read yet | Look at the session in Stripe; expire it there |
+| `LEGACY_SOURCE` | The customer has a card of the old kind (a *source*), which our code never makes and does not remove | Remove it by hand (below) |
+| `NOT_CONFIRMED` | Stripe accepted the calls and a new read still shows something left | Do by hand what is left (below) |
+
+### Finish it by hand
+
+**About one hour after a renewal invoice is made, Stripe charges it**, so do it before the end of the paid period. In the Stripe dashboard, for the customer in `stripeCustomerId` (old subscriptions of the office may have another one: do the same there):
+
+1. **Payment methods:** look first that the record still has `releaseOwedSince`, and then remove **every** one, whatever its date. This alone makes it impossible to charge the former owner. While the field is there the new owner cannot add a card, so none of them is theirs. **Once the field is gone, remove none:** any card is the new owner's. (When the field came back, a card that the new owner had added and not used yet goes too, and they add it again.)
+2. **The subscription:** cancel its schedule without cancelling the subscription (*release*), then *Cancel subscription* → *at the end of the current period*. **No refund**, also inside the first 7 days. Void an open invoice of a plan change; leave the one of a renewal.
+3. **The customer:** put the present owner's name and e-mail, set the metadata `userId` to their account id, and remove phone, address and shipping.
+4. **Do not edit our record.** The next run (10 minutes) finds nothing left to do, and removes the mark by itself.
+
+If the former owner **was** charged after the change, refund that invoice by hand in the dashboard, and tell them.
+
+### The new owner's side
+
+**While the plan is in effect,** `paymentMethodRequired` in `GET /api/office/subscription` says that the owner must add a card. They add it in the billing portal and undo the cancellation, and are then stored as the payer.
+
+**When the plan has ended** (`LAPSED`), `paymentMethodRequired` is false, because no card continues it: the new owner contracts a plan again, in a new checkout, and pays there with their own card.
+
+`PAYMENT_METHOD_REQUIRED` (409) means that Stripe shows no payment method on the customer. `PAYER_RELEASE_PENDING` (409) means that the release is still owed. Neither charges or changes anything.
+
+### Confirm in test mode before offices open
+
+Stripe's documentation does not say these. The code is safe either way, except where noted.
+
+- A **refund** of a charge reaches a card that was detached since. If not, a refund inside the 7 days after the office passed has to be made by hand.
+- What the subscription's and the customer's **default** say after the card is detached. The code clears a default that still names it.
+- Whether a card added in the **portal** becomes the customer's default. The code makes it the default when the new owner continues the plan. Until then, a renewal invoice or a failed charge can only use it if Stripe made it a default.
+- **`cancel_at_period_end` right after the release of a schedule** is accepted.
+- What **voiding the invoice of an upgrade that was not paid** (`pending_if_incomplete`) does to the pending change of price. It must drop it: the plan keeps its price, and nothing is charged for the change.
+- How long a **page of the billing portal** works after it was opened, and what it still allows. We cannot take it back, so for that time a former owner with one open sees the customer's cards and invoices, and can add or remove a card or pay an open invoice.
 
 ## A customer says the plan is wrong
 
