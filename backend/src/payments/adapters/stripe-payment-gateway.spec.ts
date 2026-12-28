@@ -255,6 +255,16 @@ describe('StripePaymentGateway', () => {
           phases: [{ start_date: 1, end_date: 5, items: [{ price: 'price_5' }] }],
         },
       ],
+      [
+        'a downgrade that took effect: the schedule is in its last phase, and still attached',
+        {
+          current_phase: { start_date: 5, end_date: 9 },
+          phases: [
+            { start_date: 1, end_date: 5, items: [{ price: 'price_10' }] },
+            { start_date: 5, end_date: 9, items: [{ price: 'price_5' }] },
+          ],
+        },
+      ],
       ['a schedule not in a phase', { current_phase: null, phases: [] }],
       [
         'a next phase with no item',

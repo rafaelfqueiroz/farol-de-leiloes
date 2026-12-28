@@ -1356,6 +1356,9 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
         },
       ]);
       expect(t.gateway.cancelledSubscriptions).toEqual([providerId]);
+      // It ends at once: no schedule is released and no renewal is stopped.
+      expect(t.gateway.releasedSchedules).toEqual([]);
+      expect(t.gateway.cancelAtPeriodEndChanges).toEqual([]);
       expect(view).toMatchObject({
         status: 'LAPSED',
         activeJourneyLimit: 0,
@@ -1678,19 +1681,126 @@ describe('SubscriptionsBillingService (SPEC-012 office billing)', () => {
       ]);
     });
 
-    it('BR-012-19: cancel, undo and cancel again are three real calls (the keys follow the synced state)', async () => {
-      await t.subscribeOffice(OFFICE);
+    /** What the provider is asked to change from now on, in order. */
+    const changesAsked = () => {
+      const asked: string[] = [];
+      t.gateway.onCall = (moment, call) => {
+        if (moment === 'before' && /^(release|set)/.test(call)) asked.push(call);
+      };
+      return asked;
+    };
+
+    it('BR-012-19: with no scheduled change on record, the cancel still releases any schedule before it stops the renewal', async () => {
+      const { ref, providerId } = await t.subscribeOffice(OFFICE);
       t.clock.advance(10 * DAY);
-      await t.billing.cancel(await t.ownerOf());
-      t.clock.advance(1 * MINUTE);
-      await t.billing.undoCancel(await t.ownerOf());
-      t.clock.advance(1 * MINUTE);
+      expect(t.subscriptions.get(ref)).toMatchObject({ status: 'ACTIVE', scheduledPlanId: null });
+      const asked = changesAsked();
 
       const view = await t.billing.cancel(await t.ownerOf());
 
-      const keys = t.gateway.cancelAtPeriodEndChanges.map((change) => change.idempotencyKey);
-      expect(new Set(keys).size).toBe(3);
+      expect(asked).toEqual(['releaseScheduledChange', 'setCancelAtPeriodEnd:true']);
+      expect(t.gateway.releasedSchedules).toEqual([providerId]);
       expect(view.status).toBe('CANCELING');
+    });
+
+    /** The plan went down to 2 journeys at the renewal of day 30, and today is day 35. */
+    const downgradedFiveDaysAgo = async () => {
+      const { ref, providerId } = await t.subscribeOffice(OFFICE);
+      t.gateway.addPaymentMethod('cus_office_1', {
+        id: 'pm_1',
+        createdAt: t.clock.now(),
+        asDefault: true,
+      });
+      t.clock.advance(10 * DAY);
+      await t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_2.code });
+      t.clock.advance(20 * DAY);
+      expect(t.gateway.renew(providerId)).toBe('charged');
+      await t.sync.refresh(ref);
+      expect(t.subscriptions.get(ref)).toMatchObject({ planId: PLAN_2.id, scheduledPlanId: null });
+      t.clock.advance(5 * DAY);
+      return { ref, providerId };
+    };
+
+    it('BR-012-17, BR-012-19: a plan cancelled in the period after its downgrade took effect ends with that period, and is not charged again', async () => {
+      const { ref, providerId } = await downgradedFiveDaysAgo();
+
+      const view = await t.billing.cancel(await t.ownerOf());
+
+      expect(view).toMatchObject({ status: 'CANCELING', plan: { code: PLAN_2.code } });
+      expect(view.currentPeriodEnd?.toISOString()).toBe('2026-04-30T12:00:00.000Z');
+      t.clock.advance(25 * DAY);
+      expect(t.gateway.renew(providerId)).toBe('ended');
+      expect(t.gateway.charges).toHaveLength(1);
+      await t.sync.refresh(ref);
+      expect(t.subscriptions.get(ref).status).toBe('LAPSED');
+    });
+
+    it.each(['before', 'after'] as const)(
+      'BR-012-19: when the schedule is released and stopping the renewal fails (%s it is done), the cancel fails and a new try finishes it',
+      async (failsAt) => {
+        const { ref, providerId } = await downgradedFiveDaysAgo();
+        t.gateway.onCall = (moment, call) => {
+          if (moment === failsAt && call === 'setCancelAtPeriodEnd:true') {
+            throw new Error('provider unreachable');
+          }
+        };
+
+        await expect(t.billing.cancel(await t.ownerOf())).rejects.toThrow('provider unreachable');
+
+        expect(t.gateway.releasedSchedules).toEqual([providerId]);
+        expect(t.subscriptions.get(ref)).toMatchObject({
+          status: 'ACTIVE',
+          cancelAtPeriodEnd: false,
+        });
+        expect(await t.billing.view(await t.ownerOf())).toMatchObject({ status: 'ACTIVE' });
+
+        t.gateway.onCall = undefined;
+        const view = await t.billing.cancel(await t.ownerOf());
+
+        expect(view.status).toBe('CANCELING');
+        expect(t.gateway.current(providerId).cancelAtPeriodEnd).toBe(true);
+      },
+    );
+
+    it('BR-012-19: undo, cancel and undo again within one minute: the second undo reaches the provider, and the plan renews', async () => {
+      const { providerId } = await t.subscribeOffice(OFFICE);
+      t.clock.advance(10 * DAY);
+      await t.billing.cancel(await t.ownerOf());
+      t.clock.advance(1 * MINUTE);
+
+      await t.billing.undoCancel(await t.ownerOf());
+      await t.billing.cancel(await t.ownerOf());
+      const view = await t.billing.undoCancel(await t.ownerOf());
+
+      expect(view).toMatchObject({ status: 'ACTIVE', cancelAtPeriodEnd: false });
+      expect(t.gateway.current(providerId).cancelAtPeriodEnd).toBe(false);
+      expect(t.gateway.renew(providerId)).not.toBe('ended');
+    });
+
+    it('BR-012-19: cancel, undo and cancel again within one minute: the second cancel reaches the provider, and the plan ends', async () => {
+      const { providerId } = await t.subscribeOffice(OFFICE);
+      t.clock.advance(10 * DAY);
+
+      await t.billing.cancel(await t.ownerOf());
+      await t.billing.undoCancel(await t.ownerOf());
+      const view = await t.billing.cancel(await t.ownerOf());
+
+      expect(view.status).toBe('CANCELING');
+      expect(t.gateway.renew(providerId)).toBe('ended');
+    });
+
+    it('BR-012-17, BR-012-19: a second cancel within one minute releases the schedule that is attached by then', async () => {
+      const { providerId } = await t.subscribeOffice(OFFICE);
+      t.clock.advance(10 * DAY);
+      await t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_2.code });
+      await t.billing.cancel(await t.ownerOf());
+      await t.billing.undoCancel(await t.ownerOf());
+      await t.billing.changePlan(await t.ownerOf(), { planCode: PLAN_5_YEARLY.code });
+
+      const view = await t.billing.cancel(await t.ownerOf());
+
+      expect(view).toMatchObject({ status: 'CANCELING', scheduledChange: null });
+      expect(t.gateway.renew(providerId)).toBe('ended');
     });
 
     it('BR-012-19: undoing what was never cancelled succeeds and does nothing', async () => {

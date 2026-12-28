@@ -98,6 +98,8 @@ Stripe's documentation does not say these. The code is safe either way, except w
 - What the subscription's and the customer's **default** say after the card is detached. The code clears a default that still names it.
 - Whether a card added in the **portal** becomes the customer's default. The code makes it the default when the new owner continues the plan. Until then, a renewal invoice or a failed charge can only use it if Stripe made it a default.
 - **`cancel_at_period_end` right after the release of a schedule** is accepted.
+- **Cancelling in the period after a downgrade took effect:** the schedule is still attached, with no change ahead. The cancel releases it and then stops the renewal; the plan ends with that period, on the lower price, and nothing more is charged.
+- **Undo, cancel and undo again within one minute:** all three reach Stripe, and the subscription renews. The same for cancel, undo and cancel again: it ends with the period.
 - What **voiding the invoice of an upgrade that was not paid** (`pending_if_incomplete`) does to the pending change of price. It must drop it: the plan keeps its price, and nothing is charged for the change.
 - How long a **page of the billing portal** works after it was opened, and what it still allows. We cannot take it back, so for that time a former owner with one open sees the customer's cards and invoices, and can add or remove a card or pay an open invoice.
 

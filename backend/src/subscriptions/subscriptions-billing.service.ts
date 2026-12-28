@@ -11,7 +11,8 @@
 // uses (`SubscriptionsService.refresh`). Nothing writes a status, a plan or a limit locally, so an
 // upgrade reaches the limit only once the provider reports the new paid price (BR-012-16). Every
 // provider mutation carries an idempotency key derived from the FACTS that define the action, so a
-// retry is the same call whatever webhook synced in between. Logs carry ids and codes only (SC-15).
+// retry is the same call whatever webhook synced in between; a cancel and an undo take a new key each
+// time instead (`newKey`). Logs carry ids and codes only (SC-15).
 //
 // "A full refund of what it paid" (BR-012-29, DL-012-10) means EVERY paid invoice of the first
 // subscription, each minus what was already refunded: the invoice that created it and an upgrade's
@@ -21,6 +22,7 @@
 // BR-012-31: after the office passed to another owner, whatever could charge the plan first finishes the
 // release of the former payer (PayerReleaseService), and is refused if it cannot. Nobody is charged but
 // the account stored as the payer, looked at again right before each call that charges.
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService, type ConfigType } from '@nestjs/config';
 import type { AccessContext, ActingOwner } from '../access/access-context.js';
@@ -79,7 +81,6 @@ export const REFUND_CLAIM_STALE_MS = 5 * 60 * 1000;
 export const BILLING_HISTORY_LIMIT = 100;
 /** How many of an office's latest subscriptions the plan page chooses from. */
 const RECENT_SUBSCRIPTIONS = 20;
-const MINUTE_MS = 60 * 1000;
 /** BR-012-31: the most a request waits for the release of a former payer before it is refused. */
 export const RELEASE_WAIT_MS = 10_000;
 /** How long an office's invoice list is reused (invalidated by every action of ours). */
@@ -88,6 +89,14 @@ export const INVOICE_CACHE_MS = 30 * 1000;
 export const PREVIEW_CACHE_MS = 10 * 1000;
 /** Each in-memory provider cache holds at most this many entries (oldest dropped first). */
 export const MAX_CACHED_ENTRIES = 500;
+
+/**
+ * A key for one request to stop or resume the renewal, or to release a schedule before a stop. The
+ * provider answers a repeated key with its first answer for at least 24 hours, even if the subscription
+ * changed since, so a key made of facts would lose the second of two equal requests. Asking twice does
+ * no harm, and the provider's client repeats its own network retries with the key it was given.
+ */
+const newKey = (action: string) => `${action}:${randomUUID()}`;
 
 /** The account that starts a checkout, as the provider's customer is named (SC-15: sent, not logged). */
 export interface CheckoutBuyer {
@@ -681,17 +690,14 @@ export class SubscriptionsBillingService {
         return this.viewOf(ctx, acting, subscription);
       case 'cancel_at_period_end': {
         const subscriptionId = this.providerIdOf(subscription);
-        // The same cancel retried (or after an unrelated webhook) is the same call; a cancel after
-        // an undo, a minute later, is another.
-        const stamp = `${subscription.id}:${subscription.planId}:${subscription.currentPeriodStart?.getTime() ?? 0}:${Math.floor(now.getTime() / MINUTE_MS)}`;
-        // A downgrade scheduled for after the period has no meaning once the plan ends.
-        if (subscription.scheduledPlanId !== null) {
-          await this.gateway.releaseScheduledChange(subscriptionId, `release:cancel:${stamp}`);
-        }
+        // A downgrade scheduled for after the period has no meaning once the plan ends. Our record does
+        // not say whether a schedule is attached: it stays for one more period after its downgrade took
+        // effect, with no change ahead. With none attached this does nothing.
+        await this.gateway.releaseScheduledChange(subscriptionId, newKey('release:cancel'));
         await this.gateway.setCancelAtPeriodEnd({
           subscriptionId,
           cancel: true,
-          idempotencyKey: `cancel:${stamp}`,
+          idempotencyKey: newKey('cancel'),
         });
         return this.viewOf(ctx, acting, await this.refreshed(subscription));
       }
@@ -725,7 +731,7 @@ export class SubscriptionsBillingService {
       this.gateway.setCancelAtPeriodEnd({
         subscriptionId: this.providerIdOf(subscription),
         cancel: false,
-        idempotencyKey: `undo-cancel:${subscription.id}:${subscription.planId}:${subscription.currentPeriodStart?.getTime() ?? 0}:${ctx.accountId}:${Math.floor(now.getTime() / MINUTE_MS)}`,
+        idempotencyKey: newKey('undo-cancel'),
       }),
     );
     return this.viewOf(ctx, acting, await this.refreshed(subscription));
